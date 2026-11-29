@@ -27,7 +27,7 @@ bloop aims to meet the Web Content Accessibility Guidelines (WCAG) version 2.2 a
 
 ## Known Problems {#problems}
 
-- **Automated checks cover only some screens.** The landing page, these policy pages, the articles and some states of the Screen and phone pages are checked automatically on each change. Other states, such as the Session Expiry sheet or a message that appears and fades, are not yet. *Way around:* if something does not work with your setup, tell us (below). *Plan:* check every page and every state automatically.
+- **Accessibility is checked by hand, not on every change.** bloop does not run automated accessibility checks each time a page changes, so a state such as the Session Expiry sheet or a message that appears and fades can be missed. *Way around:* if something does not work with your setup, tell us (below). *Plan:* add automated checks for every page and every state.
 - **Windows contrast themes are untested on the QR code.** In a Windows contrast theme the Screen's QR code may show in reversed colors, which some phone cameras cannot read. *Way around:* type the code the Screen shows at [bloop.here/code](/code) on your phone. *Plan:* keep the QR code's own colors in contrast themes, and test it in each Windows theme.
 - **Small Screen text at 125 or 150 percent scaling.** When a room PC scales its display, or the browser is zoomed, the Screen page can fall back to a narrower layout whose hint and code text are small. Below 600 pixels wide it asks for a larger window instead of showing a code. *Way around:* zoom the browser back to 100 percent or make the window full screen; the number to match also shows on your phone. *Plan:* size the Screen's text with its QR code, and make the message say what to change.
 - **The countdown on the phone changes every second.** The "Ends in" button names the time left to the second, so a screen reader can read it again each time it changes. *Way around:* open it to hear the end time once, as a clock time. *Plan:* give the button a name that changes only each minute.
@@ -43,7 +43,7 @@ The Equality and Human Rights Commission (EHRC) enforces the Equality Act 2010 i
 
 ## How This Was Prepared {#prepared}
 
-This statement was prepared on 2026-11-25, the effective date above, from bloop's own testing: automated checks that run on every change, and checks by hand on phones and desktop browsers. No external audit has been done yet. bloop will review it when the pages change, and at least once a year.
+This statement was prepared on 2026-11-25, the effective date above, from bloop's own testing: checks by hand on phones and desktop browsers. No external audit has been done yet. bloop will review it when the pages change, and at least once a year.
 
 ## What Changed {#changes}
 
