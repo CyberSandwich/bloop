@@ -191,14 +191,16 @@ describe("OPEN-01 link-life", () => {
     for (const a of [unfetched, fetched]) a.screenSock.close();
   });
 
-  it("OPEN-01 ledger bounded: 50 sessions on one Screen leave one session of link records, and an earlier token is 404", {
+  it("OPEN-01 ledger bounded: 12 sessions on one Screen leave one session of link records, and an earlier token is 404", {
     timeout: 60_000,
   }, async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const urls: string[] = [];
     let code = scr.code;
-    for (let n = 0; n < 50; n++) {
+    // Each session costs about 150 ms (the Screen coalesces state frames on the real clock), so the count stays small.
+    const SESSIONS = 12;
+    for (let n = 0; n < SESSIONS; n++) {
       const mark = sock.frames.length;
       const { pid } = await pair(code);
       await files(pid);
@@ -206,7 +208,7 @@ describe("OPEN-01 link-life", () => {
       urls.push(urlOf((await sock.waitFor((f) => f.t === "open", 5000, mark)).links as never));
       expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
       // The last session stays ended: a screen showing a new code answers every old link 404.
-      if (n === 49) break;
+      if (n === SESSIONS - 1) break;
       // The next code is refused for a few seconds after an End, and six a minute: step the clock a minute.
       later(MINUTE + 1000);
       const ended = sock.frames.length;
@@ -222,7 +224,7 @@ describe("OPEN-01 link-life", () => {
     const first = await fetchLink(urls[0] as string);
     expect(first.status).toBe(404);
     expect((await problemOf(first)).code).toBe("link_unknown");
-    const last = await fetchLink(urls[49] as string);
+    const last = await fetchLink(urls[SESSIONS - 1] as string);
     expect(last.status).toBe(410);
     expect((await problemOf(last)).code).toBe("link_revoked");
     sock.close();
