@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Classifies remote branches not merged into origin/main, so a prune deletes only what main already holds.
-// Usage: node tools/branches.mjs [--json out.json]
+// Usage: node tools/branches.mjs [--json out.json] [--prune [--remote] [--dry-run] --backup <dir>]
 // Classes, first match wins:
 //   patch-in-main     every commit's patch-id is already in main
 //   screens-only      the unlanded commits touch only images
@@ -59,3 +59,57 @@ for (const r of rows) counts[r.cls] = (counts[r.cls] ?? 0) + 1;
 console.log(JSON.stringify({ total: rows.length, counts }, null, 2));
 const outPath = process.argv[process.argv.indexOf("--json") + 1];
 if (process.argv.includes("--json") && outPath) writeFileSync(outPath, `${JSON.stringify(rows, null, 2)}\n`);
+
+// --prune [--dry-run] --backup <dir>: tags every tip main lacks as archive/<name>, saves dirty worktree diffs to
+// <dir>, then deletes every local branch and worktree except main and lane/* (a running lane); --remote also
+// pushes the archive tags and deletes the same branches on origin. Take a bundle first.
+if (process.argv.includes("--prune")) {
+  const dry = process.argv.includes("--dry-run");
+  const backup = process.argv[process.argv.indexOf("--backup") + 1];
+  if (!backup) throw new Error("--prune needs --backup <dir>");
+  /** @param {...string} a */
+  const run = (...a) => (dry ? console.log(`would: git ${a.join(" ")}`) : git(...a));
+  const keep = (/** @type {string} */ b) => b === "main" || b.startsWith("lane/");
+  const tags = new Set(git("tag", "--list", "archive/*").split("\n").filter(Boolean));
+  /** @param {string} name @param {string} sha */
+  const archive = (name, sha) => {
+    if (tags.has(`archive/${name}`)) return;
+    tags.add(`archive/${name}`);
+    run("tag", `archive/${name}`, sha);
+  };
+  for (const r of rows) if (r.cls === "rebased-copy+" || r.cls === "unlanded-tip") archive(r.name, r.sha);
+
+  const wts = git("worktree", "list", "--porcelain").split("\n\n").filter(Boolean);
+  const top = git("rev-parse", "--show-toplevel");
+  for (const w of wts) {
+    const path = w.match(/^worktree (.+)$/m)?.[1] ?? "";
+    const branch = w.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? "";
+    if (path === top || keep(branch)) continue;
+    let diff = "";
+    try {
+      diff = execFileSync("git", ["-C", path, "diff", "HEAD"], { encoding: "utf8", maxBuffer: 1 << 28 });
+    } catch {} // a worktree whose folder is gone has nothing to save
+    if (diff && !dry) writeFileSync(`${backup}/worktree-${path.split("/").pop()}.patch`, diff);
+    run("worktree", "remove", "--force", path);
+  }
+  run("worktree", "prune");
+
+  const local = git("branch", "--format=%(refname:short)")
+    .split("\n")
+    .filter((b) => b && !keep(b));
+  for (const b of local) {
+    const sha = git("rev-parse", b);
+    const held = git("branch", "-r", "--contains", sha).length > 0 || git("tag", "--contains", sha).length > 0;
+    if (!held && !tags.has(`archive/${b}`)) archive(`local/${b}`, sha);
+    run("branch", "-D", b);
+  }
+  const remote = git("branch", "-r", "--format=%(refname:short)")
+    .split("\n")
+    .map((r) => r.replace(/^origin\//, ""))
+    .filter((b) => b && b !== "origin" && b !== "HEAD" && !keep(b));
+  if (process.argv.includes("--remote")) {
+    run("push", "origin", "refs/tags/archive/*:refs/tags/archive/*");
+    for (let i = 0; i < remote.length; i += 50) run("push", "origin", "--delete", ...remote.slice(i, i + 50));
+  }
+  console.log(`archive tags: ${tags.size}; local deleted: ${local.length}; remote branches: ${remote.length}`);
+}
