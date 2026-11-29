@@ -9,8 +9,6 @@
       "!!dist",
       "!!coverage",
       "!!test-results",
-      "!!.lighthouseci",
-      "!!playwright-report",
       "!public/js/vendor",
       "!test/fixtures/site-preview",
       "!public/_launch.json",
@@ -26,11 +24,5 @@
       "a11y": { "preset": "recommended" }
     }
   },
-  "overrides": [
-    {
-      "includes": ["test/unit/token-jobs.test.ts"],
-      "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
-    }
-  ],
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
 }

@@ -23,19 +23,19 @@
     "check:pages": "node tools/build-pages-cli.mjs --check",
     "build:assets": "node tools/build-assets-cli.mjs",
     "build": "npm run build:pages && npm run build:assets",
-    "check": "npm run check:pages && npm run build:assets && npm run typecheck && npm run lint && npm test && npm run test:int && npm run html-validate && npm run size",
-    "test:e2e": "playwright test"
+    "gate": "node tools/gate.mjs",
+    "hotfix": "node tools/hotfix.mjs",
+    "preview": "wrangler preview",
+    "prepare": "git config core.hooksPath tools/hooks || true"
   },
   "dependencies": {
     "oauth4webapi": "3.8.9",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
     "@biomejs/biome": "2.6.8",
-    "@cloudflare/workers-types": "5.20261123.1",
-    "@lhci/cli": "0.16.1",
-    "@playwright/test": "1.65.1",
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "@cloudflare/workers-types": "5.20261127.1",
     "@size-limit/file": "14.3.0",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.1",
@@ -47,6 +47,6 @@
     "size-limit": "14.3.0",
     "typescript": "7.0.2",
     "vitest": "5.1.1",
-    "wrangler": "4.166.0"
+    "wrangler": "4.169.1"
   }
 }

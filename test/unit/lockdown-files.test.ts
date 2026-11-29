@@ -75,7 +75,7 @@ describe("lockdown.yml matches the table", () => {
     }
     const pinned = (file: string) =>
       new Map([...read(file).matchAll(/uses: ([\w-]+\/[\w-]+@[0-9a-f]{40})/g)].map((m) => [m[1]?.split("@")[0], m[1]]));
-    const deploy = pinned(".github/workflows/deploy.yml");
+    const deploy = pinned(".github/workflows/ci.yml");
     for (const [, spec] of uses) expect(deploy.get(spec?.split("@")[0]), spec).toBe(spec);
   });
 

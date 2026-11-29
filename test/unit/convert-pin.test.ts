@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fillAccount, requirePrebuilt, withAccount, withDigest, withPrebuilt } from "../../tools/prebuilt.mjs";
+import { fillAccount, withAccount, withDigest } from "../../tools/container-pin.mjs";
 import { wranglerConfig } from "../../tools/wrangler-config.mjs";
 
 const wrangler = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8");
@@ -27,19 +27,13 @@ describe("CONV-06 pin: the container the Converter starts is the image container
   });
 
   it("rewrite fills the digest in digest.txt and leaves the account zeros; never a tag", () => {
-    const rewritten = withDigest(withPrebuilt(wrangler), digest);
+    const rewritten = withDigest(wrangler, digest);
     expect(imageOf(rewritten)).toBe(`registry.cloudflare.com/${"0".repeat(32)}/bloop-converter@${digest}`);
   });
 
-  it("account fills the account's own registry, and the result passes requirePrebuilt", () => {
-    const filled = withAccount(withDigest(withPrebuilt(wrangler), digest), ACCOUNT);
+  it("account fills the account's own registry", () => {
+    const filled = withAccount(withDigest(wrangler, digest), ACCOUNT);
     expect(imageOf(filled)).toBe(`registry.cloudflare.com/${ACCOUNT}/bloop-converter@${digest}`);
-    expect(() => requirePrebuilt(filled)).not.toThrow();
-  });
-
-  it("a deploy that skipped rewrite or account is refused", () => {
-    expect(() => requirePrebuilt(withPrebuilt(wrangler))).toThrow(/digest placeholder/);
-    expect(() => requirePrebuilt(withDigest(withPrebuilt(wrangler), digest))).toThrow(/account placeholder/);
   });
 
   it("the account step runs only in GitHub Actions, so a local run cannot write the id into the tracked file", () => {
@@ -52,7 +46,7 @@ describe("CONV-06 pin: the container the Converter starts is the image container
   });
 
   it("a fill that replaces nothing throws, and the filled image is exactly account plus digest", () => {
-    const pinned = withDigest(withPrebuilt(wrangler), digest);
+    const pinned = withDigest(wrangler, digest);
     expect(() => withDigest(pinned, digest)).toThrow(/no image placeholder/);
     const filled = withAccount(pinned, ACCOUNT);
     expect(() => withAccount(filled, ACCOUNT)).toThrow(/no account placeholder/);

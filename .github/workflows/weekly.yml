@@ -1,0 +1,54 @@
+name: weekly
+
+# Report only: nothing here blocks a push or a deploy.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev
+
+  # The converter image corpus (container/README.md), when container/ changed in the last week.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      IMAGE: bloop-converter:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$(git log --since='8 days ago' --format=%h -- container)" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.changed.outputs.yes == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - if: steps.changed.outputs.yes == 'true'
+        run: node --test container/test/prune.test.mjs container/test/guard.test.mjs
+      - if: steps.changed.outputs.yes == 'true'
+        run: docker build --target test container
+      - if: steps.changed.outputs.yes == 'true'
+        run: docker build --tag "$IMAGE" container
+      - if: steps.changed.outputs.yes == 'true'
+        run: node container/fixtures/make.mjs
+      - if: steps.changed.outputs.yes == 'true'
+        run: node container/test/corpus.mjs

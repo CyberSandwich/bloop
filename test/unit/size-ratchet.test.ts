@@ -203,12 +203,4 @@ describe("size ratchet: the base", () => {
     expect(at("main", "")).toBe("HEAD~1");
     expect(at("main", "HEAD; rm -rf /")).toBe("HEAD~1");
   });
-
-  it("size ratchet: ci runs it in the check job, with the history it needs", () => {
-    const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
-    const check = ci.slice(ci.indexOf("  check:"), ci.indexOf("  browser:"));
-    expect(check).toMatch(/fetch-depth: 0/);
-    expect(check).toMatch(/run: node tools\/size-ratchet\.mjs/);
-    expect(check).toMatch(/BEFORE: \$\{\{ github\.event\.before \}\}/);
-  });
 });

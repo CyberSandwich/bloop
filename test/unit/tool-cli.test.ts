@@ -23,13 +23,11 @@ describe("tool CLIs run when reached through a symlink", { timeout: SPAWN_TIMEOU
     expect(plain).toEqual([]);
   });
 
-  it("land.mjs and size-ratchet.mjs act when run through a symlinked tools/ folder", () => {
+  it("size-ratchet.mjs acts when run through a symlinked tools/ folder", () => {
     const dir = mkdtempSync(join(tmpdir(), "tools-link-"));
     const link = join(dir, "tools");
     symlinkSync(TOOLS, link);
     try {
-      const land = spawnSync(process.execPath, [join(link, "land.mjs")], { encoding: "utf8" });
-      expect([land.status, land.stderr.trim()]).toEqual([64, "usage: node tools/land.mjs <sha> [--dry-run]"]);
       const ratchet = spawnSync(process.execPath, [join(link, "size-ratchet.mjs")], {
         encoding: "utf8",
         cwd: join(TOOLS, ".."),

@@ -177,7 +177,7 @@ describe("safety: nothing is deleted, no script is deployed", () => {
       `${accounts}/d1/database/uuid`,
       `${accounts}/workers/durable_objects/namespaces/x`,
       `${accounts}/workers/scripts/bloop/content`,
-      "/repos/o/r/actions/workflows/deploy.yml",
+      "/repos/o/r/actions/workflows/ci.yml",
     ]) {
       expect(() => assertSafeCall("DELETE", path), path).toThrow(/refused/);
     }
@@ -212,7 +212,7 @@ describe("safety: nothing is deleted, no script is deployed", () => {
       ["PUT", "/zones/z/rulesets/phases/http_request_firewall_custom/entrypoint"],
       ["PATCH", `${accounts}/workflows/bloop-convert/instances/i/status`],
       ["POST", `${accounts}/workflows/bloop-convert/instances/batch/terminate`],
-      ["PUT", "/repos/o/r/actions/workflows/deploy.yml/disable"],
+      ["PUT", "/repos/o/r/actions/workflows/ci.yml/disable"],
       ["POST", "/repos/o/r/actions/runs/123/cancel"],
     ] as const) {
       expect(() => assertSafeCall(method, path), `${method} ${path}`).not.toThrow();
@@ -599,9 +599,7 @@ describe("freezing deploys", () => {
         api.state.ruleset.rules = api.state.ruleset.rules.map((r) => ({ ...r, enabled: false }));
       const result = await execute(table, planFor("L3", true), d);
       expect(api.state.deployState, how).toBe("disabled_manually");
-      expect(text(result)).toMatch(
-        /enable deploys \(deploy\.yml\): skipped, .*(WAF block rule is on|workers\.dev is off)/,
-      );
+      expect(text(result)).toMatch(/enable deploys \(ci\.yml\): skipped, .*(WAF block rule is on|workers\.dev is off)/);
       expect(result.failed).toBe(false);
     }
   });
