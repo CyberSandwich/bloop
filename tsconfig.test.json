@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": [
+    "test/harness.ts",
+    "test/setup.ts",
+    "test/env.d.ts",
+    "test/*.test.ts",
+    "vitest.new.config.ts",
+    "src/worker/seams/file-source/assets.d.ts"
+  ]
+}

@@ -1,0 +1,357 @@
+// The acceptance test of every phase: the core handover on live and demo (pair by code, pick, list, approve, open, view,
+// revoke, expiry), plus OPEN-01, RES-01, PAIR-12 (server half) and REL-14. Project `sockets`: real WebSockets, fake Date.
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import {
+  api,
+  approve,
+  approveDemo,
+  claim,
+  fetchLink,
+  files,
+  links,
+  PROTOCOL_PREFIX,
+  pair,
+  phoneSocket,
+  pick,
+  problemOf,
+  screen,
+  screenObject,
+  screenSocket,
+  urlOf,
+  type View,
+} from "./harness.ts";
+
+const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const MINUTE = 60_000;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Moves `Date` (the Worker and its Durable Objects share this isolate) ahead of the current time by `ms`; cumulative. */
+function later(ms: number): void {
+  const now = Date.now();
+  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now + ms);
+}
+
+describe("the demo and live round trips", () => {
+  it("DEMO-01 round trip: claim, list, approve, open, fetch, state open, screen End, link 410", async () => {
+    const scr = await screen("demo");
+    const sock = await screenSocket(scr.sid);
+    // A phone holding a forged account cookie is ignored: the demo never reads it.
+    const claimed = await claim(scr.code, "owner", { headers: { Cookie: "__Host-bloop_sid=forged" } });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body).toMatchObject({ mode: "demo", needsAuth: false, dropMaxBytes: 26_214_400 });
+    expect(claimed.body.match).toMatch(/^[0-9]{2}$/);
+    const { pid } = claimed.body;
+    await sock.stateWhere((v) => v.state === "claimed" && v.match === claimed.body.match);
+
+    expect((await files(pid)).body.items.map((f) => f.id)).toEqual(DEMO_IDS);
+    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+    const open = await sock.waitFor((f) => f.t === "open");
+    const protocol = (open.links as { protocol: string }).protocol;
+    expect(protocol).toMatch(/^ms-powerpoint:ofv\|u\|http:\/\/localhost:8787\/f\/[A-Za-z0-9_-]{54}\/[^/]+\.pptx$/);
+    const url = protocol.replace(PROTOCOL_PREFIX, "");
+    expect(url.length).toBeLessThanOrEqual(200);
+    expect(protocol.length).toBeLessThanOrEqual(256);
+    // The link is never repeated in a state frame.
+    expect(JSON.stringify(sock.frames.filter((f) => f.t === "state"))).not.toContain("/f/");
+
+    sock.send({ t: "launched", mode: "protocol" });
+    await sock.stateWhere((v) => v.state === "opening" && v.openMode === "protocol");
+    const res = await fetchLink(url);
+    expect(res.status).toBe(200);
+    expect([...new Uint8Array(await res.arrayBuffer()).slice(0, 2)]).toEqual([0x50, 0x4b]);
+    await sock.stateWhere((v) => v.state === "open");
+    expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("open");
+
+    expect((await api("/api/screen/end", { body: {}, auth: scr.sid })).status).toBe(200);
+    await sock.stateWhere((v) => v.state === "ended");
+    const gone = await fetchLink(url);
+    expect(gone.status).toBe(410);
+    expect((await problemOf(gone)).code).toBe("link_revoked");
+    sock.close();
+  });
+
+  it("PAIR-14 round trip: a live claim answers three choices and no match; the pick unlocks the list, approve opens", async () => {
+    const scr = await screen("live");
+    const sock = await screenSocket(scr.sid);
+    const claimed = await claim(scr.code);
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.match).toBeNull();
+    const choices = claimed.body.choices as string[];
+    expect(new Set(choices).size).toBe(3);
+    const { pid } = claimed.body;
+    const shown = (await sock.stateWhere((v) => v.state === "claimed")).view as { match: string; confirmed: boolean };
+    expect(choices).toContain(shown.match);
+    expect(shown.confirmed).toBe(false);
+    const before = await api("/api/pair/state", { auth: pid });
+    expect(before.body).toMatchObject({ match: null, choices, confirmed: false });
+    expect((await files(pid)).body).toMatchObject({ code: "match_required" });
+
+    const picked = await pick(pid);
+    expect(picked.status).toBe(200);
+    await sock.stateWhere((v) => v.confirmed === true);
+    expect((await files(pid)).status).toBe(200);
+    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+    const url = urlOf((await sock.waitFor((f) => f.t === "open")).links as never);
+    sock.send({ t: "launched", mode: "protocol" });
+    await sock.stateWhere((v) => v.state === "opening");
+    expect((await fetchLink(url)).status).toBe(200);
+    expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("open");
+    sock.close();
+  });
+
+  it("OPEN-02 poll path: a screen with no socket polls its state, mints by POST /api/screen/link, and the fetch is 200", async () => {
+    const scr = await screen("demo");
+    const { pid } = await pair(scr.code);
+    await files(pid);
+    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+    const minted = await links(scr.sid, "protocol");
+    expect(minted.status).toBe(200);
+    expect(minted.body.links.protocol).toMatch(/^ms-powerpoint:ofv\|u\|/);
+    expect((await fetchLink(urlOf(minted.body.links))).status).toBe(200);
+  });
+});
+
+describe("what a fetch answers", () => {
+  it("serves the deck with no-store, nosniff, no-referrer, attachment and a sandbox, whatever the query", async () => {
+    const { screenSock, url } = await approveDemo();
+    const res = await fetchLink(`${url}?OR=ProtocolHandler&CID=abc`, {
+      headers: { "User-Agent": "Microsoft Office PowerPoint/16.0" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe(PPTX);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(res.headers.get("Content-Disposition")).toBe("attachment");
+    expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect([...bytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect(Number(res.headers.get("Content-Length"))).toBe(bytes.length);
+    expect(bytes.length).toBeGreaterThan(0);
+    screenSock.close();
+  });
+});
+
+describe("OPEN-01 link-life", () => {
+  it("OPEN-01 revoke: after the phone ends the session every link is 410 link_revoked; a token never minted is 404", async () => {
+    const { scr, screenSock, pid, url } = await approveDemo();
+    screenSock.send({ t: "launched", mode: "protocol" });
+    await screenSock.stateWhere((v) => v.state === "opening");
+    const download = (await links(scr.sid, "download")).body.links.download as string;
+    expect((await fetchLink(url)).status).toBe(200);
+
+    expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
+    // The answer alone cannot tell the ledger's revoke from the ended session having no file left; the record can.
+    const records = await runInDurableObject(screenObject(scr.ref), (_, state) =>
+      state.storage.kv.get<{ revoked: boolean }[]>("links"),
+    );
+    expect(records?.map((r) => r.revoked)).toEqual([true, true]);
+    for (const gone of [url, download]) {
+      const res = await fetchLink(gone);
+      expect(res.status).toBe(410);
+      expect((await problemOf(res)).code).toBe("link_revoked");
+    }
+    const ghost = await fetchLink(`http://localhost:8787/f/${scr.ref}${"d".repeat(32)}/x.pptx`);
+    expect(ghost.status).toBe(404);
+    expect((await problemOf(ghost)).code).toBe("link_unknown");
+    screenSock.close();
+  });
+
+  it("OPEN-01 exhaustion: the 10th fetch is 200 and the 11th is 410 link_exhausted", async () => {
+    const { screenSock, url } = await approveDemo();
+    for (let i = 1; i <= 10; i++) expect((await fetchLink(url)).status, `fetch ${i}`).toBe(200);
+    const eleventh = await fetchLink(url);
+    expect(eleventh.status).toBe(410);
+    expect((await problemOf(eleventh)).code).toBe("link_exhausted");
+    expect(eleventh.headers.get("Cache-Control")).toBe("no-store");
+    screenSock.close();
+  });
+
+  it("OPEN-01 windows: an unfetched link is 410 link_expired past 10 minutes, a fetched one past 2 minutes", async () => {
+    const unfetched = await approveDemo();
+    const fetched = await approveDemo();
+    expect((await fetchLink(fetched.url)).status).toBe(200);
+
+    later(119_000);
+    expect((await fetchLink(fetched.url)).status).toBe(200);
+    later(2000);
+    const stale = await fetchLink(fetched.url);
+    expect(stale.status).toBe(410);
+    expect((await problemOf(stale)).code).toBe("link_expired");
+    later(8 * MINUTE);
+    const late = await fetchLink(unfetched.url);
+    expect(late.status).toBe(410);
+    expect((await problemOf(late)).code).toBe("link_expired");
+    for (const a of [unfetched, fetched]) a.screenSock.close();
+  });
+
+  it("OPEN-01 ledger bounded: 50 sessions on one Screen leave one session of link records, and an earlier token is 404", {
+    timeout: 60_000,
+  }, async () => {
+    const scr = await screen("demo");
+    const sock = await screenSocket(scr.sid);
+    const urls: string[] = [];
+    let code = scr.code;
+    for (let n = 0; n < 50; n++) {
+      const mark = sock.frames.length;
+      const { pid } = await pair(code);
+      await files(pid);
+      expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+      urls.push(urlOf((await sock.waitFor((f) => f.t === "open", 5000, mark)).links as never));
+      expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
+      // The last session stays ended: a screen showing a new code answers every old link 404.
+      if (n === 49) break;
+      // The next code is refused for a few seconds after an End, and six a minute: step the clock a minute.
+      later(MINUTE + 1000);
+      const ended = sock.frames.length;
+      sock.send({ t: "code.next" });
+      const waiting = await sock.stateWhere((v) => v.state === "waiting" && !!v.code, 5000, ended);
+      code = (waiting.view as { code: { code: string } }).code.code;
+    }
+    const records = await runInDurableObject(screenObject(scr.ref), (_, state) =>
+      state.storage.kv.get<{ revoked: boolean }[]>("links"),
+    );
+    expect(records).toHaveLength(1);
+    expect(records?.[0]?.revoked).toBe(true);
+    const first = await fetchLink(urls[0] as string);
+    expect(first.status).toBe(404);
+    expect((await problemOf(first)).code).toBe("link_unknown");
+    const last = await fetchLink(urls[49] as string);
+    expect(last.status).toBe(410);
+    expect((await problemOf(last)).code).toBe("link_revoked");
+    sock.close();
+  });
+});
+
+describe("how a session ends", () => {
+  it("RES-01 residue: the screen's own End answers Clear-Site-Data, revokes the links, and a later mint is 409", async () => {
+    const { scr, screenSock, url } = await approveDemo();
+    const ended = await api("/api/screen/end", { body: {}, auth: scr.sid });
+    expect(ended.status).toBe(200);
+    expect(ended.headers.get("Clear-Site-Data")).toBe('"storage"');
+    expect((await fetchLink(url)).status).toBe(410);
+    expect((await links(scr.sid, "download")).status).toBe(409);
+    screenSock.close();
+  });
+
+  it("PAIR-12 server half: after End, Cancel, Start Over and a claim timeout the old pid is pairing_invalid on every phone route", async () => {
+    const stale = async (pid: string) => {
+      const state = await api("/api/pair/state", { auth: pid });
+      const approved = await api("/api/approve", { body: { ids: [DEMO_ITEMS.deck.id] }, auth: pid });
+      const control = await api("/api/control", {
+        body: { item: DEMO_ITEMS.deck.id, page: 1, present: false, seq: 1 },
+        auth: pid,
+      });
+      for (const res of [state, approved, control]) {
+        expect(res.status).toBe(401);
+        expect(res.body).toMatchObject({ code: "pairing_invalid" });
+      }
+    };
+
+    // End from the phone: ended first, then dead once the screen shows a new code.
+    const ended = await screen("demo");
+    const endedSock = await screenSocket(ended.sid);
+    const a = await pair(ended.code);
+    expect((await api("/api/end", { body: {}, auth: a.pid })).status).toBe(200);
+    expect((await api<{ state: string }>("/api/pair/state", { auth: a.pid })).body.state).toBe("ended");
+    later(MINUTE);
+    endedSock.send({ t: "code.next" });
+    await endedSock.stateWhere((v) => v.state === "waiting" && !!v.code);
+    await stale(a.pid);
+
+    // Cancel and Start Over drop the screen back to waiting at once.
+    const canceled = await screen("demo");
+    const b = await pair(canceled.code);
+    expect((await api("/api/cancel", { body: {}, auth: b.pid })).status).toBe(200);
+    await stale(b.pid);
+
+    const restarted = await screen("demo");
+    const c = await pair(restarted.code);
+    expect((await api("/api/screen/restart", { body: {}, auth: restarted.sid })).status).toBe(200);
+    await stale(c.pid);
+
+    // The claim timeout: an unapproved claim is dropped when the alarm finds the deadline past.
+    const idle = await screen("demo");
+    const d = await pair(idle.code);
+    later(10 * MINUTE);
+    expect(await runDurableObjectAlarm(screenObject(idle.ref))).toBe(true);
+    await stale(d.pid);
+    endedSock.close();
+  });
+
+  it("PC-04 expiry: an approved session ends by itself at endsAt, on both sockets and by polling, and its links are 410", async () => {
+    const scr = await screen("demo");
+    const sock = await screenSocket(scr.sid);
+    const { pid } = await pair(scr.code);
+    const phone = await phoneSocket(pid);
+    await files(pid);
+    const approved = await approve(pid, [DEMO_ITEMS.deck.id]);
+    const { endsAt } = approved.body as { endsAt: number };
+    const url = urlOf((await sock.waitFor((f) => f.t === "open")).links as never);
+    expect(endsAt - Date.now()).toBeGreaterThan(59 * MINUTE);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(endsAt + 1000);
+    expect(await runDurableObjectAlarm(screenObject(scr.ref))).toBe(true);
+    for (const s of [sock, phone]) {
+      const frame = await s.stateWhere((v) => v.state === "ended");
+      expect((frame.view as { endReason: string }).endReason).toBe("auto");
+    }
+    expect((await api("/api/pair/state", { auth: pid })).body).toMatchObject({ state: "ended", endReason: "auto" });
+    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(410);
+    expect((await fetchLink(url)).status).toBe(410);
+    sock.close();
+    phone.close();
+  });
+});
+
+describe("REL-14 claim replay", () => {
+  const KEY = "6f1c2a9e-3b4d-4c5e-8f70-112233445566";
+  const TAB_A = "A".repeat(43);
+  const TAB_B = "B".repeat(43);
+  /** A signed-out phone's claim: its key, its tab's nonce (X-Bloop-Nonce) and the address it comes from. */
+  const tab = (nonce: string, ip: string) => ({
+    ip,
+    headers: { "Idempotency-Key": KEY, "X-Bloop-Nonce": nonce },
+  });
+
+  it("REL-14 claim: a retried claim with one key and nonce gets the first pid, whatever the network; another nonce shares nothing", async () => {
+    const scr = await screen("live", "198.51.100.30");
+    const first = await claim(scr.code, "owner", tab(TAB_A, "198.51.100.31"));
+    expect(first.status).toBe(200);
+    // The phone moved from the venue's Wi-Fi to mobile data; the same tab retries the lost answer.
+    const again = await claim(scr.code, "owner", tab(TAB_A, "203.0.113.50"));
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect((await api("/api/pair/state", { auth: first.body.pid })).status).toBe(200);
+    // Another tab behind the same address gets no answer of the first's.
+    const other = await claim(scr.code, "owner", tab(TAB_B, "198.51.100.31"));
+    expect(other.status).toBe(409);
+    expect(other.body).toMatchObject({ code: "code_taken" });
+  });
+
+  it("REL-14 claim: an ended pairing never replays its pid, and the same key on the next code claims afresh", async () => {
+    const scr = await screen("live", "198.51.100.40");
+    const sock = await screenSocket(scr.sid);
+    const first = await claim(scr.code, "owner", tab(TAB_A, "198.51.100.41"));
+    expect(first.status).toBe(200);
+    expect((await api("/api/cancel", { body: {}, auth: first.body.pid })).status).toBe(200);
+    const replay = await claim(scr.code, "owner", tab(TAB_A, "198.51.100.41"));
+    expect(replay.status).not.toBe(200);
+    expect(replay.body.pid).toBeUndefined();
+    const codeOf = (v: View) => v.code?.code as string | undefined;
+    const next = await sock.stateWhere((v) => v.state === "waiting" && !!codeOf(v) && codeOf(v) !== scr.code);
+    const nextCode = codeOf(next.view as View) as string;
+    const fresh = await claim(nextCode, "owner", tab(TAB_A, "198.51.100.41"));
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.pid).not.toBe(first.body.pid);
+    expect((await api("/api/pair/state", { auth: first.body.pid })).status).toBe(401);
+    sock.close();
+  });
+});

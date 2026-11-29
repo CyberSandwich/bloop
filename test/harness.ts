@@ -1,0 +1,379 @@
+// Shared helpers of the new suite (tasks/tests-spec.md section 1.3): HTTP into the Worker, WebSocket clients that keep
+// every frame, the pairing steps, and rows written through env.DB. Nothing here sleeps: a wait is a promise that
+// resolves when the frame it names arrives.
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { vi } from "vitest";
+import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import worker from "../src/worker/index.ts";
+import { screenStub } from "../src/worker/stubs.ts";
+
+export const ORIGIN = "http://localhost:8787";
+export const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
+
+export interface Reply<T = Record<string, unknown>> {
+  status: number;
+  headers: Headers;
+  body: T;
+}
+
+export interface ApiOptions {
+  method?: string;
+  /** JSON-encoded unless it is a string, which is sent as is. */
+  body?: unknown;
+  /** Bearer credential: a screen's sid or a phone's pid. */
+  auth?: string;
+  /** Defaults to the Worker's own origin; null sends none. */
+  origin?: string | null;
+  contentType?: string | null;
+  headers?: Record<string, string>;
+  /** CF-Connecting-IP. A non-loopback address turns TEST_TIMING's rate-limit relaxation off (src/worker/auth/local.ts). */
+  ip?: string;
+  /** Worker vars changed for this call alone; routes through the Worker's fetch with `{ ...env, ...vars }`. Only a var no Durable Object reads. */
+  vars?: Record<string, string>;
+}
+
+/** The Worker as the platform calls it. A var override cannot reach a Durable Object, which reads its own env. */
+export async function call(request: Request, vars?: Record<string, string>): Promise<Response> {
+  if (!vars) return exports.default.fetch(request);
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request as Request<unknown, IncomingRequestCfProperties>, { ...env, ...vars }, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+export function request(path: string, o: ApiOptions = {}): Request {
+  const method = o.method ?? (o.body === undefined ? "GET" : "POST");
+  const headers: Record<string, string> = { ...o.headers };
+  const origin = o.origin === undefined ? ORIGIN : o.origin;
+  if (origin !== null) headers.Origin = origin;
+  const type = o.contentType === undefined ? "application/json" : o.contentType;
+  if (type !== null && method !== "GET") headers["Content-Type"] = type;
+  if (o.auth) headers.Authorization = `Bearer ${o.auth}`;
+  if (o.ip) headers["CF-Connecting-IP"] = o.ip;
+  const body = method === "GET" ? undefined : typeof o.body === "string" ? o.body : JSON.stringify(o.body ?? {});
+  return new Request(`${ORIGIN}${path}`, { method, headers, ...(body === undefined ? {} : { body }) });
+}
+
+/** A request and its whole answer, the body parsed when it is JSON. */
+export async function api<T = Record<string, unknown>>(path: string, o: ApiOptions = {}): Promise<Reply<T>> {
+  const res = await call(request(path, o), o.vars);
+  const text = await res.text();
+  const json = res.headers.get("Content-Type")?.includes("json") && text !== "";
+  return { status: res.status, headers: res.headers, body: (json ? JSON.parse(text) : text) as T };
+}
+
+/** A link fetch that reports a redirect instead of following it. */
+export const fetchLink = (url: string, init: RequestInit = {}): Promise<Response> =>
+  exports.default.fetch(new Request(url, { redirect: "manual", ...init }));
+
+export const problemOf = async (res: Response) => (await res.json()) as { status: number; code: string };
+
+export interface Frame {
+  v: number;
+  t: string;
+  [key: string]: unknown;
+}
+
+/** A screen or phone view as a frame carries it; tests read it by field and the shape differs by state. */
+// biome-ignore lint/suspicious/noExplicitAny: read by field across every view shape
+export type View = Record<string, any>;
+
+/** A WebSocket that records every frame, so a test can wait for one that already arrived. */
+export class Sock {
+  readonly frames: Frame[] = [];
+  closed: { code: number; reason: string } | null = null;
+  private readonly wake = new Set<() => void>();
+
+  constructor(private readonly ws: WebSocket) {
+    ws.accept();
+    ws.addEventListener("message", (e) => {
+      this.frames.push(JSON.parse(String(e.data)) as Frame);
+      this.notify();
+    });
+    ws.addEventListener("close", (e) => {
+      this.closed = { code: e.code, reason: e.reason };
+      this.notify();
+    });
+  }
+
+  private notify(): void {
+    for (const w of [...this.wake]) w();
+  }
+
+  send(frame: Record<string, unknown> | string): void {
+    this.ws.send(typeof frame === "string" ? frame : JSON.stringify({ v: 1, ...frame }));
+  }
+
+  /** Resolves with `read()` once it is non-null. The timer only turns a missing frame into a readable failure. */
+  private until<T>(read: () => T | null, what: string, ms: number): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        const got = read();
+        if (got === null) return;
+        done();
+        resolve(got);
+      };
+      const timer = setTimeout(() => {
+        done();
+        reject(new Error(`${what}: not seen in ${ms} ms; frames ${JSON.stringify(this.frames)}`));
+      }, ms);
+      const done = () => {
+        clearTimeout(timer);
+        this.wake.delete(check);
+      };
+      this.wake.add(check);
+      check();
+    });
+  }
+
+  /** The first frame, past or future, that matches; `from` skips the frames before that index (`frames.length` as a mark). */
+  waitFor(match: (f: Frame) => boolean, ms = 5000, from = 0): Promise<Frame> {
+    return this.until(() => this.frames.slice(from).find(match) ?? null, "waitFor", ms);
+  }
+
+  stateWhere(match: (view: View) => boolean, ms = 5000, from = 0): Promise<Frame> {
+    return this.waitFor((f) => f.t === "state" && match(f.view as View), ms, from);
+  }
+
+  waitClosed(ms = 5000): Promise<{ code: number; reason: string }> {
+    return this.until(() => this.closed, "waitClosed", ms);
+  }
+
+  close(): void {
+    this.ws.close();
+  }
+}
+
+/** An upgrade through the Worker. Refused ones come back as their status in the error. */
+export async function openSocket(path: string, o: { origin?: string | null; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { Upgrade: "websocket", ...o.headers };
+  const origin = o.origin === undefined ? ORIGIN : o.origin;
+  if (origin !== null) headers.Origin = origin;
+  const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { headers }));
+  if (res.status !== 101 || !res.webSocket) throw new Error(`upgrade refused: ${res.status} ${await res.text()}`);
+  return new Sock(res.webSocket);
+}
+
+export interface Screen {
+  sid: string;
+  ref: string;
+  code: string;
+}
+
+/** Each screen's sid by its ref, so `pick` can read the number a live screen shows, as the person would. */
+const sids = new Map<string, string>();
+const refOf = (credential: string) => credential.split(".")[0] as string;
+
+/** A screen and its first code, read by polling (which issues one when none is fresh). */
+export async function screen(mode: "demo" | "live" = "demo", ip?: string): Promise<Screen> {
+  const created = await api<{ sid: string }>("/api/screens", { body: { mode }, ...(ip ? { ip } : {}) });
+  if (created.status !== 201) throw new Error(`create failed: ${created.status} ${JSON.stringify(created.body)}`);
+  const { sid } = created.body;
+  const state = await api<{ code: { code: string } }>("/api/screen/state", { auth: sid, ...(ip ? { ip } : {}) });
+  sids.set(refOf(sid), sid);
+  return { sid, ref: refOf(sid), code: state.body.code.code };
+}
+
+/** The screen's authenticated socket, open once it has shown its first state. */
+export async function screenSocket(sid: string): Promise<Sock> {
+  const sock = await openSocket(`/api/screen/ws?ref=${refOf(sid)}`);
+  sock.send({ t: "hello", sid });
+  await sock.stateWhere(() => true);
+  return sock;
+}
+
+export async function phoneSocket(pid: string): Promise<Sock> {
+  const sock = await openSocket(`/api/pair/ws?ref=${refOf(pid)}`);
+  sock.send({ t: "hello", pid });
+  await sock.stateWhere(() => true);
+  return sock;
+}
+
+export interface Claimed {
+  pid: string;
+  match: string | null;
+  choices: string[] | null;
+  kind: string;
+  needsAuth: boolean;
+}
+
+/** The claim alone: a live pairing stays unconfirmed until `pick`. */
+export const claim = (code: string, kind: "owner" | "guest" = "owner", o: ApiOptions = {}) =>
+  api<Claimed>("/api/claim", { body: { code, kind }, ...o });
+
+/** The live pick: the number the screen shows, read over its poll, chosen on the phone; or `choice`. */
+export async function pick(pid: string, choice?: string): Promise<Reply> {
+  if (choice !== undefined) return api("/api/match", { body: { choice }, auth: pid });
+  const sid = sids.get(refOf(pid));
+  if (!sid) throw new Error("pick: the screen was not made with screen()");
+  const view = await api<{ match: string | null }>("/api/screen/state", { auth: sid });
+  if (!view.body.match) throw new Error(`pick: the screen shows no match (${view.status})`);
+  return api("/api/match", { body: { choice: view.body.match }, auth: pid });
+}
+
+/** A claim, and on a live screen the right pick after it: the pairing every later step starts from. */
+export async function pair(code: string, kind: "owner" | "guest" = "owner"): Promise<Claimed> {
+  const claimed = await claim(code, kind);
+  if (claimed.status !== 200) throw new Error(`claim failed: ${claimed.status} ${JSON.stringify(claimed.body)}`);
+  if (claimed.body.choices) {
+    const picked = await pick(claimed.body.pid);
+    if (picked.status !== 200) throw new Error(`pick failed: ${picked.status} ${JSON.stringify(picked.body)}`);
+  }
+  return claimed.body;
+}
+
+export const files = (pid: string) => api<{ items: { id: string; kind: string }[] }>("/api/files", { auth: pid });
+
+export const approve = (pid: string, ids: string[]) => api("/api/approve", { body: { ids }, auth: pid });
+
+export interface Links {
+  protocol: string | null;
+  download: string | null;
+  pdf: string | null;
+  view: string | null;
+}
+
+/** The https URL inside the protocol link (or the PDF link) a screen was given. */
+export const urlOf = (links: Partial<Links>): string =>
+  (links.protocol ?? links.pdf ?? "").replace(PROTOCOL_PREFIX, "");
+
+/** The poll path's mint: `POST /api/screen/link`. */
+export const links = (sid: string, purpose: string, item?: number) =>
+  api<{ links: Links }>("/api/screen/link", { body: { purpose, ...(item === undefined ? {} : { item }) }, auth: sid });
+
+export interface Approved {
+  scr: Screen;
+  screenSock: Sock;
+  pid: string;
+  /** The https link inside the `ms-powerpoint:ofv|u|` URI the screen received. */
+  url: string;
+  links: Links;
+}
+
+/** A demo screen and phone paired, `ids` approved, and the first `open` frame received. */
+export async function approveDemo(ids: string[] = [DEMO_ITEMS.deck.id]): Promise<Approved> {
+  const scr = await screen("demo");
+  const screenSock = await screenSocket(scr.sid);
+  const { pid } = await pair(scr.code);
+  await files(pid);
+  const approved = await approve(pid, ids);
+  if (approved.status !== 200) throw new Error(`approve failed: ${approved.status}`);
+  const open = await screenSock.waitFor((f) => f.t === "open");
+  const got = open.links as Links;
+  return { scr, screenSock, pid, url: urlOf(got), links: got };
+}
+
+export interface PutOptions {
+  origin?: string | null;
+  contentType?: string | null;
+  /** Percent-decoded name; sent in `X-Bloop-Name`. */
+  name?: string;
+  headers?: Record<string, string>;
+}
+
+export const putDrop = (pid: string | null, body: string | Uint8Array, o: PutOptions = {}): Promise<Response> => {
+  const headers: Record<string, string> = { ...o.headers };
+  if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
+  if (o.contentType !== null) headers["Content-Type"] = o.contentType ?? "application/octet-stream";
+  if (pid) headers.Authorization = `Bearer ${pid}`;
+  headers["X-Bloop-Name"] = encodeURIComponent(o.name ?? "Talk.pptx");
+  return exports.default.fetch(new Request(`${ORIGIN}/api/drop`, { method: "PUT", headers, body }));
+};
+
+/** The Screen object behind a ref, for `runInDurableObject` and `runDurableObjectAlarm`. */
+export const screenObject = (ref: string) => screenStub(env, ref);
+
+// Rows written through env.DB.
+
+const hex = async (value: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+const token = (bytes: number) =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+
+export async function d1(sql: string, ...binds: unknown[]): Promise<Record<string, unknown>[]> {
+  const { results } = await env.DB.prepare(sql)
+    .bind(...binds)
+    .all();
+  return results as Record<string, unknown>[];
+}
+
+let seq = 0;
+/** An email member, with any extra app_user columns, and one live session; more sessions come from `session`. */
+export async function member(
+  email = `m${++seq}-${token(6)}@example.test`,
+  columns: Record<string, string | number> = {},
+) {
+  const id = token(16);
+  const now = Date.now();
+  const row: Record<string, string | number> = {
+    id,
+    tid: "email",
+    oid: id,
+    email,
+    email_norm: email,
+    created_at: now,
+    last_seen_at: now,
+    ...columns,
+  };
+  await d1(
+    `INSERT INTO app_user (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row)
+      .map(() => "?")
+      .join(", ")})`,
+    ...Object.values(row),
+  );
+  return { id, email, sid: await session(id) };
+}
+
+/** The ADMIN_EMAILS member (email_norm is unique), with a fresh session each call. */
+export async function admin() {
+  const email = "admin@example.test";
+  const [row] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
+  const id = (row?.id as string | undefined) ?? (await member(email)).id;
+  return { id, sid: await session(id) };
+}
+
+/** A phone session for `userId`; returns the cookie value. */
+export async function session(userId: string, reauthAt: number | null = Date.now(), method = "code"): Promise<string> {
+  const value = token(32);
+  const now = Date.now();
+  await d1(
+    "INSERT INTO phone_session (id_hash, user_id, created_at, last_seen_at, expires_at, public_id, method, label, reauth_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'Safari on iPhone', ?)",
+    await hex(value),
+    userId,
+    now,
+    now,
+    now + 86_400_000,
+    token(16),
+    method,
+    reauthAt,
+  );
+  return value;
+}
+
+export const cookie = (value: string) => ({ headers: { Cookie: `__Host-bloop_sid=${value}` } });
+
+export async function r2Has(bucket: "GUEST_FILES" | "LIBRARY", key: string): Promise<boolean> {
+  return (await env[bucket].head(key)) !== null;
+}
+
+/** The `setting` rows the Worker reads for the launch mode; TEST_TIMING turns its 30 s cache off. */
+export async function setLaunchMode(mode: "preview" | "open", lockout = false): Promise<void> {
+  await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('launch_mode', ?, 0)", mode);
+  await d1("DELETE FROM setting WHERE key = 'preview_lockout'");
+  if (lockout) await d1("INSERT INTO setting (key, value, updated_at) VALUES ('preview_lockout', '1', 0)");
+}
+
+/** Every console line the Worker writes from now on, for SITE-03; undone by `vi.restoreAllMocks()`. */
+export function logs(): { lines: string[]; text(): string } {
+  const lines: string[] = [];
+  const keep = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  vi.spyOn(console, "log").mockImplementation(keep);
+  vi.spyOn(console, "error").mockImplementation(keep);
+  return { lines, text: () => lines.join("\n") };
+}

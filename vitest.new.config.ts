@@ -1,0 +1,84 @@
+// The new suite (tasks/tests-spec.md): five projects, the Worker run in workerd by @cloudflare/vitest-plugin.
+// Vars a Durable Object reads (src/worker/do/screen.ts config()) cannot change per call, hence one project per set.
+import { readdirSync, readFileSync } from "node:fs";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { load } from "js-yaml";
+import { defineConfig } from "vitest/config";
+
+const PEPPER = "fake-test-pepper-fake-test-pepper-0000";
+const KEY = "k".repeat(40);
+const TOKEN32 = "t".repeat(40);
+/** 32 bytes as base64: a throwaway key for the token KEK and the cookie seal. */
+const KEK = Buffer.alloc(32, 7).toString("base64");
+
+const migrations = await readD1Migrations("migrations");
+const workflows = Object.fromEntries(
+  readdirSync(".github/workflows")
+    .filter((f) => f.endsWith(".yml"))
+    .map((f) => [f, load(readFileSync(`.github/workflows/${f}`, "utf8"))]),
+);
+const pin = {
+  digest: readFileSync("container/digest.txt", "utf8").trim(),
+  wrangler: readFileSync("wrangler.jsonc", "utf8"),
+};
+
+const BASE = {
+  PUBLIC_ORIGIN: "http://localhost:8787",
+  FILE_ORIGIN: "",
+  TEST_TIMING: "1",
+  HASH_PEPPER: PEPPER,
+  DEMO_MAX_PER_IP: "1000",
+  DEV_MAILBOX: "1",
+  UPLOAD_MODE: "proxy",
+  CONVERT_MODE: "stub",
+  FILE_TOKEN_KEY: KEY,
+  ADMIN_EMAILS: "admin@example.test",
+  TEST_EMAILS: "test@example.test",
+  IT_EXPORT_TOKEN: TOKEN32,
+  TEST_MIGRATIONS: migrations,
+  // js-yaml returns unknown; the binding is structured-cloned JSON.
+  TEST_WORKFLOWS: workflows as never,
+  TEST_PIN: pin,
+};
+
+const GRAPH_VARS = {
+  FILE_SOURCE: "graph",
+  ENTRA_AUTHORITY: "http://127.0.0.1:9/organizations/v2.0",
+  ENTRA_CLIENT_ID: "client-id-1",
+  ENTRA_CLIENT_SECRET: `app-${"c".repeat(12)}`,
+  TOKEN_KEKS: JSON.stringify({ k1: KEK }),
+  COOKIE_KEY: KEK,
+};
+
+const worker = (name: string, include: string[], vars: Record<string, unknown> = {}, test: object = {}) => ({
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: { bindings: { ...BASE, ...vars } },
+    }),
+  ],
+  test: { name, include, setupFiles: ["test/setup.ts"], ...test },
+});
+
+export default defineConfig({
+  test: {
+    projects: [
+      {
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["test/upload-engine.test.ts", "test/machine.property.test.ts"],
+        },
+      },
+      worker("worker", ["test/{deletion,uploads,spend,edge,migrations}.test.ts"]),
+      worker("graph", ["test/auth.test.ts"], GRAPH_VARS),
+      worker(
+        "sockets",
+        ["test/{flow,pairing-abuse}.test.ts"],
+        { LINK_BINDING_DEFAULT: "enforce" },
+        { isolate: false, maxWorkers: 1, fileParallelism: false },
+      ),
+      worker("strict", ["test/uploads.test.ts"], { GUEST_DROP: "off" }),
+    ],
+  },
+});

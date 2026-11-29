@@ -4,5 +4,12 @@
     "types": ["node"]
   },
   "include": ["test", "tools", "*.ts", "src/shared", "src/worker/headers.ts", "public/js/shared"],
-  "exclude": ["test/fixtures"]
+  "exclude": [
+    "test/fixtures",
+    "test/harness.ts",
+    "test/setup.ts",
+    "test/env.d.ts",
+    "test/*.test.ts",
+    "vitest.new.config.ts"
+  ]
 }

@@ -16,6 +16,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts",
+    "test:new": "tsc -p tsconfig.test.json && vitest run --config vitest.new.config.ts",
     "test:cov": "vitest run --coverage --coverage.reporter=text-summary --coverage.include=src/** --coverage.include=public/js/**",
     "html-validate": "html-validate public",
     "size": "npm run build:assets && node tools/size-headroom.mjs",
