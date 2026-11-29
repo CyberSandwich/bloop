@@ -1,0 +1,4 @@
+#!/bin/sh
+# One command before pushing: tools/gate.mjs (`git push --no-verify` is denied in .claude/settings.json).
+top=$(git rev-parse --show-toplevel) || exit 1
+exec node "$top/tools/gate.mjs"

@@ -1,5 +1,5 @@
 // Runs the wrangler that package-lock.json pins, by absolute path, in the deploy jobs that hold a Cloudflare token
-// (.github/workflows/deploy.yml and staging.yml). `npm ci --ignore-scripts` has checked each tarball against the
+// (.github/workflows/ci.yml's deploy job and lockdown.yml). `npm ci --ignore-scripts` has checked each tarball against the
 // lockfile's integrity hash; this refuses a node_modules that holds another wrangler version, so the token reaches the
 // pinned wrangler and never a package found on PATH.
 //   node tools/pinned-wrangler.mjs <wrangler arguments>
@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { requirePrebuilt } from "./prebuilt.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -61,8 +60,9 @@ export const mayBuild = (args) => !NEVER_BUILDS.includes(args[0] ?? "");
 if (process.argv[1]?.endsWith("pinned-wrangler.mjs")) {
   const args = process.argv.slice(2);
   const token = holdsToken(process.env);
-  // With the token, wrangler.jsonc's build command (third-party code) must not run.
-  if (token && mayBuild(args)) requirePrebuilt(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"));
+  // With the token, wrangler.jsonc's build command (third-party code) must not run: PREBUILT_DIST makes it a no-op.
+  if (token && mayBuild(args) && !process.env.PREBUILT_DIST)
+    throw new Error("a token run that may build needs PREBUILT_DIST=1 and the check job's dist/");
   const run = spawnSync(process.execPath, [wranglerEntry(), ...(token ? configArgs(args) : []), ...args], {
     stdio: "inherit",
   });

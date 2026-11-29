@@ -3,7 +3,7 @@
   "worker": "bloop",
   "zone": "bloop.here",
   "workflow": "bloop-convert",
-  "deployWorkflow": "deploy.yml",
+  "deployWorkflow": "ci.yml",
   "actor": "lockdown",
   "wafRef": "lockdown",
   "held": ["Workers Scripts Write", "D1 Edit"],
