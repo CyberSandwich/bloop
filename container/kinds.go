@@ -21,6 +21,17 @@ var kindByExt = map[string]string{
 	"heic": kindImage, "heif": kindImage,
 }
 
+// canonicalExt returns the allowlisted extension equal to ext, so a path is built from the table's own
+// string and never from request input.
+func canonicalExt(ext string) (string, bool) {
+	for k := range kindByExt {
+		if k == ext {
+			return k, true
+		}
+	}
+	return "", false
+}
+
 // Error codes in /job/status. Machine-readable and stable; the detail goes to the container log only.
 const (
 	errBadMagic      = "bad_magic"

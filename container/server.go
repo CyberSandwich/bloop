@@ -314,8 +314,8 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "bad_start")
 		return
 	}
-	ext := strings.ToLower(strings.TrimPrefix(req.Ext, "."))
-	kind, known := kindByExt[ext]
+	ext, known := canonicalExt(strings.ToLower(strings.TrimPrefix(req.Ext, ".")))
+	kind := kindByExt[ext]
 	switch {
 	case !known:
 		apiError(w, http.StatusUnsupportedMediaType, "unsupported_ext")
