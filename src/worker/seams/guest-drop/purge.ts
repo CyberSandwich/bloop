@@ -1,4 +1,4 @@
-// Deletion at every end of a session (DROP-07, RES-03) and at every decision about added files (D11): by the object's
+// Deletion at every end of a session (seam: residue; DROP-07, RES-03) and at every decision about added files (D11): by the object's
 // key when the session holds the file, else by session id (an upload still in flight has no ref yet), and by `items`
 // for the files one decision names. Audited as `guest.deleted` when an object existed.
 import type { AuditLog } from "../../audit.ts";

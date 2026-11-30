@@ -1,4 +1,4 @@
-// The one reader of the `setting` table: one SELECT, one cache per isolate, a `fresh` option for the steps
+// The one reader of the `setting` table (seam: settings): one SELECT, one cache per isolate, a `fresh` option for the steps
 // that create state. A consumer turns the snapshot into its own typed view (mode.ts is the first).
 import { type Db, dbOf } from "./auth/db.ts";
 import { configFor } from "./config.ts";

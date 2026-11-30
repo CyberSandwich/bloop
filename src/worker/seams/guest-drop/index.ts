@@ -1,4 +1,4 @@
-// GuestDrop seam. No R2 type crosses it: `r2.ts` adapts the bucket, so
+// GuestDrop seam (seam: guest drop). No R2 type crosses it: `r2.ts` adapts the bucket, so
 // a Node or Screen-object chunk store, a fallback, replaces one file.
 
 import { GIB, MIB, MINUTE_MS } from "../../../../public/js/shared/units.js";
