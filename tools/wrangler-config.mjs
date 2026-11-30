@@ -1,4 +1,4 @@
-// wrangler.jsonc as an object, for the tools (land.mjs, live-check.mjs) and the tests that read it.
+// wrangler.jsonc as an object, for the tools that read it (facts.mjs, build-pages-facts.mjs).
 
 /** Removes `//` and block comments from JSONC, leaving string contents (URLs hold `//`) alone. */
 export function stripJsonComments(/** @type {string} */ text) {

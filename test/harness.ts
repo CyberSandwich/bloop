@@ -1,4 +1,4 @@
-// Shared helpers of the new suite (tasks/tests-spec.md section 1.3): HTTP into the Worker, WebSocket clients that keep
+// Shared helpers of the suite: HTTP into the Worker, WebSocket clients that keep
 // every frame, the pairing steps, and rows written through env.DB. Nothing here sleeps: a wait is a promise that
 // resolves when the frame it names arrives.
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";

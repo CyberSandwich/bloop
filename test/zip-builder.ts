@@ -147,17 +147,6 @@ export const validPng = (width = 1, height = 1): Uint8Array =>
     new Uint8Array([0xae, 0x42, 0x60, 0x82]),
   ]);
 
-/** A GIF extension block: introducer, label, the data in sub-blocks of at most 255 bytes, terminator. */
-export const gifExtension = (label: number, data: Uint8Array): Uint8Array => {
-  const blocks: Uint8Array[] = [new Uint8Array([0x21, label])];
-  for (let at = 0; at < data.length; at += 255) {
-    const part = data.subarray(at, at + 255);
-    blocks.push(new Uint8Array([part.length]), part);
-  }
-  blocks.push(new Uint8Array([0]));
-  return concat(blocks);
-};
-
 /**
  * A minimal GIF: header, logical screen of the given size, any extension blocks, one image descriptor (the screen's
  * size unless `frame` says otherwise) with an empty LZW stream, trailer.
@@ -191,17 +180,6 @@ export const validWebp = (width = 1, height = 1): Uint8Array => {
   return concat([enc.encode("RIFF"), u32le(4 + chunk.length), enc.encode("WEBP"), chunk]);
 };
 
-/** A minimal HEIC: an `ftyp` box then a `meta` box. */
-export const validHeic = (): Uint8Array =>
-  concat([u32be(16), enc.encode("ftypheic"), u32be(0), u32be(16), enc.encode("meta"), new Uint8Array(8)]);
-
-/** A minimal WebM: an EBML header with the `webm` DocType, then a segment id. */
-export const validWebm = (): Uint8Array =>
-  concat([
-    new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 1, 0x42, 0xf7, 0x81, 1, 0x42, 0x82, 0x84]),
-    enc.encode("webm"),
-    new Uint8Array([0x18, 0x53, 0x80, 0x67, 0x80]),
-  ]);
 const box = (type: string, payload: Uint8Array) => concat([u32be(8 + payload.length), enc.encode(type), payload]);
 
 /** A minimal ISO base media file: an `ftyp` box with the given major brand, then `moov` and `mdat` boxes. */

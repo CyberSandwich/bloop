@@ -48,7 +48,7 @@ export function hostAllowed(url: string, patterns: readonly string[]): boolean {
   });
 }
 
-/** 401, consent, 404 and throttling each map to one SourceError (interfaces.md section 3). */
+/** 401, consent, 404 and throttling each map to one SourceError. */
 async function errorFor(res: Response): Promise<SourceError> {
   if (res.status === 401) return "auth_required";
   if (res.status === 404) return "file_not_found";

@@ -1,4 +1,4 @@
-// Pure bodies of the Screen object's thin RPCs (interfaces.md section 2.4), so they are tested without an object.
+// Pure bodies of the Screen object's thin RPCs, so they are tested without an object.
 import { fileById } from "../../items.ts";
 import type { Effect, Event, Machine } from "../../machine.ts";
 

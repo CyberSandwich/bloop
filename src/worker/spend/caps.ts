@@ -43,7 +43,7 @@ export const CAPS = {
     default: 1800,
     min: CONVERT_LEASE_FLOOR_SECONDS,
     reason:
-      "longest a conversion lease may be asked for: the longest chain is a video's, inspect 30 s plus the video stage's 1440 s plus 300 s for the transfers, 1770 s (test/unit/container-lease.test.ts holds every kind under it)",
+      "longest a conversion lease may be asked for: the longest chain is a video's, inspect 30 s plus the video stage's 1440 s plus 300 s for the transfers, 1770 s",
   },
   lease_max_export_seconds: {
     var: "CAP_LEASE_EXPORT_SECONDS",

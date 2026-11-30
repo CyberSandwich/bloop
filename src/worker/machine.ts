@@ -278,7 +278,7 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
   }
 }
 
-/** Earliest deadline for the single alarm, or null for none (interfaces.md section 2.1). */
+/** Earliest deadline for the single alarm, or null for none. */
 export function nextDeadline(m: Machine, cfg: MachineConfig): number | null {
   switch (m.state) {
     case "waiting":
