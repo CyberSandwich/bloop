@@ -6,6 +6,10 @@
     height: auto;
     min-height: 100dvh;
   }
+  /* The sticky panel covers the page's foot, so a scrolled-to box clears it (phone.js sets --panel). */
+  :root:has(.column > .notes) {
+    scroll-padding-bottom: calc(var(--panel, 68px) + var(--inset));
+  }
   /* The list folds to the row on screen; its chevron opens it again. */
   .column:has(> .actions > .bubbles) > .list.notes-folded {
     min-height: 0;
