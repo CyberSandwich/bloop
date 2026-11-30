@@ -428,14 +428,13 @@ function tile(row) {
   return img;
 }
 
-/** Line 2: kind · size · date, then the chip and its reason, or the fonts note. @param {Row} row */
-function line(row) {
+/** Line 2: kind · size · date, then the chip and its reason, or the fonts note. @param {Row} row @param {string[]} words kind, size, date */
+function line(row, words) {
   const s = M.status(row);
   const parts = [];
   const rest = [];
-  const words = M.rowLine(row, Date.now());
-  if (words) {
-    const [kind, size, date] = words.split(" · ");
+  if (words.length) {
+    const [kind, size, date] = words;
     parts.push(el("span", { class: "lib-kind" }, [kind ?? ""]), el("span", { class: "lib-size" }, [size ?? ""]));
     if (date) rest.push(el("span", { class: "lib-date" }, [date]));
   }
@@ -456,9 +455,11 @@ function line(row) {
  */
 function rowItem(row, where, n) {
   const key = `${where}:${row.id}`;
+  const words = M.rowLine(row, Date.now()).split(" · ").filter(Boolean);
   const open = el("button", { class: "row lib-open", type: "button", "data-key": `${key}:open` }, [
     ...(n ? [el("span", { class: "lib-n", "aria-hidden": "true" }, [String(n)])] : []),
-    ...rowBody(tile(row), M.nameParts(row.name), line(row)),
+    // All Files lists kind and size as columns on a desk (app.css .row-cols); Up Next's 280 card has no room.
+    ...rowBody(tile(row), M.nameParts(row.name), line(row, words), where === "all" ? words.slice(0, 2) : []),
   ]);
   const tickSlot = M.canTick(row)
     ? el("label", { class: "lib-tick" }, [

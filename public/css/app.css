@@ -835,8 +835,37 @@ a.row:focus-visible {
   border-radius: inherit;
 }
 .row-text .small {
+  overflow: hidden;
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-col {
+  display: none;
+}
+/* A desk compares files: in a .row-cols list kind and size are columns beside the name, line 2 under it. */
+@media (min-width: 1024px) {
+  .row-cols .row-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10em 5em;
+    column-gap: 12px;
+  }
+  /* Placed outright: an auto-placed name would drop under the cells that already took row 1. */
+  .row-cols .row-name {
+    grid-area: 1 / 1;
+  }
+  .row-cols .row-text .small {
+    grid-area: 2 / 1;
+  }
+  .row-cols .row-col {
+    display: block;
+    grid-row: 1 / span 2;
+    align-self: center;
+    color: var(--muted);
+    font-size: var(--fs-13);
+    line-height: 1.45;
+  }
 }
 .row-text {
   display: flex;

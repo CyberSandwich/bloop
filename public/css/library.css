@@ -148,12 +148,6 @@ label.lib-tick::before {
   position: absolute;
   inset: 0;
 }
-/* Line 2 is one line, cut with an ellipsis, so rows keep one height. */
-.lib .row-text .small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .lib-line {
   display: flex;
   align-items: center;
@@ -439,5 +433,17 @@ label.lib-tick::before {
   /* The grip and Alt+Arrow reorder here, and the row's other actions are in All Files; the 280 card needs the room. */
   .lib-up .lib-more {
     display: none;
+  }
+}
+/* In the desk columns line 2 keeps the date and status only; kind and size are the .row-col cells. */
+@media (min-width: 1024px) {
+  .row-cols :is(.lib-kind, .lib-size) {
+    display: none;
+  }
+  .row-cols .lib-rest {
+    margin-left: 0;
+  }
+  .row-cols .lib-size + .lib-rest > .lib-date::before {
+    content: none;
   }
 }

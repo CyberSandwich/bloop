@@ -23,14 +23,17 @@ export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 
 /**
  * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
- * @param {Node} pic @param {[string, string]} name @param {Node} line
+ * `cols` (kind, size) are cells beside the name that show only inside a `.row-cols` list from 1024 (app.css), where
+ * line 2 leaves them out.
+ * @param {Node} pic @param {[string, string]} name @param {Node} line @param {string[]} [cols]
  * @returns {Node[]}
  */
-export const rowBody = (pic, [head, tail], line) => [
+export const rowBody = (pic, [head, tail], line, cols = []) => [
   pic,
   el("span", { class: "row-text" }, [
     el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
     line,
+    ...cols.map((text) => el("span", { class: "row-col" }, [text])),
   ]),
 ];
 
