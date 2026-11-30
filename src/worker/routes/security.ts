@@ -190,7 +190,10 @@ const reauthPasskey = memberRoute(
   },
 );
 
-/** A change's revert link is still live: a second change waits for it to be used or to lapse. */
+/**
+ * A change's revert link is still live: a second change waits for it to be used or to lapse. A plain read is safe: a
+ * newer change code supersedes the older, and a verify is serialized by the code's `used_at`.
+ */
 const revertOpen = async (db: ReturnType<typeof dbOf>, userId: string): Promise<boolean> =>
   (await db
     .prepare(
@@ -296,14 +299,14 @@ const emailRevert = withConfig(async (request, env, config, ctx) => {
   const [id = "", entered = ""] = body.value.token.split(".");
   const row = await verifyCode(dbOf(env.DB), pepper, { id, purpose: "email_revert", code: entered });
   if (!row?.userId || !row.newEmailNorm) return fail("code_invalid");
-  // Whatever the address is now: this link undoes its own change, even after a later one. Passkeys registered since
-  // the change are the hijacker's to have added, so they go too.
+  // Whatever the address is now: this link undoes its own change, even after a later one. Every passkey goes: one
+  // registered before the hijack would let the attacker reauth, change the address again, and outlast any revert.
   const ended = await servicesFor(env, config).sessions.changeEmail({
     userId: row.userId,
     from: null,
     to: row.emailNorm,
     keepHash: null,
-    passkeysSince: row.createdAt,
+    dropPasskeys: true,
   });
   if (!ended) return fail("code_invalid");
   await endSessions(screenDeps, env, row.userId, ended);

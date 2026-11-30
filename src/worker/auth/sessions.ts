@@ -248,8 +248,8 @@ export class Sessions {
    * Moves the member's address to `to` (an email change, or its revert): the address, the device epoch and every
    * session but `keepHash` (none when null) change in one batch, so a lost race ends nothing. An email change moves
    * only while the address is still `from`; a revert (`from` null) restores whatever the address is now, and with
-   * `passkeysSince` also deletes the passkeys registered at or after that time, which a hijacker may have added.
-   * Returns the public ids that ended, or null when the move did not happen (the address moved already, or `to`
+   * `dropPasskeys` also deletes every passkey of the account: one registered before the hijack can still be the
+   * attacker's way back in, so a revert cannot tell which are the owner's. Returns the public ids that ended, or null when the move did not happen (the address moved already, or `to`
    * belongs to someone else, which the unique index refuses).
    */
   async changeEmail(move: {
@@ -257,7 +257,7 @@ export class Sessions {
     from: string | null;
     to: string;
     keepHash: string | null;
-    passkeysSince?: number;
+    dropPasskeys?: boolean;
   }): Promise<string[] | null> {
     const { userId, from, to, keepHash } = move;
     const ended = await this.publicIds(
@@ -277,8 +277,8 @@ export class Sessions {
           .prepare(`DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?) AND ${moved}`)
           .bind(userId, keepHash, keepHash, userId, to),
         this.db
-          .prepare(`DELETE FROM passkey WHERE user_id = ? AND created_at >= ? AND ${moved}`)
-          .bind(userId, move.passkeysSince ?? Number.MAX_SAFE_INTEGER, userId, to),
+          .prepare(`DELETE FROM passkey WHERE user_id = ? AND ? AND ${moved}`)
+          .bind(userId, move.dropPasskeys ? 1 : 0, userId, to),
       ]);
       return done?.meta.changes === 1 ? ended : null;
     } catch (error) {
