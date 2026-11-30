@@ -1,6 +1,10 @@
 // Writes dist/_headers from src/worker/headers.ts, so the static assets and the Worker send one policy.
 import { CSP, headersFor } from "../src/worker/headers.ts";
 
+// _headers match by path, not status, so a miss under a hashed tree is also sent immutable. That is safe: a hashed
+// name is content-addressed and uploaded before its version goes live, so a cached 404 never shadows a real file.
+// The asset layer answers misses there itself whatever not_found_handling says; routing them to the Worker would
+// mean a Worker invocation on every hit.
 const IMMUTABLE = "Cache-Control: public, max-age=31536000, immutable";
 // Page paths whose policy differs from the `/*` default (the landing policy), in the order Cloudflare matches them.
 /** @type {[string, import("../src/worker/headers.ts").Policy][]} */

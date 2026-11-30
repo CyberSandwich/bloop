@@ -20,7 +20,7 @@
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
-    // Every path but the static trees, which never carry a page: those the asset layer answers itself (ADR 0010).
+    // Every path but the static trees, which never carry a page: those the asset layer answers itself, misses included.
     "run_worker_first": ["/*", "!/js/*", "!/css/*", "!/img/*", "!/fonts/*", "!/favicon.svg", "!/apple-touch-icon.png"]
   },
   // Logs on, invocation logs off: an invocation log keeps the full URL, which holds /f/, /b/, /p/ and invite tokens.
