@@ -380,5 +380,7 @@ archive/
 /public/robots.txt
 /public/llms.txt
 /public/_launch.json
+# local prototypes served through ?proto=<name> under DEV_LOCAL (src/worker/pages.ts)
+/public/proto/
 # per-worktree facts for agents (tools/facts.mjs)
 /.facts/

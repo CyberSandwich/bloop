@@ -16,6 +16,8 @@ const REPO = fileURLToPath(new URL("../", import.meta.url));
 export const TARGET = "safari15.4";
 // A build's file in flight (`<path>.<pid>.tmp`): another build's is never deleted from under it.
 const IN_FLIGHT = /\.\d+\.tmp$/;
+const DEV_TREES = /^(dev|proto)\//;
+const PROTO_TREE = /^proto\//;
 
 /** @param {string} dir @returns {string[]} files under dir, relative and `/`-separated; none when dir is missing */
 function walk(dir) {
@@ -34,11 +36,14 @@ function walk(dir) {
 /**
  * The files of `<root>/public` that git does not ignore: a `.DS_Store` inside an immutable unit must not change its hash,
  * and the build and `tools/rehash-immutable.mjs` must list the same files. Outside a git work tree, every file.
+ * The local dev loop's trees (src/worker/pages.ts DEV_TREES): `dev/` and the gitignored `proto/` are in a dev build
+ * (`npm run dev`) only, so a deployed dist/ never holds them.
  * @param {string} root
  * @param {string[]} generated paths under public/ the page build wrote: git ignores them, dist/ serves them
+ * @param {boolean} dev
  */
-function publicFiles(root, generated) {
-  const all = walk(join(root, "public"));
+function publicFiles(root, generated, dev) {
+  const all = walk(join(root, "public")).filter((rel) => dev || !DEV_TREES.test(rel));
   const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "public"], {
     cwd: root,
     encoding: "utf8",
@@ -50,7 +55,7 @@ function publicFiles(root, generated) {
       .filter(Boolean)
       .map((file) => file.slice("public/".length)),
   );
-  return all.filter((rel) => keep.has(rel) || generated.includes(rel));
+  return all.filter((rel) => keep.has(rel) || generated.includes(rel) || (dev && PROTO_TREE.test(rel)));
 }
 
 /**
@@ -277,12 +282,13 @@ export function staleUnits(rels, read) {
  * The built bytes of every file of `<root>/public`, by path under dist/.
  * @param {string} root
  * @param {string[]} [generated] paths under public/ the page build wrote
+ * @param {boolean} [dev] a dev build: see `publicFiles`
  */
-export function builtFiles(root = REPO, generated = []) {
+export function builtFiles(root = REPO, generated = [], dev = false) {
   const src = join(root, "public");
   /** @type {Map<string, Buffer | string>} */
   const files = new Map();
-  for (const rel of publicFiles(root, generated)) {
+  for (const rel of publicFiles(root, generated, dev)) {
     const bytes = readFileSync(join(src, rel));
     if (rel.endsWith(".css")) {
       files.set(rel, minifyCss(bytes.toString("utf8"), rel));
@@ -323,11 +329,12 @@ export function staleBuilt(files) {
  * @param {string} root
  * @param {string[]} [generated] see `builtFiles`
  * @param {Map<string, string>} [extra] files that exist only in dist/, by path (the generated `_headers`)
+ * @param {boolean} [dev] a dev build: see `publicFiles`
  * @returns {{ written: string[], deleted: string[] }}
  */
-export function build(root = REPO, generated = [], extra = new Map()) {
+export function build(root = REPO, generated = [], extra = new Map(), dev = false) {
   const out = join(root, "dist");
-  const files = new Map([...builtFiles(root, generated), ...extra]);
+  const files = new Map([...builtFiles(root, generated, dev), ...extra]);
   const stale = staleBuilt(files);
   if (stale.length > 0) {
     const list = stale.map((s) => (s.expected ? `${s.unit} should be ${s.expected}` : `${s.unit} has no hash`));

@@ -2,21 +2,27 @@
 // (wrangler.jsonc `run_worker_first`) passes through `servePage`, so the rules below hold whatever the asset layer
 // would do with the raw path.
 import { readCookie, SESSION_COOKIE, VIEW_COOKIE } from "./auth/cookies.ts";
+import { devRelaxed } from "./auth/local.ts";
 import { type Member, type MemberOptions, resolveMember } from "./auth/member.ts";
 import { type Config, configFor } from "./config.ts";
 import { DYNAMIC_PAGES, pageCsp, withHeaders } from "./headers.ts";
 import { fail } from "./http.ts";
 import { SECRET_SHAPE } from "./ids.ts";
 import { launchState } from "./mode.ts";
-import { pillRequest, withAccountPill } from "./nav-pill.ts";
+import { pillRequest, rewriteBody, withAccountPill } from "./nav-pill.ts";
 import { AUTH_SHELLS, MEMBER_PAGES, VARIANTS, type Variant } from "./page-registry.ts";
 import { type Limiter, spendLimit } from "./rate-limit.ts";
 
 const SHELLS: ReadonlySet<string> = new Set(AUTH_SHELLS);
 const MEMBERS: ReadonlySet<string> = new Set(MEMBER_PAGES);
 
+const PROTO_NAME = /^[a-z0-9-]+$/;
+const DEV_TREES = /^\/(dev|proto)(\/|$)/i;
+const DEV_FRAME_ANCESTORS = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
+
 /** The slice of Env this module uses, so Node-side tests can import it (the Worker's Env needs the workers-types). */
 export interface PageEnv {
+  DEV_LOCAL?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
   DB: unknown;
   RL_MEMBER_IP?: Limiter;
@@ -144,6 +150,62 @@ export async function servePage(
   env: PageEnv,
   variants: readonly Variant[] = VARIANTS,
 ): Promise<Response> {
+  // The flag is read off the raw env first, so a request with it off costs nothing and a bad config means off.
+  const config = env.DEV_LOCAL === "1" ? configFor(env) : null;
+  if (!config?.ok || !devRelaxed(original, config.config)) return servePath(original, env, variants, false);
+  const proto = protoName(original);
+  const request = proto ? wholeFile(original) : original;
+  return devPage(request, await servePath(request, env, variants, true), env, proto);
+}
+
+/** `?proto=<name>` when it is a plain name, else null (the page is served as written). */
+function protoName(request: Request): string | null {
+  const name = new URL(request.url).searchParams.get("proto") ?? "";
+  return PROTO_NAME.test(name) ? name : null;
+}
+
+/** The request without its conditions and range, so the asset layer answers with the whole file to rewrite. */
+function wholeFile(request: Request): Request {
+  const headers = new Headers(request.headers);
+  for (const name of ["If-None-Match", "If-Modified-Since", "Range", "If-Range"]) headers.delete(name);
+  return new Request(request, { headers });
+}
+
+/**
+ * A local HTML page under DEV_LOCAL: framable from localhost, and with the stylesheet and script of `public/proto/<name>`
+ * (those that exist) added before `</head>` when asked for. Anything else is as served.
+ */
+async function devPage(request: Request, response: Response, env: PageEnv, proto: string | null): Promise<Response> {
+  if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
+  const out = new Response(response.body, response);
+  const csp = out.headers.get("Content-Security-Policy");
+  if (csp) out.headers.set("Content-Security-Policy", csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS));
+  out.headers.delete("X-Frame-Options");
+  if (!proto || out.status !== 200) return out;
+  const tags = await protoTags(env, request, proto);
+  if (!tags) return out;
+  return rewriteBody(request, out, new Headers(out.headers), `-proto-${proto}`, (html) =>
+    html.replace("</head>", () => `${tags}</head>`),
+  );
+}
+
+/** The tags for the files `public/proto/<name>.css` and `.js` that the build holds. */
+async function protoTags(env: PageEnv, request: Request, name: string): Promise<string> {
+  const held = async (file: string) =>
+    (await env.ASSETS.fetch(new Request(new URL(`/proto/${file}`, request.url), { method: "HEAD" }))).status === 200;
+  const [css, js] = await Promise.all([held(`${name}.css`), held(`${name}.js`)]);
+  return (
+    (css ? `<link rel="stylesheet" href="/proto/${name}.css">` : "") +
+    (js ? `<script type="module" src="/proto/${name}.js"></script>` : "")
+  );
+}
+
+async function servePath(
+  original: Request,
+  env: PageEnv,
+  variants: readonly Variant[],
+  dev: boolean,
+): Promise<Response> {
   const url = new URL(original.url);
   const path = normalizePath(url.pathname);
   if (path === null) return missing(env, original, await notFound(env, original));
@@ -158,6 +220,8 @@ export async function servePage(
   if (key === "/404" || path.toLowerCase() === "/_launch.json") {
     return missing(env, request, await notFound(env, request));
   }
+  // The local dev loop's trees look missing unless DEV_LOCAL is on for this request.
+  if (!dev && DEV_TREES.test(path)) return missing(env, request, await notFound(env, request));
   // An open-only page has no file of its own in `public/`, so its `.html` forms redirect here, as the asset layer does for the rest.
   const bare = path.replace(/(\/index)?\.html$/, "");
   if (bare !== path && variants.some((v) => v.kind === "open-only" && v.path === bare)) {

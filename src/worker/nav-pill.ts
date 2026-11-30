@@ -41,13 +41,26 @@ export async function withAccountPill(request: Request, response: Response): Pro
   const headers = new Headers(response.headers);
   if (!/\bcookie\b/i.test(headers.get("Vary") ?? "")) headers.append("Vary", "Cookie");
   if (!signedIn(request)) return new Response(response.body, { status: response.status, headers });
+  return rewriteBody(request, response, headers, IN, (html) => html.replace(ACCOUNT_PILL_OUT, ACCOUNT_PILL_IN));
+}
+
+/**
+ * The body rewritten, under its own ETag (the file's plus `etagSuffix`) so a cache never mixes the copies. Some shared
+ * caches ignore Vary, so the copy is never stored by one. A 304 has no body, nor a HEAD answer, and the asset's length
+ * is not the new body's. The caller has already made sure the asset layer sent the whole file (no Range).
+ */
+export async function rewriteBody(
+  request: Request,
+  response: Response,
+  headers: Headers,
+  etagSuffix: string,
+  rewrite: (html: string) => string,
+): Promise<Response> {
   const etag = headers.get("ETag");
-  if (etag) headers.set("ETag", etag.replace(/"$/, `${IN}"`));
-  // Some shared caches ignore Vary: Cookie, so the signed-in copy is never stored by one.
+  if (etag) headers.set("ETag", etag.replace(/"$/, `${etagSuffix}"`));
   headers.set("Cache-Control", "private, no-cache");
   if (response.status === 304) return new Response(null, { status: 304, headers });
-  // The new body's length is not the asset's.
   headers.delete("Content-Length");
-  const body = request.method === "HEAD" ? null : (await response.text()).replace(ACCOUNT_PILL_OUT, ACCOUNT_PILL_IN);
+  const body = request.method === "HEAD" ? null : rewrite(await response.text());
   return new Response(body, { status: response.status, headers });
 }

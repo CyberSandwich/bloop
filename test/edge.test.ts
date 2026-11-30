@@ -7,8 +7,9 @@ import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { linkFileName, slugBase } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
-import { testRelaxed } from "../src/worker/auth/local.ts";
+import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { configFor } from "../src/worker/config.ts";
+import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
 import foreignHost from "./fixtures/graph/item-foreign-host.json";
@@ -250,8 +251,8 @@ describe("origins", () => {
 });
 
 describe("guards on the test relaxations", () => {
-  it("a deployed PUBLIC_ORIGIN refuses TEST_TIMING and DEV_MAILBOX, and a deployed request relaxes no limit", () => {
-    for (const flag of ["TEST_TIMING", "DEV_MAILBOX"]) {
+  it("a deployed PUBLIC_ORIGIN refuses TEST_TIMING, DEV_MAILBOX and DEV_LOCAL, and a deployed request relaxes no limit", () => {
+    for (const flag of ["TEST_TIMING", "DEV_MAILBOX", "DEV_LOCAL"]) {
       const parsed = configFor({ ...env, PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "", [flag]: "1" });
       expect(parsed.ok, flag).toBe(false);
       expect(!parsed.ok && parsed.problems.join(), flag).toContain(flag);
@@ -262,8 +263,111 @@ describe("guards on the test relaxations", () => {
       new Request("http://localhost:8787/x", { headers: { "CF-Connecting-IP": "203.0.113.7" } }),
     ]) {
       expect(testRelaxed(r, { testTiming: true }), r.url).toBe(false);
+      expect(devRelaxed(r, { devLocal: true }), r.url).toBe(false);
     }
     expect(testRelaxed(new Request("http://localhost:8787/x"), { testTiming: true })).toBe(true);
+    expect(devRelaxed(new Request("http://localhost:8787/x"), { devLocal: true })).toBe(true);
+    expect(devRelaxed(new Request("http://localhost:8787/x"), { devLocal: false })).toBe(false);
+  });
+});
+
+describe("the local dev loop (DEV_LOCAL)", () => {
+  const SELF_FRAMES = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
+  const PAGE = "<html><head><title>t</title></head><body>b</body></html>";
+  const HTML_HEADERS = {
+    "Content-Type": "text/html",
+    ETag: '"v1"',
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    "X-Frame-Options": "DENY",
+  };
+  const FILES: Record<string, [string, string]> = {
+    "/proto/x.css": ["a{}", "text/css"],
+    "/proto/both.css": ["a{}", "text/css"],
+    "/proto/both.js": ["1", "text/javascript"],
+  };
+  const seen: Headers[] = [];
+  const assets = {
+    async fetch(req: Request): Promise<Response> {
+      seen.push(req.headers);
+      const path = new URL(req.url).pathname;
+      if (path === "/plain" || path === "/dev/page") return new Response(PAGE, { headers: HTML_HEADERS });
+      const file = FILES[path];
+      return file
+        ? new Response(file[0], { headers: { "Content-Type": file[1] } })
+        : new Response("nope", { status: 404 });
+    },
+  };
+  const serve = (url: string, vars: Record<string, string>, headers: Record<string, string> = {}, method = "GET") =>
+    servePage(new Request(`http://localhost:8787${url}`, { method, headers }), { ...env, ...vars, ASSETS: assets });
+
+  it.each([
+    ["off", {}, {}],
+    ["on and a non-loopback client", { DEV_LOCAL: "1" }, { "CF-Connecting-IP": "203.0.113.7" }],
+    ["on and a deployed origin", { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" }, {}],
+  ])(
+    "SITE-10 %s: pages keep DENY and 'none', ?proto= adds nothing, /dev and /proto answer 404",
+    async (_name, vars, headers) => {
+      const page = await serve("/plain?proto=both", vars, headers);
+      expect(page.headers.get("Content-Security-Policy")).toBe(
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
+      expect(page.headers.get("X-Frame-Options")).toBe("DENY");
+      expect(await page.text()).toBe(PAGE);
+      for (const path of ["/dev/page", "/proto/x.css", "/DEV/page", "/proto"]) {
+        expect((await serve(path, vars, headers)).status, path).toBe(404);
+      }
+    },
+  );
+
+  it("SITE-10 on and local: a page may be framed from localhost and carries no X-Frame-Options", async () => {
+    const page = await serve("/plain", { DEV_LOCAL: "1" });
+    expect(page.headers.get("Content-Security-Policy")).toBe(`default-src 'none'; ${SELF_FRAMES}; base-uri 'none'`);
+    expect(page.headers.get("X-Frame-Options")).toBeNull();
+    expect(await page.text()).toBe(PAGE);
+    const real = await api("/a", { vars: { DEV_LOCAL: "1" } });
+    expect(real.headers.get("Content-Security-Policy")).toContain(SELF_FRAMES);
+    expect(real.headers.get("X-Frame-Options")).toBeNull();
+  });
+
+  it.each([
+    ["a stylesheet", "x", '<link rel="stylesheet" href="/proto/x.css">'],
+    [
+      "a stylesheet and a module",
+      "both",
+      '<link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script>',
+    ],
+  ])(
+    "SITE-10 on and local: ?proto= adds %s before </head> under its own ETag, from the whole file",
+    async (_n, name, tags) => {
+      seen.length = 0;
+      const page = await serve(
+        `/plain?proto=${name}`,
+        { DEV_LOCAL: "1" },
+        { Range: "bytes=0-9", "If-None-Match": '"v1"' },
+      );
+      expect(await page.text()).toBe(`<html><head><title>t</title>${tags}</head><body>b</body></html>`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("ETag")).toBe(`"v1-proto-${name}"`);
+      expect(page.headers.get("Cache-Control")).toBe("private, no-cache");
+      expect(page.headers.get("Content-Length")).toBeNull();
+      expect(seen[0]?.get("Range")).toBeNull();
+      expect(seen[0]?.get("If-None-Match")).toBeNull();
+      expect((await serve(`/plain?proto=${name}`, { DEV_LOCAL: "1" }, {}, "HEAD")).body).toBeNull();
+    },
+  );
+
+  it.each(["", "X", "a_b", "../x", "x.css", "x%2Fy", "none"])(
+    "SITE-10 on and local: ?proto=%s is not a file here and the page is served as written",
+    async (name) => {
+      const page = await serve(`/plain?proto=${encodeURIComponent(name)}`, { DEV_LOCAL: "1" });
+      expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
+    },
+  );
+
+  it("SITE-10 on and local: /dev and /proto files are served, an asset that is not HTML untouched", async () => {
+    expect((await serve("/dev/page", { DEV_LOCAL: "1" })).status).toBe(200);
+    const css = await serve("/proto/x.css?proto=x", { DEV_LOCAL: "1" });
+    expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
   });
 });
 
