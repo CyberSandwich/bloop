@@ -50,6 +50,9 @@ const GRAPH_VARS = {
   ENTRA_CLIENT_SECRET: `app-${"c".repeat(12)}`,
   TOKEN_KEKS: JSON.stringify({ k1: KEK }),
   COOKIE_KEY: KEK,
+  // The sign-in suite sends more mail than the hourly and daily caps allow; the guard reads its own env.
+  CAP_EMAIL_HOUR: "100000",
+  CAP_EMAIL_DAY: "100000",
 };
 
 const worker = (name: string, include: string[], vars: Record<string, unknown> = {}, test: object = {}) => ({
