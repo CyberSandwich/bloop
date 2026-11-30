@@ -1,5 +1,5 @@
 // The Screen object's storage schema, and the shared `applySteps` every object's numbered steps run through
-// (ADR 0002). Each step checks the data's shape and writes only what is still old, and every
+//. Each step checks the data's shape and writes only what is still old, and every
 // step runs on every wake whatever the stored version: a rollback that wrote old-shape data under a newer version is
 // repaired by the next deploy.
 import { ITEM_KINDS, type ItemKind, LINK_PURPOSES } from "../../shared/protocol.ts";
@@ -25,7 +25,7 @@ import type { Kv } from "./ledger.ts";
 
 export const SCHEMA_KEY = "schemaVersion";
 /** Version 1 had no key: a session held one `file`, and a link record had no `item`. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 type Session = NonNullable<Machine["session"]>;
 type V1Session = Omit<Session, "items" | "minted"> & { file: FileRef; mints: number };
@@ -132,6 +132,19 @@ const STEPS: Record<number, Step> = {
         links.map((r) => (r.revoked || !dead(r) ? r : { ...r, revoked: true })),
       );
     }
+  },
+  // 8 to 9: a stored code no longer carries `consumed`.
+  9: (kv) => {
+    const m = kv.get<Machine>("machine");
+    const held = m?.codes && typeof m.codes === "object" ? m.codes : null;
+    const old = (c: unknown) => typeof c === "object" && c !== null && "consumed" in c;
+    if (!m || !held || !(old(held.current) || old(held.previous))) return;
+    const strip = <C extends object | null>(c: C): C => {
+      if (!old(c)) return c;
+      const { consumed: _, ...rest } = c as object & { consumed?: unknown };
+      return rest as C;
+    };
+    kv.put("machine", { ...m, codes: { current: strip(held.current), previous: strip(held.previous) } });
   },
 };
 

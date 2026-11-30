@@ -40,7 +40,7 @@ export function roomView(meta: Meta): RoomView {
 /** The code the screen shows: only while waiting, and only until its hard expiry. */
 function codeView(m: Machine, cfg: ViewConfig, now: number): ScreenView["code"] {
   const code = m.codes.current;
-  if (m.state !== "waiting" || !code || code.consumed || now >= code.expiresAt) return null;
+  if (m.state !== "waiting" || !code || now >= code.expiresAt) return null;
   return {
     code: code.value,
     expiresAt: code.issuedAt + cfg.machine.codeTtlSeconds * 1000,

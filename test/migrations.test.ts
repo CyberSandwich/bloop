@@ -102,7 +102,7 @@ describe("D1 migrations", () => {
   });
 });
 
-describe("Screen schema 8", () => {
+describe("Screen schema 9", () => {
   const REF = "Fq7Zr2Kd9Lm4Np6Tx8Vb1W:3";
   const LINK = {
     tokenHash: "h",
@@ -119,10 +119,10 @@ describe("Screen schema 8", () => {
   type Rec = Record<string, unknown>;
   const T0 = 1_000_000;
 
-  /** A live open session in the version 8 shape: nothing for step 8 to do. */
+  /** A live open session in the version 9 shape: nothing for steps 8 and 9 to do. */
   const current = (): Rec => ({
     meta: { mode: "live", linkOrigin: "file" },
-    schemaVersion: 8,
+    schemaVersion: 9,
     links: [LINK],
     machine: {
       state: "open",
@@ -220,6 +220,22 @@ describe("Screen schema 8", () => {
     }
   });
 
+  it("a stored code loses `consumed`, whatever the stored version, and a second run writes nothing", async () => {
+    const code = { value: "123456", issuedAt: T0, expiresAt: T0 + 90_000 };
+    for (const version of [8, 9]) {
+      const entries = current();
+      Object.assign(entries.machine as Rec, {
+        state: "waiting",
+        codes: { current: { ...code, consumed: false }, previous: { ...code, value: "654321", consumed: true } },
+      });
+      entries.schemaVersion = version;
+      const r = await wake(entries);
+      expect(r.machine.codes, String(version)).toEqual({ current: code, previous: { ...code, value: "654321" } });
+      expect(r.after.schemaVersion, String(version)).toBe(9);
+      expect(r.again, `${version}: second run`).toEqual([]);
+    }
+  });
+
   it("a version 7 store is upgraded, and a store at 8 holding old-shape data is repaired", async () => {
     // What a version 7 build wrote: no pick, no kinds or flags, no upload, no start clock, no origin.
     const v7 = (version: number): Rec => ({
@@ -246,7 +262,7 @@ describe("Screen schema 8", () => {
     });
     for (const version of [7, 8]) {
       const r = await wake(v7(version), T0);
-      expect(r.after.schemaVersion, String(version)).toBe(8);
+      expect(r.after.schemaVersion, String(version)).toBe(9);
       expect(r.machine.pairing, String(version)).toMatchObject({ confirmed: true, choices: null, phoneSession: null });
       expect(r.machine.upload, String(version)).toBeNull();
       expect(at(r.machine, "session", "items"), String(version)).toMatchObject({ show: "deck", derived: null });

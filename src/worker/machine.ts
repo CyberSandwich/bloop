@@ -30,7 +30,6 @@ export interface Code {
   issuedAt: number;
   /** Hard expiry: issuedAt + (ttl + grace). A code is never claimable at or after it. */
   expiresAt: number;
-  consumed: boolean;
 }
 export interface FileRef {
   source: "mock" | "graph" | "guest" | "library";
@@ -71,7 +70,7 @@ export interface Machine {
     confirmed?: boolean;
     /** The three choices in display order, live and unconfirmed only. */
     choices?: string[] | null;
-    /** The claiming sign-in's `phone_session.public_id`, pinned with `userId` (ADR 0015); null with no user. */
+    /** The claiming sign-in's `phone_session.public_id`, pinned with `userId`; null with no user. */
     phoneSession?: string | null;
   } | null;
   /** The approved items, in `orderItems` order. Exists from `offered` (guest) or from approval; approvedAt and endsAt are null while offered. */

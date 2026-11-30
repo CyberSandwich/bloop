@@ -65,7 +65,6 @@ export function codeNext(m: Machine, ev: EventOf<"code.next">, cfg: MachineConfi
     value: ev.value,
     issuedAt: now,
     expiresAt: now + (cfg.codeTtlSeconds + cfg.codeGraceSeconds) * SECOND,
-    consumed: false,
   };
   const next: Machine = {
     ...m,
@@ -94,7 +93,6 @@ export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Ste
   const slot = findCode(m, ev.code, now, cfg);
   const code = slot ? m.codes[slot] : null;
   if (!slot || !code) return fail("code_expired");
-  if (code.consumed) return fail("code_taken");
   if (now >= code.expiresAt) return fail("code_expired");
   // Every live claim carries the pick (PAIR-14); a demo has none.
   const choices = m.mode === "live" ? (ev.choices ?? null) : null;
@@ -102,7 +100,6 @@ export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Ste
   const next: Machine = {
     ...m,
     state: "claimed",
-    codes: { ...m.codes, [slot]: { ...code, consumed: true } },
     pairing: {
       sessionId: ev.sessionId,
       kind: ev.kind,
