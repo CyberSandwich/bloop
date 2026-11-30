@@ -71,23 +71,6 @@ const capOf = (info: PathInfo): number =>
           ? OUTPUT_CAPS.jpeg
           : OUTPUT_CAPS.webp;
 
-export function groupOf(info: PathInfo, kind: Kind): Group | null {
-  switch (info.type) {
-    case "pdf":
-      return "pdf";
-    case "page":
-      return "slides";
-    case "mp4":
-      return "media";
-    case "jpeg":
-      return "image";
-    case "thumb":
-      return kind === "video" ? "media" : kind === "image" ? "image" : "slides";
-    case "json":
-      return info.name === "slides.json" ? "slides" : info.name === "notes.json" ? "notes" : null;
-  }
-}
-
 /** The exact set of paths a manifest may list, given the groups it says passed. */
 export function expectedPaths(
   rendered: number,

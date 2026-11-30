@@ -35,7 +35,6 @@ export const isDocument = (kind: Kind): boolean => kind !== "video" && kind !== 
 export const SECOND_CONVERT_EXTS: readonly string[] = ["ppt", "pps", "odp"];
 
 export const STAGES = ["inspect", "convert", "rasterize", "video", "heic", "done"] as const;
-export type ContainerStage = (typeof STAGES)[number];
 
 /** Seconds, the container's per-stage defaults; video is the ceiling its own budget stays under. */
 export const STAGE_TIMEOUT_S = { inspect: 30, convert: 180, rasterize: 500, video: 1440, heic: 60 } as const;
@@ -53,7 +52,6 @@ export const CONTAINER_ERRORS = [
   "upload_failed",
   "internal",
 ] as const;
-export type ContainerError = (typeof CONTAINER_ERRORS)[number];
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -66,13 +64,9 @@ export const OUTPUT_CAPS = {
   total: 8 * GIB,
 } as const;
 export const CHUNK_BYTES = 64 * MIB;
-export const MAX_CHUNKS = 100_000;
 
 /** The widths the container renders by default; `BLOOP_WIDTHS` overrides them. */
 export const FULL_WIDTHS: readonly number[] = [3840, 1920, 480];
-
-/** The three JSON files: read whole, so their cap is `OUTPUT_CAPS.json`. */
-export const JSON_FILES = ["slides.json", "notes.json", "meta.json"] as const;
 
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const int = z.number().int().nonnegative();
@@ -85,7 +79,6 @@ export const statusSchema = z.looseObject({
   pages: z.strictObject({ done: int, total: int }).nullable(),
   ready: z.array(z.string().max(64)).max(20),
 });
-export type ContainerStatus = z.infer<typeof statusSchema>;
 
 export const manifestSchema = z.strictObject({
   v: z.literal(1),
@@ -126,7 +119,6 @@ export const notesSchema = z.strictObject({
     }),
   ),
 });
-export type NotesIn = z.infer<typeof notesSchema>;
 
 const name = z
   .string()
@@ -149,7 +141,6 @@ export const metaSchema = z.strictObject({
     .refine((i) => i.w * i.h <= 1e8)
     .optional(),
 });
-export type Meta = z.infer<typeof metaSchema>;
 
 /** The `POST /job/start` body. */
 export interface StartBody {

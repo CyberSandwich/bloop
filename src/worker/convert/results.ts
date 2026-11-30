@@ -8,27 +8,6 @@ import { GUEST_SERVABLE, LIBRARY_FROM, LIBRARY_SERVABLE, type OwnerKind } from "
 /** `ready720`: a video's 720p mp4 is stored and playable; the full encode is still running (the row has a stage) or has
  * ended without one (no stage), in which case the 720p is the final output. */
 export const DERIVED_STATUS = ["queued", "running", "ready720", "done", "failed", "skipped", "cancelled"] as const;
-export type DerivedStatus = (typeof DERIVED_STATUS)[number];
-
-/** Readers ask this and never compare the status themselves: true when the row has something to play. */
-export const isPlayable = (status: string | null | undefined): boolean => status === "done" || status === "ready720";
-
-/** The stored name a player reads: the full encode when it is stored, else the 720p. Null when neither is. */
-export function playableKey(row: { status: string; outputs: string | null }): "m/0.mp4" | "m/720.mp4" | null {
-  if (!isPlayable(row.status) || row.outputs === null) return null;
-  const parsed = outputsSchema.safeParse(safeJson(row.outputs));
-  if (!parsed.success || !parsed.data.groups.media) return null;
-  const names = new Set(parsed.data.files.map((f) => f.path));
-  return names.has("m/0.mp4") ? "m/0.mp4" : names.has("m/720.mp4") ? "m/720.mp4" : null;
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
 
 /** A row whose run is still going: queued, running, or a ready720 whose full encode has not ended (it keeps a stage). */
 export const liveWhere = (col = ""): string =>

@@ -1,7 +1,6 @@
 // The Converter's one stored record (`v: 1`), parsed on every wake: a record that does not parse is destroyed and the
 // row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema).
 import { z } from "zod";
-import { KINDS } from "../convert/contract.ts";
 
 export const PHASES = [
   "admit",
@@ -15,7 +14,6 @@ export const PHASES = [
   "finish",
   "done",
 ] as const;
-export type Phase = (typeof PHASES)[number];
 
 const int = z.number().int().nonnegative();
 const ticket = z.strictObject({
@@ -101,7 +99,6 @@ export const jobRecordSchema = z.strictObject({
 export type JobRecord = z.infer<typeof jobRecordSchema>;
 export type Plan = z.infer<typeof plan>;
 export type Target = z.infer<typeof target>;
-export type Ticket = z.infer<typeof ticket>;
 
 /** The spec `enqueue` takes: everything a record starts with, from the caller's checked request. */
 export const enqueueSpecSchema = z.strictObject({
@@ -115,8 +112,6 @@ export const enqueueSpecSchema = z.strictObject({
   enqueuedAt: int,
 });
 export type EnqueueSpec = z.infer<typeof enqueueSpecSchema>;
-
-export const kindSchema = z.enum(KINDS);
 
 /** The record's storage key, and a minimal storage the runner needs (a fake in tests). */
 export const RECORD_KEY = "job";

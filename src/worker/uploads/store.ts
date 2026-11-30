@@ -102,13 +102,6 @@ export const isOpen = (u: Pick<UploadRow, "completedAt" | "abortedAt">): boolean
 export const get = (db: Db, id: string): Promise<UploadRow | null> =>
   db.prepare(`SELECT ${COLUMNS} FROM upload WHERE id = ?`).bind(id).first<UploadRow>();
 
-/** A guest's upload, by the guest session and screen; the one that ties a purge to its multipart. */
-export const findOpenBySession = (db: Db, sessionId: string): Promise<UploadRow | null> =>
-  db
-    .prepare(`SELECT ${COLUMNS} FROM upload WHERE session_id = ? AND ${OPEN} ORDER BY created_at DESC LIMIT 1`)
-    .bind(sessionId)
-    .first<UploadRow>();
-
 /** The owner's open, unexpired upload of this file (the resume key), or null. */
 export const findOpen = (db: Db, owner: Owner, fingerprint: string, now: number): Promise<UploadRow | null> =>
   db
@@ -276,18 +269,6 @@ export async function deleteClosed(db: Db, before: number, limit: number): Promi
   return res.meta.changes;
 }
 
-/** A guest upload: one open row per session, so a double tap cannot open two. Zero changes: one is already open. */
-export async function insertGuest(db: Db, n: NewUpload): Promise<boolean> {
-  const res = await db
-    .prepare(
-      `INSERT INTO upload (${INSERT_COLUMNS}) SELECT ${INSERT_PLACEHOLDERS()}
-       WHERE NOT EXISTS (SELECT 1 FROM upload WHERE session_id = ?19 AND ${OPEN})`,
-    )
-    .bind(...insertValues(n), n.owner.kind === "guest" ? n.owner.sessionId : "")
-    .run();
-  return res.meta.changes > 0;
-}
-
 /** SQL true of a row nobody holds: no claim, the caller's own, or one gone stale. Takes the numbers of two bound parameters. */
 export const claimFree = (claimParam: number, staleParam: number): string =>
   `(completing_at IS NULL OR completing_at = ?${claimParam} OR completing_at < ?${staleParam})`;
@@ -299,15 +280,6 @@ export async function closeGuest(db: Db, id: string, now: number, claimToken = -
       `UPDATE upload SET aborted_at = ?1 WHERE id = ?2 AND owner_kind = 'guest' AND ${OPEN} AND ${claimFree(3, 4)}`,
     )
     .bind(now, id, claimToken, now - CLAIM_MS)
-    .run();
-  return res.meta.changes > 0;
-}
-
-/** A guest upload's complete finished: the row closes under the claim that did it. */
-export async function completeGuest(db: Db, id: string, claimToken: number, now: number): Promise<boolean> {
-  const res = await db
-    .prepare(`UPDATE upload SET completed_at = ?1 WHERE id = ?2 AND completing_at = ?3 AND ${OPEN}`)
-    .bind(now, id, claimToken)
     .run();
   return res.meta.changes > 0;
 }

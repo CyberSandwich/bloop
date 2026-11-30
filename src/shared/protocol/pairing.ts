@@ -1,13 +1,5 @@
 // Pairing, the screen and phone views, items, WebSocket frames and the file list (seam: protocol).
-import {
-  type EndReason,
-  type ErrorCode,
-  type FileType,
-  type Kind,
-  type Mode,
-  OPEN_MODES,
-  type OpenMode,
-} from "./core.ts";
+import { type EndReason, type FileType, type Kind, type Mode, OPEN_MODES, type OpenMode } from "./core.ts";
 
 /** Session states owned by the Screen object (section 2). */
 export type SessionState =
@@ -174,11 +166,6 @@ export interface PhoneView {
   v: number; // as in ScreenView
   now: number;
 }
-/** `POST /api/session/length`: the session ends `seconds` from now, never past approval plus the mode's cap. */
-export interface LengthRequest {
-  seconds: number;
-}
-
 /** One mint fills one field: the link for the purpose asked, the others stay null. */
 export interface LinkSet {
   protocol: string | null; // ms-powerpoint:ofv|u|<url>, pptx only
@@ -197,21 +184,7 @@ export type ScreenMsgIn =
   | { v: 1; t: "open.click" } // the Open button on a guest offer
   | { v: 1; t: "launched"; mode: OpenMode }
   | { v: 1; t: "ping" };
-export type ScreenMsgOut =
-  | { v: 1; t: "state"; view: ScreenView }
-  | { v: 1; t: "open"; item: number; links: LinkSet; now: number } // item: index into ScreenView.items
-  | { v: 1; t: "error"; code: ErrorCode; now: number }
-  | { v: 1; t: "pong" };
 export type PhoneMsgIn = { v: 1; t: "hello"; pid: string } | { v: 1; t: "ping" };
-export type PhoneMsgOut =
-  | { v: 1; t: "state"; view: PhoneView }
-  | { v: 1; t: "error"; code: ErrorCode; now: number }
-  | { v: 1; t: "pong" };
-
-export interface ClaimRequest {
-  code: string;
-  kind?: Kind; // defaults to "owner"; "guest" asks for the drop path
-}
 export interface ClaimResponse {
   pid: string;
   room: RoomView;
@@ -233,25 +206,11 @@ export interface LinkEntry extends Omit<LinkItem, "id"> {
   id: string;
 }
 export type Entry = FileEntry | LinkEntry;
-/** `POST /api/approve`: one to MAX_ITEMS distinct entry ids. */
-export interface ApproveRequest {
-  ids: string[];
-}
-/** `POST /api/match`: the phone's pick. */
-export interface MatchRequest {
-  choice: string;
-}
 export interface MatchResponse {
   view: PhoneView;
 }
 /** What a screen may ask a link for: an open mode, or a viewer item's bundle. */
 export const LINK_PURPOSES = [...OPEN_MODES, "bundle"] as const;
-export type LinkPurpose = (typeof LINK_PURPOSES)[number];
-/** `POST /api/screen/link`: item defaults to the one the approval launched (the first file). */
-export interface LinkRequest {
-  purpose: LinkPurpose;
-  item?: number;
-}
 export interface LinkResponse {
   item: number;
   links: LinkSet;

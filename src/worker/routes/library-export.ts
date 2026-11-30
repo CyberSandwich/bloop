@@ -183,5 +183,3 @@ async function start(s: Start): Promise<Response> {
     if (!handed) await stub.exportEnd(holder);
   }
 }
-
-export const exportRoute = (deps: ExportDeps): Route => makeExportRoute(deps);

@@ -22,8 +22,6 @@ export const PROFILES: Record<ProfileName, Profile> = {
   demo: { name: "demo", widths: [1920, 480], maxPages: 40, maxUnpacked: 200_000_000, totalBytes: 200 * MIB },
 };
 
-export const profileFor = (name: ProfileName): Profile => PROFILES[name];
-
 /** Cloudflare's instance types a job may run on, with the resources each bills (Containers pricing). */
 export const INSTANCES = {
   "standard-2": { vcpu: 1, memoryGiB: 6, diskGB: 12 },

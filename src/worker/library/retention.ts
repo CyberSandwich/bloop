@@ -1,11 +1,10 @@
 // The library's clocks, run from the cron (seam: library): due trash, account deletion, the second prefix
 // delete, the inactivity warning, orphaned prefixes and released holds. Each job has its own allotment of R2 rounds
 // and rows, so one backlog never starves the rest; a job that finds more says so and the next tick continues.
-import { dbOf, type Statement } from "../auth/db.ts";
+import { dbOf } from "../auth/db.ts";
 import { type AccountPurgeDeps, dueUsers, purgeUser, resweepTombstones, sweepOrphans } from "./account-purge.ts";
 import { releaseHolds, settleHolds } from "./hold.ts";
 import { purgeDueFiles } from "./purge.ts";
-import type { LibDb } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 const ROUNDS_PER_JOB = 20;
@@ -86,35 +85,6 @@ export async function runLibraryRetention(
       holds.more ||
       orphansMore,
   };
-}
-
-/**
- * Unsuspending gives back the time spent suspended: every clock of the user moves later by it (moderation: suspension
- * pauses trash, inactivity and requested deletion). The statements join the caller's unsuspend batch, which clears
- * `suspended_at`; `last_seen_at` never passes `now`. A file already due when the suspension began (Delete Now) keeps its
- * time: shifting it would reopen its restore.
- */
-export function resumeClocks(db: LibDb, userId: string, now: number): Statement[] {
-  // The pause is read from the row itself and only while it is still suspended, so a retried or concurrent unsuspend
-  // shifts the clocks once. These statements must run before the one that clears `suspended_at`.
-  const paused = "MAX(?2 - suspended_at, 0)";
-  return [
-    db
-      .prepare(
-        `UPDATE library_file SET purge_after = purge_after + (SELECT ${paused} FROM app_user WHERE id = ?1)
-         WHERE user_id = ?1 AND purge_after IS NOT NULL AND status != 'purged'
-           AND purge_after > (SELECT suspended_at FROM app_user WHERE id = ?1)`,
-      )
-      .bind(userId, now),
-    db
-      .prepare(
-        `UPDATE app_user SET delete_after = CASE WHEN delete_after IS NULL THEN NULL ELSE delete_after + ${paused} END,
-           inactive_warned_at = CASE WHEN inactive_warned_at IS NULL THEN NULL ELSE inactive_warned_at + ${paused} END,
-           last_seen_at = MIN(last_seen_at + ${paused}, ?2)
-         WHERE id = ?1 AND suspended_at IS NOT NULL`,
-      )
-      .bind(userId, now),
-  ];
 }
 
 /**

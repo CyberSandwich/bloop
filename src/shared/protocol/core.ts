@@ -29,8 +29,6 @@ export type OpenMode = (typeof OPEN_MODES)[number];
 export type EndReason = "phone" | "screen" | "auto" | "canceled" | "claim_timeout" | "error" | "account";
 export type Actor = "screen" | "phone" | "system" | "host" | "it";
 
-export type Result<T, E extends string> = { ok: true; value: T } | { ok: false; error: E };
-
 export type PairError =
   | "code_malformed"
   | "code_unknown"
@@ -85,13 +83,6 @@ export type ErrorCode = PairError | SourceError | OpenError | DropError | HttpEr
 
 /** The codes of the account, library and spend routes (public/js/shared/errors-app.js); their pages carry their own copy. */
 export type AppError = AccountError | LibraryError | PairingAccountError;
-
-/** Body of every error response (application/problem+json). */
-export interface Problem {
-  type: "about:blank";
-  status: number;
-  code: ErrorCode | AppError;
-}
 
 // User-facing state keys: the slots in the shared state strings (design.md section 7).
 export type PhoneStateKey =

@@ -11,7 +11,7 @@
 // One scanner reads a PDF as a sequence of chunks of any size, and its verdict does not depend on how the file is cut:
 // every decision reads a bounded span past its offset, held back at the buffer's end, except an object stream's data,
 // which is read on to its `endstream` up to `MAX_STREAM_BYTES` (one window plus the `endstream` keyword), the buffer
-// cut to that data first. So the buffer stays within `SCAN_BUFFER_BYTES`: two windows and the overlap.
+// cut to that data first. So the buffer stays within two windows and the overlap.
 //
 // Limits: the scan covers names, not stream payloads (an XFA form's XML, an embedded file's bytes, a content stream).
 // A name inside a string or comment also matches (fail closed). The keywords that steer the scan (`obj<<`, `endobj`)
@@ -55,12 +55,6 @@ const DICT_LOOKBACK = 4096;
 const HOLD_BACK = 2 * DICT_LOOKBACK;
 /** A real file has a handful of object streams; each one costs an inflate. */
 export const MAX_OBJECT_STREAMS = 4096;
-/**
- * The most bytes the scan buffer holds, whatever chunks it is fed (it takes at most a window of one at a time): a
- * window, the overlap kept past a cut (the hold-back and a dictionary's lookback), and an object stream's data read on.
- */
-export const SCAN_BUFFER_BYTES = PDF_WINDOW_BYTES + HOLD_BACK + DICT_LOOKBACK + MAX_STREAM_BYTES;
-
 // PDF white space includes NUL; delimiters end a name.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
 const NAME = /\/[^\x00\t\n\f\r /<>[\](){}%]+/g;

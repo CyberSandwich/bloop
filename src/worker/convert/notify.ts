@@ -60,10 +60,3 @@ export function notifierFor(
     },
   };
 }
-
-/** A notifier that does nothing, for callers with no one to tell. */
-export const silentNotifier: Notifier = {
-  progress: async () => undefined,
-  pageReady: async () => undefined,
-  terminal: async () => undefined,
-};
