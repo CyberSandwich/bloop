@@ -9,8 +9,6 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TARGET_S = 60;
-// Flips on when the phase 2 suite lands: the gate then fails past twice its target.
-const ENFORCE_TIME = false;
 const BIOME_EXT = /\.(?:[cm]?[jt]s|json|jsonc|css|html)$/;
 const BUDGETS = [
   { file: "CLAUDE.md", max: 5000, unit: "bytes" },
@@ -234,9 +232,12 @@ for (const stage of STAGES) {
   }
 }
 const total = (Date.now() - started) / 1000;
-console.log(`gate ${failed ? "FAILED" : "passed"} in ${total.toFixed(1)}s (target ${TARGET_S}s)`);
+// Wall time is the regrowth control: past twice the target the gate fails, so a slow suite is fixed, not tolerated.
 if (!failed && total > TARGET_S * 2) {
-  console.log(`WARN gate took more than twice its ${TARGET_S}s target`);
-  if (ENFORCE_TIME) failed = true;
+  console.log(
+    `FAIL gate took ${total.toFixed(1)}s, more than twice its ${TARGET_S}s target: make the slow step faster`,
+  );
+  failed = true;
 }
+console.log(`gate ${failed ? "FAILED" : "passed"} in ${total.toFixed(1)}s (target ${TARGET_S}s)`);
 process.exit(failed ? 1 : 0);
