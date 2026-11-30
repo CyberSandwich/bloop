@@ -242,6 +242,7 @@ const STAGES = [
     // The build stage already did what pretest would.
     { name: "test", fn: () => run("npm", ["run", "--silent", "--ignore-scripts", "test"]) },
     { name: "html-validate", fn: npm("html-validate") },
+    { name: "knip", fn: () => run(bin("knip"), ["--no-progress"]) },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
     { name: "internal docs", fn: internalDocs },
