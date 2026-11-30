@@ -377,12 +377,17 @@ function countDown() {
   if (ends.hidden || !at) return;
   const left = at - (Date.now() + c.skew);
   const words = el("span", {}, ["Ends in"]);
-  endsText.replaceChildren(words, ` ${countdown(left)}`, offline ? " · Reconnecting" : "");
+  const link = el("span", {}, [offline ? " · Reconnecting" : ""]);
+  endsText.replaceChildren(words, ` ${countdown(left)}`, link);
   // Named outright: a name built from the words' span and the time runs them together wherever whitespace collapses.
   ends.ariaLabel = `${endsText.textContent}. Change the Session Expiry`;
-  // Where Revoke (always next) wraps off the row, only the time shows: "Ends in" stays in the name.
-  if (ends.offsetTop !== /** @type {HTMLElement} */ (ends.nextElementSibling).offsetTop) words.className = "sr";
+  // Where Revoke (always next) wraps off the row, only the time shows: "Ends in" stays in the name, then "Reconnecting"
+  // (the offline tone stays).
+  const wraps = () => ends.offsetTop !== /** @type {HTMLElement} */ (ends.nextElementSibling).offsetTop;
+  if (wraps()) words.className = "sr";
+  if (wraps()) link.className = "sr";
   ends.classList.toggle("soon", left <= SOON_MS);
+  ends.classList.toggle("offline", offline);
 }
 
 // Otherwise Back is a plain link (a modified click opens a tab) that keeps the pid.
@@ -758,7 +763,7 @@ function start() {
   // A new width refits Ends in at once, not at the next second.
   new ResizeObserver(() => {
     countDown();
-    document.body.style.setProperty("--panel", `${panel.offsetHeight}px`);
+    document.documentElement.style.setProperty("--panel", `${panel.offsetHeight}px`);
   }).observe(panel);
   if (isFramed()) {
     c.error = "framed";

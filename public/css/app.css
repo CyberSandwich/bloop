@@ -1011,7 +1011,8 @@ a.row:focus-visible {
   box-shadow: 0 0 0 1px var(--hairline);
   font-variant-numeric: tabular-nums;
 }
-.ends.soon {
+.ends.soon,
+.ends.offline {
   color: var(--robin-ink);
 }
 /* core/toast.js: a .glass card, bottom center; --toast-lift clears the panel. */
