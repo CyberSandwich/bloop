@@ -1,6 +1,7 @@
 // Helpers every route module shares: configuration, the write checks, the platform rate limit, one
 // call into a Screen object. Each handler: config, CSRF checks and Zod for writes (`write`, PAIR-06), rate limit, work.
 import { z } from "zod";
+import { PUBLIC_ID } from "../auth/sessions.ts";
 import { type Config, configFor } from "../config.ts";
 import type { Env, RateLimitName } from "../env.ts";
 import { bearer, checkWrite, fail, json, readJson } from "../http.ts";
@@ -10,6 +11,10 @@ import { clientIpOrLocal, ipHash, spendLimit } from "../rate-limit.ts";
 import type { Handler } from "../router.ts";
 import type { Result } from "../seams/pairing.ts";
 import { screenStub } from "../stubs.ts";
+
+/** A sign-in or reauth challenge's public id, and the six digits mailed for it. */
+export const challengeId = z.string().regex(PUBLIC_ID);
+export const code = z.string().regex(/^\d{6}$/);
 
 /** The body of a write that takes no input: `{}` or nothing, and no other key. */
 export const emptyBody = z.object({}).strict();

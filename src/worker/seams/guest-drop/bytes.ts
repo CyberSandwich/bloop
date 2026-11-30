@@ -1,4 +1,4 @@
-// Byte helpers shared by the guest-drop validators (validate.ts, formats.ts, pdf-scan.ts).
+// Byte helpers shared by the guest-drop validators (validate.ts, formats.ts, pdf-scan.ts) and the stream readers of the converter and thumbnails.
 
 export const latin1 = new TextDecoder("latin1");
 
@@ -23,28 +23,40 @@ export async function inflate(
       controller.close();
     },
   });
-  const reader = source.pipeThrough(new DecompressionStream(format)).getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > limit) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
+    return await readCapped(source.pipeThrough(new DecompressionStream(format)), limit);
   } catch {
     return null;
   }
-  const out = new Uint8Array(size);
+}
+
+/** The parts as one new array. */
+export function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
   }
   return out;
+}
+
+/** Reads a stream up to `limit` bytes; null when it is longer (the rest is cancelled). A read error throws. */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array>,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return concat(...chunks);
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
 }

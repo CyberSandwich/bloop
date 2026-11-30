@@ -1,7 +1,7 @@
 // Metrics seam. The Screen object calls `record` at the transitions
 // that carry a measurement; the D1 implementation is metrics-d1.ts, picked in stores.ts.
 
-import { DAY_MS } from "../../public/js/shared/units.js";
+import { DAY_MS, dayStart } from "../../public/js/shared/units.js";
 import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
 import type { MetricName } from "./machine.ts";
 
@@ -73,7 +73,6 @@ export function summarize(rows: readonly MetricRow[]): MetricSummary[] {
 export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 /** Start of the UTC day `ms` falls in. */
-export const dayStart = (ms: number): number => Math.floor(ms / DAY_MS) * DAY_MS;
 
 /** ISO 8601 week, `YYYY-Www`. */
 export function isoWeek(ms: number): string {

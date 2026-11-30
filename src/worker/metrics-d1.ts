@@ -1,12 +1,11 @@
 // Metrics over D1: `metric_event` rows hold no user and no file name; the weekly-active table holds only an
 // HMAC pseudonym (architecture 8.1).
 
-import { DAY_MS } from "../../public/js/shared/units.js";
+import { DAY_MS, dayStart } from "../../public/js/shared/units.js";
 import type { Db } from "./auth/db.ts";
 import { hmacHex } from "./ids.ts";
 import {
   dayOf,
-  dayStart,
   isoWeek,
   type MetricEvent,
   type MetricRow,

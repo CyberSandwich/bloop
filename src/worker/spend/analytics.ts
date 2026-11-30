@@ -2,7 +2,7 @@
 // Cloudflare's GraphQL Analytics API as daily totals. One query per dataset, so one wrong field name costs one
 // series, not all of them. The dataset and field names below are unverified against a live token.
 
-import { DAY_MS } from "../../../public/js/shared/units.js";
+import { DAY_MS, dayStart } from "../../../public/js/shared/units.js";
 
 const ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 const TIMEOUT_MS = 10_000;
@@ -68,7 +68,6 @@ const R2_CLASS_B = new Set([
   "GetBucketLifecycleConfiguration",
 ]);
 
-const dayStart = (at: number) => at - (at % DAY_MS);
 const iso = (at: number) => new Date(at).toISOString();
 export const dateKey = (at: number) => iso(at).slice(0, 10);
 

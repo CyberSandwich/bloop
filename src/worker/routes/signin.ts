@@ -10,7 +10,6 @@ import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/inv
 import { resolveMember } from "../auth/member.ts";
 import { passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { servicesFor } from "../auth/services.ts";
-import { PUBLIC_ID } from "../auth/sessions.ts";
 import { admits, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
 import { signinCode } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
@@ -21,14 +20,12 @@ import { fail, json } from "../http.ts";
 import { newRef } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { type Route, route } from "../router.ts";
-import { ipHash, limited, withConfig, write } from "./common.ts";
+import { challengeId, code, ipHash, limited, withConfig, write } from "./common.ts";
 
 /** The widget's action per form: a token made for one cannot pass another (turnstile.ts). The sign-in page sets the same. */
 const ACTION = { signin: "signin", invite: "invite" } as const;
 
 const turnstile = z.string().min(1).max(2048);
-const challengeId = z.string().regex(PUBLIC_ID);
-const code = z.string().regex(/^\d{6}$/);
 
 const codeRequestBody = z.object({ email: z.string().min(1).max(320), turnstile }).strict();
 const codeVerifyBody = z.object({ challengeId, code, next: z.string().max(64).optional() }).strict();

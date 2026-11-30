@@ -1,7 +1,7 @@
 // The output validator and pack builder (CONV-04, CONV-10): everything the container claims is checked again here,
 // because a declared size or hash is a claim and never a measure. No Workers types: node-testable.
 import { toHex } from "../ids.ts";
-import { majorBrand } from "../seams/guest-drop/bytes.ts";
+import { concat, latin1, majorBrand, readCapped } from "../seams/guest-drop/bytes.ts";
 import {
   isDocument,
   KIND_BY_EXT,
@@ -206,7 +206,6 @@ const TAIL_BYTES = 1024;
 const PDF_BANNED = ["/JavaScript", "/Launch", "/EmbeddedFile"];
 const PDF_CARRY = Math.max(...PDF_BANNED.map((s) => s.length)) - 1;
 const MP4_BRANDS = ["isom", "iso2", "mp41", "mp42", "avc1"];
-const latin1 = new TextDecoder("latin1");
 
 const u32le = (b: Uint8Array, at: number): number =>
   ((b[at] ?? 0) | ((b[at + 1] ?? 0) << 8) | ((b[at + 2] ?? 0) << 16) | ((b[at + 3] ?? 0) << 24)) >>> 0;
@@ -326,8 +325,7 @@ export function sha256Hasher(): Hasher {
     write: async (chunk) => {
       parts.push(chunk.slice());
     },
-    hex: async () =>
-      toHex(await crypto.subtle.digest("SHA-256", parts.reduce(concat, new Uint8Array(0)) as Uint8Array<ArrayBuffer>)),
+    hex: async () => toHex(await crypto.subtle.digest("SHA-256", concat(...parts))),
   };
 }
 
@@ -383,26 +381,11 @@ export function pieceGuard(
   });
 }
 
-function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
-}
-
 /** Reads a whole stream, which must stay under `limit` bytes. */
 export async function collect(stream: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  let out: Uint8Array = new Uint8Array(0);
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return out;
-    if (out.length + value.length > limit) {
-      await reader.cancel();
-      throw new OutputError("stream", "over_limit");
-    }
-    out = concat(out, value);
-  }
+  const out = await readCapped(stream, limit);
+  if (!out) throw new OutputError("stream", "over_limit");
+  return out;
 }
 
 // ---------------------------------------------------------------- slide packs (F7)

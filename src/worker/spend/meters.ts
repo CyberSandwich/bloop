@@ -2,7 +2,7 @@
 // Object only adds the clock. Every method is synchronous: a check and the write it allows run with no await
 // between them, which is what makes a cap exact under concurrent callers.
 
-import { DAY_MS, retrySeconds, secToMs } from "../../../public/js/shared/units.js";
+import { DAY_MS, dayStart, retrySeconds, secToMs } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "../do/demo-slots.ts";
 import { base64url, randomBytes } from "../ids.ts";
 import {
@@ -25,8 +25,6 @@ import {
 } from "./caps.ts";
 import { migrate, type Transaction } from "./schema.ts";
 import { isStricter, type SwitchName } from "./switches.ts";
-
-const dayStart = (at: number) => at - (at % DAY_MS);
 
 export interface History {
   /** Completed UTC days since the guard first woke: how much of `series` means anything. */

@@ -1,5 +1,6 @@
 // The one upstream the Worker fetches for a page: a YouTube video's thumbnail, served from this origin as a link item's
 // preview (PREVIEW-01). Pure, so the unit tests run it with a fake fetch.
+import { readCapped } from "./seams/guest-drop/bytes.ts";
 
 /** A link item's `preview`: a same-origin path of this one shape, never an absolute or third-party URL. */
 const ID = "[A-Za-z0-9_-]{11}";
@@ -26,32 +27,8 @@ export type Thumb = { ok: true; bytes: Uint8Array } | { ok: false };
 const FAILED: Thumb = { ok: false };
 
 /** Reads at most `max` bytes; null when the stream is longer or fails (the rest is cancelled). */
-async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array | null> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > max) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return null;
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return out;
-}
+const readBounded = (body: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array | null> =>
+  readCapped(body, max).catch(() => null);
 
 const isJpeg = (b: Uint8Array): boolean => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 
@@ -83,7 +60,7 @@ export async function fetchThumb(
       await res.body?.cancel().catch(() => {});
       return FAILED;
     }
-    const bytes = await readCapped(res.body, max);
+    const bytes = await readBounded(res.body, max);
     return bytes && isJpeg(bytes) ? { ok: true, bytes } : FAILED;
   } catch {
     return FAILED;

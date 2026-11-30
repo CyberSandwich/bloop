@@ -9,7 +9,7 @@ import { idemError, idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
 import { type Route, route } from "../router.ts";
 import { claimOwner } from "../seams/pairing/idem.ts";
-import type { GuestRefusal } from "../seams/pairing.ts";
+import type { GuestRefusal, Result } from "../seams/pairing.ts";
 import { phoneIdentity } from "../source-access.ts";
 import { directoryStub, screenStub } from "../stubs.ts";
 import { emptyBody, ipHash, limited, netHash, respond, withConfig, withScreen, write } from "./common.ts";
@@ -47,6 +47,22 @@ async function upgrade(request: Request, env: Env, config: Config): Promise<Resp
   if (tooMany) return tooMany;
   return screenStub(env, ref).fetch(request);
 }
+
+/** A write with no body that acts on the Screen object the caller's credential names. */
+const bodyless = <T>(
+  path: string,
+  call: (stub: ReturnType<typeof screenStub>, credential: string) => Promise<Result<T>>,
+  ok: (view: T) => Response = (view) => json(view),
+): Route =>
+  route(
+    ["POST"],
+    path,
+    "api",
+    withConfig(async (request, env, config) => {
+      const body = await write(request, config, emptyBody);
+      return body.ok ? withScreen(request, env, call, ok) : body.response;
+    }),
+  );
 
 export const pairingRoutes: readonly Route[] = [
   route(
@@ -100,37 +116,13 @@ export const pairingRoutes: readonly Route[] = [
     }),
   ),
 
-  route(
-    ["POST"],
-    "/api/screen/restart",
-    "api",
-    withConfig(async (request, env, config) => {
-      const body = await write(request, config, emptyBody);
-      if (!body.ok) return body.response;
-      return withScreen(
-        request,
-        env,
-        (stub, sid) => stub.restart(sid),
-        (view) => json(view),
-      );
-    }),
-  ),
+  bodyless("/api/screen/restart", (stub, sid) => stub.restart(sid)),
 
-  route(
-    ["POST"],
+  // Clears the lectern browser's storage even if the page script was tampered with (RES-01).
+  bodyless(
     "/api/screen/end",
-    "api",
-    withConfig(async (request, env, config) => {
-      const body = await write(request, config, emptyBody);
-      if (!body.ok) return body.response;
-      return withScreen(
-        request,
-        env,
-        (stub, sid) => stub.endFromScreen(sid),
-        // Clears the lectern browser's storage even if the page script was tampered with (RES-01).
-        (view) => json(view, 200, { "Clear-Site-Data": '"storage"' }),
-      );
-    }),
+    (stub, sid) => stub.endFromScreen(sid),
+    (view) => json(view, 200, { "Clear-Site-Data": '"storage"' }),
   ),
 
   route(
@@ -197,35 +189,7 @@ export const pairingRoutes: readonly Route[] = [
     ),
   ),
 
-  route(
-    ["POST"],
-    "/api/cancel",
-    "api",
-    withConfig(async (request, env, config) => {
-      const body = await write(request, config, emptyBody);
-      if (!body.ok) return body.response;
-      return withScreen(
-        request,
-        env,
-        (stub, pid) => stub.cancel(pid),
-        (view) => json(view),
-      );
-    }),
-  ),
+  bodyless("/api/cancel", (stub, pid) => stub.cancel(pid)),
 
-  route(
-    ["POST"],
-    "/api/end",
-    "api",
-    withConfig(async (request, env, config) => {
-      const body = await write(request, config, emptyBody);
-      if (!body.ok) return body.response;
-      return withScreen(
-        request,
-        env,
-        (stub, pid) => stub.endFromPhone(pid),
-        (view) => json(view),
-      );
-    }),
-  ),
+  bodyless("/api/end", (stub, pid) => stub.endFromPhone(pid)),
 ];

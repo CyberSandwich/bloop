@@ -28,7 +28,7 @@
 // script's own business: `/JS` and `/JavaScript` already refuse the script.
 
 import { MIB } from "../../../../public/js/shared/units.js";
-import { inflate, latin1 } from "./bytes.ts";
+import { concat, inflate, latin1 } from "./bytes.ts";
 import { type Check, fail, OK } from "./formats.ts";
 
 /** The next chunk of the file in order, or null at its end. */
@@ -141,14 +141,6 @@ function quotedEnd(text: string, open: number, atEof: boolean): number {
   return unended;
 }
 
-const join = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  if (a.length === 0) return b;
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a);
-  out.set(b, a.length);
-  return out;
-};
-
 /**
  * Every refused name in the file or its object streams, deduplicated and sorted; `unscannable` when a stream could
  * not be read or an `/ObjStm` token lies outside every dictionary read. Offsets are absolute (from the file's start);
@@ -198,7 +190,7 @@ export async function scanPdfChunks(
     else {
       const take = spare.subarray(0, PDF_WINDOW_BYTES);
       spare = spare.subarray(take.length);
-      data = join(data, take);
+      data = concat(data, take);
     }
     onBuffer?.(data.length);
   };

@@ -13,7 +13,7 @@ import { displayName } from "../auth/names.ts";
 import { addPasskey, passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { endSessions, screenDeps } from "../auth/screens.ts";
 import { servicesFor } from "../auth/services.ts";
-import { deviceLabel, PUBLIC_ID } from "../auth/sessions.ts";
+import { deviceLabel } from "../auth/sessions.ts";
 import { admits } from "../auth/signin.ts";
 import { emailBack, emailChangeCode, emailChanged, passkeyAdded, reauthCode } from "../auth/templates.ts";
 import {
@@ -27,13 +27,11 @@ import type { Config } from "../config.ts";
 import { fail, json } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { type MemberCall, memberRoute } from "./account.ts";
-import { emptyBody, ipHash, limited, withConfig, write } from "./common.ts";
+import { challengeId, code, emptyBody, ipHash, limited, withConfig, write } from "./common.ts";
 
 /** How long the old address can undo an email change. */
 const REVERT_DAYS = 7;
 
-const challengeId = z.string().regex(PUBLIC_ID);
-const code = z.string().regex(/^\d{6}$/);
 const codeBody = z.object({ challengeId, code }).strict();
 const registerBody = z.object({ challengeId, credential: credentialShape, name: displayName.optional() }).strict();
 const reauthPasskeyBody = z.object({ challengeId, credential: credentialShape }).strict();

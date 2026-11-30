@@ -7,7 +7,7 @@ import { SESSION_MAX_AGE_SECONDS } from "./sessions.ts";
 export const SESSION_COOKIE = "__Host-bloop_sid";
 export const OAUTH_COOKIE = "__Host-bloop_oauth";
 /** `1` beside a member session, read only by the server to pick the landing's Library link; it grants nothing. */
-const HINT_COOKIE = "__Host-bloop_in";
+export const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
 export const DEVICE_COOKIE = "__Host-bloop_dev";
 /** The WebAuthn ceremony binder, SameSite=Strict. */

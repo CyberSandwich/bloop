@@ -3,9 +3,8 @@
 // The markup is src/shared/account-pill.ts, which the build writes too; a page that
 // does not hold it is served as written: the Sign In state, never broken.
 import { ACCOUNT_PILL_IN, ACCOUNT_PILL_OUT } from "../shared/account-pill.ts";
-import { readCookie } from "./auth/cookies.ts";
+import { HINT_COOKIE, readCookie } from "./auth/cookies.ts";
 
-const HINT_COOKIE = "__Host-bloop_in";
 // The signed-in copy of a page is a different body under the same file, so it gets its own ETag. Without this a
 // browser holding the signed-out copy would send that ETag after signing in, the asset layer would answer 304, and
 // the visitor would keep seeing Sign In.
