@@ -1,6 +1,7 @@
 // Lane worktrees with the private files an agent needs, which git never carries:
 //   node tools/wt.mjs <slug>        $TMPDIR/bloop-<slug> on lane/<slug> off origin/main, with CLAUDE.md, internal,
-//                                   tasks and node_modules symlinked from the main checkout
+//                                   tasks, .claude (the Stop hook and the --no-verify deny) and node_modules
+//                                   symlinked from the main checkout
 //   node tools/wt.mjs done <slug>   removes that worktree and its branch; refuses a branch origin/main does not hold
 //                                   unless --force
 // The symlinks are files to git, so .gitignore names them with no trailing slash.
@@ -10,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LINKS = ["CLAUDE.md", "internal", "tasks", "node_modules"];
+const LINKS = ["CLAUDE.md", "internal", "tasks", ".claude", "node_modules"];
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 /** @param {string[]} args @param {string} [cwd] */

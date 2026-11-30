@@ -17,11 +17,17 @@ const BUDGETS = [
   { file: "tasks/todo.md", max: 80, unit: "lines" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
 ];
-// GATE_SKIP=size,test names steps to leave out, each reported as SKIPPED.
-const SKIP = new Set((process.env.GATE_SKIP ?? "").split(",").filter(Boolean));
-// No trailing slash required: a worktree's internal and tasks are symlinks, which git would track as files.
-const PRIVATE_PATH = /^(?:internal|tasks)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
+// No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
+const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
 const THREATS = "internal/threats.md";
+// Shipped copy: the pages' sources, the hand pages, the client strings and the server-written mail and error pages.
+const COPY = [
+  "content",
+  "public/*.html",
+  "public/js/core/copy*.js",
+  "src/worker/auth/templates.ts",
+  "src/worker/auth/error-page.ts",
+];
 
 /** @param {string[]} args @returns {string} */
 const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
@@ -161,9 +167,34 @@ async function leak() {
   return run(script, [ROOT, "--range", "origin/main..HEAD"]);
 }
 
+/** Private paths, tracked files .gitignore names (a generated page re-added by a reset), and hooks git would skip. */
 function trackedPaths() {
-  const bad = lines(git(["ls-files"])).filter((f) => PRIVATE_PATH.test(f));
-  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.map((f) => `tracked private path: ${f}`).join("\n") });
+  const bad = [
+    ...lines(git(["ls-files"]))
+      .filter((f) => PRIVATE_PATH.test(f))
+      .map((f) => `tracked private path: ${f}`),
+    ...lines(git(["ls-files", "-i", "-c", "--exclude-standard"])).map((f) => `tracked but ignored: ${f}`),
+    // Git silently skips a hook that is not executable.
+    ...lines(git(["ls-files", "-s", "tools/hooks"]))
+      .filter((l) => !l.startsWith("100755"))
+      .map((l) => `hook not executable (git update-index --chmod=+x): ${l.split("\t")[1]}`),
+  ];
+  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
+}
+
+/** Shipped copy holds no en or em dash and no phrase from tools/never-say.txt (`#` lines are comments). */
+function copy() {
+  const phrases = lines(readFileSync(`${ROOT}tools/never-say.txt`, "utf8"))
+    .map((l) => l.trim().toLowerCase())
+    .filter((l) => l && !l.startsWith("#"));
+  const bad = [];
+  for (const f of lines(git(["ls-files", "--", ...COPY])).filter((f) => existsSync(`${ROOT}${f}`))) {
+    const text = readFileSync(`${ROOT}${f}`, "utf8").toLowerCase();
+    if (/[\u2013\u2014]/.test(text)) bad.push(`${f}: an en or em dash`);
+    for (const p of phrases)
+      if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text)) bad.push(`${f}: never say "${p}"`);
+  }
+  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
 /** @type {{ name: string, fn: () => Promise<{ code: number, out: string, show?: boolean }> }[][]} */
@@ -180,6 +211,7 @@ const STAGES = [
     { name: "threat ids", fn: threatIds },
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
+    { name: "copy", fn: copy },
     { name: "leak-check", fn: leak },
   ],
 ];
@@ -191,7 +223,7 @@ for (const stage of STAGES) {
   const results = await Promise.all(
     stage.map(async ({ name, fn }) => {
       const t = Date.now();
-      const result = SKIP.has(name) ? { code: 0, out: "SKIPPED (GATE_SKIP)\n" } : await fn();
+      const result = await fn();
       return { name, ...result, s: (Date.now() - t) / 1000 };
     }),
   );

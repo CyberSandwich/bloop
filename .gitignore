@@ -329,7 +329,8 @@ secrets.*
 firebase-debug.log
 
 # Tooling and scratch
-.claude/
+# no trailing slash: a lane worktree's .claude is a symlink (tools/wt.mjs)
+.claude
 CLAUDE.local.md
 .playwright-mcp/
 .superpowers/
@@ -340,9 +341,6 @@ investigation/
 # Test output
 coverage/
 test-results/
-playwright-report/
-blob-report/
-.lighthouseci/
 .nyc_output/
 *.lcov
 junit*.xml

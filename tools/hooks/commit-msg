@@ -1,9 +1,17 @@
 #!/usr/bin/env node
-// Refuses a commit message that attributes the commit to an AI tool (tools/attribution.mjs).
+// Refuses a commit message that attributes the commit to an AI tool (CLAUDE.md), so a push never needs a history rewrite.
 import { readFileSync } from "node:fs";
-import { attributed } from "../attribution.mjs";
 
-if (attributed(readFileSync(process.argv[2] ?? "", "utf8"))) {
+const ATTRIBUTION = [
+  /^\s*co-authored-by:/im,
+  /^\s*claude-session:/im,
+  /^\s*generated-by:/im,
+  /noreply@anthropic\.com/i,
+  /generated with \[?claude/i,
+];
+
+const message = readFileSync(process.argv[2] ?? "", "utf8");
+if (ATTRIBUTION.some((re) => re.test(message))) {
   console.error("commit-msg: remove the AI attribution line (Co-Authored-By, Claude-Session, Generated with Claude).");
   process.exit(1);
 }
