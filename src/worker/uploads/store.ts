@@ -129,7 +129,7 @@ export const findSaved = (
     .prepare(
       `SELECT f.id AS fileId, f.name, COALESCE(g.name, '') AS folder FROM library_file f
        LEFT JOIN library_folder g ON g.id = f.folder_id
-       WHERE f.user_id = ?1 AND f.fingerprint = ?2 AND f.trashed_at IS NULL
+       WHERE f.user_id = ?1 AND f.fingerprint = ?2 AND f.trashed_at IS NULL AND g.trashed_at IS NULL
        AND f.status IN ('checking', 'ready') ORDER BY f.created_at LIMIT 1`,
     )
     .bind(userId, fingerprint)

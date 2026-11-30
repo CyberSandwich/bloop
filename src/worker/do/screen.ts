@@ -3,7 +3,6 @@
 // Concurrency rule: async work (hashing, drawing) happens before the check-and-`apply` pair, and
 // `apply` commits before its first await, so a credential cannot go stale between check and commit.
 import { DurableObject } from "cloudflare:workers";
-import { ERRORS } from "../../../public/js/shared/errors.js";
 import { encodeFrame, MAX_FRAME_BYTES } from "../../../public/js/shared/frame.js";
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import { secToMs } from "../../../public/js/shared/units.js";
@@ -35,7 +34,6 @@ import { type FileItemRef, fileAt, type ItemDraft } from "../items.ts";
 import {
   createMachine,
   type Event,
-  type FileRef,
   type Machine,
   type MachineError,
   nextDeadline,
@@ -146,7 +144,6 @@ type Applied =
 type LinkVia = { method: string; client: ClientClass };
 
 const fail = (error: ErrorCode): { ok: false; error: ErrorCode } => ({ ok: false, error });
-const isErrorCode = (error: string): error is ErrorCode => Object.hasOwn(ERRORS, error);
 /** Match keys are one pairing's own: a new claim's pick never replays the last one's answer. */
 const matchOwner = (m: Machine | null): string | null => (m?.pairing ? `match:${m.pairing.sessionId}` : null);
 
@@ -543,38 +540,6 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         phoneSession: m.pairing.phoneSession ?? null,
       },
     };
-  }
-
-  async beginDrop(pid: string, length: number): Promise<Result<{ sessionId: string }>> {
-    const auth = await this.phoneAuth(pid);
-    if (!auth.ok) return auth;
-    const { m, meta } = this;
-    if (!m || !meta) return fail("screen_gone");
-    if (!this.phoneMatches(auth.hash) || !m.pairing) return fail("pairing_invalid");
-    const policy = effectivePolicy(null, meta.mode, this.config().guestDrop);
-    if (policy === "off") return fail("drop_disabled");
-    if (policy === "pass" && !m.pairing.passHash) return fail("pass_required");
-    // One file per session: only the states before a file exists may start an upload.
-    if (m.state === "uploading" || m.state === "offered" || m.session) return fail("already_uploaded");
-    if (length > this.dropMaxBytes()) return fail("too_large");
-    const sessionId = m.pairing.sessionId;
-    const applied = await this.apply({
-      e: "upload.start",
-      now: Date.now(),
-      timeoutSeconds: this.config().uploadTimeoutSeconds,
-    });
-    return applied.ok ? { ok: true, value: { sessionId } } : applied;
-  }
-
-  async dropDone(pid: string, file: FileRef): Promise<Result<PhoneView, ErrorCode>> {
-    const done = await this.phoneEvent(pid, () => ({ e: "upload.done", now: Date.now(), file }));
-    if (done.ok) return done;
-    // upload.start is gated by the pick, so no pick code can follow it here.
-    return fail(isErrorCode(done.error) ? done.error : "internal");
-  }
-
-  async dropFailed(pid: string, error: ErrorCode): Promise<Result<PhoneView>> {
-    return this.phoneEvent(pid, () => ({ e: "upload.failed", now: Date.now(), error }));
   }
 
   async mintFallback(sid: string, mode: LinkPurpose, item: number | null): Promise<Result<LinkResponse>> {

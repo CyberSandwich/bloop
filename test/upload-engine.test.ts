@@ -1,6 +1,6 @@
 // The client upload engine (public/js/core/upload.js) over a fake world: a server that answers the wire contract, XHRs
 // the test answers part by part, and a clock the test moves. Project `node`: the engine has no DOM at import.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createUploader } from "../public/js/core/upload.js";
 
 // The engine fetches the name rule on first use; loading it here keeps every flush short.
@@ -402,8 +402,14 @@ describe("the upload engine", () => {
       const bytes = new Uint8Array(12 * MIB);
       if (edit !== undefined) bytes[edit] = 1;
       world.start().add([new File([bytes], "Lecture 5.pptx")]);
-      // Reading 12 MiB takes longer than a flush.
-      for (let i = 0; i < 50 && !world.calls.some(isCreate); i++) await world.flush();
+      // Reading and hashing 12 MiB takes as long as the machine takes, not a count of flushes.
+      await vi.waitFor(
+        async () => {
+          await world.flush();
+          expect(world.calls.some(isCreate)).toBe(true);
+        },
+        { timeout: 20_000, interval: 20 },
+      );
       return world.calls.find(isCreate)?.body.fingerprint as string;
     };
 
