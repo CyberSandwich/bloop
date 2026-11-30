@@ -334,6 +334,28 @@ describe("the upload engine", () => {
     expect(batch.etaMs).toBeGreaterThan(3_600_000);
   });
 
+  describe("UP-09 the fingerprint is the resume key", () => {
+    const MIB = 1024 * 1024;
+    /** The fingerprint the create carries for a 12 MiB file with one byte changed at `edit`, if any. */
+    const fingerprintOf = async (edit?: number) => {
+      const world = makeWorld({ partBytes: 5 * MIB });
+      world.deps.subtle = globalThis.crypto.subtle as never;
+      const bytes = new Uint8Array(12 * MIB);
+      if (edit !== undefined) bytes[edit] = 1;
+      world.start().add([new File([bytes], "Lecture 5.pptx")]);
+      // Reading 12 MiB takes longer than a flush.
+      for (let i = 0; i < 50 && !world.calls.some(isCreate); i++) await world.flush();
+      return world.calls.find(isCreate)?.body.fingerprint as string;
+    };
+
+    it("is the same for the same bytes and differs for a same-size edit at a part boundary in the middle", async () => {
+      const [plain, again, edited] = [await fingerprintOf(), await fingerprintOf(), await fingerprintOf(5 * MIB + 100)];
+      expect(plain).toMatch(/^[0-9a-f]{64}$/);
+      expect(again).toBe(plain);
+      expect(edited).not.toBe(plain);
+    });
+  });
+
   describe("a create answer the engine does not trust", () => {
     const answer = (world: World, body: Json) =>
       world.intercept.push((c) => {

@@ -4,10 +4,13 @@
 // progress in every phone browser.
 /** @import {Xhr} from "../types.js" */
 import { toHex } from "../shared/hex.js";
-import { KIB, MINUTE_MS } from "../shared/units.js";
+import { KIB, MIB, MINUTE_MS } from "../shared/units.js";
 import { createApi } from "./api.js";
 
 const SAMPLE_BYTES = 64 * KIB;
+const BOUNDARY_BYTES = 4 * KIB;
+const BOUNDARY_STEP = 5 * MIB;
+const MAX_BOUNDARIES = 32;
 const MAX_PARTS = 10_000;
 
 /** @type {Promise<typeof import("../shared/file-name.js")> | null} */
@@ -114,8 +117,23 @@ function browserDeps() {
 }
 
 /**
- * SHA-256 over the name as the server keeps it, the size, and the first and last 64 KiB. No `lastModified`: an iOS
- * picker stamps each copy with the current time, which would break resuming.
+ * Where the interior samples start: multiples of 5 MiB (R2's smallest part), spread so there are at most 32. The server's
+ * part size is not known before the create, so the offsets depend only on the file's size.
+ * @param {number} size
+ * @returns {number[]}
+ */
+function boundaries(size) {
+  const step = BOUNDARY_STEP * Math.ceil(size / (BOUNDARY_STEP * (MAX_BOUNDARIES + 1)));
+  /** @type {number[]} */
+  const at = [];
+  for (let start = step; start < size; start += step) at.push(start);
+  return at;
+}
+
+/**
+ * SHA-256 over the name as the server keeps it, the size, the first and last 64 KiB and 4 KiB at each boundary, so a
+ * same-size edit in the middle of the file is a different file to resume. No `lastModified`: an iOS picker stamps each
+ * copy with the current time, which would break resuming.
  * @param {{name: string, size: number, slice: (start: number, end: number) => Blob}} file
  * @param {Deps["subtle"]} [subtle]
  * @returns {Promise<string>} 64 lowercase hex characters
@@ -128,6 +146,7 @@ async function fingerprint(file, subtle = globalThis.crypto.subtle) {
     JSON.stringify([cleanName(file.name), file.size]),
     file.slice(0, len),
     file.slice(file.size - len, file.size),
+    ...boundaries(file.size).map((start) => file.slice(start, start + BOUNDARY_BYTES)),
   ];
   const digest = await subtle.digest("SHA-256", await new Blob(parts).arrayBuffer());
   return toHex(digest);
