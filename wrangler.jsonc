@@ -11,7 +11,7 @@
   "preview_urls": false,
   // Cloudflare creates the DNS record and certificate on deploy; no apex record is added by hand.
   "routes": [{ "pattern": "bloop.here", "custom_domain": true }],
-  // dist/ is public/ with each JS module minified (ADR 0011). A local `wrangler dev` and `wrangler deploy` rebuild it
+  // dist/ is public/ with each JS module minified. A local `wrangler dev` and `wrangler deploy` rebuild it
   // first, and dev rebuilds on any change under public/. The CI deploy jobs do not build: they swap this command for
   // tools/prebuilt.mjs, which checks the check job's dist/ artifact.
   "build": { "command": "node tools/build-assets-cli.mjs", "watch_dir": "public" },
@@ -19,8 +19,10 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
-    "not_found_handling": "404-page",
-    // Every path but the static trees, which never carry a page: those the asset layer answers itself (ADR 0010).
+    // A miss reaches the Worker, which answers the 404 page with no-store (pages.ts `notFound`): `_headers` match by
+    // path, so the asset layer's own 404 under /img would carry its immutable cache.
+    "not_found_handling": "none",
+    // Every path but the static trees, which never carry a page: a hit there the asset layer answers itself.
     "run_worker_first": ["/*", "!/js/*", "!/css/*", "!/img/*", "!/fonts/*", "!/favicon.svg", "!/apple-touch-icon.png"]
   },
   // Logs on, invocation logs off: an invocation log keeps the full URL, which holds /f/, /b/, /p/ and invite tokens.
@@ -32,9 +34,9 @@
     "logs": { "enabled": true, "invocation_logs": false },
     "issues": { "enabled": true }
   },
-  // 30000 is the platform default, kept explicit as the ceiling the conversion work (ADR 0019) runs under; the spend guard bounds cost.
+  // 30000 is the platform default, kept explicit as the ceiling the conversion work runs under; the spend guard bounds cost.
   "limits": { "cpu_ms": 30000 },
-  // The converter container (ADR 0019) never runs locally: no dev server, test or Playwright run starts Docker.
+  // The converter container never runs locally: no dev server, test or Playwright run starts Docker.
   "dev": { "enable_containers": false },
   "durable_objects": {
     "bindings": [
@@ -45,7 +47,7 @@
       { "name": "SPEND_GUARD", "class_name": "SpendGuard" }
     ]
   },
-  // The Converter's container (ADR 0019). The Object picks the image and the size when it starts one. The image is a
+  // The Converter's container. The Object picks the image and the size when it starts one. The image is a
   // placeholder in the shape wrangler checks (all zeros): `prebuilt.mjs rewrite` puts in the digest from
   // container/digest.txt (a pin is one file) and `prebuilt.mjs account` the account id from CLOUDFLARE_ACCOUNT_ID,
   // which the repo never holds.
@@ -74,7 +76,7 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Email Service (ADR 0021). The sender is EMAIL_FROM.
+  // Email Service. The sender is EMAIL_FROM.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hi@bloop.here"] }],
   "r2_buckets": [
     { "binding": "GUEST_FILES", "bucket_name": "bloop-guest-files", "jurisdiction": "eu" },
@@ -105,7 +107,7 @@
   "triggers": { "crons": ["*/5 * * * *", "0 * * * *", "30 3 * * *"] },
   "vars": {
     "PUBLIC_ORIGIN": "https://bloop.here",
-    // The workers.dev host is a separate site, so a file served there never shares an origin or a cookie with the app (ADR 0018).
+    // The workers.dev host is a separate site, so a file served there never shares an origin or a cookie with the app.
     "FILE_ORIGIN": "https://bloop.dsap.workers.dev",
     // proxy until the direct-upload change lands; convert off until the converter lands. Both are read per request.
     "UPLOAD_MODE": "proxy",

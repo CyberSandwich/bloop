@@ -1,4 +1,4 @@
-// Which static page answers a path, by launch mode (ADR 0026). Every non-dynamic request outside the static trees
+// Which static page answers a path, by launch mode. Every non-dynamic request outside the static trees
 // (wrangler.jsonc `run_worker_first`) passes through `servePage`, so the rules below hold whatever the asset layer
 // would do with the raw path.
 import { readCookie, SESSION_COOKIE, VIEW_COOKIE } from "./auth/cookies.ts";
@@ -35,9 +35,6 @@ async function pageMember(request: Request, env: PageEnv, config: Config, option
   return who.ok ? who.member : null;
 }
 
-/** A path no file has, so the asset layer answers its own 404 page: a hidden page looks exactly like a missing one. */
-const MISSING = "/.missing";
-
 /**
  * The path the rules look at: percent-decoded once, repeated slashes collapsed, dot segments resolved. Null (answer
  * 404) when it still holds `%` or `\`, when it is not valid UTF-8 escapes, or when its first segment is `open` in any
@@ -68,7 +65,26 @@ const fetchAs = (
   headers: Headers = request.headers,
 ): Promise<Response> => env.ASSETS.fetch(new Request(new URL(path, request.url), { method: request.method, headers }));
 
-const notFound = (env: Pick<PageEnv, "ASSETS">, request: Request): Promise<Response> => fetchAs(env, request, MISSING);
+/** The request's headers without the conditional ones: a 404 is never a 304, and a revalidation must not hit a page. */
+function unconditional(request: Request): Headers {
+  const headers = new Headers(request.headers);
+  for (const name of ["If-None-Match", "If-Modified-Since", "Range", "If-Range"]) headers.delete(name);
+  return headers;
+}
+
+/**
+ * The 404 page with status 404 and no-store: a hidden page looks exactly like a missing one. The asset layer answers a
+ * miss with no body (wrangler.jsonc `not_found_handling: none`), so a miss reaches the Worker and `_headers`, which
+ * match by path, never put an immutable cache on a 404.
+ */
+async function notFound(env: Pick<PageEnv, "ASSETS">, request: Request): Promise<Response> {
+  const page = await fetchAs(env, request, "/404", unconditional(request));
+  const headers = new Headers(page.headers);
+  headers.delete("ETag");
+  headers.delete("Last-Modified");
+  headers.set("Cache-Control", "no-store");
+  return new Response(page.status === 200 ? page.body : null, { status: 404, headers });
+}
 
 /**
  * Whether every open draft's date is final: the build's `/_launch.json` (tools/build-pages.mjs launchManifest), read
@@ -94,12 +110,7 @@ async function missing(env: PageEnv, request: Request, plain: Response): Promise
   if (!(request.headers.get("Accept") ?? "").includes("text/html")) return plain;
   if ((await launchState(env)).mode !== "open") return plain;
   // The 404 is never a 304: a revalidation would hand back today's page.
-  const headers = new Headers(request.headers);
-  headers.delete("If-None-Match");
-  headers.delete("If-Modified-Since");
-  headers.delete("Range");
-  headers.delete("If-Range");
-  const page = await fetchAs(env, request, "/open/404", headers);
+  const page = await fetchAs(env, request, "/open/404", unconditional(request));
   return page.status === 200
     ? withAccountPill(request, new Response(page.body, { status: 404, headers: page.headers }))
     : plain;
@@ -184,7 +195,7 @@ export async function servePage(
   const shell = SHELLS.has(key);
   const member = MEMBERS.has(key);
   if (!variant && !shell && !member) return asset(env, request, path);
-  // /admin acts on the owner's word, so it never trusts a cached mode (ADR 0026).
+  // /admin acts on the owner's word, so it never trusts a cached mode.
   const state = await launchState(env, { fresh: key === "/admin" });
   if (shell || member) {
     if (state.mode === "open") return asset(env, request, path);
@@ -221,7 +232,7 @@ async function openFile(env: PageEnv, request: Request, variant: Variant, search
 /** The asset, with the policy of a page whose sources come from configuration completed (headers.ts `pageCsp`). */
 async function asset(env: PageEnv, request: Request, path: string): Promise<Response> {
   const response = await env.ASSETS.fetch(request);
-  if (response.status === 404) return missing(env, request, response);
+  if (response.status === 404) return missing(env, request, await notFound(env, request));
   const config = configFor(env);
   // A 304 too: a browser replaces its stored headers with the revalidation's, so it must carry the same policy.
   if (!(path in DYNAMIC_PAGES) || ![200, 304].includes(response.status) || !config.ok) return response;

@@ -95,6 +95,21 @@ describe("headers on real responses", () => {
     }
   });
 
+  it.each([
+    "/img/nothing.0123456789ab.avif",
+    "/img/nothing.png",
+    "/js/nothing.js",
+    "/css/nothing.0123456789ab.css",
+    "/fonts/nothing.woff2",
+  ])(
+    "SITE-01 a miss under the static trees, %s, is the 404 page with no-store, never an immutable one",
+    async (path) => {
+      const res = await api(path);
+      expect([res.status, res.headers.get("Cache-Control")]).toEqual([404, "no-store"]);
+      expect(res.body).toContain("This Page Isn't Here");
+    },
+  );
+
   it("OPEN-08 a deck is a no-store, nosniff attachment under a sandbox whatever the query, a PDF view inline under object-src 'self', both CORP same-origin", async () => {
     const { url } = await approved();
     const deck = await fetchLink(`${url}?OR=ProtocolHandler&CID=abc`);
