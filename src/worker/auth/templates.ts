@@ -145,30 +145,21 @@ export const passkeyAdded = (v: { label: string; at: number }, c: TemplateConfig
     `Was this you? Then there's nothing to do. If it wasn't, sign in at ${host(c)}/account, remove it, and choose Sign Out Everywhere.`,
   ]);
 
-/**
- * TRANSITIONAL(a-7): DELETE /api/me sends it.
- * @public
- */
+/** To the member who asked to delete the account. */
 export const deletionScheduled = (v: { deleteAfter: number }, c: TemplateConfig): Email =>
   render(c, `Your bloop Account Will Be Deleted on ${formatDay(v.deleteAfter)}`, [
     `You asked to delete your bloop account. Your files, library and history are deleted on ${formatDay(v.deleteAfter)}.`,
     `Changed your mind? Sign in at ${host(c)}/signin before then and choose Cancel Deletion.`,
   ]);
 
-/**
- * TRANSITIONAL(a-7): the retention job's warning sends it.
- * @public
- */
+/** To an inactive member, before the retention job deletes the account. */
 export const inactivityWarning = (v: { months: number; deleteAfter: number }, c: TemplateConfig): Email =>
   render(c, `Your bloop Account Will Be Deleted on ${formatDay(v.deleteAfter)}`, [
     `Your bloop account hasn't been used for ${v.months} months, so it and its files are deleted on ${formatDay(v.deleteAfter)}.`,
     `To keep it, sign in at ${host(c)}/signin before then.`,
   ]);
 
-/**
- * TRANSITIONAL(a-7): the account purge sends it.
- * @public
- */
+/** To the address of an account the purge just deleted. */
 export const accountDeleted = (v: { deletedAt: number; backupDays: number }, c: TemplateConfig): Email =>
   render(c, "Your bloop Account Was Deleted", [
     `Your bloop account and its files were deleted on ${formatDay(v.deletedAt)}. Backup copies are gone ${v.backupDays} days after that.`,

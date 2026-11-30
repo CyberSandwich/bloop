@@ -16,10 +16,10 @@ const EMAILS_PER_QUERY = 90;
 
 export interface RetentionDeps extends AccountPurgeDeps {
   /**
-   * A's inactivity email. True only when it was sent: nobody is deleted for inactivity without a sent warning, so a
-   * failed send changes nothing and the next run tries again.
+   * The inactivity email, naming the day the account goes. True only when it was sent: nobody is deleted for
+   * inactivity without a sent warning, so a failed send changes nothing and the next run tries again.
    */
-  warn(user: { id: string; emailNorm: string }): Promise<boolean>;
+  warn(user: { id: string; emailNorm: string; deleteAfter: number }): Promise<boolean>;
   /** While the preview lockout is set, the only members who could have signed in; null when there is no lockout. */
   lockoutMembers: readonly string[] | null;
 }
@@ -125,13 +125,14 @@ async function warnInactive(
   }
   let warned = 0;
   for (const user of results) {
-    if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm }))) continue;
+    const deleteAfter = now + config.inactiveGraceDays * DAY_MS;
+    if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm, deleteAfter }))) continue;
     const marked = await db
       .prepare(
         `UPDATE app_user SET inactive_warned_at = ?2, delete_after = ?3
          WHERE id = ?1 AND status = 'active' AND inactive_warned_at IS NULL AND last_seen_at < ?4`,
       )
-      .bind(user.id, now, now + config.inactiveGraceDays * DAY_MS, cutoff)
+      .bind(user.id, now, deleteAfter, cutoff)
       .run();
     warned += marked.meta.changes;
   }
@@ -139,12 +140,10 @@ async function warnInactive(
 }
 
 /**
- * TRANSITIONAL(moderation): unsuspend calls it.
  * Unsuspending gives back the time spent suspended: every clock of the user moves later by it (moderation: suspension
  * pauses trash, inactivity and requested deletion). The statements join the caller's unsuspend batch, which clears
  * `suspended_at`; `last_seen_at` never passes `now`. A file already due when the suspension began (Delete Now) keeps its
  * time: shifting it would reopen its restore.
- * @public
  */
 export function resumeClocks(db: LibDb, userId: string, now: number): Statement[] {
   // The pause is read from the row itself and only while it is still suspended, so a retried or concurrent unsuspend

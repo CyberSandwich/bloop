@@ -19,6 +19,8 @@ export interface AccountPurgeDeps extends PurgeDeps {
   abortUploads(userId: string): Promise<boolean>;
   /** The user object's `purge()`: its sockets close and its storage goes. */
   eraseObject(userId: string): Promise<void>;
+  /** The "account deleted" mail to the address the purge just removed. Best effort: the account is already gone. */
+  farewell(emailNorm: string, at: number): Promise<void>;
 }
 
 export type AccountPurge = "purged" | "more" | "skipped";
@@ -91,6 +93,11 @@ export async function purgeUser(
   await deps.eraseObject(userId);
 
   // Step 5: the tombstone first (a repeat rewrites it), then invite and waitlist rows by address and the user row.
+  // The address is read before its row goes: it is the one place the farewell can still find it.
+  const address = await db
+    .prepare("SELECT email_norm FROM app_user WHERE id = ?1 AND status = 'purging'")
+    .bind(userId)
+    .first<{ email_norm: string | null }>();
   await bucket.put(tombstone(userId), JSON.stringify({ purgedAt: now, resweepAfter: now + LATE_WRITE_WINDOW_MS }));
   await db.batch([
     db
@@ -105,6 +112,7 @@ export async function purgeUser(
       .bind(userId),
     db.prepare("DELETE FROM app_user WHERE id = ?1 AND status = 'purging'").bind(userId),
   ]);
+  if (address?.email_norm) await deps.farewell(address.email_norm, now).catch(() => {});
   return "purged";
 }
 

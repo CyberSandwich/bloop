@@ -9,6 +9,7 @@ import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { type AuditEvent, type SessionContext, userScope } from "../src/worker/audit.ts";
 import { D1AuditLog } from "../src/worker/audit-d1.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
+import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { configFor } from "../src/worker/config.ts";
 import { locate } from "../src/worker/convert/keys.ts";
 import worker from "../src/worker/index.ts";
@@ -20,14 +21,18 @@ import {
 } from "../src/worker/library/account-purge.ts";
 import { holdFiles, holdKey } from "../src/worker/library/hold.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
+import { runLibraryRetention } from "../src/worker/library/retention.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../src/worker/library/store.ts";
+import { retentionDepsFor } from "../src/worker/library/wiring.ts";
 import { runRetention } from "../src/worker/retention.ts";
 import { purgeGuest } from "../src/worker/seams/guest-drop/purge.ts";
 import { bucketOf, R2GuestDrop } from "../src/worker/seams/guest-drop/r2.ts";
 import { settleLibrary } from "../src/worker/uploads/quota.ts";
 import {
+  admin,
   api,
   approveDemo,
+  cookie,
   d1,
   later,
   member,
@@ -93,6 +98,7 @@ const purgeDeps = (now = NOW, over: Partial<AccountPurgeDeps> = {}): AccountPurg
   closeSessions: async () => {},
   abortUploads: async () => false,
   eraseObject: async () => {},
+  farewell: async () => {},
   ...over,
 });
 const budget = () => ({ rounds: 50 });
@@ -446,6 +452,54 @@ describe("the library", () => {
     expect(await fileRow(dbOf(env.DB), u.id, due.id)).toBeNull();
   });
 
+  describe("the notices around a deletion", () => {
+    const config = () => {
+      const parsed = configFor(env);
+      if (!parsed.ok) throw new Error("config");
+      return parsed.config;
+    };
+    const subjects = (to: string) => readDevMailbox(to).map((m) => m.subject);
+
+    it("LIB-09 an inactive member is mailed the warning before the deletion clock starts, and with mail off nobody is marked", async () => {
+      clearDevMailbox();
+      const stale = await member(undefined, { last_seen_at: 1 });
+      const run = async (vars: Record<string, string>) => {
+        const over = { ...env, ...vars } as typeof env;
+        return runLibraryRetention(over, config().account, await retentionDepsFor(over, config()), { daily: true });
+      };
+      const marked = async () =>
+        (await one("SELECT inactive_warned_at AS at FROM app_user WHERE id = ?", stale.id))?.at;
+      await run({ SWITCH_EMAIL: "off" });
+      expect([await marked(), subjects(stale.email)]).toEqual([null, []]);
+      await run({});
+      expect(await marked()).not.toBeNull();
+      expect(subjects(stale.email)).toEqual([expect.stringMatching(/^Your bloop Account Will Be Deleted on /)]);
+    });
+
+    it("DATA-05 LIB-08 a deleted account restores with its data, and the purge after the grace removes it and mails the farewell", async () => {
+      clearDevMailbox();
+      const m = await member();
+      const f = await libFile(m.id);
+      const mine = { headers: { Cookie: `__Host-bloop_sid=${m.sid}`, ...SAME }, vars: { CODE_PEPPER: "p".repeat(40) } };
+      const status = async () => (await one("SELECT status FROM app_user WHERE id = ?", m.id))?.status;
+      expect((await api("/api/me", { method: "DELETE", body: {}, ...mine })).status).toBe(200);
+      expect(await status()).toBe("deleting");
+      expect(subjects(m.email)).toEqual([expect.stringMatching(/^Your bloop Account Will Be Deleted on /)]);
+
+      expect((await api("/api/me/restore", { body: {}, ...mine })).status).toBe(200);
+      expect(await status()).toBe("active");
+      expect(await fileRow(dbOf(env.DB), m.id, f.id)).not.toBeNull();
+      expect(await env.LIBRARY.head(f.key)).not.toBeNull();
+
+      expect((await api("/api/me", { method: "DELETE", body: {}, ...mine })).status).toBe(200);
+      await d1("UPDATE app_user SET delete_after = ? WHERE id = ?", Date.now() - 1, m.id);
+      expect(await purgeUser(env, m.id, budget(), await retentionDepsFor(env, config()))).toBe("purged");
+      expect(await count("SELECT count(*) AS n FROM app_user WHERE id = ?", m.id)).toBe(0);
+      expect(await keysUnder(env.LIBRARY, `u/${m.id}/`)).toEqual([]);
+      expect(subjects(m.email)).toContain("Your bloop Account Was Deleted");
+    });
+  });
+
   it("LIB-03 a disabled file is refused at fetch time with file_disabled, a trashed one is not_found, and a signed-out session cannot mint", async () => {
     const m = await member();
     const disabled = await libFile(m.id, { disabled_at: 1 });
@@ -592,6 +646,43 @@ describe("presenting from the library", () => {
       expect(await converting()).toBeNull();
     },
   );
+
+  it("OSA-01 an admin's disable of a reported file stops its approved link at the next fetch, holds the evidence and logs against the report", async () => {
+    const { file, fetch } = await approvedOne();
+    const owner = await admin();
+    const report = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail, file_id) VALUES (?, ?, 'screen', 'illegal', 'x', ?)",
+      report,
+      Date.now(),
+      file.id,
+    );
+    expect((await fetch()).status).toBe(200);
+    const resolve = (action: string) =>
+      api(`/api/admin/reports/${report}/resolve`, {
+        body: { action, reason: "illegal content" },
+        ...cookie(owner.sid),
+      });
+    expect((await resolve("disable")).status).toBe(200);
+    expect((await fetch()).status).toBe(404);
+    expect(await one("SELECT status, resolution FROM report WHERE id = ?", report)).toEqual({
+      status: "resolved",
+      resolution: "disabled",
+    });
+    expect(await one("SELECT action, admin_user_id FROM admin_action WHERE report_id = ?", report)).toEqual({
+      action: "report.disabled",
+      admin_user_id: owner.id,
+    });
+    expect(
+      await count(
+        "SELECT count(*) AS n FROM hold WHERE file_id = ? AND report_id = ? AND copied_at IS NOT NULL",
+        file.id,
+        report,
+      ),
+    ).toBe(1);
+    // A resolved report is closed: a second answer finds nothing to act on.
+    expect((await resolve("dismiss")).status).toBe(404);
+  });
 
   it("LIB-03 a signed-out phone stops serving the screen's links at the next fetch", async () => {
     const { m, fetch } = await approvedOne();

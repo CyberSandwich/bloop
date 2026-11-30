@@ -5,6 +5,7 @@ import { DAY_MS } from "../../../public/js/shared/units.js";
 import { accountEvent } from "../audit.ts";
 import { readCookie, SESSION_COOKIE, signedOutCookies, withCookies } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
+import { mailerFor, templateConfig } from "../auth/email.ts";
 import { devRelaxed, isLocalRequest } from "../auth/local.ts";
 import {
   type Member,
@@ -20,6 +21,7 @@ import { deletePasskey, listPasskeys, renamePasskey } from "../auth/passkeys.ts"
 import { endSessions, type ScreenDeps, screenDeps } from "../auth/screens.ts";
 import { servicesFor } from "../auth/services.ts";
 import { PUBLIC_ID } from "../auth/sessions.ts";
+import { deletionScheduled } from "../auth/templates.ts";
 import { type Config, configFor, isLocalOrigin } from "../config.ts";
 import type { Env, RateLimitName } from "../env.ts";
 import { auditRecord } from "../export-format.ts";
@@ -221,6 +223,7 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
           launchMode,
           status: member.status,
           deleteAfter: member.status === "deleting" ? member.deleteAfter : null,
+          deleteGraceDays: config.account.deleteGraceDays,
           passkeys: summary.passkeys,
           quota: { used: summary.usedBytes, total: summary.quotaBytes ?? config.library.quotaBytes },
           userHandle: userHandle(member.userId),
@@ -310,7 +313,7 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       ["DELETE"],
       "/api/me",
       "api",
-      withConfig(async (request, env, config) => {
+      withConfig(async (request, env, config, ctx) => {
         const body = await write(request, config, emptyBody);
         if (!body.ok) return body.response;
         const flood = await limited(env, "RL_MEMBER_IP", request, config);
@@ -328,6 +331,11 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
           const deleteAfter = Date.now() + config.account.deleteGraceDays * DAY_MS;
           const ended = await sessions.requestDeletion(userId, deleteAfter, view.hash);
           await endSessions(deps, env, userId, ended);
+          const mailer = await mailerFor(env, config, ctx);
+          void mailer({
+            to: who.member.emailNorm,
+            ...deletionScheduled({ deleteAfter }, templateConfig(config)),
+          });
           return json({ signedIn: true, deleting: true });
         }
         if (!config.graph) return fail("source_unavailable");
