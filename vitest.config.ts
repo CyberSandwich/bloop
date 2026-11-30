@@ -80,6 +80,7 @@ export default defineConfig({
           environment: "node",
           include: [
             "test/upload-engine.test.ts",
+            "test/library-upload.test.ts",
             "test/machine.property.test.ts",
             "test/dev-build.test.ts",
             "test/framed.test.ts",

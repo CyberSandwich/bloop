@@ -417,9 +417,13 @@ const glyph = (/** @type {string} */ name) =>
       ICONS["file-text"],
   );
 
+/** All Files' rows as painted: library/intake.js puts the files being added there before the server lists them. @type {(rows: Row[]) => Row[]} */
+let rowsOf = (rows) => rows;
+
 /** The 40 px tile: slide 1 once prepared, the kind glyph before, the loader over it while uploading. @param {Row} row */
 function tile(row) {
-  if (row.upload !== undefined) return el("span", { class: "thumb lib-loading" }, [loader(row.name, null)]);
+  if (row.upload !== undefined)
+    return el("span", { class: "thumb lib-loading" }, [loader(row.name, row.thumb ?? null)]);
   const plain = () => el("span", { class: "thumb" }, [glyph(M.glyphOf(row))]);
   if (!row.thumb || list?.switches.previews !== "on") return plain();
   const img = el("img", { class: `thumb${isPaged(row.ext) ? " fit" : ""}`, src: row.thumb, alt: "" });
@@ -513,7 +517,7 @@ function paint(shown, at) {
   const loading = !shown;
   els.body.classList.toggle("is-loading", loading);
   if (!shown) return;
-  const rows = M.allRows(shown);
+  const rows = rowsOf(M.allRows(shown));
   const upRows = M.upNextRows(shown);
   const empty = rows.length === 0;
   els.body.classList.toggle("is-empty", empty);
@@ -594,6 +598,7 @@ const modules = {
   reorder: () => import("./library/reorder.js"),
   sample: () => import("./library/sample.js"),
   more: () => import("./library/more.js"),
+  intake: () => import("./library/intake.js"),
 };
 /** @type {Record<string, Promise<any> | undefined>} */
 const loaded = {};
@@ -673,13 +678,21 @@ const closer = () =>
   el("button", { class: "lib-x", type: "button", "aria-label": "Close", "data-close": "" }, [glyph("x")]);
 
 // ---- Uploads: U's pill, by intent ----------------------------------------------------------------------------------
-/** @type {Promise<{add: (files: Iterable<File>) => unknown} | null> | null} */
+/** @type {Promise<{add: (files: Iterable<File>, how?: {tick?: boolean}) => number[]} | null> | null} */
 let pill = null;
 function uploads() {
   if (!list) return Promise.resolve(null);
   const maxMB = Math.floor(list.limits.maxFileBytes / MIB);
   pill ??= import("./core/upload-pill.js")
-    .then((m) => m.mountUploads({ maxMB, upNext: (/** @type {string} */ id) => setTick(id, true) }))
+    .then((m) =>
+      m.mountUploads({
+        maxMB,
+        upNext: (/** @type {string} */ id) => setTick(id, true),
+        trigger: els.add,
+        onBatch: (/** @type {import("./core/upload.js").Batch} */ batch) =>
+          void need("intake").then((i) => i?.onBatch(batch)),
+      }),
+    )
     .catch(() => {
       pill = null;
       say({ title: T.uploadNotLoaded, body: T.reloadLine, action: reloadAction, error: true });
@@ -702,13 +715,12 @@ function canAdd() {
   return guard();
 }
 
-/** @param {Iterable<File>} files */
-async function addFiles(files) {
-  const chosen = [...files];
+/** Files from the picker, a paste or a drop (entries, for folders): screened, walked and added by intake. @param {Iterable<any>} sources @param {boolean} [tick] */
+async function addFiles(sources, tick = false) {
+  const chosen = [...sources];
   if (chosen.length === 0) return;
-  const up = await uploads();
-  if (!up) return;
-  up.add(chosen);
+  const intake = await ready("intake");
+  await intake?.add(chosen, tick);
   setTimeout(() => void load(true), 1500);
 }
 
@@ -740,7 +752,7 @@ function intent(e) {
     void need("reorder").then((r) => r?.grab(/** @type {PointerEvent} */ (e), at.id));
   if (t.closest("#sort")) void need("sort");
   if (t.closest("#present, #present-card")) void need("present");
-  if (t.closest("#add, #sample")) void uploads();
+  if (t.closest("#add, #sample")) void need("intake");
   if (t.closest("#sample")) void need("sample");
 }
 const main = byId("main");
@@ -820,10 +832,8 @@ const sortButton = byId("sort");
 sortButton.addEventListener("click", async () => (await ready("sort"))?.open(sortButton));
 els.trashLink.addEventListener("click", async () => (await ready("trash"))?.open());
 
-// Files dropped or pasted on the page join the uploads; a folder is refused (library.md section 3).
-/** @param {DataTransfer | null} data */
-const hasFolder = (data) =>
-  [...(data?.items ?? [])].some((item) => item.kind === "file" && item.webkitGetAsEntry?.()?.isDirectory);
+// Files dropped anywhere on the page, or pasted outside a text field, join the uploads; a drop onto Up Next also
+// ticks them. Only a drag that carries files counts: a row dragged inside the page never shows the target.
 const hasFiles = (/** @type {DragEvent} */ e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
   addEventListener(type, (event) => {
@@ -831,16 +841,23 @@ for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
     if (!hasFiles(e)) return;
     e.preventDefault();
     const take = !!list && view === "files" && !els.body.classList.contains("is-deleting");
-    if (e.type === "drop" && take) {
-      if (hasFolder(e.dataTransfer)) say({ title: T.folders, body: T.foldersBody, error: true });
-      else if (canAdd()) void addFiles(e.dataTransfer?.files ?? []);
+    const up = e.target instanceof Element && !!e.target.closest("#up");
+    if (e.type === "dragenter") void need("intake");
+    if (e.type === "drop" && take && canAdd()) {
+      // The entries are read inside the event: its items are gone once it ends. A browser with no entries gives files.
+      const items = [...(e.dataTransfer?.items ?? [])];
+      void addFiles(
+        items.flatMap((i) => i.webkitGetAsEntry?.() ?? i.getAsFile() ?? []),
+        up,
+      );
     }
-    void import("./core/drag.js").then((m) => m.hint(e.type, take)).catch(() => {});
+    void import("./core/drag.js").then((m) => m.hint(e.type, take, up)).catch(() => {});
   });
 }
 addEventListener("paste", (e) => {
   const files = e.clipboardData?.files;
-  if (!files?.length || view !== "files" || /** @type {Element} */ (e.target).closest?.("input")) return;
+  const field = /** @type {Element} */ (e.target).closest?.("input, textarea, [contenteditable]");
+  if (!files?.length || view !== "files" || field) return;
   e.preventDefault();
   if (canAdd()) void addFiles(files);
 });
@@ -893,6 +910,10 @@ const PAGE = {
   openMenu,
   path,
   polite: (/** @type {string} */ text) => setText(els.polite, text),
+  uploads,
+  set rowsOf(/** @type {typeof rowsOf} */ fn) {
+    rowsOf = fn;
+  },
 };
 
 if (list) render();

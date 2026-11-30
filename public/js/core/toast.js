@@ -4,7 +4,7 @@
 const SHOW_MS = 5000;
 const OUT_MS = 200;
 
-/** `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. @typedef {{title: string, body: string, error?: boolean, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast */
+/** `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. `label` is its accessible name when the words on it are not all it says. @typedef {{title: string, body: string, label?: string, error?: boolean,action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast */
 
 /** The slice of Document it uses, so the unit tests (no DOM) can fake it. @typedef {{createElement: (tag: string) => any, body: {append: (node: any) => void}}} Host */
 
@@ -49,6 +49,7 @@ export function createToaster(
     const made = doc.createElement("div");
     made.className = "toast glass";
     made.setAttribute("role", error ? "alert" : "status");
+    if (t.label) made.setAttribute("aria-label", t.label);
     const head = doc.createElement("strong");
     head.textContent = title;
     const line = doc.createElement("span");

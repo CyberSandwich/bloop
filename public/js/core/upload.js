@@ -34,6 +34,19 @@ const MAX_WAIT_S = 120;
 const MAX_429 = 5;
 const MAX_ROUNDS = 5;
 const MAX_REJECTED = 3;
+// Refusals about the file or the account, which the same file meets again; any other is the service's or the
+// network's, and Retry asks again.
+const NOT_AGAIN = new Set([
+  "bad_type",
+  "too_large",
+  "empty",
+  "macro_content",
+  "encrypted",
+  "bad_structure",
+  "quota_exceeded",
+  "library_full",
+  "auth_required",
+]);
 // A request with no answer by then is the network; a complete may wait on the server's check.
 const CALL_MS = 30_000;
 const COMPLETE_MS = 120_000;
@@ -53,7 +66,8 @@ const END = { end: true };
  * @typedef {"queued" | "fingerprinting" | "starting" | "uploading" | "waiting" | "checking" | "unsettled" | "saved"
  *   | "refused" | "paused" | "canceled"} State
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
- *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string}} FileSnap
+ *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean}} FileSnap
+ * `retry` is set on a refused file that asking again can save.
  * @typedef {{files: FileSnap[], active: boolean, total: number, loaded: number, fraction: number,
  *   etaMs: number | null}} Batch
  * @typedef {{limit: number, fast: number}} Pace
@@ -280,6 +294,7 @@ export function createUploader({ onChange, deps }) {
     if (r.fileId !== undefined) out.fileId = r.fileId;
     if (r.fileStatus !== undefined) out.fileStatus = r.fileStatus;
     if (r.uploadId !== undefined) out.uploadId = r.uploadId;
+    if (r.state === "refused" && r.file && !NOT_AGAIN.has(r.error ?? "")) out.retry = true;
     return out;
   };
 
@@ -967,6 +982,17 @@ export function createUploader({ onChange, deps }) {
       records[records.indexOf(r)] = record(paused && same ? { ...fields, pausedId: paused } : fields);
       // A file that plainly is not the paused one frees the row before it asks for room of its own.
       if (paused && !same) void close(paused);
+      emit();
+      void drain();
+    },
+    /**
+     * Retry on a refused file asking again can save: the file goes through the whole run once more, under a new key.
+     * @param {number} id
+     */
+    retry(id) {
+      const r = find(id);
+      if (r?.state !== "refused" || !r.file || NOT_AGAIN.has(r.error ?? "")) return;
+      records[records.indexOf(r)] = record({ id: r.id, file: r.file, name: r.name, size: r.size, state: "queued" });
       emit();
       void drain();
     },

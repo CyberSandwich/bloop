@@ -5,6 +5,7 @@ import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { liveStates } from "./fixtures-live.js";
 import { REPORT_STATES } from "./fixtures-report.js";
+import { uploadStates } from "./fixtures-upload.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
 
 const MIN = 60_000;
@@ -579,6 +580,7 @@ export const STATES = [
   ),
   library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
   library("l-failed", "Couldn't load", OFFLINE),
+  ...uploadStates({ library, listed }),
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
   ...REPORT_STATES,

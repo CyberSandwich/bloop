@@ -10,9 +10,27 @@ async function appears(selector, ms = 8000) {
   return null;
 }
 
-/** @param {{click?: string, clickAll?: string, type?: [string, string], swipe?: [string, number]}[]} steps swipe: a drag of dx px across the element */
+/** @param {[string, number][]} named files of that many bytes, as the clipboard or a drag carries them */
+const carried = (named) => {
+  const data = new DataTransfer();
+  for (const [name, size] of named) data.items.add(new File([new Uint8Array(size)], name));
+  return data;
+};
+
+/**
+ * @param {{click?: string, clickAll?: string, type?: [string, string], swipe?: [string, number],
+ *   drag?: [string, number][], paste?: [string, number][], offline?: string}[]} steps swipe: a drag of dx px across the
+ *   element; drag: files held over the page; paste: files pasted onto it; offline: the connection drops once the selector shows
+ */
 export async function walk(steps) {
   for (const step of steps) {
+    // A drop or paste is taken once the list has loaded.
+    if (step.drag || step.paste) await appears("#file-list .lib-item");
+    if (step.drag)
+      document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: carried(step.drag) }));
+    if (step.paste)
+      document.body.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: carried(step.paste) }));
+    if (step.offline && (await appears(step.offline))) dispatchEvent(new Event("offline"));
     if (step.swipe) {
       const node = await appears(step.swipe[0]);
       if (node) {

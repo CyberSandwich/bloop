@@ -29,8 +29,15 @@ const glyphOf = (name) =>
  * @param {((fileId: string) => Promise<unknown>) | null} [options.upNext] ticks a file; null where Up Next is full
  * @param {{append: (node: Node) => void}} [options.host]
  * @param {{focus: () => void} | null} [options.trigger] what opened the upload: it takes the focus when the pill leaves
+ * @param {((batch: Batch) => void) | null} [options.onBatch] told of every change, for a page that draws the files itself
  */
-export async function mountUploads({ maxMB, upNext = null, host = document.body, trigger = null } = {}) {
+export async function mountUploads({
+  maxMB,
+  upNext = null,
+  host = document.body,
+  trigger = null,
+  onBatch = null,
+} = {}) {
   const [{ createUploader }, { formatBytes, progressLine }, { pill, CLOSE }] = await Promise.all([
     import("./upload.js"),
     import("./upload-format.js"),
@@ -56,6 +63,8 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
   /** @type {number | null} */
   let picking = null;
   let ticking = false;
+  /** Files added onto Up Next, each ticked once it is saved: true when it has been. @type {Map<number, boolean>} */
+  const ticks = new Map();
   let batchTitle = "";
   /** The fill never goes back while a batch runs, whoever leaves it. */
   let peak = 0;
@@ -103,6 +112,20 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
   };
   /** @param {FileSnap} f */
   const again = (f) => keep(`again:${f.id}`, () => button("Check Again", () => uploader.recheck(f.id)));
+  /** A refused file the service or the network failed, asked for again; its refusal is told again if it fails again. @param {FileSnap} f */
+  const redo = (f) => {
+    told.delete(f.id);
+    reasons.delete(f.id);
+    uploader.retry(f.id);
+  };
+  /** @param {FileSnap} f */
+  const retry = (f) => keep(`retry:${f.id}`, () => button("Retry", () => redo(f)));
+  const cancelAll = () =>
+    keep("cancel-all", () =>
+      button("Cancel All", () => {
+        for (const f of last?.files ?? []) uploader.cancel(f.id);
+      }),
+    );
 
   /** What a refusal says: its words are loaded when there is one to say, and a plain line stands in if they cannot be.
    * @param {string} name @param {string} code @returns {Promise<{title: string, body: string}>} */
@@ -162,7 +185,7 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
   function lineOf(f, batch) {
     if (f.state === "uploading") return progressLine(f.loaded, f.size, batch.etaMs);
     if (f.state === "waiting")
-      return waitingLong ? "Keep this page open. It finishes when you're back online." : "Waiting for a Connection";
+      return waitingLong ? "Keep this page open. It finishes when you're back online." : "Waiting for Network";
     return starting(f) ? "Starting" : f.name;
   }
 
@@ -172,7 +195,7 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
     const settling = f.state === "checking" || f.state === "unsettled";
     const fileId = f.fileId;
     const action =
-      done && upNext && fileId
+      done && upNext && fileId && !ticks.has(f.id)
         ? keep(`next:${f.id}`, () =>
             button("Add to Up Next", async () => {
               if (ticking) return;
@@ -197,7 +220,9 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
         : f.state === "unsettled"
           ? "Still Checking Your File"
           : done
-            ? "Saved"
+            ? ticks.get(f.id)
+              ? "Added to Up Next"
+              : "Saved"
             : f.name;
     show(
       {
@@ -232,7 +257,15 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
 
   /** @param {FileSnap} f the control on a file's row in the sheet */
   const control = (f) =>
-    f.state === "unsettled" ? again(f) : ["saved", "refused", "checking"].includes(f.state) ? null : closer(f, "sheet");
+    f.state === "unsettled"
+      ? again(f)
+      : f.state === "refused"
+        ? f.retry
+          ? retry(f)
+          : null
+        : ["saved", "checking"].includes(f.state)
+          ? null
+          : closer(f, "sheet");
   /** The sheet's code is loaded when it is first asked for. */
   async function makeSheet() {
     const { createSheet } = await import("./upload-sheet.js");
@@ -268,9 +301,9 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
         fill: level(active ? batch.fraction : 1),
         sheen: active,
         press: openSheet,
-        slot: [],
+        slot: active ? [cancelAll()] : [],
       },
-      waiting ? "Waiting for a Connection" : batchTitle,
+      waiting ? "Waiting for Network" : batchTitle,
     );
     if (!active) leaveIn(SAVED_MS);
   }
@@ -320,12 +353,22 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
     if (refused.length > 1) {
       batchTitle = `${refused.length} Files Couldn't Be Added`;
       toast({ title: batchTitle, body: "", error: true, action: { label: "See Why", run: openSheet } });
-    } else toast({ ...(said[0] ?? { title: "", body: "" }), error: true });
+    } else {
+      const [one] = refused;
+      const act = one?.retry ? { action: { label: "Retry", run: () => redo(one) } } : {};
+      toast({ ...(said[0] ?? { title: "", body: "" }), error: true, ...act });
+    }
   }
 
   /** @param {Batch} batch */
   function render(batch) {
     last = batch;
+    for (const f of batch.files) {
+      if (f.state !== "saved" || !f.fileId || ticks.get(f.id) !== false) continue;
+      ticks.set(f.id, true);
+      void upNext?.(f.fileId);
+    }
+    onBatch?.(batch);
     void tell(batch);
     const live = batch.files.filter(
       (f) => f.state !== "paused" && f.state !== "refused" && f.state !== "canceled" && !told.has(f.id),
@@ -352,8 +395,16 @@ export async function mountUploads({ maxMB, upNext = null, host = document.body,
   }
 
   return {
-    /** @param {Iterable<File>} files */
-    add: (files) => uploader.add(Array.from(files)),
+    /**
+     * @param {Iterable<File>} files
+     * @param {{tick?: boolean}} [how] tick: each file goes to Up Next once saved
+     * @returns {number[]} the files' ids, in order
+     */
+    add(files, { tick = false } = {}) {
+      const ids = uploader.add(Array.from(files));
+      if (tick) for (const id of ids) ticks.set(id, false);
+      return ids;
+    },
     /** @param {number} id */
     cancel: (id) => uploader.cancel(id),
     dispose() {

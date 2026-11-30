@@ -20,7 +20,8 @@ export const HANG = Symbol("hang");
 /**
  * @typedef {ReturnType<typeof ok> | typeof OFFLINE | typeof HANG} Reply
  * @typedef {{api?: Record<string, (body: any, query: URLSearchParams) => Reply | Promise<Reply>>,
- *   frames?: (url: string) => object[], session?: Record<string, string>, local?: Record<string, string>}} Wiring
+ *   frames?: (url: string) => object[], session?: Record<string, string>, local?: Record<string, string>,
+ *   parts?: "ok" | "hang"}} Wiring
  */
 
 const HOLD_MS = 3000;
@@ -76,6 +77,37 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
       });
     }
   );
+
+  // An upload's parts go by XHR, not fetch: a state that uploads says whether they land or never finish.
+  if (wiring.parts) {
+    win.XMLHttpRequest = /** @type {any} */ (
+      class {
+        upload = /** @type {{onprogress?: (e: {loaded: number}) => void}} */ ({});
+        status = 0;
+        responseText = "{}";
+        /** @type {(() => void) | null} */ onload = null;
+        /** @type {(() => void) | null} */ onabort = null;
+        open() {}
+        setRequestHeader() {}
+        /** @param {string} name */
+        getResponseHeader(name) {
+          return name === "X-Bloop" ? "1" : null;
+        }
+        /** @param {Blob} blob */
+        send(blob) {
+          if (wiring.parts === "hang") return;
+          setTimeout(() => {
+            this.upload.onprogress?.({ loaded: blob.size });
+            this.status = 200;
+            this.onload?.();
+          }, 0);
+        }
+        abort() {
+          this.onabort?.();
+        }
+      }
+    );
+  }
 
   win.WebSocket = class {
     /** @param {string} url */
