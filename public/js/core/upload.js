@@ -74,7 +74,7 @@ const END = { end: true };
  * "paused" is a file the page lost (reloaded: choose it again); "user-paused" is one the person stopped, which Resume goes on with.
  * "duplicate" is a file the owner already has saved (its `fileId` is that one): Skip ends it as "skipped", Keep Both stores it as a second file.
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
- *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number}} FileSnap
+ *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number, twinFolder?: string}} FileSnap
  * `retry` is set on a refused file that asking again can save; `etaMs` is this file's own time left, once it is known
  * (the batch's is `Batch.etaMs`). `fileId` is the server's staged or library file, from the create's answer on.
  * @typedef {{files: FileSnap[], active: boolean, total: number, loaded: number, fraction: number,
@@ -236,6 +236,7 @@ const seconds = (header) => {
  * @property {string} [pausedId] the open upload this file was chosen to finish
  * @property {string} [error]
  * @property {string} [fileId]
+ * @property {string} [twinFolder] the folder the saved twin of a duplicate sits in ("" is the top level)
  * @property {string} [fileStatus]
  * @property {"direct" | "proxy"} mode
  * @property {[number, number][]} plan
@@ -325,6 +326,7 @@ export function createUploader({ onChange, deps, guest = null }) {
     };
     if (r.error !== undefined) out.error = r.error;
     if (r.fileId !== undefined) out.fileId = r.fileId;
+    if (r.twinFolder !== undefined) out.twinFolder = r.twinFolder;
     if (r.fileStatus !== undefined) out.fileStatus = r.fileStatus;
     if (r.uploadId !== undefined) out.uploadId = r.uploadId;
     const left = r.state === "uploading" ? etaLeft(r.eta, d.now()) : null;
@@ -874,7 +876,7 @@ export function createUploader({ onChange, deps, guest = null }) {
     const b = res.body;
     // The owner already has this file saved: nothing was opened; the page asks Skip or Keep Both. `fileId` is the saved one.
     if (!r.stopped && res.status === 200 && typeof b?.duplicate?.fileId === "string") {
-      finishRec(r, "duplicate", { fileId: b.duplicate.fileId });
+      finishRec(r, "duplicate", { fileId: b.duplicate.fileId, twinFolder: b.duplicate.folder ?? "" });
       throw END;
     }
     const made = (res.status === 200 || res.status === 201) && typeof b?.uploadId === "string" && b.uploadId;

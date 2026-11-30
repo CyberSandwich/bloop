@@ -151,7 +151,7 @@ export type Created = Out<{ created: boolean; answer: CreateAnswer }>;
 
 /**
  * A create of a file the owner already holds saved (not trashed, not refused; same fingerprint) opens nothing: the route
- * answers 200 `{duplicate: {fileId, name}}`, the saved file's id and name. Keep Both sends `allowDuplicate: true`, which
+ * answers 200 `{duplicate: {fileId, name, folder}}`, the saved file's id, name and folder name ("" at the top level). Keep Both sends `allowDuplicate: true`, which
  * skips this look, and settle names the second file " (2)" like any twin (D20). An open upload of the file is resumed
  * instead, so a Keep Both in flight is never asked about twice. Guest staging has no such check.
  */
@@ -159,7 +159,7 @@ export async function duplicateOf(
   d: Pick<Deps, "db" | "now">,
   userId: string,
   req: { fingerprint: string; allowDuplicate?: boolean | undefined },
-): Promise<{ fileId: string; name: string } | null> {
+): Promise<{ fileId: string; name: string; folder: string } | null> {
   if (req.allowDuplicate) return null;
   if (await store.findOpen(d.db, { kind: "library", userId }, req.fingerprint, d.now())) return null;
   return store.findSaved(d.db, userId, req.fingerprint);

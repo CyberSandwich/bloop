@@ -368,7 +368,7 @@ describe("the upload engine", () => {
           : undefined,
       );
 
-    it("is told as a duplicate with nothing sent, Skip leaves it out, and Keep Both asks for a second file and saves it", async () => {
+    it("is told as a duplicate with nothing sent, and Keep Both asks for a second file and saves it", async () => {
       const world = makeWorld();
       duplicateFirst(world);
       const { up, id } = await begin(world, 50);

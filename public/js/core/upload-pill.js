@@ -362,7 +362,7 @@ export async function mountUploads({
     show(
       {
         title,
-        line: f.name,
+        line: f.twinFolder ? `${f.name} in ${f.twinFolder}` : f.name,
         label: `${title}: ${f.name}`,
         glyph: glyphOf(f.name),
         fill: null,

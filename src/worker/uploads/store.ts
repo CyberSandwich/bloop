@@ -124,14 +124,16 @@ export const findSaved = (
   db: Db,
   userId: string,
   fingerprint: string,
-): Promise<{ fileId: string; name: string } | null> =>
+): Promise<{ fileId: string; name: string; folder: string } | null> =>
   db
     .prepare(
-      `SELECT id AS fileId, name FROM library_file WHERE user_id = ?1 AND fingerprint = ?2 AND trashed_at IS NULL
-       AND status IN ('checking', 'ready') ORDER BY created_at LIMIT 1`,
+      `SELECT f.id AS fileId, f.name, COALESCE(g.name, '') AS folder FROM library_file f
+       LEFT JOIN library_folder g ON g.id = f.folder_id
+       WHERE f.user_id = ?1 AND f.fingerprint = ?2 AND f.trashed_at IS NULL
+       AND f.status IN ('checking', 'ready') ORDER BY f.created_at LIMIT 1`,
     )
     .bind(userId, fingerprint)
-    .first<{ fileId: string; name: string }>();
+    .first<{ fileId: string; name: string; folder: string }>();
 
 /** The row an Idempotency-Key created for this owner, within the window, or null. */
 export const findByIdem = (db: Db, id: string, keyHash: string, since: number): Promise<UploadRow | null> =>

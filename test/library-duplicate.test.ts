@@ -10,7 +10,7 @@ const BYTES = validVideo("isom", 64);
 interface Answer {
   uploadId?: string;
   fileId?: string;
-  duplicate?: { fileId: string; name: string };
+  duplicate?: { fileId: string; name: string; folder: string };
 }
 const create = (sid: string, fingerprint: string, extra: Record<string, unknown> = {}) =>
   api<Answer>("/api/uploads", {
@@ -42,16 +42,25 @@ describe("UP-17 a file the owner already has saved", () => {
   it("is answered with the saved file and opens nothing; Keep Both stores a second file named (2)", async () => {
     const m = await member();
     const fp = await hex(`dup-${m.id}`);
-    const fileId = await save(m.sid, fp);
+    const folder = await api<{ id: string }>("/api/library/folders", {
+      body: { name: "Trips", parentId: null },
+      headers: cookie(m.sid).headers,
+    });
+    const folderId = folder.body.id;
+    const fileId = await save(m.sid, fp, { folderId });
 
     const again = await create(m.sid, fp);
     expect(again.status).toBe(200);
-    expect(again.body).toEqual({ duplicate: { fileId, name: "clip.mp4" } });
+    expect(again.body).toEqual({ duplicate: { fileId, name: "clip.mp4", folder: "Trips" } });
     expect(await d1("SELECT count(*) AS n FROM upload WHERE user_id = ?", m.id)).toEqual([{ n: 1 }]);
 
-    await save(m.sid, fp, { allowDuplicate: true });
-    const names = await d1("SELECT name FROM library_file WHERE user_id = ? ORDER BY created_at", m.id);
-    expect(names.map((r) => r.name)).toEqual(["clip.mp4", "clip (2).mp4"]);
+    // Break: Keep Both drops the open folder.
+    await save(m.sid, fp, { allowDuplicate: true, folderId });
+    const rows = await d1("SELECT name, folder_id FROM library_file WHERE user_id = ? ORDER BY created_at", m.id);
+    expect(rows).toEqual([
+      { name: "clip.mp4", folder_id: folderId },
+      { name: "clip (2).mp4", folder_id: folderId },
+    ]);
   });
 
   it.each([
