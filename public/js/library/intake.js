@@ -120,11 +120,6 @@ export function start(page) {
       }),
     ];
   };
-  page.rowsOf = merge;
-  page.render();
-  // The pill is fetched with the first intent, so a drop does not wait for it.
-  void page.uploads();
-
   /** @param {Batch} batch */
   function onBatch(batch) {
     last = batch;
@@ -183,5 +178,10 @@ export function start(page) {
 
   /** @param {{id: string, upload?: string}} row the picture being added, for its tile */
   const thumbOf = (row) => thumbs.get(row.id) ?? thumbs.get(row.upload ?? "");
+  // Last: the page draws with `merge` at once, and it reads what is declared above.
+  page.rowsOf = merge;
+  page.render();
+  // The pill is fetched with the first intent, so a drop does not wait for it.
+  void page.uploads();
   return { add, onBatch, thumbOf };
 }
