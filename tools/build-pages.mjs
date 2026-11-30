@@ -302,11 +302,13 @@ export function faqOf(html, where) {
   /** @param {string} s */
   const text = (s) => {
     // A linked sentence points elsewhere on the page ("See what can stay."), which says nothing in a search answer.
-    const t = s
-      .replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, "")
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
+    // Each strip repeats until nothing changes, so removing one tag cannot assemble another.
+    let t = s;
+    for (let prev = ""; prev !== t; ) {
+      prev = t;
+      t = t.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, "").replace(/<[^>]+>/g, "");
+    }
+    t = t.replace(/\s+/g, " ").trim();
     // Decoding is not done here, so an entity would reach the structured data as its raw spelling.
     if (t.includes("&")) throw new Error(`${where}: an entity in the FAQ text: ${t}`);
     if (!t) throw new Error(`${where}: an FAQ question or answer with no text of its own`);
@@ -415,7 +417,7 @@ export function loadDocs(mode = "preview") {
 const byOrder = (a, b) => Number(a.meta.order ?? 0) - Number(b.meta.order ?? 0);
 
 /**
- * The documents a mode serves; open ones are written under `public/open/`, the Worker's variant subtree (ADR 0026).
+ * The documents a mode serves; open ones are written under `public/open/`, the Worker's variant subtree.
  * @param {Mode} mode
  */
 export const docsFor = (mode) => loadDocs(mode);
