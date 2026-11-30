@@ -22,6 +22,14 @@ const CLEARED_MS = 30_000;
 const POLL_MS = 10_000;
 const SLOW_MS = 4000;
 
+// Dev only: a tab marked by the state gallery (public/dev/, served under DEV_LOCAL alone) stubs the network first.
+try {
+  const stage = "/dev/stage.js";
+  if (sessionStorage.getItem("bloop.gallery")) await import(stage);
+} catch {
+  // an unmarked tab, or no /dev/ here: the page boots as it is
+}
+
 const net = createNet({ timeoutMs: 15_000 });
 const store = sessionStore();
 const prefs = (() => {
@@ -236,7 +244,7 @@ async function setTick(id, on) {
   const row = await optimistic(M.withOrder(list, result.order), "PATCH", path(id), { selected: on });
   if (row && list) {
     list = M.withRow(list, row);
-    paint();
+    paint(list, view);
   }
 }
 
@@ -246,7 +254,7 @@ async function setOrder(order) {
   const answer = await optimistic(M.withOrder(list, order), "PUT", "/api/library/up-next", { ids: order });
   if (answer && list && Array.isArray(answer.upNext)) {
     list = M.withOrder(list, answer.upNext);
-    paint();
+    paint(list, view);
   }
   return answer;
 }
@@ -308,7 +316,7 @@ async function rename(id, base) {
   const answer = await optimistic(M.withRow(list, named), "PATCH", path(id), { name: base });
   if (answer && list) {
     list = M.withRow(list, answer);
-    paint();
+    paint(list, view);
   }
   return !!answer;
 }
@@ -501,27 +509,31 @@ function keep(/** @type {() => void} */ paintFn) {
 let pager = null;
 
 function render() {
-  keep(paint);
+  keep(() => paint(list, view));
   watch();
 }
 
-function paint() {
-  const loading = !list;
+/**
+ * The page for a list (null while it loads) in a view: what it reads is its arguments, and the DOM is all it touches.
+ * @param {List | null} shown @param {string} at
+ */
+function paint(shown, at) {
+  const loading = !shown;
   els.body.classList.toggle("is-loading", loading);
-  if (!list) return;
-  const rows = M.allRows(list);
-  const upRows = M.upNextRows(list);
+  if (!shown) return;
+  const rows = M.allRows(shown);
+  const upRows = M.upNextRows(shown);
   const empty = rows.length === 0;
   els.body.classList.toggle("is-empty", empty);
   els.body.classList.toggle("has-up", upRows.length > 0);
 
-  const share = quotaShare(list.quota);
+  const share = quotaShare(shown.quota);
   // The trash view writes its own line there ("Trash uses 240 MB of your 5 GB.").
-  if (view === "files") setText(els.quota, quotaLine(list.quota));
+  if (at === "files") setText(els.quota, quotaLine(shown.quota));
   els.body.classList.toggle("is-near", share >= 0.9);
   els.bar.setAttribute("aria-valuenow", String(Math.min(100, Math.round(share * 100))));
-  const limit = Math.max(1, list.quota.limit);
-  els.used.style.setProperty("--w", String(Math.min(1, list.quota.used / limit)));
+  const limit = Math.max(1, shown.quota.limit);
+  els.used.style.setProperty("--w", String(Math.min(1, shown.quota.used / limit)));
   els.reserved.style.setProperty("--w", String(Math.min(1, share)));
 
   show(els.empty, empty);
@@ -539,13 +551,13 @@ function paint() {
   els.first.replaceChildren(...(first ? [T.opensFirst, el("strong", {}, [first.name])] : []));
   els.fileList.replaceChildren(...rows.map((r) => rowItem(r, "all")));
 
-  const trash = list.trash.count;
+  const trash = shown.trash.count;
   show(els.trashLink, trash > 0);
   els.trashLink.replaceChildren(el("span", { class: "lib-num" }, [`${T.trashTitle} · ${trash}`]));
 
   pager?.disconnect();
   const last = els.fileList.lastElementChild;
-  if (list.next && last && "IntersectionObserver" in globalThis) {
+  if (shown.next && last && "IntersectionObserver" in globalThis) {
     pager = new IntersectionObserver(
       (seen) => seen.some((e) => e.isIntersecting) && void need("more").then((m) => m?.next()),
     );

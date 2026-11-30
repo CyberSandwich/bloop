@@ -36,6 +36,14 @@ import { ERRORS } from "./shared/errors.js";
 import { IN_SESSION } from "./shared/session.js";
 import { createViewer, fetchOpen } from "./viewer.js";
 
+// Dev only: a tab marked by the state gallery (public/dev/, served under DEV_LOCAL alone) stubs the network first.
+try {
+  const stage = "/dev/stage.js";
+  if (sessionStorage.getItem("bloop.gallery")) await import(stage);
+} catch {
+  // an unmarked tab, or no /dev/ here: the page boots as it is
+}
+
 const api = createApi();
 const store = sessionStore();
 const pids = pidStore();
@@ -248,37 +256,61 @@ function render() {
   const scene = mode === "scanned" ? "waiting" : mode;
   const changed = s.scene !== null && scene !== s.scene;
   s.scene = scene;
-  paint();
+  paint(read(key));
   if (!changed) return;
   pane.classList.remove("enter");
   void pane.offsetWidth;
   pane.classList.add("enter");
 }
 
-function paint() {
-  const key = keyNow();
-  const v = s.view;
-  const parks = key !== "demo_open" && !!v && IN_SESSION.includes(v.state);
-  if (key === "demo_open") viewer.render(v);
+/**
+ * Everything paint reads of the page's state, taken once, so paint itself reads no module state but the code drawn.
+ * The viewer is brought up to date first: it holds the item on the stage.
+ * @param {import("../../src/shared/protocol.ts").ScreenStateKey} key
+ */
+function read(key) {
+  const view = s.view;
+  const parks = key !== "demo_open" && !!view && IN_SESSION.includes(view.state);
+  if (key === "demo_open") viewer.render(view);
   else if (!parks) viewer.render(null);
-  const item = viewer.item() ?? firstFile(v?.items ?? []);
+  return {
+    key,
+    view,
+    parks,
+    item: viewer.item() ?? firstFile(view?.items ?? []),
+    demo: DEMO,
+    mine: sameScreen(s.sid, pids.get(PID_KEY)),
+    click: launcher.needsClick(),
+    endLine: ended,
+    host: location.host,
+    // A spent mint budget hides the item's fallbacks: another click could only be refused.
+    mintable: !launcher.spent(target()),
+    presentable: viewer.presentable(),
+    arriving: viewer.arriving(),
+    net,
+  };
+}
+
+/** @param {ReturnType<typeof read>} f */
+function paint(f) {
+  const { key, view: v, item } = f;
   const facts = {
     room: v?.room.name ?? "",
     match: v?.match ?? null,
     file: item ? itemName(item) : null,
     endsAt: v?.endsAt ? clock(v.endsAt) : null,
     guest: v?.kind === "guest",
-    demo: DEMO,
+    demo: f.demo,
     openMode: v?.openMode ?? null,
-    mine: sameScreen(s.sid, pids.get(PID_KEY)),
-    click: launcher.needsClick(),
-    endLine: ended,
+    mine: f.mine,
+    click: f.click,
+    endLine: f.endLine,
     inSession: !!v?.endsAt && v.state !== "ended",
-    host: location.host,
+    host: f.host,
   };
   const copy = screenCopy(key, facts);
   if (key === "service_down" || key === "network_blocked") {
-    if (net) Object.assign(copy, net.screenNet(key, facts));
+    if (f.net) Object.assign(copy, f.net.screenNet(key, facts));
     else
       void import("./core/net-states.js").then((m) => {
         net = m;
@@ -286,7 +318,7 @@ function paint() {
       });
   }
 
-  if (parks) viewer.park(copy.heading);
+  if (f.parks) viewer.park(copy.heading);
   const changed = heading.textContent !== copy.heading;
   setText(heading, copy.heading);
   // An unregistered room has no name: no empty heading for assistive tech to meet.
@@ -332,24 +364,21 @@ function paint() {
   setText(awaiting, copy.line);
   show(awaiting, claimed && has("continue"));
   document.body.classList.add("is-ready");
-  show(buttons.open, has("open") || launcher.needsClick());
-  // A spent mint budget hides the item's fallbacks: another click could only be refused.
-  const mintable = !launcher.spent(target());
+  show(buttons.open, has("open") || f.click);
   const viewing = key === "demo_open";
   // The viewer's Download is the item's; `approved` refuses a download mint until the first fetch opens the session.
   const download = viewing ? item?.kind === "file" && v?.state !== "approved" : has("download");
-  show(buttons.download, mintable && download);
-  show(dlNote, !DEMO && mintable && download);
+  show(buttons.download, f.mintable && download);
+  show(dlNote, !f.demo && f.mintable && download);
   // Until PowerPoint has failed, Download is the way out beside the launch: secondary to Open.
   const instead = !viewing && key !== "open_fallback";
   setText(buttons.download, instead ? "Download It Instead" : "Download");
   buttons.download.classList.toggle("secondary", instead);
   buttons.download.classList.toggle("primary", !instead);
-  show(buttons.pdf, mintable && has("pdf") && hasPdf(v));
+  show(buttons.pdf, f.mintable && has("pdf") && hasPdf(v));
   // A photo on its way holds Present's place, disabled, so the pill keeps one shape.
-  const presentable = viewer.presentable();
-  show(buttons.present, viewing && (presentable || viewer.arriving()));
-  buttons.present.toggleAttribute("disabled", !presentable);
+  show(buttons.present, viewing && (f.presentable || f.arriving));
+  buttons.present.toggleAttribute("disabled", !f.presentable);
   // With the sidebar showing, the h1 is visually hidden: focus lands on the selected row instead. With no heading
   // (an unregistered room) there is no title to land on; the stage's live region announces the line.
   const row = document.querySelector("#items [aria-current]");

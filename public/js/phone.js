@@ -23,6 +23,14 @@ import { ERRORS } from "./shared/errors.js";
 import { typeOfName } from "./shared/names.js";
 import { IN_SESSION, LIVE_CLAIM, orderItems } from "./shared/session.js";
 
+// Dev only: a tab marked by the state gallery (public/dev/, served under DEV_LOCAL alone) stubs the network first.
+try {
+  const stage = "/dev/stage.js";
+  if (sessionStorage.getItem("bloop.gallery")) await import(stage);
+} catch {
+  // an unmarked tab, or no /dev/ here: the page boots as it is
+}
+
 const api = createApi();
 const store = sessionStore();
 const pids = pidStore();
@@ -32,7 +40,8 @@ const EXITS = ["done", "code", "end"];
 const drop = (/** @type {string | null} */ pid) => dropPid(pids, pid);
 const io = { post: api.post, drop, assign: (/** @type {string} */ to) => location.assign(to) };
 /** A file offered or refused on top of a list (the guest's own landing counts as one): Cancel and Back return to it. */
-const fromList = () => !!c.files && (c.drop === "confirm" || c.error === "guest_refused");
+const fromList = (/** @type {Pick<typeof c, "files" | "drop" | "error">} */ state = c) =>
+  !!state.files && (state.drop === "confirm" || state.error === "guest_refused");
 /** The offer pushed a history entry, so the browser's Back returns to the list as Cancel does. */
 let pushed = false;
 let forgetting = false;
@@ -259,25 +268,35 @@ const withPick = (/** @type {PhoneStateKey} */ key) =>
 /** Where the remote shows (a demo, opening or open), and so its Reload toast. */
 const remoteOn = () => c.info?.mode === "demo" && ["opening", "open"].includes(phoneKey(c));
 
+/**
+ * What the page says in a state: the key, the page's state and the two facts only the page knows.
+ * @param {PhoneStateKey} key @param {import("./types.js").PhonePage} state @param {{back: boolean, nocode: boolean}} page
+ */
+function wordsFor(key, state, page) {
+  const v = state.view;
+  return (
+    state.words?.(key) ??
+    phoneCopy(key, {
+      room: state.info?.roomName ?? v?.room.name ?? "",
+      file: state.drop ? (state.file?.name ?? null) : (firstFile(v?.items ?? [])?.name ?? null),
+      account: state.account,
+      demo: state.info?.mode === "demo",
+      maxMB: wholeMB(state.maxBytes),
+      match: state.info?.match ?? null,
+      back: page.back,
+      nocode: page.nocode,
+      live: !!v && IN_SESSION.includes(v.state),
+      revoking: state.retry === endSession,
+      list: fromList(state),
+    })
+  );
+}
+
 function render() {
   const key = withPick(phoneKey(c));
   const v = c.view;
   const demo = c.info?.mode === "demo";
-  const copy =
-    c.words?.(key) ??
-    phoneCopy(key, {
-      room: c.info?.roomName ?? v?.room.name ?? "",
-      file: c.drop ? (c.file?.name ?? null) : (firstFile(v?.items ?? [])?.name ?? null),
-      account: c.account,
-      demo,
-      maxMB: wholeMB(c.maxBytes),
-      match: c.info?.match ?? null,
-      back: home(),
-      nocode,
-      live: !!v && IN_SESSION.includes(v.state),
-      revoking: c.retry === endSession,
-      list: fromList(),
-    });
+  const copy = wordsFor(key, c, { back: home(), nocode });
 
   canAdd = copy.add || key === "guest_confirm" || copy.actions.some((a) => a.id === "send-file" || a.id === "pick");
   back.setAttribute("href", home() ? "/s?mode=demo" : "/");

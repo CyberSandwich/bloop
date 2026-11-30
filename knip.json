@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["public/js/*.js", "tools/*.mjs", "test/**/*.test.ts"],
+  "entry": ["public/js/*.js", "public/dev/{states,stage}.js", "tools/*.mjs", "test/**/*.test.ts"],
   "ignore": ["container/**", "public/js/vendor/**"],
   "ignoreFiles": ["public/js/core/tt.js", "src/worker/auth/turnstile.ts", "src/worker/seams/file-source/library.ts"],
   "tags": ["-@public"]
