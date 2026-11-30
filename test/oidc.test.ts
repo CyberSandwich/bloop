@@ -133,7 +133,7 @@ const unlink = (id: string, sid: string) =>
   api<{ code?: string }>(`/api/me/connections/${id}`, { method: "DELETE", body: {}, ...cookie(sid), vars: SETTINGS });
 
 describe("AUTH-30 a provider is dark until configured", () => {
-  it("with no client the config says so as booleans, the routes are unknown paths and nothing is available", async () => {
+  it("AUTH-30 with no client the config says so as booleans, the routes are unknown paths and nothing is available", async () => {
     const vars = { OIDC_GOOGLE_CLIENT_ID: "", OIDC_GOOGLE_CLIENT_SECRET: "", OIDC_MICROSOFT_CLIENT_ID: "" };
     const res = await api("/api/auth/config", { vars, ip: freshIp() });
     expect(res.body).toMatchObject({ providers: { google: false, microsoft: false } });
@@ -143,7 +143,7 @@ describe("AUTH-30 a provider is dark until configured", () => {
 });
 
 describe("AUTH-26 the provider's answer is checked", () => {
-  it("the authorize request holds exactly the scope, PKCE S256, state, nonce and chooser; its verifier redeems", async () => {
+  it("AUTH-26 the authorize request holds exactly the scope, PKCE S256, state, nonce and chooser; its verifier redeems", async () => {
     const m = await member(addr());
     await link(m.id);
     const began = await start("google");
@@ -170,7 +170,7 @@ describe("AUTH-26 the provider's answer is checked", () => {
     ["a token from a look-alike of Google's bare issuer", claims({ iss: "accounts.google.com.evil" }), false],
     ["a token for another client", claims({ aud: "someone-else" }), false],
     ["a token with no subject", claims({ sub: "" }), false],
-  ])("%s", async (_n, bad, signsIn) => {
+  ])("AUTH-26 %s", async (_n, bad, signsIn) => {
     const m = await member(addr());
     await link(m.id);
     const done = await finish(
@@ -195,7 +195,7 @@ describe("AUTH-24 an unverified email never links", () => {
     ["microsoft work tenant, xms_edov false", "microsoft", { xms_edov: false }, 0],
     ["microsoft work tenant, xms_edov true", "microsoft", { xms_edov: true }, 1],
     ["microsoft personal account", "microsoft", personal, 1],
-  ] as const)("%s mails %s code(s) to the member and links nothing", async (_n, provider, claims, mails) => {
+  ] as const)("AUTH-24 %s mails %s code(s) to the member and links nothing", async (_n, provider, claims, mails) => {
     const m = await member(addr());
     const done = await signIn(provider, { email: m.email, ...claims });
     expect(readDevMailbox(m.email)).toHaveLength(mails);
@@ -204,7 +204,7 @@ describe("AUTH-24 an unverified email never links", () => {
 });
 
 describe("AUTH-25 linking needs the emailed code", () => {
-  it("the code links once; a wrong code and another challenge's valid code do not; then the identity signs in by sub, not address", async () => {
+  it("AUTH-25 the code links once; a wrong code and another challenge's valid code do not; then the identity signs in by sub, not address", async () => {
     const m = await member(addr());
     const first = await signIn("google", { email: m.email, hd: "example.test" });
     expect((await verify(first, "000000")).body.code).toBe("code_invalid");
@@ -224,7 +224,7 @@ describe("AUTH-25 linking needs the emailed code", () => {
     expect([next.location, me.body.email, readDevMailbox()]).toEqual(["/account", m.email, []]);
   });
 
-  it("a connection needs a fresh proof, the same member's callback and a free identity; it mails a notice and can go", async () => {
+  it("AUTH-25 a connection needs a fresh proof, the same member's callback and a free identity; it mails a notice and can go", async () => {
     const [a, b] = [await member(addr()), await member(addr())];
     const stale = cookie(await session(a.id, 1));
     const refused = await api<{ code?: string }>("/api/me/connections/google/start", {
@@ -287,7 +287,7 @@ describe("AUTH-30 and AUTH-27 a refusal looks like an acceptance", () => {
     ],
   ];
   it.each(cases)(
-    "%s lands on the same code step with the same cookies; mail only when eligible, and no code makes an account",
+    "AUTH-30 %s lands on the same code step with the same cookies; mail only when eligible, and no code makes an account",
     async (_n, make, mails) => {
       const email = await make();
       const members = () => count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email);
@@ -304,7 +304,7 @@ describe("AUTH-30 and AUTH-27 a refusal looks like an acceptance", () => {
     },
   );
 
-  it("an open invite becomes a member by the code, accepted and linked at once; a revoke before the code leaves nothing", async () => {
+  it("AUTH-27 an open invite becomes a member by the code, accepted and linked at once; a revoke before the code leaves nothing", async () => {
     const [email, late] = [addr(), addr()];
     await invite(email);
     await invite(late);
@@ -331,7 +331,7 @@ describe("AUTH-28 a provider session never passes step-up or the invite gate", (
     ["google", invites, { email: "new@example.test" }, "reauth_required"],
     ["microsoft", invites, { email: "new@example.test" }, "reauth_required"],
     ["code", invites, { email: "new@example.test" }, undefined],
-  ])("a fresh %s session on %s answers %s", async (method, path, body, code) => {
+  ])("AUTH-28 a fresh %s session on %s answers %s", async (method, path, body, code) => {
     const [known] = await d1("SELECT id FROM app_user WHERE email_norm = 'admin@example.test'");
     const boss = (known?.id as string | undefined) ?? (await member("admin@example.test")).id;
     const sid = await session(boss, Date.now(), method);
