@@ -106,8 +106,9 @@ passkey.addEventListener("click", async () => {
   options = null;
   const [{ get }, got] = await Promise.all([webauthn(), asked]);
   const credential = got.ok ? await get(got.value.options) : null;
-  if (!credential) return showError(got.ok ? "" : refusalLine(got.error));
-  const res = await signInPasskey(credential, next);
+  if (!got.ok) return showError(refusalLine(got.error));
+  if (!credential) return;
+  const res = await signInPasskey(got.value.challengeId, credential, next);
   if (res.ok) return location.assign(landing(res.value.next));
   showError(COPY.passkeyFailed);
 });

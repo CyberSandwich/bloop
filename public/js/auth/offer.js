@@ -50,7 +50,8 @@ export async function offerPasskey(host, go) {
     save.disabled = later.disabled = true;
     const got = await options;
     const credential = got.ok ? await webauthn.create(got.value.options) : null;
-    if (credential && (await registerPasskey(credential)).ok) device.set(SAVED_KEY, "1");
+    if (credential && got.ok && (await registerPasskey(got.value.challengeId, credential)).ok)
+      device.set(SAVED_KEY, "1");
     go();
   });
 }

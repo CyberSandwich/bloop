@@ -52,17 +52,19 @@ export const peekInvite = (token) => api.post("/api/invite/peek", { token });
 export const acceptInvite = (token, turnstile) => api.post("/api/invite/accept", { token, turnstile });
 /** @param {string} challengeId @param {string} code */
 export const verifyInvite = (challengeId, code) => api.post("/api/invite/verify", { challengeId, code });
-export const signInOptions = () => api.post("/api/auth/passkey/options", {});
-/** @param {unknown} credential @param {string | null} next */
-export const signInPasskey = (credential, next) =>
-  api.post("/api/auth/passkey/verify", { credential, ...(next ? { next } : {}) });
+/** @param {"signin" | "reauth"} [purpose] */
+export const signInOptions = (purpose = "signin") => api.post("/api/auth/passkey/options", { purpose });
+/** @param {string} challengeId @param {unknown} credential @param {string | null} next */
+export const signInPasskey = (challengeId, credential, next) =>
+  api.post("/api/auth/passkey/verify", { challengeId, credential, ...(next ? { next } : {}) });
 export const registerOptions = () => api.post("/api/me/passkeys/options", {});
-/** @param {unknown} credential */
-export const registerPasskey = (credential) => api.post("/api/me/passkeys", { credential });
+/** @param {string} challengeId @param {unknown} credential */
+export const registerPasskey = (challengeId, credential) => api.post("/api/me/passkeys", { challengeId, credential });
 /** @param {string} token */
 export const revertEmail = (token) => api.post("/api/email/revert", { token });
 export const reauthRequest = () => api.post("/api/me/reauth/code/request", {});
 /** @param {string} challengeId @param {string} code */
 export const reauthVerify = (challengeId, code) => api.post("/api/me/reauth/code/verify", { challengeId, code });
-/** @param {unknown} credential */
-export const reauthPasskey = (credential) => api.post("/api/me/reauth/passkey", { credential });
+/** @param {string} challengeId @param {unknown} credential */
+export const reauthPasskey = (challengeId, credential) =>
+  api.post("/api/me/reauth/passkey", { challengeId, credential });

@@ -24,7 +24,7 @@ export const proveFresh = () => {
 async function passkeyProof(webauthn, fetched) {
   const [{ get }, options] = await Promise.all([webauthn, fetched]);
   const credential = options.ok ? await get(options.value.options) : null;
-  return credential !== null && (await reauthPasskey(credential)).ok;
+  return credential !== null && (await reauthPasskey(options.value.challengeId, credential)).ok;
 }
 
 /** The sheet that takes the emailed code. @param {() => void} proved @param {(line: string) => void} say @returns {Promise<void>} */
@@ -62,7 +62,7 @@ async function prove() {
   let passkey = member.ok && member.value.passkeys > 0 && !!globalThis.PublicKeyCredential;
   // Both are ready before the tap, so create/get is the first thing the tap awaits (Safari's user activation).
   const webauthn = passkey ? import("./webauthn.js") : Promise.resolve(null);
-  const fetched = passkey ? signInOptions() : Promise.resolve(null);
+  const fetched = passkey ? signInOptions("reauth") : Promise.resolve(null);
   return new Promise((resolve) => {
     const act = el("button", { class: "btn primary", type: "button", "data-feature": "stepup-act" }, []);
     const close = el(
