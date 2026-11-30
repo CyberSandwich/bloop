@@ -30,12 +30,13 @@ describe("two modes emit the same relative paths, plus the open-only pages", () 
     for (const rel of open.keys()) expect(rel.startsWith("public/open/"), rel).toBe(true);
   });
 
-  it("open docs overlay base docs at the same path, and add the paths the base lacks", () => {
+  it("one content file serves both modes, and a file wholly in an open block has no preview page", () => {
     const base = docsFor("preview");
     const merged = docsFor("open");
-    expect(merged.find((d) => d.path === "/privacy")?.file).toBe("content/open/privacy.md");
+    expect(merged.find((d) => d.path === "/privacy")?.file).toBe("content/privacy.md");
+    expect(base.find((d) => d.path === "/privacy")?.file).toBe("content/privacy.md");
     expect(merged.find((d) => d.path === "/accessibility")?.file).toBe("content/accessibility.md");
-    expect(merged.find((d) => d.path === "/articles/features")?.file).toBe("content/open/articles/features.md");
+    expect(merged.find((d) => d.path === "/articles/features")?.file).toBe("content/articles/features.md");
     expect(base.some((d) => d.path === "/articles/features")).toBe(false);
     expect(merged.every((d) => d.out.startsWith("public/open/") && d.mode === "open")).toBe(true);
   });
@@ -142,7 +143,7 @@ describe("a hand page's open variant", () => {
     ).toBe(true);
     expect(html).not.toMatch(/mode:/);
     expect(open.get("public/open/404.html")).toContain("from public/404.html. Edit that file");
-    expect(open.get("public/open/privacy.html")).toContain("from content/open/privacy.md.");
+    expect(open.get("public/open/privacy.html")).toContain("from content/privacy.md.");
   });
 });
 
@@ -150,30 +151,30 @@ describe("the CLI builds both modes and removes a stale open page", () => {
   let copy = "";
   afterEach(() => rmSync(copy, { recursive: true, force: true }));
 
-  it("a deleted content/open article is removed from public/open, and --check reports it first", async () => {
+  it("an open-only article is built in open and removed from public/open when its content file is deleted", async () => {
     copy = mkdtempSync(join(tmpdir(), "build-pages-modes-"));
     for (const dir of ["content", "tools/pages", "public"]) {
       mkdirSync(join(copy, dir), { recursive: true });
       cpSync(join(REPO, dir), join(copy, dir), { recursive: true });
     }
     writeFileSync(
-      join(copy, "content/open/articles/x.md"),
-      "---\nkind: article\norder: 9\ntitle: X\ndescription: A page for the stale check.\npublished: 2026-11-25\n---\n\nSummary.\n\n## One {#one}\n\nText.\n",
+      join(copy, "content/articles/x.md"),
+      ":::open\n---\nkind: article\norder: 9\ntitle: X\ndescription: A page for the stale check.\npublished: 2026-11-25\n---\n\nSummary.\n\n## One {#one}\n\nText.\n:::\n",
     );
     const { spawnSync } = await import("node:child_process");
-    const run = (...args: string[]) =>
-      spawnSync(process.execPath, [join(REPO, "tools/build-pages-cli.mjs"), ...args], {
+    const run = () =>
+      spawnSync(process.execPath, [join(REPO, "tools/build-pages-cli.mjs")], {
         env: { ...process.env, BUILD_PAGES_ROOT: `${copy}/` },
         encoding: "utf8",
       });
     expect(run().status).toBe(0);
     expect(existsSync(join(copy, "public/open/articles/x.html"))).toBe(true);
+    expect(existsSync(join(copy, "public/articles/x.html"))).toBe(false);
     expect(readFileSync(join(copy, "public/open/sitemap.xml"), "utf8")).toContain("/articles/x");
-    rmSync(join(copy, "content/open/articles/x.md"));
-    const check = run("--check");
-    expect(check.status).toBe(1);
-    expect(check.stderr).toContain("public/open/articles/x.html (no content file builds it)");
-    expect(run().status).toBe(0);
+    rmSync(join(copy, "content/articles/x.md"));
+    const built = run();
+    expect(built.status).toBe(0);
+    expect(built.stdout).toContain("public/open/articles/x.html (no content file builds it)");
     expect(existsSync(join(copy, "public/open/articles/x.html"))).toBe(false);
   }, 60_000);
 });
@@ -182,22 +183,19 @@ describe("one source for the form URL and the launch dates", () => {
   it("the open landing and Features take the waitlist URL from site.json, with no literal of their own", () => {
     expect(open.get("public/open/index.html")).toContain(`href="${site.waitlist}?source=landing-end"`);
     expect(open.get("public/open/articles/features.html")).toContain(`href="${site.waitlist}?source=features"`);
-    for (const rel of ["tools/pages/open/index.html", "content/open/articles/features.md"]) {
+    for (const rel of ["tools/pages/open/index.html", "content/articles/features.md"]) {
       expect(readFileSync(join(REPO, rel), "utf8"), rel).not.toContain(site.waitlist);
     }
   });
 
-  it("the launch gate lists exactly the open drafts marked datePending, and a date that looks like one never counts", () => {
-    const listed = placeholderDates();
-    expect(listed.every((file) => file.startsWith("content/open/"))).toBe(true);
+  it("the launch gate lists exactly the open documents marked datePending, and a date that looks like one never counts", () => {
     const marked = docsFor("open")
-      .filter((d) => d.file.startsWith("content/open/") && d.meta.datePending === true)
+      .filter((d) => d.meta.datePending === true)
       .map((d) => d.file);
-    expect(listed).toEqual(marked);
-    // The base documents are dated the same day for real; they carry no marker, so they are never listed.
-    expect(docsFor("open").some((d) => !d.file.startsWith("content/open/") && d.meta.datePending !== undefined)).toBe(
-      false,
-    );
+    expect(placeholderDates()).toEqual(marked);
+    expect(marked.length).toBeGreaterThan(0);
+    // The marker sits in an open block: no preview document carries it, so none is ever listed.
+    expect(docsFor("preview").some((d) => d.meta.datePending !== undefined)).toBe(false);
   });
 });
 
@@ -221,8 +219,7 @@ describe("launchReady: the manifest the admin switch reads, and the CLI, say the
   };
   const manifest = () => JSON.parse(readFileSync(join(copy, "public/_launch.json"), "utf8"));
 
-  it("the committed manifest is the build's, and it lists exactly what placeholderDates() lists", () => {
-    expect(preview.get("public/_launch.json")).toBe(readFileSync(join(REPO, "public/_launch.json"), "utf8"));
+  it("the manifest lists exactly what placeholderDates() lists", () => {
     const m = JSON.parse(preview.get("public/_launch.json") ?? "{}");
     expect(m.placeholder).toEqual(placeholderDates());
     expect(m.launchReady).toBe(m.placeholder.length === 0);
@@ -247,18 +244,18 @@ describe("launchReady: the manifest the admin switch reads, and the CLI, say the
     expect((await cli("--launch")).status).toBe(0);
   }, 60_000);
 
-  it("a mistyped marker, or one outside content/open/, fails the build instead of reading as stamped", async () => {
+  it("a mistyped marker, or one outside an open block, fails the build instead of reading as stamped", async () => {
     stage();
-    const draft = join(copy, "content/open/privacy.md");
+    const draft = join(copy, "content/privacy.md");
     writeFileSync(draft, readFileSync(draft, "utf8").replace("datePending: true", "datePending: True"));
     const typo = await cli();
     expect(typo.status).toBe(1);
-    expect(typo.stderr).toContain("content/open/privacy.md: datePending must be `true`");
+    expect(typo.stderr).toContain("content/privacy.md: datePending must be `true`");
     writeFileSync(draft, readFileSync(draft, "utf8").replace("datePending: True", "datePending: true"));
     const base = join(copy, "content/terms.md");
     writeFileSync(base, readFileSync(base, "utf8").replace("---\n", "---\ndatePending: true\n"));
     const stray = await cli();
     expect(stray.status).toBe(1);
-    expect(stray.stderr).toContain("content/terms.md: datePending must be `true`, and only in content/open/");
+    expect(stray.stderr).toContain("content/terms.md: datePending must be `true`, and only in an :::open block");
   }, 60_000);
 });

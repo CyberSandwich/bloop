@@ -1,13 +1,16 @@
 // Builds the site's generated pages from content/ and keeps one nav, one footer and one head block on every page.
-// `node tools/build-pages-cli.mjs` writes; `--check` writes nothing and exits 1 on drift (npm run check:pages). The
-// design is in docs/design.md section 6, Site build. `{{name}}` is reserved in content prose and templates: a slot the
-// build has no value for is an error, never left in a page. To show two braces in prose, write the first as `&#123;`;
-// in a code span or block they are shown as written, never filled.
+// `node tools/build-pages-cli.mjs` writes them (gitignored, except a hand page's regions). The design is in
+// docs/design.md section 6, Site build. `{{name}}` is reserved in content prose and templates: a slot the build has no
+// value for is an error, never left in a page; `{{a.b}}` reads a fact from tools/build-pages-facts.mjs, and a fact no
+// page uses is an error too. A content file holds both modes: `:::open` and `:::preview` blocks (see `blocks`) keep
+// their lines in that mode only. To show two braces in prose, write the first as `&#123;`; in a code span or block they
+// are shown as written, never filled.
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
 import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
+import { contentFacts, factPaths } from "./build-pages-facts.mjs";
 
 // BUILD_PAGES_ROOT points the build at a copy of the repo; the tests use it to drift a file without touching the real one.
 const ROOT = process.env.BUILD_PAGES_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
@@ -52,6 +55,7 @@ export function parseSite(json) {
   return { site: base, open };
 }
 
+const facts = contentFacts();
 const parsed = parseSite(read("content/site.json"));
 /** The preview site: what every page says unless its mode says otherwise. */
 export const site = parsed.site;
@@ -94,20 +98,24 @@ const md = new Marked({
 /** @param {string} raw @returns {string} */
 const inline = (raw) => /** @type {string} */ (md.parseInline(raw));
 
-/** Fills `{{name}}` slots; a multi-line value keeps the slot's indent, and an empty value drops its line. */
-/** @param {string} template @param {Record<string, string>} vars */
+/** The dotted facts a fill has read; `unusedFacts` compares them with the table. */
+const factsRead = new Set();
+
+/** Fills `{{name}}` and `{{a.b}}` slots; a multi-line value keeps the slot's indent, and an empty value drops its line. */
+/** @param {string} template @param {Record<string, any>} vars */
 export function fill(template, vars) {
   /** @param {string} name */
   const value = (name) => {
-    const v = vars[name];
-    if (v === undefined) throw new Error(`no value for {{${name}}}`);
+    const v = name.includes(".") ? name.split(".").reduce((o, k) => o?.[k], vars) : vars[name];
+    if (typeof v !== "string") throw new Error(`no value for {{${name}}}`);
+    if (name.includes(".")) factsRead.add(name);
     return v;
   };
   return template
     .split("\n")
     .flatMap((line) => {
-      const own = /^([ \t]*)\{\{(\w+)\}\}[ \t]*$/.exec(line);
-      if (!own) return [line.replace(/\{\{(\w+)\}\}/g, (_m, name) => value(name))];
+      const own = /^([ \t]*)\{\{([\w.]+)\}\}[ \t]*$/.exec(line);
+      if (!own) return [line.replace(/\{\{([\w.]+)\}\}/g, (_m, name) => value(name))];
       const v = value(own[2] ?? "");
       return v === "" ? [] : [indented(v, own[1] ?? "")];
     })
@@ -354,24 +362,50 @@ export function splitFrontmatter(src) {
   return { meta, body: src.slice(m[0].length) };
 }
 
+const BLOCK = /^:::(open|preview)[ \t]*\n([\s\S]*?)^:::[ \t]*(?:\n|$)/gm;
+
 /**
- * @param {string} [base] a content folder under `content/` (`open`) holding drafts at the same relative paths
- * @returns {Doc[]} every content file, in the order of its `order`.
+ * One content file for one mode: a `:::open` block keeps its lines in open only, a `:::preview` block in preview only,
+ * and the marker lines never survive. Blocks do not nest, and a marker left over is an error, not page text.
+ * @param {string} text @param {Mode} mode @param {string} where
  */
-export function loadDocs(base = "") {
+export function blocks(text, mode, where) {
+  const out = text.replace(BLOCK, (_m, name, body) => (name === mode ? body : ""));
+  const stray = /^:::.*$/m.exec(out);
+  if (stray) throw new Error(`${where}: unterminated or nested block at "${stray[0]}"`);
+  return out;
+}
+
+/**
+ * @param {Mode} [mode]
+ * @returns {Doc[]} every content file that has a page in the mode, in the order of its `order`.
+ */
+export function loadDocs(mode = "preview") {
   /** @type {Doc[]} */
   const docs = [];
   for (const dir of ["", "articles"]) {
-    for (const name of readdirSync(join(ROOT, "content", base, dir)).filter((n) => n.endsWith(".md"))) {
-      const file = join("content", base, dir, name);
+    for (const name of readdirSync(join(ROOT, "content", dir)).filter((n) => n.endsWith(".md"))) {
+      const file = join("content", dir, name);
       const slug = name.slice(0, -3);
       // `{{email}}` and `{{waitlist}}` keep the one public address and the one form URL in site.json, not repeated by hand.
-      const { meta, body } = splitFrontmatter(fillProse(read(file), { email: site.email, waitlist: site.waitlist }));
-      // The launch gate is only as strict as its marker: anything but `true` in an open draft, or the key anywhere else, fails.
-      if ("datePending" in meta && (meta.datePending !== true || base !== "open"))
-        throw new Error(`${file}: datePending must be \`true\`, and only in content/open/`);
+      const text = fillProse(blocks(read(file), mode, file), { email: site.email, waitlist: site.waitlist, ...facts });
+      // A file wholly inside an open block (the Features article) has no preview page.
+      if (!text.trim()) continue;
+      const { meta, body } = splitFrontmatter(text);
+      // The launch gate is only as strict as its marker: anything but `true` in the open site, or the key in preview, fails.
+      if ("datePending" in meta && (meta.datePending !== true || mode !== "open"))
+        throw new Error(`${file}: datePending must be \`true\`, and only in an :::open block`);
       const path = dir ? (slug === "index" ? `/${dir}` : `/${dir}/${slug}`) : `/${slug}`;
-      docs.push({ file, path, out: `public${path}.html`, slug, dir, meta, body });
+      docs.push({
+        file,
+        path,
+        out: mode === "open" ? `public/open${path}.html` : `public${path}.html`,
+        slug,
+        dir,
+        meta,
+        body,
+        ...(mode === "open" ? { mode } : {}),
+      });
     }
   }
   return docs.sort(byOrder);
@@ -381,18 +415,10 @@ export function loadDocs(base = "") {
 const byOrder = (a, b) => Number(a.meta.order ?? 0) - Number(b.meta.order ?? 0);
 
 /**
- * The documents a mode serves. Open overlays `content/open/**` on the base documents at the same path (a draft
- * replaces the page, a new path adds one) and writes under `public/open/`, the Worker's variant subtree (ADR 0026).
+ * The documents a mode serves; open ones are written under `public/open/`, the Worker's variant subtree (ADR 0026).
  * @param {Mode} mode
  */
-export function docsFor(mode) {
-  const base = loadDocs();
-  if (mode === "preview") return base;
-  const drafts = loadDocs("open");
-  return [...base.filter((d) => !drafts.some((o) => o.path === d.path)), ...drafts]
-    .map((d) => ({ ...d, mode, out: `public/open${d.path}.html` }))
-    .sort(byOrder);
-}
+export const docsFor = (mode) => loadDocs(mode);
 
 const SECTION_ID = /\s*\{#([\w-]+)\}\s*$/;
 const need = (/** @type {Doc} */ doc, /** @type {string} */ key) => {
@@ -771,17 +797,22 @@ export function buildAll(mode = "preview") {
   return files;
 }
 
-/** Both modes' files: the whole of what the build owns. */
-export const buildEvery = () => new Map([...buildAll("preview"), ...buildAll("open")]);
+/** Both modes' files: the whole of what the build owns. A fact no page used is a dead fact: an error. */
+export function buildEvery() {
+  const files = new Map([...buildAll("preview"), ...buildAll("open")]);
+  const unused = factPaths(facts).filter((path) => !factsRead.has(path));
+  if (unused.length > 0) throw new Error(`build-pages-facts.mjs: no page uses {{${unused.join("}}, {{")}}}`);
+  return files;
+}
 
 /**
- * Open drafts (`content/open/**`) whose front matter says `datePending: true`: their date is a stand-in until the
- * final legal review stamps the real one and removes the line. The launch gate (`--launch`) fails on any; a real
- * date is never read as a placeholder.
+ * Open documents whose front matter says `datePending: true`: their date is a stand-in until the final legal review
+ * stamps the real one and removes the line. The launch gate (`--launch`) fails on any; a real date is never read as
+ * a placeholder.
  */
 export function placeholderDates() {
   return docsFor("open")
-    .filter((d) => d.file.startsWith("content/open/") && d.meta.datePending === true)
+    .filter((d) => d.meta.datePending === true)
     .map((d) => d.file);
 }
 
@@ -862,11 +893,11 @@ export function staleFiles(files) {
 }
 
 /**
- * Brings the files on disk to the build's output (or, with `check`, only reports the difference).
- * @param {{ check: boolean }} opts
- * @returns {{ written: string[], deleted: string[] }} the files that changed and the stale ones removed (or, in a check, that would be)
+ * Brings the files on disk to the build's output.
+ * @returns {{ written: string[], deleted: string[], paths: string[] }} the files that changed, the stale ones removed,
+ *   and every path the build owns (the asset build serves them though git ignores them)
  */
-export function sync({ check }) {
+export function sync() {
   const files = buildEvery();
   const deleted = staleFiles(files);
   /** @type {string[]} */
@@ -875,11 +906,9 @@ export function sync({ check }) {
     const path = join(ROOT, rel);
     if (existsSync(path) && readFileSync(path, "utf8") === text) continue;
     written.push(rel);
-    if (!check) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, text);
-    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
   }
-  if (!check) for (const rel of deleted) unlinkSync(join(ROOT, rel));
-  return { written, deleted };
+  for (const rel of deleted) unlinkSync(join(ROOT, rel));
+  return { written, deleted, paths: [...files.keys()] };
 }

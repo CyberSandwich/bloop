@@ -1,6 +1,6 @@
 // Content rules and the CLI of the page build (tools/build-pages.mjs, design.md section 6, Site build).
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -105,43 +105,54 @@ describe("the CLI", { timeout: SPAWN_TIMEOUT }, () => {
       cpSync(join(REPO, dir), join(copy, dir), { recursive: true });
   };
 
-  it("--check passes on a clean copy and writes nothing", () => {
-    setup();
-    expect(run("--check").status).toBe(0);
-  });
-
-  it("--check fails on a drifted page and leaves it alone; a build repairs it", () => {
+  it("a build repairs a drifted generated page", () => {
     setup();
     writeFileSync(join(copy, "public/privacy.html"), "drift");
-    const check = run("--check");
-    expect(check.status).toBe(1);
-    expect(check.stderr).toContain("public/privacy.html");
     expect(run().status).toBe(0);
-    expect(run("--check").status).toBe(0);
+    expect(readFileSync(join(copy, "public/privacy.html"), "utf8")).toContain("<!DOCTYPE html>");
   });
 
-  it("a generated page whose content file is gone is reported by --check and deleted by a build", () => {
+  it("a generated page whose content file is gone is deleted by a build", () => {
     setup();
+    expect(run().status).toBe(0);
     rmSync(join(copy, "content/articles/data-and-retention.md"));
-    const check = run("--check");
-    expect(check.status).toBe(1);
-    expect(check.stderr).toContain("public/articles/data-and-retention.html (no content file builds it)");
-    expect(existsSync(join(copy, "public/articles/data-and-retention.html"))).toBe(true);
-    run();
+    const built = run();
+    expect(built.status).toBe(0);
+    expect(built.stdout).toContain("public/articles/data-and-retention.html (no content file builds it)");
     expect(existsSync(join(copy, "public/articles/data-and-retention.html"))).toBe(false);
   });
 
-  it("content/open is validated: a malformed draft fails --check and a build, and nothing is emitted for it", () => {
+  it("content is validated: a malformed article fails the build, and nothing is emitted for it", () => {
     setup();
-    expect(run("--check").status).toBe(0);
     writeFileSync(
-      join(copy, "content/open/articles/bad.md"),
+      join(copy, "content/articles/bad.md"),
       "---\nkind: article\ntitle: Bad\ndescription: A page.\npublished: 2026-11-25\n---\n\nSummary.\n\n## One {#one}\n\nText <b>x</b> here.\n",
     );
-    const check = run("--check");
-    expect(check.status).toBe(1);
-    expect(check.stderr).toMatch(/content\/open\/articles\/bad\.md.*raw HTML/s);
-    expect(run().status).toBe(1);
-    expect(existsSync(join(copy, "public/open/articles/bad.html"))).toBe(false);
+    const built = run();
+    expect(built.status).toBe(1);
+    expect(built.stderr).toMatch(/content\/articles\/bad\.md.*raw HTML/s);
+    expect(existsSync(join(copy, "public/articles/bad.html"))).toBe(false);
+  });
+
+  it("an unknown {{placeholder}} fails the build", () => {
+    setup();
+    writeFileSync(
+      join(copy, "content/articles/bad.md"),
+      "---\nkind: article\ntitle: Bad\ndescription: A page.\npublished: 2026-11-25\n---\n\nSummary {{retention.nope}}.\n\n## One {#one}\n\nText.\n",
+    );
+    const built = run();
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("no value for {{retention.nope}}");
+  });
+
+  it("a fact no page uses fails the build", () => {
+    setup();
+    for (const file of ["content/terms.md", "content/privacy.md"]) {
+      const path = join(copy, file);
+      writeFileSync(path, readFileSync(path, "utf8").replaceAll("{{limits.quota}}", "5 GB"));
+    }
+    const built = run();
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("no page uses {{limits.quota}}");
   });
 });

@@ -31,15 +31,15 @@ In order of value:
 
 ## Pairing and the Screen {#pairing}
 
-- **Replay and shoulder surfing.** A code works once and lasts 60 seconds. The first phone to claim it locks the pairing, and the real presenter's phone then says the code was already used. An attacker who wins the race can put their own file on that screen, which is recorded, but cannot read the presenter's files.
+- **Replay and shoulder surfing.** A code works once and lasts {{code.ttl}}. The first phone to claim it locks the pairing, and the real presenter's phone then says the code was already used. An attacker who wins the race can put their own file on that screen, which is recorded, but cannot read the presenter's files.
 - **A fake screen or a sticker over the QR.** The phone shows a number to match, and a real screen shows the same one. A sticker or poster QR is caught about 99 percent of the time. The number is a check for a person, not a secret: it does not stop a live relay, or an attacker who controls the screen in front of the victim. Rooms that are not registered carry a warning on the phone, and the prize is one file the presenter picked, with a link that dies when the session ends.
 - **Guessing a typed code.** A code is 6 characters from an alphabet of 30, about 730 million possibilities. Each address gets 10 misses per 10 minutes, counted exactly, and 20 claims per minute.
 - **Forged requests.** No ambient authority: the phone's credentials travel in a header from storage a cross-site page cannot read, the request origin must match bloop's, and a plain form post is refused.
-- **Forgetting.** Every session ends by itself, 1 hour by default and never beyond the cap.
+- **Forgetting.** Every session ends by itself, {{session.default}} by default and never beyond the cap.
 
 ## Files and Links {#files}
 
-- **Links.** A link names one file and dies when the session ends, 10 minutes after it is made if unused, and 2 minutes after first use. It allows at most 10 fetches. The query string is ignored and responses are not cached. Only a hash of the link is stored. A leaked link is dead long before the next person sits down.
+- **Links.** A link names one file and dies when the session ends, {{link.firstFetch}} after it is made if unused, and {{link.window}} after first use. It allows at most {{link.maxFetches}} fetches. The query string is ignored and responses are not cached. Only a hash of the link is stored. A leaked link is dead long before the next person sits down.
 - **A file that is something else.** Guest Files are identified by their bytes. A deck must be a real Office package with no PDF header; a PDF must not end as a ZIP; a photo or video must be what its name says. Mismatches are refused, and the served type comes from detection, never the name.
 - **Active content.** Decks with macros, ActiveX or embedded programs are refused. Opened on the PC, a file is under Office's own protections as well.
 - **Serving.** A file is sent with a fixed type, no sniffing, and a content policy that forbids scripts. A photo or video viewed on its own link is sandboxed.

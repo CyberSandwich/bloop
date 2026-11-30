@@ -1,3 +1,4 @@
+:::open
 ---
 kind: article
 order: 0.5
@@ -41,3 +42,4 @@ Accounts are by invite during early access. You sign in with a code from your em
 ## Coming Soon {#soon}
 
 Connecting Microsoft OneDrive, Dropbox, Google Drive™ and Box.
+:::
