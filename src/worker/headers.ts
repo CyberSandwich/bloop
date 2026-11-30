@@ -79,10 +79,12 @@ const PAGE_HEAD = "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; 
 const PAGE_TAIL = `${PAGE_HEAD} trusted-types 'none'; upgrade-insecure-requests`;
 /** The one Trusted Types policy (public/js/core/tt.js): the viewers' worker URLs, an exact allowlist. */
 const WORKER_TAIL = `${PAGE_HEAD} trusted-types bloop-worker; upgrade-insecure-requests`;
+/** The one Trusted Types policy of the sign-in and report pages (public/js/core/tt.js): the Turnstile script, an exact URL. */
+const TURNSTILE_TAIL = `${PAGE_HEAD} trusted-types bloop-turnstile; upgrade-insecure-requests`;
 const SELF = "script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'";
 const TURNSTILE = "https://challenges.cloudflare.com";
 
-const TURNSTILE_CSP = `default-src 'none'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src ${TURNSTILE}; ${PAGE_TAIL}`;
+const TURNSTILE_CSP = `default-src 'none'; script-src 'self' ${TURNSTILE}; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src ${TURNSTILE}; ${TURNSTILE_TAIL}`;
 
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
