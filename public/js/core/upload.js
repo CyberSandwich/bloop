@@ -62,13 +62,17 @@ const ETA_AFTER_S = 5;
 const ETA_MOVE = 0.2;
 const ETA_WEIGHT = 0.2;
 
+/** States of a file that is not going on and is not in the batch: refused, canceled, or a duplicate asked about. */
+const OVER = new Set(["refused", "canceled", "duplicate", "skipped"]);
+
 /** Ends a file's run: its state is already set. @type {{end: true}} */
 const END = { end: true };
 
 /**
  * @typedef {"queued" | "fingerprinting" | "starting" | "uploading" | "waiting" | "checking" | "unsettled" | "saved"
- *   | "refused" | "paused" | "user-paused" | "canceled"} State
+ *   | "refused" | "paused" | "user-paused" | "canceled" | "duplicate" | "skipped"} State
  * "paused" is a file the page lost (reloaded: choose it again); "user-paused" is one the person stopped, which Resume goes on with.
+ * "duplicate" is a file the owner already has saved (its `fileId` is that one): Skip ends it as "skipped", Keep Both stores it as a second file.
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
  *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number}} FileSnap
  * `retry` is set on a refused file that asking again can save; `etaMs` is this file's own time left, once it is known
@@ -225,6 +229,7 @@ const seconds = (header) => {
  * @property {number} size
  * @property {State} state
  * @property {string} key the Idempotency-Key: one per intent, kept across its retries
+ * @property {boolean} [keepBoth] Keep Both was chosen: the create says a duplicate is wanted
  * @property {string} [fp]
  * @property {string} [folder] the library folder the file is added to; none: the root
  * @property {string} [uploadId]
@@ -302,9 +307,8 @@ export function createUploader({ onChange, deps, guest = null }) {
 
   /** @param {Rec} r */
   const saved = (r) => r.state === "saved";
-  /** The file's run is over, one way or another; a paused row waits for a file. @param {Rec} r */
-  const ended = (r) =>
-    saved(r) || r.state === "refused" || r.state === "paused" || r.state === "canceled" || r.state === "unsettled";
+  /** The file's run is over, one way or another; a paused row waits for a file, a duplicate for Skip or Keep Both. @param {Rec} r */
+  const ended = (r) => saved(r) || OVER.has(r.state) || r.state === "paused" || r.state === "unsettled";
   /** @param {Rec} r @returns {number} bytes counted toward the batch */
   const loadedOf = (r) => (saved(r) ? r.size : r.shown);
   /** @param {Rec} r @returns {FileSnap} */
@@ -330,7 +334,7 @@ export function createUploader({ onChange, deps, guest = null }) {
   };
 
   /** The batch is every file but a paused row and the ones that left it. @param {Rec} r */
-  const inBatch = (r) => r.state !== "paused" && r.state !== "refused" && r.state !== "canceled";
+  const inBatch = (r) => r.state !== "paused" && !OVER.has(r.state);
 
   function emit() {
     if (disposed) return;
@@ -856,12 +860,23 @@ export function createUploader({ onChange, deps, guest = null }) {
         call(
           "POST",
           root,
-          { name: r.name, bytes: r.size, fingerprint: r.fp, ...(r.folder ? { folderId: r.folder } : {}) },
+          {
+            name: r.name,
+            bytes: r.size,
+            fingerprint: r.fp,
+            ...(r.folder ? { folderId: r.folder } : {}),
+            ...(r.keepBoth ? { allowDuplicate: true } : {}),
+          },
           { "Idempotency-Key": r.key },
         ),
       true,
     );
     const b = res.body;
+    // The owner already has this file saved: nothing was opened; the page asks Skip or Keep Both. `fileId` is the saved one.
+    if (!r.stopped && res.status === 200 && typeof b?.duplicate?.fileId === "string") {
+      finishRec(r, "duplicate", { fileId: b.duplicate.fileId });
+      throw END;
+    }
     const made = (res.status === 200 || res.status === 201) && typeof b?.uploadId === "string" && b.uploadId;
     if (made) r.uploadId = b.uploadId;
     if (r.stopped) {
@@ -1010,7 +1025,7 @@ export function createUploader({ onChange, deps, guest = null }) {
     add(files, folder) {
       // A batch that has ended is replaced by the new one; paused rows stay.
       if (records.every(ended)) {
-        records = records.filter((r) => r.state === "paused" || r.state === "unsettled");
+        records = records.filter((r) => r.state === "paused" || r.state === "unsettled" || r.state === "duplicate");
         eta = etaStart();
         shown = 0;
       }
@@ -1086,6 +1101,32 @@ export function createUploader({ onChange, deps, guest = null }) {
       records[records.indexOf(r)] = record({ id: r.id, file: r.file, name: r.name, size: r.size, state: "queued" });
       emit();
       void drain();
+    },
+    /**
+     * Keep Both on a duplicate: the file goes through the whole run once more, with the server told to store a second
+     * file (named " (2)" like any twin).
+     * @param {number} id
+     */
+    keepBoth(id) {
+      const r = find(id);
+      if (r?.state !== "duplicate" || !r.file) return;
+      const { file, name, size, fp } = r;
+      records[records.indexOf(r)] = record({
+        id: r.id,
+        file,
+        name,
+        size,
+        state: "queued",
+        keepBoth: true,
+        ...(fp ? { fp } : {}),
+      });
+      emit();
+      void drain();
+    },
+    /** Skip on a duplicate: the file is not added, and the row leaves with the next batch. @param {number} id */
+    skip(id) {
+      const r = find(id);
+      if (r?.state === "duplicate") set(r, "skipped");
     },
     /**
      * Check Again on a file the server has not settled: the same complete, repeated for another stretch.

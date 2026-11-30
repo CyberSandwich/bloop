@@ -360,6 +360,39 @@ describe("the upload engine", () => {
     expect(fileOf(world).state).toBe("saved");
   });
 
+  describe("UP-17 a file the owner already has saved", () => {
+    const duplicateFirst = (world: World) =>
+      world.intercept.push((c) =>
+        isCreate(c) && !c.body.allowDuplicate
+          ? world.json(200, { duplicate: { fileId: "f0", name: "Lecture 5.pptx" } })
+          : undefined,
+      );
+
+    it("is told as a duplicate with nothing sent, Skip leaves it out, and Keep Both asks for a second file and saves it", async () => {
+      const world = makeWorld();
+      duplicateFirst(world);
+      const { up, id } = await begin(world, 50);
+      expect(fileOf(world)).toMatchObject({ state: "duplicate", fileId: "f0" });
+      expect(world.puts).toEqual([]);
+      expect(world.snaps.at(-1).active).toBe(false);
+
+      up.keepBoth(id);
+      await world.flush();
+      expect(world.calls.filter(isCreate).map((c) => c.body.allowDuplicate)).toEqual([undefined, true]);
+      expect(fileOf(world)).toMatchObject({ state: "saved", fileId: "f1" });
+    });
+
+    it("Skip ends the file as skipped and sends nothing", async () => {
+      const world = makeWorld();
+      duplicateFirst(world);
+      const { up, id } = await begin(world, 50);
+      up.skip(id);
+      await world.flush();
+      expect(fileOf(world).state).toBe("skipped");
+      expect(world.puts).toEqual([]);
+    });
+  });
+
   describe("UP-09 the fingerprint is the resume key", () => {
     const MIB = 1024 * 1024;
     /** The fingerprint the create carries for a 12 MiB file with one byte changed at `edit`, if any. */

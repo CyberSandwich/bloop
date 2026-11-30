@@ -104,6 +104,24 @@ export async function mountUploads({
     b.addEventListener("click", run);
     return b;
   };
+  /** @param {FileSnap} f @param {string} where */
+  const keepBoth = (f, where) => {
+    const b = keep(`both:${where}:${f.id}`, () =>
+      button("Keep Both", () => uploader.keepBoth(f.id), "upload-keep-both"),
+    );
+    b.setAttribute("aria-label", `Keep Both Copies of ${f.name}`);
+    return b;
+  };
+  /** Skip is the close of a duplicate's pill: the file is not added. @param {FileSnap} f @param {string} where */
+  const skipper = (f, where) => {
+    const b = keep(`skip:${where}:${f.id}`, () => {
+      const made = el("button", { class: "up-close", type: "button", "data-feature": "upload-skip" }, [icon(CLOSE)]);
+      made.addEventListener("click", () => uploader.skip(f.id));
+      return made;
+    });
+    b.setAttribute("aria-label", `Skip ${f.name}`);
+    return b;
+  };
   /** Pause while bytes are moving or waiting, Resume once paused; nothing else has either. @param {FileSnap} f @param {string} where @returns {HTMLElement[]} */
   const holder = (f, where) => {
     const resuming = f.state === "user-paused";
@@ -170,7 +188,7 @@ export async function mountUploads({
     clearTimeout(/** @type {any} */ (leaveTimer));
     leaveTimer = setTimeout(() => {
       if (held) return leaveIn(1000);
-      for (const f of last?.files ?? []) if (f.state !== "paused" && f.state !== "unsettled") told.add(f.id);
+      for (const f of last?.files ?? []) if (!["paused", "unsettled", "duplicate"].includes(f.state)) told.add(f.id);
       // The sheet first: closing a dialog gives focus back to what opened it, which the pill is about to remove.
       sheet?.hide();
       hide();
@@ -279,19 +297,23 @@ export async function mountUploads({
               ? "Still Checking Your File"
               : f.state === "refused"
                 ? (reasons.get(f.id) ?? "")
-                : "Waiting";
+                : f.state === "duplicate"
+                  ? "Already in Your Library"
+                  : "Waiting";
 
   /** @param {FileSnap} f the control on a file's row in the sheet */
   const control = (f) =>
     f.state === "unsettled"
       ? again(f)
-      : f.state === "refused"
-        ? f.retry
-          ? retry(f)
-          : null
-        : ["saved", "checking"].includes(f.state)
-          ? null
-          : [...holder(f, "sheet"), closer(f, "sheet")];
+      : f.state === "duplicate"
+        ? [keepBoth(f, "sheet"), skipper(f, "sheet")]
+        : f.state === "refused"
+          ? f.retry
+            ? retry(f)
+            : null
+          : ["saved", "checking"].includes(f.state)
+            ? null
+            : [...holder(f, "sheet"), closer(f, "sheet")];
   /** The sheet's code is loaded when it is first asked for. */
   async function makeSheet() {
     const { createSheet } = await import("./upload-sheet.js");
@@ -309,7 +331,7 @@ export async function mountUploads({
     sheet.show();
   }
   function paintSheet() {
-    sheet?.paint(last?.files.filter((f) => f.state !== "paused" && f.state !== "canceled") ?? [], batchTitle);
+    sheet?.paint(last?.files.filter((f) => !["paused", "canceled", "skipped"].includes(f.state)) ?? [], batchTitle);
   }
 
   /** @param {FileSnap[]} files @param {Batch} batch */
@@ -332,6 +354,24 @@ export async function mountUploads({
       waiting ? "Waiting for Network" : batchTitle,
     );
     if (!active) leaveIn(SAVED_MS);
+  }
+
+  /** A file the owner already has saved: Keep Both is the action, the close is Skip. @param {FileSnap} f */
+  function duplicate(f) {
+    const title = "Already in Your Library";
+    show(
+      {
+        title,
+        line: f.name,
+        label: `${title}: ${f.name}`,
+        glyph: glyphOf(f.name),
+        fill: null,
+        sheen: false,
+        press: null,
+        slot: [keepBoth(f, "pill"), skipper(f, "pill")],
+      },
+      `${title}: ${f.name}`,
+    );
   }
 
   /** @param {FileSnap} f */
@@ -397,7 +437,7 @@ export async function mountUploads({
     onBatch?.(batch);
     void tell(batch);
     const live = batch.files.filter(
-      (f) => f.state !== "paused" && f.state !== "refused" && f.state !== "canceled" && !told.has(f.id),
+      (f) => !["paused", "refused", "canceled", "duplicate", "skipped"].includes(f.state) && !told.has(f.id),
     );
     const waiting = live.some((f) => f.state === "waiting");
     if (waiting && !longWait && !waitingLong)
@@ -413,8 +453,10 @@ export async function mountUploads({
     }
     const [one] = live;
     const rest = batch.files.find((f) => f.state === "paused");
+    const twin = batch.files.find((f) => f.state === "duplicate");
     if (live.length === 1 && one) single(one);
     else if (live.length) several(live, batch);
+    else if (twin) duplicate(twin);
     else if (rest) paused(rest);
     else hide();
     if (sheet?.isOpen()) paintSheet();

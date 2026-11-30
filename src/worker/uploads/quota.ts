@@ -129,9 +129,10 @@ export async function settleLibrary(
   const [, , closed] = await db.batch([
     db
       .prepare(
-        `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, folder_id)
+        `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, folder_id, fingerprint)
          SELECT u.file_id, u.user_id, COALESCE(?4, u.name), u.ext, u.bytes, 1, u.r2_key, 'checking', ?3, ?3,
-           CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?5 AND user_id = ?6 AND trashed_at IS NULL) THEN ?5 END
+           CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?5 AND user_id = ?6 AND trashed_at IS NULL) THEN ?5 END,
+           u.fingerprint
          FROM upload u JOIN app_user a ON a.id = u.user_id
          WHERE u.id = ?1 AND u.completing_at = ?2 AND u.completed_at IS NULL AND u.aborted_at IS NULL
            AND a.status = 'active' AND a.suspended_at IS NULL`,

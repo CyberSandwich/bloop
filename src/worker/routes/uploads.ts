@@ -29,6 +29,8 @@ export const createBody = z.strictObject({
   fingerprint: sha,
   folderId: z.string().min(1).max(64).optional(),
 });
+/** The library's create also takes Keep Both; the guest's (stage.ts) stays the strict three fields. */
+const libraryCreateBody = createBody.extend({ allowDuplicate: z.boolean().optional() });
 const urlsBody = z.strictObject({
   parts: z.array(z.number().int().min(1)).min(1).max(pipeline.MINT_BATCH),
 });
@@ -165,16 +167,18 @@ const create = withConfig(async (request, env, config, ctx) => {
   if (tooMany) return tooMany;
   const { d, uploads } = await uploadContext(env, config, ctx);
   if (uploads !== "on") return fail("service_busy");
-  const body = await readJson(request, createBody);
+  const body = await readJson(request, libraryCreateBody);
   if (!body.ok) return body.response;
   const name = cleanName(body.value.name);
   if (name === "") return fail("bad_request");
-  const { bytes, fingerprint } = body.value;
+  const { bytes, fingerprint, allowDuplicate } = body.value;
   const idem = await idempotency(request, canonical(name, bytes, fingerprint), userId, idemStore(d), d.now());
   if (idem.kind === "bad" || idem.kind === "conflict") return fail(idemError(idem));
   if (idem.kind === "replay") {
     return store.isOpen(idem.stored) ? reply(await pipeline.answerFor(d, idem.stored)) : fail("upload_gone");
   }
+  const twin = await pipeline.duplicateOf(d, userId, { fingerprint, allowDuplicate });
+  if (twin) return json({ duplicate: twin });
   const made = await pipeline.createLibrary(d, userId, {
     name,
     bytes,

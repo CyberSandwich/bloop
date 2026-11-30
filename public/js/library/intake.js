@@ -152,7 +152,7 @@ export function start(page) {
     if (saved > savedFiles) void page.load(true);
     savedFiles = saved;
     local = batch.files
-      .filter((f) => !["saved", "refused", "canceled", "paused", "unsettled"].includes(f.state))
+      .filter((f) => !["saved", "refused", "canceled", "paused", "unsettled", "duplicate", "skipped"].includes(f.state))
       .map((f) => {
         const file = files.get(f.id);
         const url = file && IMAGE.test(f.name) ? (thumbs.get(`local:${f.id}`) ?? URL.createObjectURL(file)) : null;

@@ -112,6 +112,23 @@ export const findOpen = (db: Db, owner: Owner, fingerprint: string, now: number)
     .bind(ownerId(owner), fingerprint, now)
     .first<UploadRow>();
 
+/**
+ * The owner's saved file of this fingerprint, oldest first: not in the trash, and checking or ready (a refused file was
+ * never saved). Files saved before the fingerprint was kept have none and never match.
+ */
+export const findSaved = (
+  db: Db,
+  userId: string,
+  fingerprint: string,
+): Promise<{ fileId: string; name: string } | null> =>
+  db
+    .prepare(
+      `SELECT id AS fileId, name FROM library_file WHERE user_id = ?1 AND fingerprint = ?2 AND trashed_at IS NULL
+       AND status IN ('checking', 'ready') ORDER BY created_at LIMIT 1`,
+    )
+    .bind(userId, fingerprint)
+    .first<{ fileId: string; name: string }>();
+
 /** The row an Idempotency-Key created for this owner, within the window, or null. */
 export const findByIdem = (db: Db, id: string, keyHash: string, since: number): Promise<UploadRow | null> =>
   db
