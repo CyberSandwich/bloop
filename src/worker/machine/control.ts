@@ -1,6 +1,6 @@
 // An approved session: what the screen shows, its length, the launch and first fetch, and its end.
 import { IN_SESSION } from "../../../public/js/shared/session.js";
-import { MINUTE_MS } from "../../../public/js/shared/units.js";
+import { MINUTE_MS, secToMs } from "../../../public/js/shared/units.js";
 import type { EndReason, ItemKind } from "../../shared/protocol.ts";
 import { type ItemRef, sameShown, shownFault, showOf } from "../items.ts";
 import type { Effect, EventOf, Machine, MachineConfig, StartCause, Step } from "../machine.ts";
@@ -56,7 +56,7 @@ export function length(m: Machine, ev: EventOf<"length">, cfg: MachineConfig): S
   if (session.endsAt != null && now >= session.endsAt) return endSession(m, now, cfg, "auto", "system");
   // Absolute, never a delta: a replay sets about the same end again instead of adding to it. Never past approval
   // plus the cap, so no run of changes keeps a session alive longer than the cap.
-  const endsAt = Math.min(now + ev.seconds * 1000, session.approvedAt + ev.maxMinutes * MINUTE_MS);
+  const endsAt = Math.min(now + secToMs(ev.seconds), session.approvedAt + ev.maxMinutes * MINUTE_MS);
   if (endsAt === session.endsAt) return ok(m);
   const effects: Effect[] = [{ fx: "push", to: "both" }];
   // Measured from the end last audited (the approved end until then), so a run of small moves cannot stay unlogged.

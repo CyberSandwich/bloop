@@ -6,6 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { ERRORS } from "../../../public/js/shared/errors.js";
 import { encodeFrame, MAX_FRAME_BYTES } from "../../../public/js/shared/frame.js";
 import { IN_SESSION } from "../../../public/js/shared/session.js";
+import { secToMs } from "../../../public/js/shared/units.js";
 import type {
   ClaimResponse,
   CodeView,
@@ -504,7 +505,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!auth.ok) return auth;
     this.bindLinksUnlessLive(ip);
     const code = this.m?.codes.current;
-    const due = !code || Date.now() >= code.issuedAt + this.config().machine.codeTtlSeconds * 1000;
+    const due = !code || Date.now() >= code.issuedAt + secToMs(this.config().machine.codeTtlSeconds);
     if (this.m?.state === "waiting" && due) await this.issueCode(); // rate_limited: a code is already fresh
     await this.apply({ e: "socket", now: Date.now(), open: this.openSockets() });
     return { ok: true, value: this.currentScreenView() };
@@ -646,7 +647,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (evict) evict.ws.serializeAttachment({ ...evict.att, helloBy: now });
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [role]);
-    const id = crypto.randomUUID();
+    const id = newRef();
     server.serializeAttachment({
       id,
       role,

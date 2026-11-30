@@ -1,7 +1,7 @@
 // Who a request is, for every member route (the labels): C, C(d), C+R, A and A+R. One JOIN read of session and
 // user, then the gates; a refused session is treated exactly as signed out.
 
-import { DAY_MS } from "../../../public/js/shared/units.js";
+import { DAY_MS, fresh } from "../../../public/js/shared/units.js";
 import type { Config } from "../config.ts";
 import { fail } from "../http.ts";
 import { admitted, launchState } from "../mode.ts";
@@ -82,8 +82,7 @@ export async function resolveMember(
 
 /** C+R: the session's own proof is within REAUTH_SECONDS, else `reauth_required`. */
 export function requireFresh(member: Member, config: Config, now: number = Date.now()): Response | null {
-  const at = member.session.reauthAt;
-  return at !== null && now - at <= config.account.reauthSeconds * 1000 ? null : fail("reauth_required");
+  return fresh(member.session.reauthAt, now, config.account.reauthSeconds) ? null : fail("reauth_required");
 }
 
 /** A: anyone else gets `not_found`, so the admin surface looks like a missing path. */

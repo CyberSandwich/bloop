@@ -2,6 +2,7 @@
 // The variables live in config/<area>.ts; this file composes them, adds the cross-variable rules and builds Config.
 import { z } from "zod";
 import { SILENCE_MS } from "../../public/js/core/timing.js";
+import { secToMs } from "../../public/js/shared/units.js";
 import { emailSet } from "./auth/email-norm.ts";
 import type { Keks } from "./auth/vault.ts";
 import { type AccountConfig, accountVars } from "./config/account.ts";
@@ -222,14 +223,14 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
       sessionMaxMinutes: v.SESSION_MAX_MINUTES,
       demoMaxMinutes: v.DEMO_MAX_MINUTES,
       sessionDefaultMinutes: v.SESSION_DEFAULT_MINUTES,
-      longestSessionMs: (2 * v.CLAIM_TIMEOUT_SECONDS + v.UPLOAD_TIMEOUT_SECONDS + v.SESSION_MAX_MINUTES * 60) * 1000,
+      longestSessionMs: secToMs(2 * v.CLAIM_TIMEOUT_SECONDS + v.UPLOAD_TIMEOUT_SECONDS + v.SESSION_MAX_MINUTES * 60),
       demoEnabled: v.DEMO_ENABLED === "true",
       guestDrop: v.GUEST_DROP,
       guestMaxBytes: v.GUEST_MAX_BYTES,
       demoGuestMaxBytes: v.DEMO_GUEST_MAX_BYTES,
       demoMaxConcurrent: v.DEMO_MAX_CONCURRENT,
       demoMaxPerIp: v.DEMO_MAX_PER_IP,
-      demoHoldMs: (v.CLAIM_TIMEOUT_SECONDS + v.DEMO_MAX_MINUTES * 60) * 1000,
+      demoHoldMs: secToMs(v.CLAIM_TIMEOUT_SECONDS + v.DEMO_MAX_MINUTES * 60),
       guestStorageBudgetBytes: v.GUEST_STORAGE_BUDGET_BYTES,
       guestSessionMaxBytes: v.GUEST_SESSION_MAX_BYTES,
       r2ClassAMonthlyCap: v.R2_CLASS_A_MONTHLY_CAP,

@@ -1,7 +1,7 @@
 // One-time email codes and the known-device value. A code lives only in the mail: the row holds an HMAC
 // bound to its id, purpose and both addresses, so neither a leaked row nor a moved MAC verifies anything.
 
-import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
+import { DAY_MS, MINUTE_MS, retrySeconds, secToMs } from "../../../public/js/shared/units.js";
 import { base64url, hmacHex, newRef, randomBytes, randomInt, safeEqual } from "../ids.ts";
 import { HEX64 } from "../shapes.ts";
 import type { BatchDb, Db } from "./db.ts";
@@ -109,7 +109,7 @@ export async function issueCode(
   const code = drawEmailCode();
   const newEmailNorm = input.newEmailNorm ?? null;
   const mac = await codeMac(pepper, { id, purpose: input.purpose, emailNorm: input.emailNorm, newEmailNorm, code });
-  const expiresAt = now + ttlSeconds * 1000;
+  const expiresAt = now + secToMs(ttlSeconds);
   const [, inserted] = await db.batch([
     db
       .prepare(
@@ -162,7 +162,7 @@ async function retryAfter(
     const freedBy = inWindow[w.max - 1];
     if (freedBy !== undefined) waitMs = Math.max(waitMs, freedBy + w.ms - now);
   }
-  return Math.max(1, Math.ceil(waitMs / 1000));
+  return retrySeconds(waitMs);
 }
 
 export interface CodeRow {

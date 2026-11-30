@@ -2,7 +2,7 @@
 // in do/converter.ts only wires them). One alarm does one bounded unit of work and names the next phase; a throw is
 // reserved for infrastructure faults, which the record counts (seam: convert).
 
-import { HOUR_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
+import { HOUR_MS, MINUTE_MS, secToMs } from "../../../public/js/shared/units.js";
 import type { Db } from "../auth/db.ts";
 import {
   type EnqueueSpec,
@@ -445,7 +445,7 @@ export class JobRunner {
       if (!got.ok) {
         if (this.d.now() - j.enqueuedAt > LEASE_WAIT_LIMIT_MS) return { skip: "busy" };
         await setStage(this.d.db, this.key(j), "waiting", this.d.now());
-        return { phase: "lease", at: this.d.now() + got.retryAfterSeconds * 1000 + this.d.jitterMs() };
+        return { phase: "lease", at: this.d.now() + secToMs(got.retryAfterSeconds) + this.d.jitterMs() };
       }
       j.leaseId = got.leaseId;
       j.released = false;
@@ -463,7 +463,7 @@ export class JobRunner {
       j.secondsTicket = taken.ticket;
       j.secondsTaken = units;
       j.takenAt = this.d.now();
-      j.deadline = j.takenAt + seconds * 1000;
+      j.deadline = j.takenAt + secToMs(seconds);
     }
     if (!(await this.mine(j))) {
       await this.releaseAttempt(j);

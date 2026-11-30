@@ -1,7 +1,7 @@
 // The conversion container's job contract as the Worker reads it. container/README.md owns it; change
 // both together. Pure: no Workers types.
 import { z } from "zod";
-import { GIB, MIB } from "../../../public/js/shared/units.js";
+import { GIB, HOUR_MS, MIB } from "../../../public/js/shared/units.js";
 import { int, outputFile, sha } from "../shapes.ts";
 
 const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
@@ -128,7 +128,7 @@ export const metaSchema = z.strictObject({
     .strictObject({
       w: z.number().int().positive().max(8192),
       h: z.number().int().positive().max(8192),
-      durationMs: int.max(4 * 3600 * 1000),
+      durationMs: int.max(4 * HOUR_MS),
     })
     .optional(),
   image: z

@@ -1,6 +1,7 @@
 // OAuth 2.0 authorization code flow with PKCE (S256), state and nonce, as a confidential client, on
 // oauth4webapi. Pure of storage: callers persist the result (routes/auth.ts, auth/vault.ts).
 import * as oauth from "oauth4webapi";
+import { secToMs } from "../../../public/js/shared/units.js";
 import type { GraphConfig } from "../config.ts";
 import { fromBase64url } from "../ids.ts";
 import type { Identity } from "./sessions.ts";
@@ -108,7 +109,7 @@ export async function beginSignIn(
     state: oauth.generateRandomState(),
     nonce: oauth.generateRandomNonce(),
     verifier,
-    expiresAt: now + PENDING_SECONDS * 1000,
+    expiresAt: now + secToMs(PENDING_SECONDS),
   };
   const url = new URL(serverFor(graph).authorization_endpoint as string);
   url.search = new URLSearchParams({
@@ -204,7 +205,7 @@ function tokensOf(result: oauth.TokenEndpointResponse, now: number): Tokens {
   return {
     accessToken: result.access_token,
     refreshToken: result.refresh_token ?? null,
-    expiresAt: now + seconds * 1000,
+    expiresAt: now + secToMs(seconds),
     scope: result.scope ?? "",
   };
 }

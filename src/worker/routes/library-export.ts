@@ -3,6 +3,7 @@
 // needs only the session (C). The per-IP meter and the session read come first (AUTH-19); then every check that costs
 // nothing, before the member's own limit and any file or Durable Object.
 import { z } from "zod";
+import { fresh } from "../../../public/js/shared/units.js";
 import { userScope } from "../audit.ts";
 import { readCookie, SESSION_COOKIE } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
@@ -88,8 +89,7 @@ interface Start {
 async function proofFresh(request: Request, env: Env, config: Config, now: number): Promise<boolean> {
   const cookie = readCookie(request, SESSION_COOKIE) ?? "";
   const view = await new Sessions(dbOf(env.DB), () => now).lookup(cookie);
-  const at = view?.reauthAt ?? null;
-  return at !== null && now - at <= config.account.reauthSeconds * 1000;
+  return fresh(view?.reauthAt ?? null, now, config.account.reauthSeconds);
 }
 
 async function start(s: Start): Promise<Response> {

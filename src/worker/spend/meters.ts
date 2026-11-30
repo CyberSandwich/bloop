@@ -2,7 +2,7 @@
 // Object only adds the clock. Every method is synchronous: a check and the write it allows run with no await
 // between them, which is what makes a cap exact under concurrent callers.
 
-import { DAY_MS } from "../../../public/js/shared/units.js";
+import { DAY_MS, retrySeconds, secToMs } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "../do/demo-slots.ts";
 import { base64url, randomBytes } from "../ids.ts";
 import {
@@ -59,7 +59,7 @@ const mintId = (): string => base64url(randomBytes(12));
 
 /** How long after a take a refund is still honored: the longest lease plus its grace. */
 const refundWindowMs = (caps: Caps): number =>
-  (Math.max(caps.lease_max_convert_seconds, caps.lease_max_export_seconds) + caps.lease_grace_seconds) * 1000;
+  secToMs(Math.max(caps.lease_max_convert_seconds, caps.lease_max_export_seconds) + caps.lease_grace_seconds);
 export type AcquireResult =
   | { ok: true; leaseId: string; deadline: number }
   | { ok: false; reason: "busy"; retryAfterSeconds: number };
@@ -114,7 +114,6 @@ export function checkAcquire(pool: PoolName, ttlSeconds: number, scope: string |
   if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) throw new RangeError("ttlSeconds must be positive");
   if ("perScopeCap" in POOLS[pool] && !scope) throw new RangeError(`pool ${pool} needs a scope`);
 }
-const retrySeconds = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
 
 /** The platform caps a Durable Object SQLite statement at 100 bound parameters. */
 const MAX_BOUND_PARAMETERS = 100;
@@ -179,7 +178,7 @@ export class Ledger {
         const used = this.get(meter, which === "all" ? ALL : (scope as string), periodKey(l.period, now));
         if (used + n <= caps[l.cap]) continue;
         const wait = msToPeriodEnd(l.period, now);
-        if (!worst || wait > worst.retryAfterSeconds * 1000)
+        if (!worst || wait > secToMs(worst.retryAfterSeconds))
           worst = {
             ok: false,
             reason: "cap_hit",
@@ -257,8 +256,8 @@ export class Ledger {
       );
       return { ok: false, reason: "busy", retryAfterSeconds: Math.min(60, retrySeconds(soonest - now)) };
     }
-    const deadline = now + Math.min(ttlSeconds, caps[def.maxSeconds]) * 1000;
-    const leaseId = crypto.randomUUID();
+    const deadline = now + secToMs(Math.min(ttlSeconds, caps[def.maxSeconds]));
+    const leaseId = mintId();
     this.sql.exec(
       "INSERT INTO lease (id, pool, scope, acquired_at, deadline) VALUES (?, ?, ?, ?, ?)",
       leaseId,
@@ -279,7 +278,7 @@ export class Ledger {
 
   /** Frees leases past deadline plus grace and counts each: its Converter never released it. */
   private dropLapsed(now: number, caps: Caps): void {
-    const cutoff = now - caps.lease_grace_seconds * 1000;
+    const cutoff = now - secToMs(caps.lease_grace_seconds);
     const lapsed = Number(
       this.sql.exec("SELECT count(*) AS n FROM lease WHERE deadline <= ?", cutoff).toArray()[0]?.n ?? 0,
     );

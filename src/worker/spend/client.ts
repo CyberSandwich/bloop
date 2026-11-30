@@ -5,6 +5,7 @@
 // already-converted file never calls the guard.
 // A caller bug (a bad `n`, a missing scope) throws before any RPC: only a transport error counts as an outage.
 // No import of guard.ts here: the Durable Object module needs Workers types, and this one runs under Node in tests.
+import { retrySeconds } from "../../../public/js/shared/units.js";
 import {
   type CapName,
   type Caps,
@@ -233,7 +234,7 @@ export class SpendClient implements Spend {
       meter,
       period: "day",
       scope: scope ? "own" : "all",
-      retryAfterSeconds: Math.max(1, Math.ceil(msToPeriodEnd("day", this.now()) / 1000)),
+      retryAfterSeconds: retrySeconds(msToPeriodEnd("day", this.now())),
     };
   }
 

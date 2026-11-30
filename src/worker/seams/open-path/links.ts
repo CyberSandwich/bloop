@@ -1,6 +1,7 @@
 // The /f/ link: its shape, its life rules and the request classification. Pure apart from the random
 // draw and the hash, so unit tests cover every rule without a Worker (threat model OPEN-01).
 import { linkFileName, MAX_BASE } from "../../../../public/js/shared/names.js";
+import { secToMs } from "../../../../public/js/shared/units.js";
 import type { LinkPurpose, OpenError, OpenMode } from "../../../shared/protocol.ts";
 import type { LinkConfig } from "../../config.ts";
 import { base64url, randomBytes, safeEqual, sha256Hex } from "../../ids.ts";
@@ -95,13 +96,13 @@ export function findLink(records: readonly LinkRecord[], tokenHash: string): Lin
 /** Why a link cannot be used at `now`, or null. The caller has already checked the session is live. */
 export function refusal(rec: LinkRecord, now: number, limits: LinkConfig): OpenError | null {
   if (rec.revoked) return "link_revoked";
-  if (rec.firstFetchAt === null) return now >= rec.mintedAt + limits.firstFetchSeconds * 1000 ? "link_expired" : null;
+  if (rec.firstFetchAt === null) return now >= rec.mintedAt + secToMs(limits.firstFetchSeconds) ? "link_expired" : null;
   // A view link feeds an <img> or a <video>, and a bundle link a viewer, which read in ranges and seek back at any
   // point of the talk: once fetched it has no count and no window, and dies with the session (revoked at end); its own
   // rate limit bounds it.
   if (readsInRanges(rec.purpose)) return null;
   if (rec.fetches >= limits.maxFetches) return "link_exhausted";
-  return now >= rec.firstFetchAt + limits.fetchWindowSeconds * 1000 ? "link_expired" : null;
+  return now >= rec.firstFetchAt + secToMs(limits.fetchWindowSeconds) ? "link_expired" : null;
 }
 
 export type ClientClass = "office" | "browser" | "other";

@@ -2,7 +2,7 @@
 // The views carry the approved items as `itemView` shapes them and nothing else about the source (SRC-01). Phone-only
 // data (`session.extra`, the live pick's choices) is added in `phoneView` alone, so a screen view cannot carry it.
 
-import { MINUTE_MS } from "../../public/js/shared/units.js";
+import { MINUTE_MS, secToMs } from "../../public/js/shared/units.js";
 import type { Mode, PhoneView, RoomView, ScreenView, SessionState } from "../shared/protocol.ts";
 import { itemView } from "./items.ts";
 import { selfApproves } from "./machine/lists.ts";
@@ -46,7 +46,7 @@ function codeView(m: Machine, cfg: ViewConfig, now: number): ScreenView["code"] 
   if (m.state !== "waiting" || !code || now >= code.expiresAt) return null;
   return {
     code: code.value,
-    expiresAt: code.issuedAt + cfg.machine.codeTtlSeconds * 1000,
+    expiresAt: code.issuedAt + secToMs(cfg.machine.codeTtlSeconds),
     qrUrl: `${cfg.origin}/a?c=${code.value}`,
   };
 }
