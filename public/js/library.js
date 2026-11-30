@@ -517,6 +517,8 @@ function paint(shown, at) {
   const loading = !shown;
   els.body.classList.toggle("is-loading", loading);
   if (!shown) return;
+  // Open uploads need intake to say which are paused and to offer Choose File.
+  if (shown.uploads.length) void need("intake");
   const rows = rowsOf(M.allRows(shown));
   const upRows = M.upNextRows(shown);
   const empty = rows.length === 0;

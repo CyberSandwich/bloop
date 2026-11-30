@@ -172,6 +172,7 @@ export const T = {
   trashTitle: "Trash",
   moreFor: "More for ",
   upNextFor: "Up Next: ",
+  pausedRow: "Paused, Choose the File Again",
   cantShow: "Can't Show Slides",
   unavailable: "Unavailable",
   movedTitle: "Moved to Trash",

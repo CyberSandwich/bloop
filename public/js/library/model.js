@@ -17,7 +17,7 @@ import { splitName } from "../core/format.js";
  * @typedef {{id: string, name: string, ext: string, bytes: number, status: string, refusal?: string, updatedAt: number,
  *   lastPresentedAt?: number, selected: boolean, trashedAt?: number, purgeAfter?: number, disabled: boolean,
  *   derived: {state: string, done?: number, total?: number, pages?: number, fontsMissing?: string[]}, thumb?: string,
- *   upload?: string, kind?: "deck" | "document" | "sheet" | "image" | "video"}} Row
+ *   upload?: string, paused?: boolean, kind?: "deck" | "document" | "sheet" | "image" | "video"}} Row
  * `upload` is set on a row the page made from an open upload: its upload id. `kind` is the server's; a row made here
  * has none, and the extension stands in.
  * @typedef {{uploadId: string, fileId: string, name: string, bytes: number, createdAt: number}} OpenUpload
@@ -183,6 +183,7 @@ export const withOrder = (list, order) => ({
 export function status(row) {
   const none = { tone: null, chip: "", reason: "", fonts: "" };
   if (row.disabled) return { ...none, tone: "rose", chip: T.unavailable, reason: DISABLED_REASON };
+  if (row.paused) return { ...none, tone: "amber", chip: T.pausedRow };
   if (row.derived.state === "failed") return { ...none, tone: "rose", chip: T.cantShow, reason: reasonOf(row.refusal) };
   if (row.derived.state === "preparing")
     return { ...none, tone: "amber", chip: preparingText(row.derived.done, row.derived.total) };

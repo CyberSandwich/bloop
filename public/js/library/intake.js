@@ -109,15 +109,19 @@ export function start(page) {
    */
   const merge = (rows) => {
     const listed = new Set(rows.map((r) => r.upload));
+    const live = new Set(local.map((r) => r.upload));
     return [
       ...local.filter((r) => !listed.has(r.upload)),
       ...rows.map((r) => {
-        const thumb = r.upload === undefined ? undefined : thumbOf(r);
-        return thumb ? { ...r, thumb } : r;
+        if (r.upload === undefined) return r;
+        // An open upload this page holds no file for is paused: choosing the same file again resumes it.
+        const thumb = thumbOf(r);
+        return { ...r, paused: !live.has(r.upload), ...(thumb ? { thumb } : {}) };
       }),
     ];
   };
   page.rowsOf = merge;
+  page.render();
   // The pill is fetched with the first intent, so a drop does not wait for it.
   void page.uploads();
 
