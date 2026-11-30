@@ -1,6 +1,16 @@
-// Sign in (/signin): an email, a code, then the passkey offer. The code request answers the same for any address.
+// Sign in (/signin): an email, a code, then the passkey offer. The code request answers the same for any address. A
+// Google or Microsoft button shows only when the server has that provider set up; its sign-in ends at the same code step.
 
-import { lazyTurnstile, requestCode, revertEmail, signInOptions, signInPasskey, verifyCode } from "./auth/net.js";
+import {
+  authConfig,
+  lazyTurnstile,
+  requestCode,
+  revertEmail,
+  signInOptions,
+  signInPasskey,
+  verifyCode,
+  verifyOidc,
+} from "./auth/net.js";
 import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
@@ -44,17 +54,19 @@ async function request() {
   return res;
 }
 
-async function showCode() {
+/** @param {{submit: (digits: string) => Promise<any>, resend: () => Promise<any>, line: string}} how */
+async function showCode({ submit, resend, line: sentLine }) {
   form.hidden = true;
+  providers.hidden = true;
   step.hidden = false;
-  say(COPY.codeTitle, COPY.sent);
+  say(COPY.codeTitle, sentLine);
   const [{ codeStep }, { offerPasskey }] = await Promise.all([
     import("./auth/code-entry.js"),
     import("./auth/offer.js"),
   ]);
   const code = codeStep({
-    submit: (digits) => verifyCode(challengeId, digits, next),
-    resend: request,
+    submit,
+    resend,
     done: (res) => {
       code.node.hidden = true;
       offerPasskey(step, () => location.assign(landing(res.value.next)));
@@ -95,9 +107,52 @@ form.addEventListener("submit", async (e) => {
   busy = false;
   setText(go, !res.ok && res.error === "network_blocked" ? COPY.tryAgain : COPY.cont);
   check();
-  if (res.ok) return showCode();
+  if (res.ok) {
+    return showCode({
+      submit: (digits) => verifyCode(challengeId, digits, next),
+      resend: request,
+      line: COPY.sent,
+    });
+  }
   showError(refusalLine(res.error ?? ""));
 });
+
+// Google and Microsoft: plain links, so the redirect needs no script. The providers come from the server's config.
+const providers = byId("providers");
+/** @type {[string, string, string][]} provider, button text, mark */
+const PROVIDERS = [
+  ["google", COPY.withGoogle, "/img/google.svg"],
+  ["microsoft", COPY.withMicrosoft, "/img/microsoft.svg"],
+];
+/** @param {string} provider */
+const startUrl = (provider) => `/auth/${provider}/start${next ? `?next=${encodeURIComponent(next)}` : ""}`;
+authConfig().then((res) => {
+  const on = PROVIDERS.filter(([provider]) => res.ok && res.value.providers?.[provider]);
+  providers.replaceChildren(
+    ...on.map(([provider, text, mark]) =>
+      el("a", { class: "btn secondary", href: startUrl(provider), "data-feature": `signin-${provider}` }, [
+        el("img", { src: mark, alt: "", width: "20", height: "20" }),
+        text,
+      ]),
+    ),
+  );
+  providers.hidden = on.length === 0 || !step.hidden;
+});
+
+// Back from a provider: its code step, or one line that it did not work. The hash is read once and cleared.
+const fromProvider = /^#oidc=(google|microsoft|failed)$/.exec(location.hash)?.[1];
+if (fromProvider) {
+  history.replaceState(null, "", location.pathname + location.search);
+  if (fromProvider === "failed") showError(COPY.oidcFailed);
+  else {
+    showCode({
+      submit: verifyOidc,
+      // A new code is a new sign-in with the same provider.
+      resend: () => new Promise(() => location.assign(startUrl(fromProvider))),
+      line: COPY.oidcSent,
+    });
+  }
+}
 
 // Passkey: the sheet is requested inside the tap. A canceled sheet changes nothing.
 passkey.hidden = !globalThis.PublicKeyCredential;

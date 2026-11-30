@@ -1,6 +1,9 @@
 // Every user-facing string of /account and the /admin tabs after Invites (rules: internal/design-copy.md): headings and
 // buttons in Title Case with no period, lines as sentences. The sign-in strings they share live in copy-auth.js.
 
+/** The sign-in providers' names; brand names are not translated or re-cased. @type {Record<string, string>} */
+export const PROVIDER = { google: "Google", microsoft: "Microsoft" };
+
 export const ACCOUNT = {
   signedInAs: (/** @type {string} */ email) => `Signed in as ${email}.`,
   loadFailed: "Couldn't load your account. Try again.",
@@ -20,7 +23,7 @@ export const ACCOUNT = {
   sessionOutAll: "Sign Out Everywhere",
   sessionOutAllLine: "Every device, this one too, signs out.",
   sessionMethod: (/** @type {string | null} */ method) =>
-    method === "passkey" ? "Passkey" : method === "entra" ? "Microsoft" : "Email code",
+    method === "passkey" ? "Passkey" : method === "entra" ? "Microsoft" : (PROVIDER[method ?? ""] ?? "Email code"),
   sessionLine: (/** @type {string} */ method, /** @type {string} */ seen) => `${method} · Active ${seen}`,
   sessionUnknown: "Unknown device",
 
@@ -36,6 +39,21 @@ export const ACCOUNT = {
   passkeyLine: (/** @type {string} */ added, /** @type {string | null} */ used) =>
     used ? `Added ${added} · Used ${used}` : `Added ${added}`,
   passkeyOff: "This browser can't make a passkey.",
+
+  connectionsTitle: "Connected Accounts",
+  connectionsNone: "Sign in with a Google or Microsoft account instead of a code.",
+  connectionLine: (
+    /** @type {string | null} */ email,
+    /** @type {string} */ added,
+    /** @type {string | null} */ used,
+  ) => `${email ? `${email} · ` : ""}Added ${added}${used ? ` · Used ${used}` : ""}`,
+  connect: (/** @type {string} */ name) => `Connect ${name}`,
+  disconnect: "Disconnect",
+  disconnectTitle: (/** @type {string} */ name) => `Disconnect ${name}?`,
+  disconnectLine: "It can't sign in anymore. You can still sign in with an email code.",
+  connected: "Account Connected",
+  connectedLine: "You can sign in with it now. We emailed you a notice.",
+  connectFailed: "Couldn't connect that account. Try again.",
 
   dataTitle: "Your Data",
   auditTitle: "Audit Log",

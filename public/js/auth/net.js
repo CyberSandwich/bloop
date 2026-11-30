@@ -48,6 +48,14 @@ export const requestCode = (email, turnstile) => api.post("/api/auth/code/reques
 /** @param {string} challengeId @param {string} code @param {string | null} next */
 export const verifyCode = (challengeId, code, next) =>
   api.post("/api/auth/code/verify", { challengeId, code, ...(next ? { next } : {}) });
+/** The code mailed after a Google or Microsoft sign-in; the sealed cookie names its challenge. @param {string} code */
+export const verifyOidc = (code) => api.post("/api/auth/oidc/verify", { code });
+export const authConfig = () => api.get("/api/auth/config");
+export const connections = () => api.get("/api/me/connections");
+/** The provider's authorize URL; the page then goes there. @param {string} provider */
+export const connectStart = (provider) => api.post(`/api/me/connections/${provider}/start`, {});
+/** @param {string} id */
+export const disconnect = (id) => api.call("DELETE", `/api/me/connections/${encodeURIComponent(id)}`);
 /** A report; the key makes a resend of the same form the same report. @param {object} body @param {string} key */
 export const sendReport = (body, key) =>
   api.call("POST", "/api/reports", { body, headers: { "Idempotency-Key": key } });

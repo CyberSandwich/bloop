@@ -3,9 +3,19 @@
 // step-up pill and then runs by itself (auth/net.js withProof).
 
 import { action, card, row } from "./auth/cards.js";
-import { api, me, registerOptions, registerPasskey, signOut, withProof } from "./auth/net.js";
+import {
+  api,
+  connections,
+  connectStart,
+  disconnect,
+  me,
+  registerOptions,
+  registerPasskey,
+  signOut,
+  withProof,
+} from "./auth/net.js";
 import { failed } from "./auth/notify.js";
-import { ACCOUNT as T } from "./core/copy-account.js";
+import { PROVIDER, ACCOUNT as T } from "./core/copy-account.js";
 import { COPY } from "./core/copy-auth.js";
 import { ago } from "./core/format.js";
 import { toast } from "./core/toast.js";
@@ -37,8 +47,35 @@ const passkeyRow = (/** @type {any} */ p) =>
     action(T.passkeyRemove, "account-passkey-remove", () => remove(p)),
   ]);
 
-/** @param {any} account @param {any[]} sessions @param {any[]} passkeys */
-function render(account, sessions, passkeys) {
+const connectionRow = (/** @type {any} */ c) =>
+  row(
+    PROVIDER[c.provider] ?? c.provider,
+    T.connectionLine(c.email, day(c.createdAt), c.lastUsedAt ? ago(Date.now(), c.lastUsedAt) : null),
+    [action(T.disconnect, "account-disconnect", () => unlink(c))],
+  );
+
+/** The card exists only where a provider is set up or a link remains, so a site with none looks as it did. @param {{connections: any[], available: string[]}} links */
+function connectionsCard(links) {
+  if (links.available.length === 0 && links.connections.length === 0) return [];
+  const linked = new Set(links.connections.map((/** @type {any} */ c) => c.provider));
+  return [
+    card("c-connections", T.connectionsTitle, [
+      ...(links.connections.length > 0
+        ? links.connections.map(connectionRow)
+        : [el("p", { class: "small" }, [T.connectionsNone])]),
+      el(
+        "div",
+        { class: "actions" },
+        links.available
+          .filter((p) => !linked.has(p))
+          .map((p) => action(T.connect(PROVIDER[p] ?? p), `account-connect-${p}`, () => connect(p), "secondary")),
+      ),
+    ]),
+  ];
+}
+
+/** @param {any} account @param {any[]} sessions @param {any[]} passkeys @param {{connections: any[], available: string[]}} links */
+function render(account, sessions, passkeys, links) {
   view.replaceChildren(
     card("c-email", T.emailTitle, [
       row(account.email, "", [action(T.emailChange, "account-email-change", changeEmail)]),
@@ -53,6 +90,7 @@ function render(account, sessions, passkeys) {
         ? [el("div", { class: "actions" }, [action(T.passkeyAdd, "account-passkey-add", addPasskey, "secondary")])]
         : []),
     ]),
+    ...connectionsCard(links),
     card("c-data", T.dataTitle, [
       row(T.auditTitle, T.auditLine, [action(T.auditDownload, "account-audit", downloadAudit)]),
     ]),
@@ -77,21 +115,41 @@ function renderDeleting(account) {
 }
 
 async function load() {
-  const [account, sessions, passkeys] = await Promise.all([
+  const [account, sessions, passkeys, links] = await Promise.all([
     me(),
     api.get("/api/me/sessions"),
     api.get("/api/me/passkeys"),
+    connections(),
   ]);
   if (!account.ok) return setText(byId("line"), T.loadFailed);
   if (!account.value.signedIn) return location.replace("/signin");
   // A member in the deletion grace is refused the other two, and needs only the first.
   const deleting = account.value.status === "deleting";
-  if (!deleting && !(sessions.ok && passkeys.ok)) return setText(byId("line"), T.loadFailed);
+  if (!deleting && !(sessions.ok && passkeys.ok && links.ok)) return setText(byId("line"), T.loadFailed);
   canPasskey = await probe;
   graceDays = account.value.deleteGraceDays;
   setText(byId("line"), T.signedInAs(account.value.email ?? ""));
   if (deleting) renderDeleting(account.value);
-  else if (sessions.ok && passkeys.ok) render(account.value, sessions.value, passkeys.value);
+  else if (sessions.ok && passkeys.ok && links.ok) render(account.value, sessions.value, passkeys.value, links.value);
+}
+
+/** Goes to the provider to prove the account; it comes back to /account#connect=ok or =failed. @param {string} provider */
+async function connect(provider) {
+  const started = await withProof(() => connectStart(provider));
+  if (started.ok) location.assign(started.value.url);
+  else failed(started);
+}
+
+/** @param {any} c */
+async function unlink(c) {
+  const name = PROVIDER[c.provider] ?? c.provider;
+  const answer = await ask({
+    title: T.disconnectTitle(name),
+    line: T.disconnectLine,
+    action: T.disconnect,
+    rose: true,
+  });
+  if (answer !== null) await settle(await withProof(() => disconnect(c.id)));
 }
 
 /** Whatever a refused change said, then the page as it now is. @param {{ok: boolean, error?: string}} res */
@@ -205,6 +263,14 @@ async function restore() {
   else if (/** @type {string} */ (res.error) === "restore_too_late")
     toast({ title: COPY.failTitle, body: T.restoreLate, error: true });
   else failed(res);
+}
+
+// Back from a provider: one toast, and the hash is cleared so a reload does not repeat it.
+const connected = /^#connect=(ok|failed)$/.exec(location.hash)?.[1];
+if (connected) {
+  history.replaceState(null, "", location.pathname + location.search);
+  if (connected === "ok") toast({ title: T.connected, body: T.connectedLine });
+  else toast({ title: COPY.failTitle, body: T.connectFailed, error: true });
 }
 
 focusTitle(byId("title"));

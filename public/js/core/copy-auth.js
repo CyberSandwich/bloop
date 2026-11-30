@@ -23,6 +23,11 @@ export const COPY = {
   blocked: "Something on this network blocked sign-in.",
   limited: "Too many tries. Wait a minute.",
   down: "bloop is unavailable. Try again in a moment.",
+  // The providers' own button wording (Google: "Continue with"; Microsoft: "Sign in with").
+  withGoogle: "Continue with Google",
+  withMicrosoft: "Sign in with Microsoft",
+  oidcFailed: "Couldn't sign you in with that account. Try again, or use your email.",
+  oidcSent: "If that account can sign in, a code is on its way to its email address.",
   noCookies: "Cookies are off. Turn them on to sign in.",
   passkeyFailed: "Couldn't use a passkey. Use an email code.",
   offerTitle: "Skip the Code Next Time",
