@@ -4,7 +4,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import {
   api,
   d1,
@@ -18,6 +17,7 @@ import {
   screenObject,
   screenSocket,
 } from "./harness.ts";
+import { as, libraryFile, listed, pairedMember } from "./library-live.ts";
 import { validPdf } from "./zip-builder.ts";
 
 const OFF = env.GUEST_DROP === "off";
@@ -67,12 +67,20 @@ async function stage(pid: string, name = "a.pdf", bytes: Uint8Array = validPdf()
 const view = async (pid: string) =>
   (await api<{ staged: { id: string }[]; state: string }>("/api/pair/state", { auth: pid })).body;
 const guestRows = (id: string) => d1("SELECT * FROM guest_item WHERE id = ?", id);
-const live = async (kind: "owner" | "guest") => {
-  const scr = await screen(kind === "owner" ? "demo" : "live");
+/** A guest phone on a live screen, or a signed-out owner phone on a demo screen (which claims as owner with no account). */
+const live = async (kind: "demo-owner" | "guest") => {
+  const scr = await screen(kind === "demo-owner" ? "demo" : "live");
   const sock = await screenSocket(scr.sid);
-  const { pid } = await pair(scr.code, kind);
+  const { pid } = await pair(scr.code, kind === "demo-owner" ? "owner" : "guest");
   return { scr, sock, pid };
 };
+/** A signed-in member's phone paired as owner on a live screen, on the library source. */
+const memberOwner = async () => {
+  const paired = await pairedMember();
+  return { ...paired, sock: await screenSocket(paired.scr.sid) };
+};
+const approveStaged = (pid: string, sid: string, ids: string[], staged: string[]) =>
+  api("/api/approve", as(sid, { body: { ids, staged }, auth: pid }));
 const frames = (sock: Sock) => JSON.stringify(sock.frames);
 
 describe.skipIf(OFF)("Add a File", () => {
@@ -95,24 +103,35 @@ describe.skipIf(OFF)("Add a File", () => {
     expect([extra.status, extra.body.code]).toEqual([409, "session_full"]);
   });
 
-  it("DROP-06 a guest phone cannot approve its own staged ids; the screen's tap approves the ready ones", async () => {
-    const { pid, sock, scr } = await live("guest");
+  // Break: the machine lets a pairing with no account (a guest, or a demo owner) approve its own staged ids.
+  it.each(["guest", "demo-owner"] as const)(
+    "DROP-06 a %s phone cannot approve its own staged ids; the screen's tap approves the ready ones",
+    async (kind) => {
+      const { pid, sock, scr } = await live(kind);
+      const one = await stage(pid);
+      const own = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
+      expect([own.status, own.body.code]).toEqual([409, "wrong_state"]);
+      // The Screen object refuses on its own, whatever the route let through.
+      const direct = await screenObject(scr.ref).approve(pid, [], null, undefined, [one.fileId]);
+      expect(direct).toEqual({ ok: false, error: "wrong_state" });
+      expect((await view(pid)).state).toBe("claimed");
+      sock.send({ t: "open.click" });
+      const open = await sock.waitFor((f) => f.t === "open");
+      expect(open.t).toBe("open");
+      expect((await view(pid)).staged).toEqual([]);
+    },
+  );
+
+  it("DROP-06 a signed-in owner's phone approves its own staged ids, with no tap", async () => {
+    const { pid, m, sock } = await memberOwner();
     const one = await stage(pid);
-    const own = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
-    expect([own.status, own.body.code]).toEqual([409, "wrong_state"]);
-    expect((await view(pid)).state).toBe("claimed");
-    // The Screen object refuses on its own, whatever the route let through.
-    const direct = await screenObject(scr.ref).approve(pid, [], null, undefined, [one.fileId]);
-    expect(direct).toEqual({ ok: false, error: "wrong_state" });
-    expect((await view(pid)).state).toBe("claimed");
-    sock.send({ t: "open.click" });
-    const open = await sock.waitFor((f) => f.t === "open");
-    expect(open.t).toBe("open");
-    expect((await view(pid)).staged).toEqual([]);
+    const ok = await approveStaged(pid, m.sid, [], [one.fileId]);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    await sock.waitFor((f) => f.t === "open" || f.t === "state");
   });
 
   it("DROP-06 an owner phone's drop is wrong_state: the owner stays an owner", async () => {
-    const { pid } = await live("owner");
+    const { pid } = await live("demo-owner");
     const res = await putDrop(pid, validPdf(), { name: "a.pdf", contentType: "application/pdf" });
     expect(res.status).toBe(409);
     expect((await view(pid)).state).toBe("claimed");
@@ -140,22 +159,24 @@ describe.skipIf(OFF)("Add a File", () => {
   });
 
   it("D10 an owner approves listed and staged files together, and an uploading file is wrong_state", async () => {
-    const { pid, sock } = await live("owner");
-    await api("/api/files", { auth: pid });
+    const { pid, m, sock } = await memberOwner();
+    const file = await libraryFile(m.id);
+    const items = (await listed(pid, m.sid)).body.items;
+    expect(items.map((i) => i.name)).toContain(file.name);
     const ready = await stage(pid);
     const bytes = validPdf();
     const pending = await createStage(pid, "p.pdf", bytes.length, `pending-${pid}`);
     expect(pending.status).toBe(201);
-    const early = await api("/api/approve", { body: { ids: [], staged: [pending.body.fileId] }, auth: pid });
+    const early = await approveStaged(pid, m.sid, [], [pending.body.fileId]);
     expect([early.status, early.body.code]).toEqual([409, "wrong_state"]);
-    const ok = await api("/api/approve", { body: { ids: [DEMO_ITEMS.deck.id], staged: [ready.fileId] }, auth: pid });
-    expect(ok.status).toBe(200);
+    const listedId = items.find((i) => i.name === file.name)?.id as string;
+    const ok = await approveStaged(pid, m.sid, [listedId], [ready.fileId]);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     await sock.waitFor((f) => f.t === "open");
   });
 
   it("DROP-07 Cancel, and an unchecked file at approve, purge the row and the bytes", async () => {
-    const { pid } = await live("owner");
-    await api("/api/files", { auth: pid });
+    const { pid, m } = await memberOwner();
     const [keep, unchecked, cancelled] = [
       await stage(pid, "k.pdf"),
       await stage(pid, "u.pdf"),
@@ -170,7 +191,7 @@ describe.skipIf(OFF)("Add a File", () => {
     expect((await api(`/api/stage/${cancelled.uploadId}`, { method: "DELETE", auth: pid })).status).toBe(204);
     expect((await guestRows(cancelled.fileId))[0]?.deleted_at).not.toBeNull();
     expect(await r2Has("GUEST_FILES", keys.cancelled)).toBe(false);
-    const ok = await api("/api/approve", { body: { ids: [], staged: [keep.fileId] }, auth: pid });
+    const ok = await approveStaged(pid, m.sid, [], [keep.fileId]);
     expect(ok.status).toBe(200);
     expect((await guestRows(unchecked.fileId))[0]?.deleted_at).not.toBeNull();
     expect(await r2Has("GUEST_FILES", keys.unchecked)).toBe(false);

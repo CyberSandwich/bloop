@@ -5,6 +5,7 @@
 import { MINUTE_MS } from "../../public/js/shared/units.js";
 import type { Mode, PhoneView, RoomView, ScreenView, SessionState } from "../shared/protocol.ts";
 import { itemView } from "./items.ts";
+import { selfApproves } from "./machine/lists.ts";
 import type { Machine, MachineConfig } from "./machine.ts";
 
 export interface Meta {
@@ -72,7 +73,9 @@ export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number)
     choiceBytes: cfg.library.largeFileChoiceBytes,
     // The one thing the screen learns of a guest's added files (DROP-17); an owner's phone approves its own.
     stagedCount:
-      m.pairing?.kind === "guest" && m.state === "claimed" ? m.pairing.staged.filter((r) => r.ready).length : 0,
+      m.pairing && !selfApproves(m.pairing) && m.state === "claimed"
+        ? m.pairing.staged.filter((r) => r.ready).length
+        : 0,
     seq: m.session?.seq.screen ?? 0,
     v: m.v,
     now,
