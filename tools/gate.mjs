@@ -17,7 +17,8 @@ const BUDGETS = [
 ];
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
-const THREATS = "internal/threats.md";
+// The threat table may be split across internal/threats*.md; every file's rows are checked.
+const THREATS = /^threats.*\.md$/;
 // Shipped copy: the pages' sources, the hand pages, the client strings and the server-written mail and error pages.
 const COPY = [
   "content",
@@ -128,19 +129,27 @@ function itTitles(src) {
 
 /** Every threat row that names a test file has its id in an it() title; rows whose file is not written yet are listed. */
 function threatIds() {
-  if (!existsSync(`${ROOT}${THREATS}`)) return Promise.resolve({ code: 0, out: "" });
-  const rows = [
-    ...readFileSync(`${ROOT}${THREATS}`, "utf8").matchAll(/^\| ([A-Z]+-\d+) \|.*\| (test\/\S+\.test\.ts) \|$/gm),
-  ];
+  const sources = existsSync(`${ROOT}internal`)
+    ? readdirSync(`${ROOT}internal`)
+        .filter((f) => THREATS.test(f))
+        .map((f) => `internal/${f}`)
+    : [];
+  if (sources.length === 0) return Promise.resolve({ code: 0, out: "" });
+  const rows = sources.flatMap((src) =>
+    [...readFileSync(`${ROOT}${src}`, "utf8").matchAll(/^\| ([A-Z]+-\d+) \|.*\| (test\/\S+\.test\.ts) \|$/gm)].map(
+      ([, id, file]) => ({ src, id, file }),
+    ),
+  );
   const files = readdirSync(`${ROOT}test`).filter((f) => f.endsWith(".test.ts"));
   const titles = files.flatMap((f) => itTitles(readFileSync(`${ROOT}test/${f}`, "utf8"))).join("\n");
   const missing = [];
   const unwritten = new Set();
-  for (const [, id, file] of rows) {
-    if (!existsSync(`${ROOT}${file}`)) unwritten.add(file);
-    else if (!new RegExp(`\\b${id}\\b`).test(titles)) missing.push(`threat ${id} (${file}) is in no it() title`);
+  for (const { src, id, file } of rows) {
+    if (!existsSync(`${ROOT}${file}`)) unwritten.add(`WARN ${src}: ${file} does not exist yet; its rows are unchecked`);
+    else if (!new RegExp(`\\b${id}\\b`).test(titles))
+      missing.push(`threat ${id} (${src}, ${file}) is in no it() title`);
   }
-  const note = [...unwritten].map((f) => `WARN ${THREATS}: ${f} does not exist yet; its rows are unchecked`);
+  const note = [...unwritten];
   return Promise.resolve({ code: missing.length ? 1 : 0, out: [...missing, ...note].join("\n") });
 }
 
