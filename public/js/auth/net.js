@@ -20,7 +20,32 @@ export async function withStepUp(call) {
 
 export const me = () => api.get("/api/me");
 export const signOut = () => api.post("/api/me/signout", {});
-export const config = () => api.get("/api/auth/config");
+/**
+ * The widget of core/turnstile.js, loaded on the first intent (a field's focus, a tap), never at first paint.
+ * @param {HTMLElement} host @param {string} action
+ */
+export function lazyTurnstile(host, action) {
+  /** @type {Promise<{token: () => Promise<string | null>}> | undefined} */
+  let widget;
+  const load = () =>
+    (widget ??= import("../core/turnstile.js").then((m) => {
+      const made = m.turnstile(host, action);
+      made.warm();
+      return made;
+    }));
+  return {
+    warm: () => void load().catch(() => {}),
+    /** A fresh token, or null when no widget could run. @returns {Promise<string | null>} */
+    async token() {
+      try {
+        return await (await load()).token();
+      } catch {
+        widget = undefined;
+        return null;
+      }
+    },
+  };
+}
 /** @param {string} email @param {string} turnstile */
 export const requestCode = (email, turnstile) => api.post("/api/auth/code/request", { email, turnstile });
 /** @param {string} challengeId @param {string} code @param {string | null} next */

@@ -1,6 +1,7 @@
 // The code step's rules, apart from its DOM (code-entry.js) so a test can run them.
+
+import { COPY } from "../core/copy-auth.js";
 import { MINUTE_MS } from "../shared/units.js";
-import { COPY } from "./copy.js";
 
 // Mirrors the server's config for the visuals; the server decides what is valid.
 export const TTL_MS = 10 * MINUTE_MS;

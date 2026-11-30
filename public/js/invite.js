@@ -1,18 +1,17 @@
 // Accept an invite (/invite): the token is in the address fragment; it is read once and cleared. Peek writes nothing,
 // and an unknown, used or expired invite reads the same. Accept leads to the code step, then the passkey offer.
 
-import { captcha } from "./auth/captcha.js";
 import { codeStep } from "./auth/code-entry.js";
-import { COPY } from "./auth/copy.js";
-import { acceptInvite, peekInvite, signOut, verifyInvite } from "./auth/net.js";
+import { acceptInvite, lazyTurnstile, peekInvite, signOut, verifyInvite } from "./auth/net.js";
 import { offerPasskey } from "./auth/offer.js";
 import { landing } from "./auth/rules.js";
+import { COPY } from "./core/copy-auth.js";
 import { byId, el, focusTitle, setText } from "./core/ui.js";
 
 const title = byId("title");
 const line = byId("line");
 const step = byId("step");
-const challenge = captcha(byId("captcha"), "invite");
+const challenge = lazyTurnstile(byId("captcha"), "invite");
 const token = location.hash.replace(/^#(t=)?/, "");
 history.replaceState(null, "", location.pathname);
 

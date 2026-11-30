@@ -2,8 +2,8 @@
 // action is Use Passkey (this member has one and the browser can) or Email Me a Code; on success the queued action runs
 // once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
 import { codeStep } from "../auth/code-entry.js";
-import { COPY } from "../auth/copy.js";
 import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "../auth/net.js";
+import { COPY } from "./copy-auth.js";
 import { styled } from "./lazy.js";
 import { CLOSE, pill } from "./pill.js";
 import { el, icon, setText } from "./ui.js";

@@ -1,7 +1,8 @@
 // The code step every sign-in path shares (sign-in, invite, reauth, email change): one field, digits only, shown in two
 // groups of 3. The 6th digit or a pasted code submits; there is no button. The line under it counts down to a new code.
+
+import { COPY } from "../core/copy-auth.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
-import { COPY } from "./copy.js";
 import { clock, codeFailure, digitsOf, grouped, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
 
 const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];

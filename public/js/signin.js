@@ -1,11 +1,10 @@
 // Sign in (/signin): an email, a code, then the passkey offer. The code request answers the same for any address.
 
-import { captcha } from "./auth/captcha.js";
 import { codeStep } from "./auth/code-entry.js";
-import { COPY } from "./auth/copy.js";
-import { requestCode, revertEmail, signInOptions, signInPasskey, verifyCode } from "./auth/net.js";
+import { lazyTurnstile, requestCode, revertEmail, signInOptions, signInPasskey, verifyCode } from "./auth/net.js";
 import { offerPasskey } from "./auth/offer.js";
 import { landing } from "./auth/rules.js";
+import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
 
 const form = byId("email-form");
@@ -17,7 +16,7 @@ const step = byId("step");
 const title = byId("title");
 const line = byId("line");
 const next = new URLSearchParams(location.search).get("next");
-const challenge = captcha(byId("captcha"), "signin");
+const challenge = lazyTurnstile(byId("captcha"), "signin");
 let challengeId = "";
 let busy = false;
 const cookiesOff = !navigator.cookieEnabled;

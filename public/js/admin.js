@@ -1,7 +1,8 @@
 // Admin (/admin), the Invites tab: create, resend and revoke. The link of a new or resent invite shows once, in a copy
 // frame, and a failed mail never blocks the admin. A write answered `reauth_required` asks for a fresh proof (stepup).
-import { COPY } from "./auth/copy.js";
+
 import { api, withStepUp } from "./auth/net.js";
+import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, setText } from "./core/ui.js";
 
 const form = byId("invite-form");

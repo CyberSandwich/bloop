@@ -1,10 +1,11 @@
 // The passkey offer after a code sign-in: shown only when the browser has a user-verifying authenticator, this device
 // has none saved and Not Now was not chosen in the last 30 days. The email code always stays the fallback. A cancel or
 // an error goes on to the next page with nothing changed.
+
+import { COPY } from "../core/copy-auth.js";
 import { createStore } from "../core/store.js";
 import { byId, el, focusTitle, setText } from "../core/ui.js";
 import { DAY_MS } from "../shared/units.js";
-import { COPY } from "./copy.js";
 import { registerOptions, registerPasskey } from "./net.js";
 
 const SAVED_KEY = "bloop.passkey";
