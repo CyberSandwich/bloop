@@ -17,7 +17,7 @@ const SHELLS: ReadonlySet<string> = new Set(AUTH_SHELLS);
 const MEMBERS: ReadonlySet<string> = new Set(MEMBER_PAGES);
 
 const PROTO_NAME = /^[a-z0-9-]+$/;
-const DEV_TREES = /^\/(dev|proto)(\/|$)/i;
+const DEV_TREES = /^\/(dev|proto)(\/|\.html$|$)/i;
 const DEV_FRAME_ANCESTORS = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
 
 /** The slice of Env this module uses, so Node-side tests can import it (the Worker's Env needs the workers-types). */

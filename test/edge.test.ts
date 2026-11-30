@@ -290,7 +290,8 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     async fetch(req: Request): Promise<Response> {
       seen.push(req.headers);
       const path = new URL(req.url).pathname;
-      if (path === "/plain" || path === "/dev/page") return new Response(PAGE, { headers: HTML_HEADERS });
+      if (["/plain", "/dev/page", "/dev.html", "/Proto.html"].includes(path))
+        return new Response(PAGE, { headers: HTML_HEADERS });
       const file = FILES[path];
       return file
         ? new Response(file[0], { headers: { "Content-Type": file[1] } })
@@ -313,7 +314,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
       );
       expect(page.headers.get("X-Frame-Options")).toBe("DENY");
       expect(await page.text()).toBe(PAGE);
-      for (const path of ["/dev/page", "/proto/x.css", "/DEV/page", "/proto"]) {
+      for (const path of ["/dev/page", "/proto/x.css", "/DEV/page", "/proto", "/dev.html", "/Proto.html"]) {
         expect((await serve(path, vars, headers)).status, path).toBe(404);
       }
     },
