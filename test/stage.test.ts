@@ -14,15 +14,16 @@ import {
   member,
   ORIGIN,
   pair,
-  putDrop,
   r2Has,
   type Sock,
   screen,
   screenObject,
   screenSocket,
+  stagePut,
+  withConvertOn,
 } from "./harness.ts";
 import { as, libraryFile, listed, pairedMember } from "./library-live.ts";
-import { validDeck, validPdf } from "./zip-builder.ts";
+import { validDeck, validJpeg, validPdf } from "./zip-builder.ts";
 
 const OFF = env.GUEST_DROP === "off";
 
@@ -155,7 +156,7 @@ describe.skipIf(OFF)("Add a File", () => {
   // Break: the screen tap approves a deck and never starts its conversion.
   it("CONV a deck approved by the screen's tap starts its conversion", async () => {
     const { pid, sock } = await live("guest");
-    const deck = await stage(pid, "d.pptx", validDeck());
+    const deck = await withConvertOn(() => stage(pid, "d.pptx", validDeck()));
     sock.send({ t: "open.click" });
     await sock.waitFor((f) => f.t === "open");
     await vi.waitFor(async () =>
@@ -163,6 +164,46 @@ describe.skipIf(OFF)("Add a File", () => {
         { owner_kind: "guest" },
       ]),
     );
+  });
+
+  // Break: the create takes a guest's deck whatever the convert switch says.
+  it("a guest's deck is refused at create with its reason while conversion is not open to guests, and leaves no row", async () => {
+    const { pid } = await live("guest");
+    const refused = await createStage(pid, "d.pptx", validDeck().length, `deck-${pid}`);
+    expect([refused.status, refused.body.code]).toEqual([415, "file_type_refused"]);
+    expect((await view(pid)).staged).toEqual([]);
+    const owner = await live("demo-owner");
+    const made = await createStage(owner.pid, "d.pptx", validDeck().length, `deck-${owner.pid}`);
+    expect(made.status, "an owner's deck converts under account_only").toBe(201);
+  });
+
+  // Break: the approve body leaves the staged ids out (the demo flow's whole path).
+  it("DEMO a signed-out owner on a demo screen adds an image and a PDF, approves with the list, and opens on it", async () => {
+    const { pid, sock } = await live("demo-owner");
+    const photo = await stagePut(pid, validJpeg(), { name: "Site Photo.jpg" });
+    const pdf = await stagePut(pid, validPdf(), { name: "Handout.pdf" });
+    expect([photo.body.state, pdf.body.state]).toEqual(["ready", "ready"]);
+    const rows = (await view(pid)).staged as { id: string; ready: boolean }[];
+    expect(rows.map((r) => [r.id, r.ready]).sort()).toEqual(
+      [
+        [photo.fileId, true],
+        [pdf.fileId, true],
+      ].sort(),
+    );
+    const ok = await api("/api/approve", { body: { ids: [], staged: [photo.fileId, pdf.fileId] }, auth: pid });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
+    const after = (await api<{ state: string; items: { name: string }[] }>("/api/pair/state", { auth: pid })).body;
+    expect(after.items.map((i) => i.name).sort()).toEqual(["Handout.pdf", "Site Photo.jpg"]);
+  });
+
+  // Break: DELETE answers only to an upload id, so a removed row of the phone's view stays on the server.
+  it("DELETE by the staged row's file id removes the row and its bytes", async () => {
+    const { pid } = await live("guest");
+    const one = await stagePut(pid, validPdf(), { name: "a.pdf" });
+    const gone = await api(`/api/stage/${one.fileId}`, { method: "DELETE", auth: pid });
+    expect(gone.status).toBe(204);
+    expect((await view(pid)).staged).toEqual([]);
   });
 
   // Break: a repeated approve writes a second derived row. The default switch refuses before any take, so a refusal
@@ -184,13 +225,6 @@ describe.skipIf(OFF)("Add a File", () => {
     });
     expect(again).toEqual({ state: "skipped", code: "account_only" });
     expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
-  });
-
-  it("DROP-06 an owner phone's drop is wrong_state: the owner stays an owner", async () => {
-    const { pid } = await live("demo-owner");
-    const res = await putDrop(pid, validPdf(), { name: "a.pdf", contentType: "application/pdf" });
-    expect(res.status).toBe(409);
-    expect((await view(pid)).state).toBe("claimed");
   });
 
   it("DROP-17 nothing staged reaches the screen: its view holds a count of ready files and no name, id or type", async () => {

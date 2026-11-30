@@ -33,14 +33,15 @@ import {
   PROTOCOL_PREFIX,
   pair,
   problemOf,
-  putDrop,
   screen,
   screenObject,
+  screenSocket,
   setLaunchMode,
+  stagePut,
 } from "./harness.ts";
 import { converted, libraryFile } from "./library-live.ts";
 import { powerpoint } from "./pdf-corpus.ts";
-import { validDeck } from "./zip-builder.ts";
+import { validPdf } from "./zip-builder.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -144,7 +145,7 @@ describe("headers on real responses", () => {
     const scr = await screen("live");
     const { pid } = await pair(scr.code, "guest");
     const bytes = powerpoint();
-    expect((await putDrop(pid, bytes, { name: "Notes.pdf" })).status).toBe(200);
+    expect((await stagePut(pid, bytes, { name: "Notes.pdf" })).body.state).toBe("ready");
     await runInDurableObject(screenObject(scr.ref), (screenObj) =>
       (screenObj as unknown as { apply(e: unknown): Promise<unknown> }).apply({
         e: "open.click",
@@ -558,16 +559,18 @@ describe("logs, export and the deploy token", () => {
   it("SITE-06 a guest file named =HYPERLINK(1).pptx reaches the CSV as '=HYPERLINK(1).pptx, and no line starts with a formula character", async () => {
     const scr = await screen("live");
     const { pid } = await pair(scr.code, "guest");
-    expect((await putDrop(pid, validDeck(), { name: "=HYPERLINK(1).pptx" })).status).toBe(200);
+    const sock = await screenSocket(scr.sid);
+    const staged = await stagePut(pid, validPdf(), { name: "=HYPERLINK(1).pdf" });
+    expect(staged.body.state).toBe("ready");
+    sock.send({ t: "open.click" });
+    await sock.waitFor((f) => f.t === "open");
     await api("/api/end", { body: {}, auth: pid });
     const csv = await vi.waitFor(async () => {
       const text = (await exportAt<string>("?format=csv")).body;
       expect(text).toContain("HYPERLINK");
       return text;
     });
-    expect(csv.split("\r\n").find((l) => l.includes("HYPERLINK"))).toContain(
-      ",guest.uploaded,,'=HYPERLINK(1).pptx,guest,",
-    );
+    expect(csv.split("\r\n").find((l) => l.includes("HYPERLINK"))).toContain(",'=HYPERLINK(1).pdf,guest,");
     expect(csv.split("\r\n").some((l) => /^[=+\-@]/.test(l))).toBe(false);
   });
 

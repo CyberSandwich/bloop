@@ -44,9 +44,11 @@ import {
   ORIGIN,
   opened,
   pair,
-  putDrop,
+  type Staged,
   screen,
   screenSocket,
+  stagePut,
+  withConvertOn,
 } from "./harness.ts";
 import { CLEAN, HOSTILE } from "./pdf-corpus.ts";
 import {
@@ -66,7 +68,6 @@ const OFF = env.GUEST_DROP === "off";
 const guestOn = describe.skipIf(OFF);
 const enc = new TextEncoder();
 const MIB = 1024 * 1024;
-const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -74,10 +75,7 @@ afterEach(() => {
 
 const check = (bytes: Uint8Array, declared: Parameters<typeof validate>[1]) => validate(reader(bytes), declared);
 const refused = (error: string) => ({ ok: false, error });
-const problem = async (res: Response) => {
-  const body = (await res.json()) as { code: string };
-  return [res.status, body.code];
-};
+const problem = (res: Staged) => [res.status, res.body.code];
 
 /** A live screen and a phone that claimed it as a guest, with the screen's socket. */
 async function guest() {
@@ -88,7 +86,7 @@ async function guest() {
 }
 /** The one guest object count; a refusal must leave it unchanged. */
 const objects = async () => (await env.GUEST_FILES.list({ prefix: "g/" })).objects.length;
-const lastRow = async () => (await d1("SELECT * FROM guest_file ORDER BY created_at DESC, rowid DESC LIMIT 1"))[0];
+const lastRow = async () => (await d1("SELECT * FROM guest_item ORDER BY created_at DESC, rowid DESC LIMIT 1"))[0];
 
 // The verdict table: [row, claim, bytes, declared type, expected error or "ok"].
 const OK = "ok";
@@ -211,46 +209,59 @@ guestOn("the verdict table", () => {
   });
 });
 
-guestOn("the guest drop over HTTP", () => {
-  it("DROP-01 a declared length over the cap is too_large before any read, a deck and an image alike, and the session sends again", async () => {
+guestOn("the guest upload over HTTP", () => {
+  it("DROP-01 a size over the cap is too_large at create, an image and a PDF alike, and the session stages again", async () => {
     const { pid } = await guest();
     const big = new Uint8Array(26_214_401);
-    expect(await problem(await putDrop(pid, big, { name: "Big.pptx" }))).toEqual([413, "too_large"]);
-    const image = await putDrop(pid, big, { name: "Big.jpg", contentType: "image/jpeg" });
-    expect(await problem(image)).toEqual([413, "too_large"]);
-    // Refused at the edge, before the Screen object is asked: a credential it would refuse gets the same 413.
-    expect(await problem(await putDrop(`${pid.split(".")[0]}.${"A".repeat(43)}`, big))).toEqual([413, "too_large"]);
-    const ok = await putDrop(pid, validDeck());
-    expect(ok.status).toBe(200);
-    await ok.text();
+    expect(await problem(await stagePut(pid, big, { name: "Big.pdf" }))).toEqual([413, "too_large"]);
+    expect(await problem(await stagePut(pid, big, { name: "Big.jpg" }))).toEqual([413, "too_large"]);
+    const ok = await stagePut(pid, validPdf());
+    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
   });
 
   it("DROP-02 every refusal leaves no object and keeps the claim, and a good file then lands", async () => {
     const { pid } = await guest();
     const before = await objects();
-    const cases: [Uint8Array, string, string, number][] = [
-      [concat([enc.encode("MZ"), new Uint8Array(400)]), "Talk.pptx", "bad_type", 415],
-      [buildZip([{ name: "word/document.xml", data: "<w/>" }]), "Talk.pptx", "bad_structure", 422],
-      [validDeck([{ name: "ppt/vbaProject.bin", data: "x" }]), "Talk.pptx", "macro_content", 422],
+    const bad = (bytes: Uint8Array, name: string) => stagePut(pid, bytes, { name });
+    const refusals: [Uint8Array, string, string][] = [
+      [concat([enc.encode("MZ"), new Uint8Array(400)]), "Talk.pdf", "bad_type"],
+      [validDeck(), "Talk.pdf", "bad_type"],
+      [pdfBody("<< /JavaScript 4 0 R >>"), "Talk.pdf", "macro_content"],
+      [concat([validJpeg(), validDeck()]), "Photo.jpg", "bad_structure"],
     ];
-    for (const [bytes, name, code, status] of cases) {
-      expect(await problem(await putDrop(pid, bytes, { name })), name).toEqual([status, code]);
+    for (const [bytes, name, refusal] of refusals) {
+      const res = await bad(bytes, name);
+      expect([res.status, res.body.state, res.body.file?.refusal], name).toEqual([200, "refused", refusal]);
     }
-    expect(await problem(await putDrop(pid, validDeck(), { contentType: "text/html" }))).toEqual([
-      415,
-      "unsupported_media_type",
-    ]);
+    expect(await problem(await bad(validPdf(), "Talk.exe"))).toEqual([415, "bad_type"]);
     expect(await objects()).toBe(before);
-    expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
-    const ok = await putDrop(pid, validJpeg(), { name: "IMG_1.jpg" });
-    expect(ok.status).toBe(200);
-    await ok.text();
+    expect((await api<{ state: string; staged: unknown[] }>("/api/pair/state", { auth: pid })).body).toMatchObject({
+      state: "claimed",
+      staged: [],
+    });
+    const ok = await bad(validJpeg(), "IMG_1.jpg");
+    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
+  });
+
+  it("DROP-16 an image over 100 megapixels is refused at complete and leaves nothing", async () => {
+    const { pid } = await guest();
+    const before = await objects();
+    const res = await stagePut(pid, validPng(10_001, 10_001), { name: "Huge.png" });
+    expect([res.status, res.body.state, res.body.file?.refusal]).toEqual([200, "refused", "too_large"]);
+    expect(await objects()).toBe(before);
+    expect((await stagePut(pid, validPng(8000, 6000), { name: "Big.png" })).body.state).toBe("ready");
+  });
+
+  it("DROP-02 a deck is refused at create for a guest phone while the convert switch is account_only, and staged once it is on", async () => {
+    const { pid } = await guest();
+    expect(await problem(await stagePut(pid, validDeck(), { name: "Talk.pptx" }))).toEqual([415, "file_type_refused"]);
+    const ok = await withConvertOn(() => stagePut(pid, validDeck(), { name: "Talk.pptx" }));
+    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
   });
 
   it.each([
-    ["a deck", validDeck(), "Talk.pptx", PPTX, "attachment", "protocol"],
-    ["a JPEG holding HTML", validJpeg("<html><script>1</script></html>"), "Photo.jpg", "image/jpeg", "inline", "view"],
     ["a PDF", validPdf(), "Notes.pdf", "application/pdf", "inline", "pdf"],
+    ["a JPEG holding HTML", validJpeg("<html><script>1</script></html>"), "Photo.jpg", "image/jpeg", "inline", "view"],
     ["an MP4", validVideo("isom", 3000), "Clip.mp4", "video/mp4", "inline", "view"],
     ["a MOV", validVideo("qt  ", 3000), "Clip.MOV", "video/mp4", "inline", "view"],
   ] as const)(
@@ -269,71 +280,53 @@ guestOn("the guest drop over HTTP", () => {
     },
   );
 
-  it("DROP-05 a drop past the live-bytes budget is storage_full and lands once space is freed", async () => {
+  it("DROP-05 a file past the live-bytes budget is storage_full and lands once space is freed", async () => {
     const { pid } = await guest();
-    const deck = validDeck();
-    // Fill the 5 GiB budget with one live row that has no object, leaving room for less than one deck.
+    const pdf = validPdf();
+    // Fill the 5 GiB budget with one live row that has no object, leaving room for less than one file.
     await d1(
       "INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at) VALUES ('fill-1', 'g/fill-1', ?, 'pdf', '', 'f.pdf', ?)",
-      5_368_709_120 - deck.length + 1,
+      5_368_709_120 - pdf.length + 1,
       Date.now(),
     );
     try {
-      expect(await problem(await putDrop(pid, deck))).toEqual([507, "storage_full"]);
+      expect(await problem(await stagePut(pid, pdf))).toEqual([507, "storage_full"]);
       expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
     } finally {
       await d1("UPDATE guest_file SET deleted_at = ? WHERE session_id = 'fill-1'", Date.now());
     }
-    const ok = await putDrop(pid, deck);
-    expect(ok.status).toBe(200);
-    await ok.text();
-  });
-
-  it("DROP-05 one file per session, and two uploads started together leave one winner", async () => {
-    const one = await guest();
-    const first = await putDrop(one.pid, validDeck(), { name: "One.pptx" });
-    expect(first.status).toBe(200);
-    await first.text();
-    expect(await problem(await putDrop(one.pid, validDeck(), { name: "Two.pptx" }))).toEqual([409, "already_uploaded"]);
-    expect((await api("/api/pair/state", { auth: one.pid })).body).toMatchObject({
-      state: "offered",
-      items: [{ name: "One.pptx" }],
-    });
-    const two = await guest();
-    const both = await Promise.all([putDrop(two.pid, validDeck()), putDrop(two.pid, validDeck())]);
-    await Promise.all(both.map((r) => r.text()));
-    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const ok = await stagePut(pid, pdf);
+    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
   });
 
   it("DROP-08 a hostile name is stored as text and the path keeps no markup", async () => {
     const { pid, sock } = await guest();
-    const res = await putDrop(pid, validDeck(), { name: "<img src=x onerror=alert(1)>‮.pptx" });
-    const view = (await res.json()) as { items: { name: string }[] };
-    expect(res.status).toBe(200);
-    expect(view.items[0]?.name).not.toContain("‮");
+    const res = await stagePut(pid, validPdf(), { name: "<img src=x onerror=alert(1)>‮.pdf" });
+    expect([res.status, res.body.state]).toEqual([200, "ready"]);
+    const staged = (await api<{ staged: { name: string }[] }>("/api/pair/state", { auth: pid })).body.staged;
+    expect(staged[0]?.name).not.toContain("‮");
     sock.send({ t: "open.click" });
     const open = await sock.waitFor((f) => f.t === "open");
-    expect((open.links as { protocol: string }).protocol).toMatch(/\/f\/[A-Za-z0-9_-]{54}\/[A-Za-z0-9.-]+$/);
+    expect((open.links as { pdf: string }).pdf).toMatch(/\/f\/[A-Za-z0-9_-]{54}\/[A-Za-z0-9.-]+$/);
   });
 
-  it("DROP-09 another session's credential, none and an ended session cannot upload; there is no list or read route", async () => {
+  it("DROP-09 another session's credential, none and an ended session cannot stage; there is no list or read route", async () => {
     const one = await guest();
     const two = await guest();
     const forged = `${two.scr.ref}.${one.pid.split(".")[1]}`;
-    expect(await problem(await putDrop(forged, validDeck()))).toEqual([401, "pairing_invalid"]);
-    expect((await putDrop(null, validDeck())).status).toBe(401);
+    expect(await problem(await stagePut(forged, validPdf()))).toEqual([401, "pairing_invalid"]);
+    expect((await api("/api/stage", { body: { name: "a.pdf", bytes: 1, fingerprint: await hex("x") } })).status).toBe(
+      401,
+    );
     expect((await api<{ state: string }>("/api/pair/state", { auth: two.pid })).body.state).toBe("claimed");
-    const ok = await putDrop(one.pid, validDeck());
-    await ok.text();
+    expect((await stagePut(one.pid, validPdf())).body.state).toBe("ready");
     const key = String((await lastRow())?.r2_key);
-    for (const path of ["/api/drop", "/api/files", `/${key}`]) {
+    for (const path of ["/api/files", `/${key}`]) {
       expect([404, 405, 409], path).toContain((await api(path, { auth: one.pid, method: "GET" })).status);
     }
-    expect((await fetchLink(`${ORIGIN}/f/${"A".repeat(54)}/Talk.pptx`)).status).toBe(404);
+    expect((await fetchLink(`${ORIGIN}/f/${"A".repeat(54)}/Talk.pdf`)).status).toBe(404);
     await api("/api/cancel", { body: {}, auth: two.pid });
-    const ended = await putDrop(two.pid, validDeck());
-    await ended.text();
-    expect([401, 410]).toContain(ended.status);
+    expect([401, 410]).toContain((await stagePut(two.pid, validPdf())).status);
   });
 });
 
@@ -816,17 +809,16 @@ describe("the converter", () => {
 
 describe("GUEST_DROP off", () => {
   it.runIf(OFF)(
-    "DROP-06 policy off: a guest claim and an owner scan's drop are drop_disabled, a demo screen takes one",
+    "DROP-06 policy off: a guest claim is drop_disabled, an unconfirmed owner cannot stage, a demo screen takes a guest's file",
     async () => {
       const live = await screen("live");
       expect((await claim(live.code, "guest")).body).toMatchObject({ code: "drop_disabled" });
       const owner = await claim(live.code, "owner");
       expect(owner.status).toBe(200);
-      expect(await problem(await putDrop(owner.body.pid, validDeck()))).toEqual([403, "drop_disabled"]);
+      expect(await problem(await stagePut(owner.body.pid, validPdf()))).toEqual([409, "match_required"]);
       const phone = await claim((await screen("demo")).code, "guest");
-      const ok = await putDrop(phone.body.pid, validDeck());
-      expect(ok.status).toBe(200);
-      await ok.text();
+      const ok = await stagePut(phone.body.pid, validPdf());
+      expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
     },
   );
 });

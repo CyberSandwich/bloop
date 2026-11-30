@@ -21,23 +21,22 @@ import {
   links,
   member,
   openSocket,
-  PROTOCOL_PREFIX,
   pair,
   phoneSocket,
   pick,
   problemOf,
-  putDrop,
   r2Has,
   screen,
   screenObject,
   screenSocket,
   session,
+  stagePut,
   upgrade,
   urlOf,
   type View,
 } from "./harness.ts";
 import { approveAs, as, LIBRARY, libraryFile, listed, pairedMember } from "./library-live.ts";
-import { validDeck } from "./zip-builder.ts";
+import { validPdf } from "./zip-builder.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -757,24 +756,21 @@ describe("OPEN-02 link binding under enforce", () => {
 });
 
 describe("the guest drop and notes", () => {
-  it("DROP-06 a live guest drop stays offered and mints nothing until the screen's open.click; an unclicked offer expires and is deleted", async () => {
+  it("DROP-06 a live guest's staged file mints nothing until the screen's open.click; an unclicked one expires and is deleted", async () => {
     const scr = await screen("live");
     const sock = await screenSocket(scr.sid);
     const { pid } = await pair(scr.code, "guest");
-    const bytes = validDeck();
-    const res = await putDrop(pid, bytes, { name: "Talk.pptx" });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ state: "offered", kind: "guest", items: [{ name: "Talk.pptx" }] });
-    await sock.stateWhere((v) => v.state === "offered");
+    const bytes = validPdf();
+    const res = await stagePut(pid, bytes, { name: "Talk.pdf" });
+    expect([res.status, res.body.state]).toEqual([200, "ready"]);
     expect(sock.frames.some((f) => f.t === "open")).toBe(false);
-    const row = (await d1("SELECT r2_key, bytes, deleted_at FROM guest_file ORDER BY created_at DESC LIMIT 1"))[0];
+    const row = (await d1("SELECT r2_key, bytes, deleted_at FROM guest_item ORDER BY created_at DESC LIMIT 1"))[0];
     expect(row).toMatchObject({ bytes: bytes.length, deleted_at: null });
     expect(await r2Has("GUEST_FILES", String(row?.r2_key))).toBe(true);
 
     sock.send({ t: "open.click" });
     const open = await sock.waitFor((f) => f.t === "open");
-    const url = ((open.links as { protocol: string }).protocol ?? "").replace(PROTOCOL_PREFIX, "");
-    const fetched = await fetchLink(url);
+    const fetched = await fetchLink(urlOf(open.links as Parameters<typeof urlOf>[0]));
     expect(fetched.status).toBe(200);
     expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(bytes);
     sock.close();
@@ -782,8 +778,8 @@ describe("the guest drop and notes", () => {
     const idle = await screen("live");
     const idleSock = await screenSocket(idle.sid);
     const guest = await pair(idle.code, "guest");
-    expect((await putDrop(guest.pid, validDeck(), { name: "Late.pptx" })).status).toBe(200);
-    const key = String((await d1("SELECT r2_key FROM guest_file ORDER BY created_at DESC LIMIT 1"))[0]?.r2_key);
+    expect((await stagePut(guest.pid, validPdf(), { name: "Late.pdf" })).body.state).toBe("ready");
+    const key = String((await d1("SELECT r2_key FROM guest_item ORDER BY created_at DESC LIMIT 1"))[0]?.r2_key);
     expect(await r2Has("GUEST_FILES", key)).toBe(true);
     later(10 * MINUTE);
     expect(await runDurableObjectAlarm(screenObject(idle.ref))).toBe(true);

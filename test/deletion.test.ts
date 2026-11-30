@@ -37,14 +37,14 @@ import {
   later,
   member,
   pair,
-  putDrop,
   screen,
   screenObject,
   screenSocket,
   session,
+  stagePut,
 } from "./harness.ts";
 import { approveAs, fetchOnLibrary, libraryFile, linkUrl, listed, pairedMember } from "./library-live.ts";
-import { validDeck } from "./zip-builder.ts";
+import { validPdf } from "./zip-builder.ts";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -111,8 +111,8 @@ describe("guest files", () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const { pid } = await pair(scr.code, "guest");
-    expect((await putDrop(pid, validDeck())).status).toBe(200);
-    const row = await one("SELECT r2_key, session_id FROM guest_file ORDER BY rowid DESC LIMIT 1");
+    expect((await stagePut(pid, validPdf())).body.state).toBe("ready");
+    const row = await one("SELECT r2_key, session_id FROM guest_item ORDER BY rowid DESC LIMIT 1");
     const key = String(row?.r2_key);
     expect(await env.GUEST_FILES.head(key)).not.toBeNull();
     if (open) {
@@ -133,7 +133,7 @@ describe("guest files", () => {
       const d = await drop(end === "screen End");
       expect((await ends[end](d)).status).toBe(200);
       expect(await env.GUEST_FILES.head(d.key)).toBeNull();
-      expect((await one("SELECT deleted_at FROM guest_file WHERE r2_key = ?", d.key))?.deleted_at).not.toBeNull();
+      expect((await one("SELECT deleted_at FROM guest_item WHERE r2_key = ?", d.key))?.deleted_at).not.toBeNull();
       expect(
         await count(
           "SELECT count(*) AS n FROM audit_event WHERE type = 'guest.deleted' AND session_id = ?",
@@ -152,7 +152,7 @@ describe("guest files", () => {
     later(ahead);
     expect(await runDurableObjectAlarm(screenObject(d.scr.ref))).toBe(true);
     expect(await env.GUEST_FILES.head(d.key)).toBeNull();
-    expect((await one("SELECT deleted_at FROM guest_file WHERE r2_key = ?", d.key))?.deleted_at).not.toBeNull();
+    expect((await one("SELECT deleted_at FROM guest_item WHERE r2_key = ?", d.key))?.deleted_at).not.toBeNull();
     d.sock.close();
   });
 

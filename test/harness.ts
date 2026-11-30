@@ -252,18 +252,13 @@ export async function approvePolled(ids = [DEMO_ITEMS.deck.id]) {
   return { scr, pid, approved };
 }
 
-/** A screen with `bytes` dropped by a guest phone and opened: the drop, the screen's Open click and the first `open` frame. */
-export async function opened(
-  bytes: Uint8Array,
-  name: string,
-  o: { mode?: "demo" | "live"; contentType?: string } = {},
-) {
+/** A screen with `bytes` staged by a guest phone and opened: the upload, the screen's Open click and the first `open` frame. */
+export async function opened(bytes: Uint8Array, name: string, o: { mode?: "demo" | "live" } = {}) {
   const scr = await screen(o.mode ?? "live");
   const sock = await screenSocket(scr.sid);
   const { pid } = await pair(scr.code, "guest");
-  const res = await putDrop(pid, bytes, { name, ...(o.contentType ? { contentType: o.contentType } : {}) });
-  expect(res.status, await res.clone().text()).toBe(200);
-  await res.text();
+  const res = await stagePut(pid, bytes, { name });
+  expect([res.status, res.body.state], JSON.stringify(res.body)).toEqual([200, "ready"]);
   sock.send({ t: "open.click" });
   const open = await sock.waitFor((f) => f.t === "open");
   const got = open.links as Links;
@@ -317,22 +312,60 @@ export async function approveDemo(ids: string[] = [DEMO_ITEMS.deck.id]): Promise
   return { scr, screenSock, pid, url: urlOf(got), links: got };
 }
 
-export interface PutOptions {
-  origin?: string | null;
-  contentType?: string | null;
-  /** Percent-decoded name; sent in `X-Bloop-Name`. */
-  name?: string;
-  headers?: Record<string, string>;
+export interface Staged {
+  /** The failing step's status, or the complete answer's. */
+  status: number;
+  /** The failing step's problem body, or the complete answer (`state` is `ready` or `refused`). */
+  body: { code?: string; state?: string; file?: { id: string; status: string; refusal?: string } };
+  /** Set once the create passed. */
+  fileId?: string;
+  uploadId?: string;
 }
 
-export const putDrop = (pid: string | null, body: string | Uint8Array, o: PutOptions = {}): Promise<Response> => {
-  const headers: Record<string, string> = { ...o.headers };
-  if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
-  if (o.contentType !== null) headers["Content-Type"] = o.contentType ?? "application/octet-stream";
-  if (pid) headers.Authorization = `Bearer ${pid}`;
-  headers["X-Bloop-Name"] = encodeURIComponent(o.name ?? "Talk.pptx");
-  return exports.default.fetch(new Request(`${ORIGIN}/api/drop`, { method: "PUT", headers, body }));
-};
+/**
+ * One file through the phone's multipart upload: create under `/api/stage` (the fingerprint is the bytes plus a nonce, so
+ * two sends of the same bytes are two files), its one part, then complete. Stops at the first step that fails.
+ */
+export async function stagePut(
+  pid: string,
+  bytes: Uint8Array,
+  o: { name?: string; vars?: Record<string, string> } = {},
+): Promise<Staged> {
+  const body = JSON.stringify({
+    name: o.name ?? "Talk.pdf",
+    bytes: bytes.length,
+    fingerprint: await hex(`${await hex(bytes)}${token(8)}`),
+  });
+  // A request handed straight to the Worker under changed vars carries no Content-Length of its own.
+  const made = await api<{ uploadId: string; fileId: string; code?: string }>("/api/stage", {
+    body,
+    auth: pid,
+    ...(o.vars ? { vars: o.vars, headers: { "Content-Length": String(new TextEncoder().encode(body).length) } } : {}),
+  });
+  if (made.status !== 201) return { status: made.status, body: made.body };
+  const { uploadId, fileId } = made.body;
+  const part = await exports.default.fetch(
+    new Request(`${ORIGIN}/api/stage/${uploadId}/parts/1`, {
+      method: "PUT",
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" },
+      body: bytes,
+    }),
+  );
+  if (part.status !== 200) return { status: part.status, body: await part.json(), fileId, uploadId };
+  await part.text();
+  const done = await api<Staged["body"]>(`/api/stage/${uploadId}/complete`, { body: {}, auth: pid });
+  return { status: done.status, body: done.body, fileId, uploadId };
+}
+
+/** Runs `fn` with the convert switch on (a guest phone may then stage a deck); the row goes whatever `fn` does. */
+export async function withConvertOn<T>(fn: () => Promise<T>): Promise<T> {
+  await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('convert', 'on', 0)");
+  try {
+    return await fn();
+  } finally {
+    await d1("DELETE FROM setting WHERE key = 'convert'");
+  }
+}
 
 /** The Screen object behind a ref, for `runInDurableObject` and `runDurableObjectAlarm`. */
 export const screenObject = (ref: string) => screenStub(env, ref);

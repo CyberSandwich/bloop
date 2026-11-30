@@ -18,10 +18,8 @@ import { Ledger } from "../src/worker/spend/meters.ts";
 import type { SwitchName } from "../src/worker/spend/switches.ts";
 import { converterStub, type directoryStub } from "../src/worker/stubs.ts";
 import table from "../tools/lockdown-rungs.json";
-import { d1, fetchLink, logs, member, opened, pair, problemOf, putDrop, screen } from "./harness.ts";
-import { validDeck, validVideo } from "./zip-builder.ts";
-
-const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+import { d1, fetchLink, logs, member, opened, problemOf } from "./harness.ts";
+import { validPdf, validVideo } from "./zip-builder.ts";
 
 // A glob, not an import: the test project's Worker types cannot check lockdown.mjs's node code.
 const lockdown = Object.values(
@@ -331,31 +329,23 @@ const setOps = (cls: "A" | "B", n: number) =>
   );
 
 describe("R2 caps and range metering", () => {
-  it("DROP-10 at the class B cap a /f/ guest read is 502 upstream_failed; at class A a new drop is storage_full; both recover", async () => {
-    const { sock, url } = await opened(validDeck(), "Talk.pptx", { mode: "demo", contentType: PPTX });
-    const other = await screen("demo");
-    const { pid } = await pair(other.code, "guest");
+  it("DROP-10 at the class B cap a /f/ guest read is 502 upstream_failed, and recovers", async () => {
+    const { sock, url } = await opened(validPdf(), "Talk.pdf", { mode: "demo" });
     try {
       await setOps("B", 5_000_000);
       const read = await fetchLink(url);
       expect([read.status, (await problemOf(read)).code]).toEqual([502, "upstream_failed"]);
       expect(await ops("B")).toBe(5_000_000);
-      await setOps("B", 0);
-      await setOps("A", 500_000);
-      const refused = await putDrop(pid, validDeck());
-      expect([refused.status, (await problemOf(refused)).code]).toEqual([507, "storage_full"]);
-      expect(await ops("A")).toBe(500_000);
     } finally {
-      await setOps("A", 0);
       await setOps("B", 0);
       sock.close();
     }
-    expect((await putDrop(pid, validDeck())).status).toBe(200);
+    expect((await fetchLink(url)).status).toBe(200);
   });
 
   it("VID-02 one range is 206 with Content-Range and meters one read; a suffix and an open end work; out of bounds is 416 without an R2 read; multi-range or malformed is 200 whole, HEAD from metadata", async () => {
     const clip = validVideo("isom", 600);
-    const { sock, url } = await opened(clip, "Clip.mp4", { mode: "demo", contentType: "video/mp4" });
+    const { sock, url } = await opened(clip, "Clip.mp4", { mode: "demo" });
     const before = await ops("B");
     const part = await fetchLink(url, { headers: { Range: "bytes=100-199" } });
     expect(part.status).toBe(206);
