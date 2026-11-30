@@ -2,10 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["public/js/*.js", "public/dev/{states,stage}.js", "tools/*.mjs", "test/**/*.test.ts"],
   "ignore": ["container/**", "public/js/vendor/**"],
-<<<<<<< HEAD
-  "ignoreFiles": ["public/js/core/tt.js", "src/worker/seams/file-source/library.ts"],
-=======
-  "ignoreFiles": ["public/js/core/tt.js", "src/worker/auth/turnstile.ts"],
->>>>>>> 82b4926 (Library source: select it for live screens, list Up Next then newest, approve up to 12, one serving rule)
+  "ignoreFiles": ["public/js/core/tt.js"],
   "tags": ["-@public"]
 }
