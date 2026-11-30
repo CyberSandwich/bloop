@@ -16,7 +16,6 @@ const FIELD = "input, textarea, select, [contenteditable]";
 /** @param {any} page the page object library.js passes */
 export function start(page) {
   const desk = matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const mac = /mac|iphone|ipad/i.test(navigator.platform);
   const main = /** @type {HTMLElement} */ (document.getElementById("main"));
   /** @type {Set<string>} ids of files and folders both: they never collide */
   const picked = new Set();
@@ -70,6 +69,8 @@ export function start(page) {
       const id = idOf(row);
       const on = picked.has(id);
       row.classList.toggle("is-picked", on);
+      // Beyond the highlight: the state for assistive tech (the bar's count says it in words).
+      if (desk || mode) row.setAttribute("aria-selected", String(on));
       if (desk) /** @type {HTMLElement} */ (row).draggable = true;
       if (desk || mode) row.querySelector(".lib-open")?.setAttribute("aria-pressed", String(on));
       let box = /** @type {HTMLInputElement | null} */ (row.querySelector(".lib-pick input"));
@@ -260,6 +261,10 @@ export function start(page) {
     return true;
   }
 
+  /** @param {string} id */
+  const openerOf = (id) =>
+    /** @type {HTMLElement | null} */ (document.querySelector(`li[data-id="${CSS.escape(id)}"] .lib-open`));
+
   document.addEventListener("keydown", (e) => {
     const target = /** @type {Element} */ (e.target);
     if (e.defaultPrevented || target.closest?.(FIELD) || document.querySelector("dialog[open]")) return;
@@ -280,24 +285,19 @@ export function start(page) {
       pick(ids(), anchor);
     } else if (key === "Escape" && (picked.size || mode)) {
       end();
-    } else if ((key === "ArrowDown" || key === "ArrowUp") && !e.altKey && !(mac && meta && key === "ArrowDown")) {
+    } else if ((key === "ArrowDown" || key === "ArrowUp") && !e.altKey) {
       if (walk(e)) e.preventDefault();
     } else if (key === "Delete" || key === "Backspace") {
       if (!targets().length) return;
       e.preventDefault();
       void trashSelected();
-    } else if (one && (key === "F2" || (mac && key === "Enter" && !!row))) {
+    } else if (one && key === "F2") {
       e.preventDefault();
-      const open = /** @type {HTMLElement | null} */ (
-        document.querySelector(`li[data-id="${CSS.escape(one)}"] .lib-open`)
-      );
-      void page.openMenu(one, open, "rename");
-    } else if (one && ((mac && meta && key === "ArrowDown") || (!mac && key === "Enter" && !!row && desk && !mode))) {
+      void page.openMenu(one, openerOf(one), "rename");
+    } else if (row && key === "Enter" && desk && !mode) {
+      // Enter opens the focused row on every platform; the button's own click would only select it.
       e.preventDefault();
-      const open = /** @type {HTMLElement | null} */ (
-        document.querySelector(`li[data-id="${CSS.escape(one)}"] .lib-open`)
-      );
-      void page.open(one, open);
+      void page.open(idOf(row), openerOf(idOf(row)));
     }
   });
 

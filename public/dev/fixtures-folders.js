@@ -13,6 +13,46 @@ const FOLDERS = [
   { id: "fb", name: "Site Visits", items: 1 },
 ];
 
+const WRITE =
+  /^(POST \/api\/library\/(trash|restore|move)|POST \/api\/library\/[^/]+\/(trash|restore)|PATCH \/api\/library\/(folders\/)?[^/]+)$/;
+
+/**
+ * The list route answering as the page's writes left things: trashed or moved rows are gone, a restore brings them back, a
+ * rename shows. Every write route answers success, so a trash, move or rename shows its Undo toast.
+ * @param {Record<string, (body: any, query: URLSearchParams) => any>} api
+ */
+function withWrites(api) {
+  const list = api["GET /api/library"];
+  /** @type {Set<string>} */
+  const gone = new Set();
+  /** @type {Map<string, string>} */
+  const names = new Map();
+  /** @param {string} key */
+  const write = (key) => (/** @type {any} */ body) => {
+    const [method, path] = key.split(" ");
+    const ids = [...(body.files ?? []), ...(body.folders ?? []), path?.split("/")[3] ?? ""];
+    if (path?.endsWith("/restore")) for (const id of ids) gone.delete(id);
+    else if (method === "PATCH") {
+      if (body.name) names.set(path?.split("/").at(-1) ?? "", body.name);
+    } else for (const id of ids) gone.add(id);
+    return ok({});
+  };
+  return new Proxy(api, {
+    get(target, key) {
+      if (typeof key === "string" && WRITE.test(key)) return write(key);
+      if (key !== "GET /api/library" || !list) return Reflect.get(target, key);
+      return (/** @type {any} */ body, /** @type {any} */ query) => {
+        const at = list(body, query);
+        const shown = (/** @type {{id: string, name: string, ext?: string}[]} */ rows) =>
+          rows
+            .filter((r) => !gone.has(r.id))
+            .map((r) => (names.has(r.id) ? { ...r, name: names.get(r.id) + (r.ext ? `.${r.ext}` : "") } : r));
+        return ok({ ...at.body, files: shown(at.body.files), folders: shown(at.body.folders ?? []) });
+      };
+    },
+  });
+}
+
 /** @param {{library: (id: string, title: string, reply: any, steps?: object[]) => any, listed: (o: object) => any, row: (...a: any[]) => any}} b */
 export function folderStates({ library, listed, row }) {
   /** @param {string} id @param {string} title @param {object} o @param {object[]} [steps] @param {string} [search] */
@@ -20,6 +60,7 @@ export function folderStates({ library, listed, row }) {
     const made = library(id, title, listed(o), steps);
     made.search = search;
     made.api["GET /api/library/folders"] = () => ok({ folders: TREE });
+    made.api = withWrites(made.api);
     return made;
   };
   const deck = row("d1", "Q3 Board Pack.pptx", "pptx", 12 * MB, {
@@ -56,6 +97,22 @@ export function folderStates({ library, listed, row }) {
       { click: "#select" },
       { click: "#file-list > li:nth-child(1) .lib-open" },
       { click: "#file-list > li:nth-child(4) .lib-open" },
+    ]),
+    state("l-folders-trash-undo", "Folders: a folder trashed, with Undo", { folders: FOLDERS, path: [] }, [
+      { click: "#file-list > li:nth-child(1) .lib-open" },
+      { click: "[data-feature='select-trash']" },
+    ]),
+    state("l-folders-moved", "Folders: a folder moved into another, with Undo", { folders: FOLDERS, path: [] }, [
+      { click: "#file-list > li:nth-child(2) .lib-open" },
+      { click: "[data-feature='select-move']" },
+      { click: ".lib-sheet .lib-menu > button:not([disabled])" },
+      { click: ".lib-sheet .btn.primary" },
+    ]),
+    state("l-folders-renamed", "Folders: a folder renamed, with Undo", { folders: FOLDERS, path: [] }, [
+      { click: "[data-key='folder:fb:more']" },
+      { click: ".lib-menu > button" },
+      { type: [".lib-form input", "Reports"] },
+      { click: ".lib-form button[type='submit']" },
     ]),
     state("l-folders-filter", "Folders: the name filter", { folders: FOLDERS, path: [] }, [
       { click: "#filter-open" },
