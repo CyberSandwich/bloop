@@ -1,4 +1,4 @@
-// The account routes, /api/me*, for email members and Entra users alike (ADRs 0013, 0014). The Entra sign-in and the
+// The account routes, /api/me*, for email members and Entra users alike. The Entra sign-in and the
 // grant's disconnect stay in auth.ts, behind the Graph configuration.
 import { type ZodType, z } from "zod";
 import { accountEvent } from "../audit.ts";
@@ -9,8 +9,8 @@ import {
   type Member,
   type MemberOptions,
   memberOf,
-  requireAdmin,
   requireFresh,
+  requireStepUp,
   resolveMember,
 } from "../auth/member.ts";
 import { displayName } from "../auth/names.ts";
@@ -51,7 +51,7 @@ export interface AccountDeps extends ScreenDeps {
 
 const defaultDeps: AccountDeps = { ...screenDeps, isBlocked: async () => false };
 
-/** The WebAuthn user handle: the bytes of app_user.id, base64url (ADR 0014), for the signal API. */
+/** The WebAuthn user handle: the bytes of app_user.id, base64url, for the signal API. */
 const userHandle = (userId: string): string => base64url(new TextEncoder().encode(userId));
 
 /** The session cookie and the live session it names, if any: the one lookup every account route starts from. */
@@ -74,8 +74,9 @@ export interface MemberRouteOptions<T> extends MemberOptions {
   /** A write: the Origin, Sec-Fetch-Site and JSON checks, then this schema. Absent for a read. */
   body?: ZodType<T>;
   /**
-   * A (ADR 0014): anyone but an admin, signed out included, gets `not_found` before the write checks and the body, so
-   * a foreign Origin or a wrong content type looks exactly like a missing path.
+   * A+R: anyone but an admin, signed out included, gets `not_found` before the write checks and the body, so a foreign
+   * Origin or a wrong content type looks exactly like a missing path. An admin without a fresh passkey proof gets
+   * `reauth_required`.
    */
   admin?: boolean;
   /** The platform limit the route spends after the member is known, keyed by the member (RL_MEMBER when absent). */
@@ -104,7 +105,11 @@ export function memberRoute<T = Record<string, never>>(
       const flood = await limited(e, "RL_MEMBER_IP", req, config);
       if (flood) return options.admin ? fail("not_found") : flood;
       const who = await resolveMember(req, e, config, options);
-      const hidden = options.admin ? (who.ok ? requireAdmin(who.member) : fail("not_found")) : null;
+      const hidden = options.admin
+        ? who.ok
+          ? await requireStepUp(who.member, dbOf(e.DB), config)
+          : fail("not_found")
+        : null;
       if (hidden) return hidden;
       if (!who.ok) return who.response;
       const late = options.admin ? refusedWrite() : null;
@@ -230,7 +235,7 @@ export function accountRoutesWith(deps: AccountDeps): readonly Route[] {
         : fail("not_found");
     }),
 
-    // C+R (ADR 0014): a stolen session alone cannot remove the member's passkeys.
+    // C+R: a stolen session alone cannot remove the member's passkeys.
     memberRoute(["DELETE"], "/api/me/passkeys/:id", { body: emptyBody }, async ({ env, config, member, match }) => {
       const id = param(match, CREDENTIAL_ID);
       if (!id) return fail("bad_request");
@@ -239,7 +244,7 @@ export function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       return (await deletePasskey(dbOf(env.DB), member.userId, id)) ? noContent() : fail("not_found");
     }),
 
-    // The guarded restore (ADR 0013). A closed account's address is blocked, so it cannot undo its own close.
+    // The guarded restore. A closed account's address is blocked, so it cannot undo its own close.
     memberRoute(
       ["POST"],
       "/api/me/restore",
@@ -278,7 +283,7 @@ export function accountRoutesWith(deps: AccountDeps): readonly Route[] {
 
     // Erasure (DATA-05). An Entra user is erased now: the user row, grant and sessions go, and audit rows keep the
     // session and lose the person. An email member starts the deletion grace instead, and the purge removes them with
-    // their R2 objects (ADR 0013).
+    // their R2 objects.
     route(
       ["DELETE"],
       "/api/me",
@@ -292,10 +297,10 @@ export function accountRoutesWith(deps: AccountDeps): readonly Route[] {
         if (!view) return fail("auth_required");
         const { userId } = view;
         if (view.tid === "email") {
-          // C, with the lockout read fresh (ADR 0026): a suspended or locked-out member is signed out here too.
+          // C, with the lockout read fresh: a suspended or locked-out member is signed out here too.
           const who = await memberOf(view, env, config, sessions, { fresh: true });
           if (!who.ok) return who.response;
-          // C+R (ADR 0014): a stolen or shared session alone cannot start the deletion.
+          // C+R: a stolen or shared session alone cannot start the deletion.
           const stale = requireFresh(who.member, config);
           if (stale) return stale;
           const deleteAfter = Date.now() + config.account.deleteGraceDays * 86_400_000;

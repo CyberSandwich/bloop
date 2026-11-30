@@ -505,6 +505,24 @@ describe("admin", () => {
     expect(await step(old, { admin: false })).toBe("not_found");
   });
 
+  it.each([
+    ["a stale passkey proof", { reauthAt: Date.now() - 30 * DAY }, 401, "reauth_required"],
+    ["a code-only session", { proof: "code" }, 401, "reauth_required"],
+    ["a passkey younger than 24 h", { passkeyAge: DAY - HOUR }, 401, "reauth_required"],
+    ["a fresh passkey proof from a passkey 24 h old", { passkeyAge: DAY }, 200, null],
+  ])("AUTH-16 step-up: an admin route with %s answers %s", async (_name, as, status, code) => {
+    const res = await view((await admin(as)).sid);
+    expect([res.status, (res.body as { code?: string }).code ?? null]).toEqual([status, code]);
+  });
+
+  it("AUTH-16 step-up: a non-admin with a fresh passkey proof is not_found on an admin route", async () => {
+    const plain = await member();
+    const id = crypto.randomUUID();
+    await d1(PASSKEY, id, plain.id, Date.now() - 30 * DAY);
+    const res = await view(await session(plain.id, Date.now(), `passkey:${id}`));
+    expect([res.status, (res.body as { code?: string }).code]).toEqual([404, "not_found"]);
+  });
+
   it("OSA-05 admin view: the admin_action row is written before the cookie; a refused call writes none", async () => {
     const owner = await admin();
     const before = ((await d1("SELECT count(*) AS n FROM admin_action"))[0] as { n: number }).n;

@@ -330,12 +330,26 @@ export async function member(
   return { id, email, sid: await session(id) };
 }
 
-/** The ADMIN_EMAILS member (email_norm is unique), with a fresh session each call. */
-export async function admin() {
+/**
+ * The ADMIN_EMAILS member (email_norm is unique), with a new session each call: by default a fresh proof from a
+ * passkey registered `passkeyAge` ms ago, which passes the admin step-up. `proof` replaces the session's method and
+ * `reauthAt` its proof time.
+ */
+export async function admin(o: { passkeyAge?: number; proof?: string; reauthAt?: number | null } = {}) {
   const email = "admin@example.test";
   const [row] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
   const id = (row?.id as string | undefined) ?? (await member(email)).id;
-  return { id, sid: await session(id) };
+  const credential = crypto.randomUUID();
+  await d1(
+    "INSERT INTO passkey (id, user_id, public_key, sign_count, backed_up, name, created_at) VALUES (?, ?, x'00', 0, 1, 'Passkey', ?)",
+    credential,
+    id,
+    Date.now() - (o.passkeyAge ?? 2 * 86_400_000),
+  );
+  return {
+    id,
+    sid: await session(id, o.reauthAt === undefined ? Date.now() : o.reauthAt, o.proof ?? `passkey:${credential}`),
+  };
 }
 
 /** A phone session for `userId`; returns the cookie value. */
