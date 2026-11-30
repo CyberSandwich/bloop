@@ -49,7 +49,6 @@ Caption: What works today and what is planned
 | Your Library: upload, rename, Trash, Export, Delete Account | Live |
 | PowerPoint, PDF, Word, Excel, text, photos and videos, converted to show in the browser | Live |
 | Speaker notes on your phone | Live |
-| Reporting a file from the Screen or the Report page | Live |
 :::preview
 | Pairing a Screen by QR or typed code, approval on the phone | Live |
 | Choosing the Session length on your phone | Live |
@@ -62,6 +61,7 @@ Caption: What works today and what is planned
 | Choosing the Session length on your phone | Live |
 | Controlling the Screen from your phone (next, previous, present) | Live |
 | Guest Files from a phone without an Account | Live |
+| Reporting a file from the Screen or the Report page | Live |
 :::
 | Microsoft OneDrive sign-in and files | Planned |
 | Dropbox, Google Drive™, Box | Planned |

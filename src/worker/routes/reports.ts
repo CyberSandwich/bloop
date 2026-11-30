@@ -8,7 +8,7 @@ import { PUBLIC_ID } from "../auth/sessions.ts";
 import { newReport } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
 import { fail, json } from "../http.ts";
-import { sha256Hex } from "../ids.ts";
+import { base64url, newRef } from "../ids.ts";
 import { type Route, route } from "../router.ts";
 import { limited, withConfig, write } from "./common.ts";
 
@@ -27,6 +27,12 @@ const reportBody = z
   })
   .strict();
 
+/** A report id has the shape the admin routes accept (PUBLIC_ID): 16 bytes of the key's digest, so a resend names the same row. */
+const keyedId = async (key: string): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key.toLowerCase()));
+  return base64url(new Uint8Array(digest).slice(0, 16));
+};
+
 const createReport = withConfig(async (request, env, config, ctx) => {
   const body = await write(request, config, reportBody, MAX_BODY_BYTES);
   if (!body.ok) return body.response;
@@ -41,7 +47,7 @@ const createReport = withConfig(async (request, env, config, ctx) => {
   if (!(await verifyTurnstile(config, turnstile, { request, action: "report" })).ok) return fail("turnstile_failed");
 
   // A retry with the same key is the same row: the insert is ignored and nobody is mailed twice.
-  const id = key ? (await sha256Hex(key.toLowerCase())).slice(0, 32) : crypto.randomUUID().replaceAll("-", "");
+  const id = key ? await keyedId(key) : newRef();
   const now = Date.now();
   const inserted = await dbOf(env.DB)
     .prepare(

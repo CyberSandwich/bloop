@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { hmacHex } from "../src/worker/ids.ts";
-import { api, d1, freshIp } from "./harness.ts";
+import { admin, api, cookie, d1, freshIp } from "./harness.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by key across shapes
 type J = Record<string, any>;
@@ -110,6 +110,24 @@ describe("reports", () => {
     expect(mail?.subject).toBe("New bloop Report");
     expect(mail?.text).toContain("child safety report");
     expect(mail?.text).not.toContain("private words");
+  });
+
+  it.each([
+    ["with a key", crypto.randomUUID()],
+    ["without a key", undefined],
+  ])("OSA-01 a report made through the route %s can be dismissed by an admin", async (_n, key) => {
+    const detail = `triage ${crypto.randomUUID()}`;
+    expect((await send({ detail }, key ? { key } : {})).status).toBe(201);
+    const [row] = await d1("SELECT id FROM report WHERE detail = ?", detail);
+    const owner = await admin();
+    const res = await api<J>(`/api/admin/reports/${row?.id}/resolve`, {
+      body: { action: "dismiss", reason: "checked" },
+      ...cookie(owner.sid),
+    });
+    expect(res.status).toBe(200);
+    expect(await d1("SELECT status, resolution FROM report WHERE id = ?", row?.id)).toEqual([
+      { status: "resolved", resolution: "dismissed" },
+    ]);
   });
 
   it("a resent form with the same key is the same report: one row, one mail", async () => {
