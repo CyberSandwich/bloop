@@ -70,7 +70,7 @@ const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Repl
         sends: number;
       }>();
     if (!row) return null;
-    const token = await tokenFromKey(pepper, owner, keyHash, row.sends);
+    const token = await tokenFromKey(pepper, owner, keyHash, row.id, row.sends);
     return {
       bodyHash: await bodyDigest(`${row.email_norm}\n${row.note ?? ""}`),
       stored: {
@@ -137,10 +137,12 @@ export const adminRoutes: readonly Route[] = [
       if (idem.kind !== "fresh") return fail("bad_request");
       const now = Date.now();
       const open = await db
-        .prepare("SELECT sends FROM invite WHERE email_norm = ? AND accepted_at IS NULL AND revoked_at IS NULL")
+        .prepare("SELECT id, sends FROM invite WHERE email_norm = ? AND accepted_at IS NULL AND revoked_at IS NULL")
         .bind(emailNorm)
-        .first<{ sends: number }>();
-      const token = await tokenFromKey(pepper, member.userId, idem.keyHash, (open?.sends ?? 0) + 1);
+        .first<{ id: string; sends: number }>();
+      // The row's own id and send count are in the token, so no row is ever given a token value issued before.
+      const inviteId = open?.id ?? newRef();
+      const token = await tokenFromKey(pepper, member.userId, idem.keyHash, inviteId, (open?.sends ?? 0) + 1);
       const expiresAt = now + config.account.inviteTtlDays * DAY_MS;
       const { mode } = await launchState(env, { fresh: true });
       let created: { id: string } | null;
@@ -148,7 +150,7 @@ export const adminRoutes: readonly Route[] = [
         created = await createInvite(
           db,
           {
-            id: newRef(),
+            id: inviteId,
             token,
             email: body.email.trim(),
             emailNorm,

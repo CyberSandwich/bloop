@@ -18,12 +18,17 @@ const hex = (text: string): Uint8Array => Uint8Array.from(text.match(/../g) ?? [
 
 /**
  * The token an Idempotency-Key makes, so a replay recomputes the same link and nothing but the hash is stored. The
- * pepper keys it: without CODE_PEPPER no one can derive a token from a key they know. `sends` is the row's send count
- * the token is issued at (it only grows), so a key replayed after a later reissue derives a token that was never
- * issued, and an old link is never brought back.
+ * pepper keys it: without CODE_PEPPER no one can derive a token from a key they know. The row's id and its send count
+ * (which only grows) are in it, so a key replayed after a later reissue, or onto a new row, derives a token that was
+ * never issued, and an old link is never brought back.
  */
-export const tokenFromKey = async (pepper: string, adminId: string, keyHash: string, sends: number): Promise<string> =>
-  base64url(hex(await hmacHex(pepper, `invite|${adminId}|${keyHash}|${sends}`)));
+export const tokenFromKey = async (
+  pepper: string,
+  adminId: string,
+  keyHash: string,
+  inviteId: string,
+  sends: number,
+): Promise<string> => base64url(hex(await hmacHex(pepper, `invite|${adminId}|${keyHash}|${inviteId}|${sends}`)));
 
 /** The invite a token names while it is live; null for every other case, a malformed token included. */
 export async function liveInviteByToken(db: Db, token: string, now: number): Promise<LiveInvite | null> {

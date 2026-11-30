@@ -861,7 +861,7 @@ describe("sign-in by code", () => {
   it.each([
     ["a rejected token", "bad-token", "signin", VARS],
     ["a token made for another form", "t", "report", VARS],
-    ["no Turnstile secret", "t", "signin", { CODE_PEPPER: PEPPER_A }],
+    ["no Turnstile secret", "t", "signin", { CODE_PEPPER: PEPPER_A, TURNSTILE_SECRET_KEY: "" }],
   ])("AUTH-10 turnstile: %s is turnstile_failed, with no row and no mail", async (_n, token, action, vars) => {
     const email = (await member()).email;
     siteverify.action = action;
@@ -1286,7 +1286,7 @@ describe("invites", () => {
     },
   );
 
-  it("INV-05 replay: a key reused after its window and after the invite closed is bad_request, not a 500, and revives nothing", async () => {
+  it("INV-05 replay: a key reused after its window and after the invite closed makes a new invite with a new link, and the old link stays dead", async () => {
     const [email, key] = [addr("old"), crypto.randomUUID()];
     const first = await post("/api/admin/invites", { email }, keyed(owner, key));
     await api(`/api/admin/invites/${first.body.id}`, {
@@ -1298,7 +1298,7 @@ describe("invites", () => {
     });
     await d1("UPDATE invite SET last_sent_at = 1 WHERE id = ?", first.body.id);
     const again = await post("/api/admin/invites", { email }, keyed(owner, key));
-    expect([again.status, again.body.code]).toEqual([400, "bad_request"]);
+    expect([again.status, again.body.link === first.body.link]).toEqual([201, false]);
     expect((await post("/api/invite/peek", { token: tokenOf(first.body.link) })).body.code).toBe("invite_dead");
   });
 
