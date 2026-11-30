@@ -67,7 +67,8 @@ const END = { end: true };
 
 /**
  * @typedef {"queued" | "fingerprinting" | "starting" | "uploading" | "waiting" | "checking" | "unsettled" | "saved"
- *   | "refused" | "paused" | "canceled"} State
+ *   | "refused" | "paused" | "user-paused" | "canceled"} State
+ * "paused" is a file the page lost (reloaded: choose it again); "user-paused" is one the person stopped, which Resume goes on with.
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
  *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number}} FileSnap
  * `retry` is set on a refused file that asking again can save; `etaMs` is this file's own time left, once it is known
@@ -243,6 +244,9 @@ const seconds = (header) => {
  * @property {number} shown bytes shown: never goes back
  * @property {boolean} stopped ended: canceled, refused or disposed
  * @property {boolean} halted the parts loop stops starting parts and drains
+ * @property {boolean} userPaused the person paused it: the done parts stay, and nothing moves until Resume
+ * @property {number} pauses how many times it was paused, so a loop that drained meanwhile can tell
+ * @property {(() => void) | null} unpark ends the wait of a paused file
  * @property {number} outages tasks waiting for the connection
  * @property {Set<() => void>} nudges wake a waiting task
  * @property {Set<() => void>} ends cut a pause short when the file ends
@@ -514,7 +518,7 @@ export function createUploader({ onChange, deps, guest = null }) {
   async function outage(r) {
     if (r.outages++ === 0) {
       r.before = r.state;
-      if (r.state !== "checking") set(r, "waiting");
+      if (r.state !== "checking" && r.state !== "user-paused") set(r, "waiting");
     }
     // The time left counted down while it was out; it is estimated afresh from the next samples.
     eta = r.eta = etaStart();
@@ -656,6 +660,7 @@ export function createUploader({ onChange, deps, guest = null }) {
       if (r.stopped) throw END;
       if (r.halted) return;
       const u = await urlFor(r, n);
+      if (r.halted) return;
       const began = d.now();
       const res = await put(r, n, u, /** @type {NonNullable<Rec["file"]>} */ (r.file).slice(start, end));
       r.inflight.delete(n);
@@ -763,12 +768,35 @@ export function createUploader({ onChange, deps, guest = null }) {
     for (;;) {
       const todo = gaps(r);
       if (!todo.length) return;
+      if (r.userPaused) {
+        await park(r);
+        if (r.stopped) throw END;
+        set(r, "uploading");
+        r.eta = etaStart();
+        // The server may have moved on while the file sat paused.
+        if (!(await sync(r))) await outage(r);
+        continue;
+      }
       r.halted = false;
+      const seen = r.pauses;
       await pump(r, todo);
       if (r.stopped) throw END;
-      if (r.halted) await outage(r);
+      // A Pause (and maybe a Resume) came while the parts drained: the loop reads it again from the top.
+      if (r.pauses === seen && r.halted) await outage(r);
     }
   }
+
+  /** Waits for Resume, or for the file's end. @param {Rec} r */
+  const park = (r) =>
+    new Promise((resolve) => {
+      const done = () => {
+        r.ends.delete(done);
+        r.unpark = null;
+        resolve(undefined);
+      };
+      r.ends.add(done);
+      r.unpark = done;
+    });
 
   /** @param {Rec} r @returns {Promise<boolean>} true: complete answered; false: parts are missing, send the gaps */
   async function complete(r) {
@@ -921,6 +949,9 @@ export function createUploader({ onChange, deps, guest = null }) {
       shown: 0,
       stopped: false,
       halted: false,
+      userPaused: false,
+      pauses: 0,
+      unpark: null,
       outages: 0,
       nudges: new Set(),
       ends: new Set(),
@@ -1001,6 +1032,28 @@ export function createUploader({ onChange, deps, guest = null }) {
       const open = r.uploadId;
       finishRec(r, "canceled");
       if (open) void close(open);
+    },
+    /**
+     * Pauses a file that is uploading or waiting for the network: what is on the wire is cut, the parts the server holds
+     * stay, and nothing is sent until `resumeUpload`.
+     * @param {number} id
+     */
+    pauseUpload(id) {
+      const r = find(id);
+      if (!r || (r.state !== "uploading" && r.state !== "waiting")) return;
+      r.userPaused = true;
+      r.halted = true;
+      r.pauses++;
+      for (const x of r.xhrs) x.abort();
+      set(r, "user-paused");
+    },
+    /** Goes on with a file the person paused: the gaps are sent, the done parts are not. @param {number} id */
+    resumeUpload(id) {
+      const r = find(id);
+      if (r?.state !== "user-paused") return;
+      r.userPaused = false;
+      set(r, "uploading");
+      r.unpark?.();
     },
     /**
      * The file chosen again for a paused row: the same fingerprint resumes its upload; another file closes the row and

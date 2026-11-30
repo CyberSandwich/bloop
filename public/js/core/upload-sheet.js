@@ -7,7 +7,7 @@ import { el, icon, setText } from "./ui.js";
  * @param {{append: (node: Node) => void}} hooks.host
  * @param {(name: string) => import("../types.js").IconPart[]} hooks.glyph
  * @param {(row: any) => string} hooks.line the second line of a row, by its state
- * @param {(row: any) => HTMLElement | null} hooks.control a row's own control: Cancel, Check Again
+ * @param {(row: any) => HTMLElement | HTMLElement[] | null} hooks.control a row's own controls: Pause or Resume, Cancel, Check Again
  * @param {HTMLElement} hooks.close the sheet's own Close
  */
 export function createSheet({ host, glyph, line, control, close }) {
@@ -33,7 +33,7 @@ export function createSheet({ host, glyph, line, control, close }) {
             el("span", { class: "up-text" }, [el("strong", { class: "up-title" }, [f.name]), text]),
           ]);
           const own = control(f);
-          if (own) item.append(own);
+          if (own) item.append(...[own].flat());
           return item;
         });
         items.push(el("li", { class: "up-item" }, [close]));

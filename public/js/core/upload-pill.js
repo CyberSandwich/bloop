@@ -94,11 +94,27 @@ export async function mountUploads({
     kept.set(key, node);
     return node;
   };
-  /** @param {string} label @param {() => void} run */
-  const button = (label, run) => {
-    const b = el("button", { class: "btn text up-act", type: "button" }, [label]);
+  /** @param {string} label @param {() => void} run @param {string} [feature] the data-feature id of a control the page adds */
+  const button = (label, run, feature) => {
+    const b = el(
+      "button",
+      { class: "btn text up-act", type: "button", ...(feature ? { "data-feature": feature } : {}) },
+      [label],
+    );
     b.addEventListener("click", run);
     return b;
+  };
+  /** Pause while bytes are moving or waiting, Resume once paused; nothing else has either. @param {FileSnap} f @param {string} where @returns {HTMLElement[]} */
+  const holder = (f, where) => {
+    const resuming = f.state === "user-paused";
+    if (!resuming && f.state !== "uploading" && f.state !== "waiting") return [];
+    const b = keep(`${resuming ? "resume" : "pause"}:${where}:${f.id}`, () =>
+      resuming
+        ? button("Resume", () => uploader.resumeUpload(f.id), "upload-resume")
+        : button("Pause", () => uploader.pauseUpload(f.id), "upload-pause"),
+    );
+    b.setAttribute("aria-label", `${resuming ? "Resume" : "Pause"} Upload of ${f.name}`);
+    return [b];
   };
   /** @param {FileSnap} f @param {string} where the pill or the sheet */
   const closer = (f, where) => {
@@ -184,6 +200,7 @@ export async function mountUploads({
   /** @param {FileSnap} f the line under a file's title, by its state: its own time left, never the batch's */
   function lineOf(f) {
     if (f.state === "uploading") return progressLine(f.loaded, f.size, f.etaMs ?? null);
+    if (f.state === "user-paused") return `Paused · ${formatBytes(f.loaded, f.size)}`;
     if (f.state === "waiting")
       return waitingLong ? "Keep this page open. It finishes when you're back online." : "Waiting for Network";
     return starting(f) ? "Starting" : f.name;
@@ -232,11 +249,18 @@ export async function mountUploads({
         label: `Uploading ${f.name}`,
         glyph: glyphOf(f.name),
         fill: starting(f) ? level(null) : level(settling || done ? 1 : f.fraction),
-        sheen: f.state !== "waiting" && f.state !== "unsettled" && !done,
+        sheen: !["waiting", "unsettled", "user-paused"].includes(f.state) && !done,
         press: null,
-        slot: f.state === "unsettled" ? [again(f)] : settling || done ? (action ? [action] : []) : [closer(f, "pill")],
+        slot:
+          f.state === "unsettled"
+            ? [again(f)]
+            : settling || done
+              ? action
+                ? [action]
+                : []
+              : [...holder(f, "pill"), closer(f, "pill")],
       },
-      f.state === "waiting" ? text : title,
+      f.state === "waiting" ? text : f.state === "user-paused" ? "Upload Paused" : title,
     );
     if (done) leaveIn(action ? ACTION_MS : SAVED_MS);
   }
@@ -247,13 +271,15 @@ export async function mountUploads({
       ? "Saved"
       : f.state === "uploading"
         ? formatBytes(f.loaded, f.size)
-        : f.state === "checking"
-          ? "Checking Your File"
-          : f.state === "unsettled"
-            ? "Still Checking Your File"
-            : f.state === "refused"
-              ? (reasons.get(f.id) ?? "")
-              : "Waiting";
+        : f.state === "user-paused"
+          ? `Paused · ${formatBytes(f.loaded, f.size)}`
+          : f.state === "checking"
+            ? "Checking Your File"
+            : f.state === "unsettled"
+              ? "Still Checking Your File"
+              : f.state === "refused"
+                ? (reasons.get(f.id) ?? "")
+                : "Waiting";
 
   /** @param {FileSnap} f the control on a file's row in the sheet */
   const control = (f) =>
@@ -265,7 +291,7 @@ export async function mountUploads({
           : null
         : ["saved", "checking"].includes(f.state)
           ? null
-          : closer(f, "sheet");
+          : [...holder(f, "sheet"), closer(f, "sheet")];
   /** The sheet's code is loaded when it is first asked for. */
   async function makeSheet() {
     const { createSheet } = await import("./upload-sheet.js");

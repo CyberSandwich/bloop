@@ -334,6 +334,32 @@ describe("the upload engine", () => {
     expect(batch.etaMs).toBeGreaterThan(3_600_000);
   });
 
+  it("UP-16 Pause cuts what is on the wire and holds the file, the upload stays open, and Resume sends only the gaps", async () => {
+    const world = makeWorld({ mode: "proxy", partBytes: 20 });
+    world.onPut = () => {};
+    const { up, id } = await begin(world, 100);
+    world.puts[0]?.ok();
+    await world.flush();
+    up.pauseUpload(id);
+    await world.flush();
+    const sent = world.puts.length;
+    expect(world.puts.slice(1).every((p) => p.aborted)).toBe(true);
+    expect(fileOf(world).state).toBe("user-paused");
+    await world.advance(60_000);
+    expect(world.puts).toHaveLength(sent);
+    expect(paths(world, "DELETE")).toEqual([]);
+    world.onPut = (p) => p.ok();
+    up.resumeUpload(id);
+    await world.flush();
+    expect(
+      world.puts
+        .slice(sent)
+        .map((p) => p.n)
+        .sort(),
+    ).toEqual([2, 3, 4, 5]);
+    expect(fileOf(world).state).toBe("saved");
+  });
+
   describe("UP-09 the fingerprint is the resume key", () => {
     const MIB = 1024 * 1024;
     /** The fingerprint the create carries for a 12 MiB file with one byte changed at `edit`, if any. */
