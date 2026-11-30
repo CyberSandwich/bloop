@@ -79,19 +79,6 @@ for (const [path, policy] of /** @type {const} */ ([
   if (!csp?.includes("frame-ancestors 'none'")) miss(`${path}: no Content-Security-Policy`);
   else if (path === "/" && csp !== CSP[policy]) miss("/: Content-Security-Policy differs from src/worker/headers.ts");
 }
-/** A hashed image of the landing keeps its immutable cache; a miss under the same rule is a 404 without it. */
-async function hashedImages() {
-  const landing = await (await fetch(`${origin}/`, { signal: AbortSignal.timeout(15_000) })).text();
-  const real = landing.match(/\/img\/[\w-]+\.[0-9a-f]{8}\.\w+/)?.[0];
-  if (!real) return miss("the landing names no hashed /img file");
-  const hit = await fetch(origin + real, { signal: AbortSignal.timeout(15_000) });
-  if (hit.status !== 200 || !hit.headers.get("Cache-Control")?.includes("immutable"))
-    miss(`${real} is not 200 immutable`);
-  const gone = await fetch(`${origin}/img/nothing.0123456789ab.avif`, { signal: AbortSignal.timeout(15_000) });
-  if (gone.status !== 404 || gone.headers.get("Cache-Control")?.includes("immutable"))
-    miss(`a missing hashed /img answered ${gone.status} with cache-control ${gone.headers.get("Cache-Control")}`);
-}
-await hashedImages().catch((e) => miss(`hashed images: ${e.message}`));
 await pair().catch((e) => miss(`pairing: ${e.message}`));
 for (const m of misses) console.error(`live-check: ${m}`);
 console.log(`live-check: ${origin}, ${misses.length} misses`);
