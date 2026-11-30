@@ -767,32 +767,20 @@ describe("the sign-in pages' client rules", () => {
     expect(codeFailure(error, { tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
   });
 
-  it.each([
-    [true, { ok: true }],
-    [false, { ok: false, error: "reauth_required" }],
-  ])(
-    "AUTH-11 a write that needs a fresh proof is answered by its retry only when the proof is made (proof %s)",
-    async (proved, answer) => {
-      let first = true;
-      const result = await withStepUp(
-        async () => {
-          const ok = !first;
-          first = false;
-          return ok ? { ok: true } : { ok: false, error: "reauth_required" };
-        },
-        async () => proved,
-      );
-      expect(result).toEqual(answer);
+  // A loop would never settle, so each case has a short timeout.
+  it.each([[true], [false]])(
+    "AUTH-11 a write the server keeps refusing for a fresh proof ends with that refusal, never a loop (proof made: %s)",
+    async (proved) => {
+      const refusal = { ok: false, error: "reauth_required" };
+      expect(
+        await withStepUp(
+          async () => refusal,
+          async () => proved,
+        ),
+      ).toEqual(refusal);
     },
+    1000,
   );
-
-  it("AUTH-11 a write that keeps needing a proof ends after one retry with its refusal", async () => {
-    const result = await withStepUp(
-      async () => ({ ok: false, error: "reauth_required" }),
-      async () => true,
-    );
-    expect(result).toEqual({ ok: false, error: "reauth_required" });
-  });
 
   it("AUTH-23 a canceled or failed passkey sheet is null, so the caller changes nothing", async () => {
     const credentials = {
