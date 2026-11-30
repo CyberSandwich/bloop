@@ -333,7 +333,7 @@ firebase-debug.log
 CLAUDE.local.md
 .playwright-mcp/
 .superpowers/
-tasks/
+/tasks
 scratch/
 investigation/
 
@@ -364,8 +364,10 @@ docs/
 archive/
 
 # Repo
-# docs/ stays tracked: technical docs are public
-!docs/
+# private, beside the code; worktrees symlink these (tools/wt.mjs)
+/internal
+/node_modules
+.vitest
 # the served build of public/ (tools/build-assets.mjs)
 /dist/
 # written by tools/build-pages.mjs from content/ (a hand page keeps its own file; only its regions are written)

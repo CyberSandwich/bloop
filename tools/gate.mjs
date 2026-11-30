@@ -1,9 +1,10 @@
 // The one command before pushing, also the pre-push hook, the Claude Code Stop hook and CI's check job:
 //   node tools/gate.mjs
 // Prints each step's time and the total. Exit 1 when a blocking step fails; WARN lines never fail.
-// The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
+// Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the venture's decisions) skip when the file is
+// absent, as it always is in CI. The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -19,10 +20,14 @@ const BUDGETS = [
 // GATE_SKIP=integration,size names steps to leave out, each reported as SKIPPED. The Claude Code sandbox cannot run the
 // integration suite to the end (wrangler dev resets connections there), so CI is where that step is proven.
 const SKIP = new Set((process.env.GATE_SKIP ?? "").split(",").filter(Boolean));
-const PRIVATE_PATH = /^(?:internal|tasks)\/|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
+// No trailing slash required: a worktree's internal and tasks are symlinks, which git would track as files.
+const PRIVATE_PATH = /^(?:internal|tasks)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
+const THREATS = "internal/threats.md";
 
 /** @param {string[]} args @returns {string} */
 const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+// The venture folder sits beside the main checkout, which a lane worktree reaches through the common git dir.
+const DECISIONS = `${git(["rev-parse", "--path-format=absolute", "--git-common-dir"])}/../../context/decisions.md`;
 const lines = (/** @type {string} */ s) => (s ? s.split("\n") : []);
 const bin = (/** @type {string} */ name) => `${ROOT}node_modules/.bin/${name}`;
 
@@ -93,9 +98,59 @@ function budgets() {
     if (!existsSync(`${ROOT}${file}`)) continue;
     const text = readFileSync(`${ROOT}${file}`, "utf8");
     const n = unit === "bytes" ? Buffer.byteLength(text) : text.split("\n").length - 1;
-    if (n > max) over.push(`WARN budget: ${file} is ${n} ${unit}, cap ${max}`);
+    if (n > max) over.push(`budget: ${file} is ${n} ${unit}, cap ${max}`);
   }
-  return Promise.resolve({ code: 0, out: over.join("\n") });
+  return Promise.resolve({ code: over.length ? 1 : 0, out: over.join("\n") });
+}
+
+/** The first string argument of every it() and test() call. An it.each title with a `%` placeholder takes its id from
+ * a table row, so in that file every string literal that is exactly an id counts as a title too. @param {string} src */
+function itTitles(src) {
+  const titles = [];
+  let rowIds = false;
+  for (const m of src.matchAll(/(?<![.\w])(?:it|test)(\.each)?\(/g)) {
+    let i = (m.index ?? 0) + m[0].length;
+    if (m[1]) {
+      for (let depth = 1; depth > 0 && i < src.length; i++) depth += src[i] === "(" ? 1 : src[i] === ")" ? -1 : 0;
+      if (src[i] !== "(") continue;
+      i++;
+    }
+    const title = /^\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(src.slice(i));
+    if (title?.[2]) titles.push(title[2]);
+    if (m[1] && title?.[2]?.includes("%")) rowIds = true;
+  }
+  if (rowIds) for (const id of src.matchAll(/(["'`])([A-Z]+-\d+)\1/g)) titles.push(id[2]);
+  return titles;
+}
+
+/** Every threat row that names a test file has its id in an it() title; rows whose file is not written yet are listed. */
+function threatIds() {
+  if (!existsSync(`${ROOT}${THREATS}`)) return Promise.resolve({ code: 0, out: "" });
+  const rows = [
+    ...readFileSync(`${ROOT}${THREATS}`, "utf8").matchAll(/^\| ([A-Z]+-\d+) \|.*\| (test\/\S+\.test\.ts) \|$/gm),
+  ];
+  const files = readdirSync(`${ROOT}test`).filter((f) => f.endsWith(".test.ts"));
+  const titles = files.flatMap((f) => itTitles(readFileSync(`${ROOT}test/${f}`, "utf8"))).join("\n");
+  const missing = [];
+  const unwritten = new Set();
+  for (const [, id, file] of rows) {
+    if (!existsSync(`${ROOT}${file}`)) unwritten.add(file);
+    else if (!new RegExp(`\\b${id}\\b`).test(titles)) missing.push(`threat ${id} (${file}) is in no it() title`);
+  }
+  const note = [...unwritten].map((f) => `WARN ${THREATS}: ${f} does not exist yet; its rows are unchecked`);
+  return Promise.resolve({ code: missing.length ? 1 : 0, out: [...missing, ...note].join("\n") });
+}
+
+/** A runtime dependency needs a line in the venture's decisions file, read only where that folder exists. */
+function dependencies() {
+  if (!existsSync(DECISIONS)) return Promise.resolve({ code: 0, out: "" });
+  const decisions = readFileSync(DECISIONS, "utf8");
+  const deps = Object.keys(JSON.parse(readFileSync(`${ROOT}package.json`, "utf8")).dependencies ?? {});
+  const bad = deps.filter((d) => !decisions.includes(d));
+  return Promise.resolve({
+    code: bad.length ? 1 : 0,
+    out: bad.map((d) => `runtime dependency ${d} has no line in the venture's context/decisions.md`).join("\n"),
+  });
 }
 
 async function leak() {
@@ -124,6 +179,8 @@ const STAGES = [
     { name: "html-validate", fn: npm("html-validate") },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
+    { name: "threat ids", fn: threatIds },
+    { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
     { name: "leak-check", fn: leak },
   ],
