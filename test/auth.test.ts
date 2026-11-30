@@ -466,9 +466,19 @@ describe("admin", () => {
   it("AUTH-16 admin: every /api/admin route answers not_found to a member, a stranger, a foreign Origin and over the limit, wrong methods included", async () => {
     const paths = [...new Set(adminRoutes.map((r) => r.pattern.pathname))];
     expect(paths.sort()).toEqual([
+      "/api/admin/breakers/reset",
       "/api/admin/invites",
       "/api/admin/invites/:id",
       "/api/admin/invites/:id/resend",
+      "/api/admin/members",
+      "/api/admin/members/:id/suspend",
+      "/api/admin/members/:id/unsuspend",
+      "/api/admin/reports",
+      "/api/admin/reports/:id/resolve",
+      "/api/admin/settings/:key",
+      "/api/admin/spend",
+      "/api/admin/status",
+      "/api/admin/stop",
       "/api/admin/view",
     ]);
     const unknown = await unknownPath();
@@ -582,6 +592,60 @@ describe("admin", () => {
     expect(await d1("SELECT action, admin_user_id, reason FROM admin_action ORDER BY id DESC LIMIT 1")).toEqual([
       { action: "view.open", admin_user_id: owner.id, reason: "check open" },
     ]);
+  });
+
+  it("AUTH-16 step-up: every admin route outside the invites carve-out answers an emailed-code proof reauth_required", async () => {
+    const owner = await admin({ proof: "code" });
+    const guarded = adminRoutes.filter((r) => !r.pattern.pathname.startsWith("/api/admin/invites"));
+    expect(guarded.length).toBeGreaterThan(8);
+    for (const r of guarded) {
+      const path = r.pattern.pathname.replace(":id", "A".repeat(22)).replace(":key", "launch_mode");
+      for (const method of r.methods) {
+        const res = await api(path, { method, body: method === "GET" ? undefined : {}, ...cookie(owner.sid) });
+        expect([method, path, (res.body as { code?: string }).code]).toEqual([method, path, "reauth_required"]);
+      }
+    }
+  });
+
+  it("OSA-05 suspend: the log row and the change are one batch: a failed log undoes the change, a refused change logs nothing", async () => {
+    const owner = await admin();
+    const target = await member();
+    const suspend = (id = target.id) =>
+      api(`/api/admin/members/${id}/suspend`, { body: { reason: "abuse report" }, ...cookie(owner.sid) });
+    const logged = () => d1("SELECT action, admin_user_id, reason FROM admin_action WHERE target_id = ?", target.id);
+    const suspendedAt = async () =>
+      (await d1("SELECT suspended_at FROM app_user WHERE id = ?", target.id))[0]?.suspended_at;
+    await d1("CREATE TRIGGER no_log BEFORE INSERT ON admin_action BEGIN SELECT RAISE(ABORT, 'no log'); END");
+    try {
+      await suspend().catch(() => null);
+    } finally {
+      await d1("DROP TRIGGER no_log");
+    }
+    expect(await suspendedAt()).toBeNull();
+    expect(await logged()).toEqual([]);
+
+    expect((await suspend()).status).toBe(200);
+    expect(await suspendedAt()).not.toBeNull();
+    expect(await logged()).toEqual([{ action: "member.suspend", admin_user_id: owner.id, reason: "abuse report" }]);
+    // Already suspended, and an admin address: refused, nothing written.
+    expect((await suspend()).status).toBe(400);
+    expect((await suspend(owner.id)).status).toBe(403);
+    expect(await logged()).toHaveLength(1);
+    expect(await d1("SELECT count(*) AS n FROM admin_action WHERE action = 'member.suspend'")).toEqual([{ n: 1 }]);
+  });
+
+  it("OSA-05 unsuspend gives the suspended time back to every clock, so a pause never hastens a deletion", async () => {
+    const owner = await admin();
+    const due = Date.now() + 10 * DAY;
+    const target = await member(undefined, { delete_after: due, suspended_at: Date.now() - 5 * DAY });
+    const res = await api(`/api/admin/members/${target.id}/unsuspend`, {
+      body: { reason: "cleared" },
+      ...cookie(owner.sid),
+    });
+    expect(res.status).toBe(200);
+    const [row] = await d1("SELECT suspended_at, delete_after FROM app_user WHERE id = ?", target.id);
+    expect(row?.suspended_at).toBeNull();
+    expect(Number(row?.delete_after) - due).toBeGreaterThanOrEqual(5 * DAY - 1000);
   });
 });
 

@@ -146,11 +146,9 @@ export const spendFor = (env: SpendEnv, overrides: () => Partial<Record<CapName,
   );
 
 /**
- * TRANSITIONAL(admin): the /admin panel calls it.
  * The latest spend report the breaker stored (at most 5 minutes old), for the /admin panel and the admin-only JSON
  * route; null before the first run or when the guard cannot be reached. Checks no auth: the caller must verify an
  * admin session.
- * @public
  */
 export async function spendReportFor(env: SpendEnv): Promise<SpendReport | null> {
   try {

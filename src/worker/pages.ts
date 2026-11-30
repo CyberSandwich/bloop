@@ -2,8 +2,9 @@
 // (wrangler.jsonc `run_worker_first`) passes through `servePage`, so the rules below hold whatever the asset layer
 // would do with the raw path.
 import { readCookie, SESSION_COOKIE, VIEW_COOKIE } from "./auth/cookies.ts";
+import { dbOf } from "./auth/db.ts";
 import { devRelaxed } from "./auth/local.ts";
-import { type Member, type MemberOptions, resolveMember } from "./auth/member.ts";
+import { type Member, type MemberOptions, requireStepUp, resolveMember } from "./auth/member.ts";
 import { type Config, configFor } from "./config.ts";
 import { DYNAMIC_PAGES, pageCsp, withHeaders } from "./headers.ts";
 import { fail } from "./http.ts";
@@ -112,13 +113,20 @@ const privateCopy = (response: Response): Response => {
   return out;
 };
 
-/** An admin's own preview of the open site: the view cookie plus a session that is an ADMIN_EMAILS member right now. */
+/**
+ * An admin's own preview of the open site: the view cookie plus a session that is an ADMIN_EMAILS member right now and
+ * holds the admin step-up (AUTH-16), so a mailbox alone never shows it. The /admin shell itself needs only the role:
+ * it holds nothing, and its first call is the one that raises the step-up pill.
+ */
 async function adminViewing(request: Request, env: PageEnv): Promise<boolean> {
   if (readCookie(request, VIEW_COOKIE) !== "open") return false;
   const config = configFor(env);
   if (!config.ok) return false;
   try {
-    return (await pageMember(request, env, config.config))?.admin === true;
+    const member = await pageMember(request, env, config.config);
+    if (!member?.admin) return false;
+    const relax = devRelaxed(request, config.config);
+    return (await requireStepUp(member, dbOf(env.DB), config.config, Date.now(), relax)) === null;
   } catch {
     console.error("admin_view_check_failed");
     return false;
@@ -308,11 +316,9 @@ async function asset(env: PageEnv, request: Request, path: string): Promise<Resp
 }
 
 /**
- * TRANSITIONAL(admin): the open-mode switch checks it.
  * Whether every open draft's date is final: the build's `/_launch.json` (tools/build-pages.mjs launchManifest), read
  * through the asset binding, which skips `servePage` (the public request is 404). A missing file, a non-200, bad JSON
  * or anything but `launchReady: true` is false, so a broken build never reads as ready.
- * @public
  */
 export async function launchReady(env: Pick<PageEnv, "ASSETS">, request: Request): Promise<boolean> {
   try {

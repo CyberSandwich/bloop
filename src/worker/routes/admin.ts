@@ -26,14 +26,11 @@ import { launchState } from "../mode.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
 import type { Route } from "../router.ts";
 import { type MemberCall, memberRoute } from "./account.ts";
+import { ADMIN, adminOpsRoutes, reason } from "./admin-ops.ts";
 import { emptyBody } from "./common.ts";
 
-const ADMIN = { admin: true, limit: "RL_ADMIN", fresh: true } as const;
 /** Invite create, resend, revoke and the list: the carve-out of the step-up (AUTH-21). */
 const INVITES = { admin: "invites", limit: "RL_ADMIN", fresh: true } as const;
-
-/** Why the admin acted, as every admin write records it: control and format characters go first (`stripControls`). */
-const reason = z.string().transform(stripControls).pipe(z.string().trim().min(1).max(500));
 
 const viewBody = z.object({ open: z.boolean(), reason }).strict();
 
@@ -235,4 +232,6 @@ export const adminRoutes: readonly Route[] = [
     const cookie = body.open ? setCookie(VIEW_COOKIE, "open", VIEW_MAX_AGE_SECONDS) : clearCookie(VIEW_COOKIE);
     return withCookies(json({ viewing: body.open }), [cookie]);
   }),
+
+  ...adminOpsRoutes,
 ];
