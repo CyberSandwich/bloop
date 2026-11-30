@@ -87,7 +87,7 @@ export default defineConfig({
           ],
         },
       },
-      worker("worker", ["test/{deletion,uploads,spend,edge,migrations}.test.ts"]),
+      worker("worker", ["test/{deletion,uploads,spend,edge,migrations,reports}.test.ts"]),
       worker("graph", ["test/auth.test.ts"], GRAPH_VARS),
       worker(
         "sockets",

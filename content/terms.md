@@ -92,7 +92,7 @@ In short: you are responsible for what you send; bloop shows it during the Sessi
 
 5.3 bloop may refuse or delete any file, without notice, to keep the service safe or lawful. Its checks refuse some files, such as decks with macros.
 
-5.4 To report unlawful content shown through bloop, email <{{email}}> with "Report" in the subject, saying what, where and when. bloop will act on it without undue delay.
+5.4 To report unlawful content shown through bloop, use [the Report page](/report), or email <{{email}}> with "Report" in the subject, saying what, where and when. bloop will act on it without undue delay.
 
 ## Your Content {#content}
 

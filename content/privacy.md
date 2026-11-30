@@ -12,7 +12,7 @@ effective: 2026-11-25
 version: 1.0
 ---
 
-bloop is a new, free side project run by one person in the UK. It keeps only what it needs to put your file on the screen, and deletes a guest's file when the session ends. It never sells data and runs no ads, analytics scripts or trackers. Write to <{{email}}> about anything here.
+bloop is a new, free side project run by one person in the UK. It keeps only what it needs to put your file on the screen, and deletes a guest's file when the session ends. If you have an account, it also keeps your files in the EU until you delete them. It never sells data and runs no ads, analytics scripts or trackers. Write to <{{email}}> about anything here.
 
 ## Who Is Responsible {#controller}
 
@@ -24,15 +24,15 @@ In short: one named person runs bloop and answers for your data.
 
 1.3 bloop has no data protection officer; none is required. Write to <{{email}}>.
 
-1.4 Words used here: **Screen** means a browser showing bloop's page on a shared display, such as a room PC. **Session** means the time from Approve on your phone until it ends. **Item** means a file or link you approve for a Screen. **Guest File** means a file sent from a phone that is not signed in to a file service. **Demo** means the public sample at bloop.here, which uses a bundled sample account.
+1.4 Words used here: **Account** means a bloop account, opened from an invite. **Library** means the files stored in your Account. **Screen** means a browser showing bloop's page on a shared display, such as a room PC. **Session** means the time from Approve on your phone until it ends. **Item** means a file or link you approve for a Screen. **Guest File** means a file sent from a phone that is not signed in to a file service. **Demo** means the public sample at bloop.here, which uses a bundled sample account.
 
 ## What Works Today {#status}
 
 In short: some of what is described here is not live yet, and each part says which.
 
-2.1 bloop is in early access. Rows below marked **Planned** describe data bloop will handle only once that feature is live. The current list of what is live is on [the Security page](/security#status).
+2.1 bloop is in early access, and Accounts are by invite only. Rows below marked **Planned** describe data bloop will handle only once that feature is live. The current list of what is live is on [the Security page](/security#status).
 
-2.2 Today bloop does not connect to Microsoft OneDrive or any other file service. Screens show bloop's sample files and Guest Files.
+2.2 bloop does not connect to Microsoft OneDrive or any other file service yet. Screens show files from your Library, Guest Files and bloop's sample files.
 
 ## What bloop Collects {#data}
 
@@ -49,7 +49,7 @@ version: 2.0
 datePending: true
 ---
 
-bloop is a new, free side project run by one person in the UK. If you have an account, bloop stores your files in the EU until you delete them, and deletes a guest's file when the session ends. It never sells data and runs no ads, analytics scripts or trackers. The person who runs bloop can technically open stored files; the admin tools open one only after a report, and record it ([who can see your data](#access)). How your files are protected is on [the Security page](/security). Write to <{{email}}> about anything here.
+bloop is a new, free side project run by one person in the UK. If you have an account, bloop stores your files in the EU until you delete them, and deletes a guest's file when the session ends. It never sells data and runs no ads, analytics scripts or trackers. The person who runs bloop can technically open stored files; the admin tools can only disable one after a report, and record it ([who can see your data](#access)). How your files are protected is on [the Security page](/security). Write to <{{email}}> about anything here.
 
 ## Who Is Responsible {#controller}
 
@@ -82,43 +82,42 @@ Caption: What bloop collects, where it comes from, and its status
 
 | Data | From | Status |
 | --- | --- | --- |
+| Your email address, and the invite that named it (who sent it and when) | the person who invited you, then you | Live |
+| Your passkeys: a public key and a name for each, never your fingerprint, face or device PIN | your device, if you add one | Live |
+| Your sign-ins: when, how (email code or passkey) and a label such as "Safari on iPhone" | bloop's own records | Live |
+| The files in your Library (their bytes, name, type and size), and the copies bloop makes to show them: a PDF, slide pictures, a thumbnail and your speaker notes | you | Live |
+| Signals from your browser that tell a person from a bot, when you ask for a sign-in code, accept an invite or send a report | your browser, through Cloudflare Turnstile | Live |
 :::preview
 | A Guest File (its bytes, name, type and size) | the person who sends it | Live |
 | A record of each Session: which Item, on which Screen, when, and how it ended | bloop's own records of what you do | Live |
 | A keyed hash of your IP address, used to stop abuse (bloop does not store the address itself, except in Cloudflare's request logs if they are turned on: [section 5](#retention)) | your browser's connection | Live |
 | Usage counts with no names or file names | bloop's own records | Live |
 | Emails you send to <{{email}}>, and bloop's replies | you | Live |
-| Waitlist answers: your role, where you would use bloop, your organization, what you would like next, your timing and your email, plus the page you came from | you, through the Tally form | Live |
+| Waitlist answers: your role, where you would use bloop, your organization, what you would like next, your timing and your email, plus the page you came from | you, through the Tally form, which sends them to bloop | Live |
 | Your work email and Microsoft account ID (tenant and object ID); never your name | Microsoft, when you sign in and allow access | Planned |
 | Your OneDrive access, encrypted, and the ID of the folder bloop reads | Microsoft, when you sign in and allow access | Planned |
-| Phone sign-in, as a random value stored only as a hash | bloop | Planned |
 | A pseudonym (a keyed hash of your account ID) counting weekly active users | bloop | Planned |
 
-3.2 bloop never stores the content of files from your OneDrive. It fetches a file only when you approve it, and passes it to the Screen. A Guest File is the one exception, and it is deleted when the Session ends ([section 5](#retention)).
+3.2 bloop never stores the content of files from your OneDrive. It fetches a file only when you approve it, and passes it to the Screen. A Guest File is the one exception, and it is deleted when the Session ends ([section 5](#retention)). Files you upload to your Library are stored until you delete them.
 
 3.3 bloop does not use your data for automated decisions about you, and does not build profiles.
 
-3.4 Photos sent as a Guest File are re-encoded on your phone before they leave it, which removes their location and other metadata. Videos have their location fields cleared on your phone. Some cameras also write location in other places, such as an XMP block or a GPS track, which bloop does not clear; send a video you are content to show.
+3.4 Photos sent as a Guest File are re-encoded on your phone before they leave it, which removes their location and other metadata. Videos have their location fields cleared on your phone. Files you upload to your Library are stored as you send them, with any metadata they carry; remove it first if you do not want it stored. Some cameras also write location in other places, such as an XMP block or a GPS track, which bloop does not clear; send a video you are content to show.
 
 ## Why bloop Uses It {#basis}
 
 In short: to run the Session you start, keep it safe, and answer you.
 :::
 :::open
-| Your email address, and the invite that named it (who sent it and when) | the person who invited you, then you | Live |
-| Your passkeys: a public key and a name for each, never your fingerprint, face or device PIN | your device, if you add one | Live |
-| Your sign-ins: when, how (email code or passkey) and a label such as "Safari on iPhone" | bloop's own records | Live |
-| The files in your Library (their bytes, name, type and size), and the copies bloop makes to show them: a PDF, slide pictures, a thumbnail and your speaker notes | you | Live |
 | A Guest File (its bytes, name, type and size), and the copies bloop makes to show it | the person who sends it | Live |
 | A record of each Session: which Item, on which Screen, when, and how it ended | bloop's own records of what you do | Live |
 | A keyed hash of your IP address, used to stop abuse (bloop does not store the address itself, except in Cloudflare's request logs if they are turned on: [section 5](#retention)) | your browser's connection | Live |
-| Signals from your browser that tell a person from a bot, when you ask for a sign-in code or send a report | your browser, through Cloudflare Turnstile | Live |
 | Reports you send about content, and what bloop did about them | you, and bloop's own records | Live |
 | Records of what bloop did to an Account or file, and why (for example, a file disabled after a report) | bloop's own records | Live |
 | Usage counts with no names or file names | bloop's own records | Live |
 | Emails you send to <{{email}}>, and bloop's replies | you | Live |
 | Emails bloop sends you: invites, sign-in codes and notices about your Account | bloop | Live |
-| Waitlist answers: your role, where you would use bloop, your organization, what you would like next, your timing and your email, plus the page you came from | you, through the Tally form | Live |
+| Waitlist answers: your role, where you would use bloop, your organization, what you would like next, your timing and your email, plus the page you came from | you, through the Tally form, which sends them to bloop | Live |
 | Your work email and Microsoft account ID (tenant and object ID); never your name | Microsoft, when you sign in and allow access | Planned |
 | Your OneDrive access, encrypted, and the ID of the folder bloop reads | Microsoft, when you sign in and allow access | Planned |
 
@@ -139,21 +138,20 @@ Caption: Each purpose, the data it uses, and its lawful basis
 
 | Purpose | Data | Lawful basis |
 | --- | --- | --- |
+| Run your Account and Library: sign-in, storing, converting and showing your files, export and deletion | your email, passkeys, sign-ins, Library files, Session records | Contract: providing the service you ask for |
+| Send you sign-in codes and notices about your Account | your email | Contract: providing the service you ask for |
+| Invite you, and keep invites tied to one email | invites, waitlist answers | Legitimate interests: running an invite-only early access |
+| Stop abuse and keep the service safe | IP hash, Turnstile signals, sign-ins, Session records | Legitimate interests: security and fraud prevention |
 :::preview
 | Put the Items you approve on the Screen you choose | Session records, Guest Files, OneDrive access (Planned) | Contract: providing the service you ask for |
 | Show a Guest File on the Screen its sender chose | the Guest File | Legitimate interests: showing the file the sender picked, for the time they picked |
-| Stop abuse and keep the service safe | IP hash, Session records | Legitimate interests: security and fraud prevention |
 | Give your organization's IT team a record of what was opened where | Session records | Legitimate interests: accountability on shared machines; under an agreement with your organization, bloop acts on its instructions instead |
 | Count use, with no names, to improve bloop | usage counts, weekly pseudonyms (Planned) | Legitimate interests: improving the service |
 | Invite you to early access and arrange a call | waitlist answers | Consent, which you can withdraw at any time |
 :::
 :::open
-| Run your Account and Library: sign-in, storing, converting and showing your files, export and deletion | your email, passkeys, sign-ins, Library files, Session records | Contract: providing the service you ask for |
-| Send you sign-in codes and notices about your Account | your email | Contract: providing the service you ask for |
 | Put the Items you approve on the Screen you choose | Session records, Library files, Guest Files | Contract: providing the service you ask for |
 | Show a Guest File on the Screen its sender chose | the Guest File | Legitimate interests: showing the file the sender picked, for the time they picked |
-| Invite you, and keep invites tied to one email | invites, waitlist answers | Legitimate interests: running an invite-only early access |
-| Stop abuse and keep the service safe | IP hash, Turnstile signals, sign-ins, Session records | Legitimate interests: security and fraud prevention |
 | Act on reports of illegal content, suspend Accounts that break the Terms, and keep a record of each decision | reports, the reported file, records of actions, the block list | Legal obligation: the Online Safety Act 2023; and legitimate interests: keeping the service safe and lawful |
 | Report child sexual abuse content to the National Crime Agency, and keep it as the law requires | the reported file, its records, Session records, IP hash | Legal obligation: the Online Safety Act 2023 and the CSEA reporting regulations |
 | Give your organization's IT team a record of what was opened where | Session records | Legitimate interests: accountability on shared machines; under an agreement with your organization, bloop acts on its instructions instead |
@@ -179,6 +177,9 @@ Caption: How long bloop keeps each kind of data
 
 | Data | Kept |
 | --- | --- |
+| A file in your Library, and its converted copies | Until you delete it. A deleted file goes to your Trash for {{retention.trash}}, where you can restore it, and is then deleted for good. You can also delete it from the Trash at once |
+| Your Account (email, passkeys, sign-ins) and everything in your Library | Until you delete your Account, which takes effect {{retention.deleteGrace}} after you ask (you can cancel by signing in before then); or, if you do not use your Account for 12 months, bloop emails you a warning and deletes it {{retention.inactiveGrace}} later unless you sign in |
+| A phone sign-in | 30 days unused, 90 days at most; ends at once when you sign out everywhere or delete your Account |
 :::preview
 | A Guest File's bytes | Deleted when its Session ends. Backstops: an hourly check, and a storage rule that deletes any guest file after 1 day |
 | A Guest File's record (name, type, size, times) | 30 days after the file is deleted |
@@ -188,7 +189,6 @@ Caption: How long bloop keeps each kind of data
 | Codes, pairing secrets and links for a Session | Until the Session ends, is canceled or times out |
 | IP hash for abuse limits | 10 minutes for failed code attempts; until the Session ends for the Screen's own check |
 | Your OneDrive access (Planned) | Until you tap Disconnect OneDrive (deleted at once), remove bloop in My Apps or Microsoft Entra (deleted the next time it fails), ask for erasure, or 30 days unused |
-| Phone sign-in (Planned) | 30 days unused, 90 days at most |
 | Your account record (Planned) | While you have OneDrive access or a phone sign-in, then 30 days |
 | Guest passes (Planned) | 24 hours |
 | Cloudflare's request logs | Off on the live site. If they are turned on, they record each request's details, including your IP address, and keep them at most 7 days |
@@ -197,7 +197,7 @@ Caption: How long bloop keeps each kind of data
 
 ## Who Helps Run bloop {#processors}
 
-In short: three companies process data for bloop, and none may use it for themselves.
+In short: three companies process data for bloop, and none may use it for themselves, with one narrow exception.
 
 6.1 These **processors** handle personal data only on bloop's instructions, under written terms:
 
@@ -205,13 +205,15 @@ Caption: The processors, what each does, the data it handles and where
 
 | Processor | What it does | Data | Where |
 | --- | --- | --- | --- |
-| Cloudflare, Inc. (US) | Hosting, database, file storage, network, DNS | Everything in section 3 except waitlist answers and email, and its request logs if they are turned on | Stored in Cloudflare's EU jurisdiction; each request is handled at the nearest Cloudflare data center |
-| Tally BV (Belgium) | The waitlist form | Waitlist answers | EU; Tally uses its own subprocessors, some in the US |
+| Cloudflare, Inc. (US) | Hosting, database, file storage, file conversion, network, DNS, the emails bloop sends (Cloudflare Email Service) and the bot check on sign-in and reports (Turnstile) | Everything in section 3 except your emails to <{{email}}>, and its request logs if they are turned on | Stored in Cloudflare's EU jurisdiction; each request is handled at the nearest Cloudflare data center |
+| Tally BV (Belgium) | The waitlist form | Waitlist answers, which it also sends to bloop | EU; Tally uses its own subprocessors, some in the US |
 | Apple (iCloud Mail) | The mailbox behind <{{email}}> | Emails you send and bloop's replies | Apple's data centers, in the US and elsewhere |
 
 6.2 **Microsoft is not a processor for bloop.** When OneDrive is live, Microsoft is where your files and sign-in come from, and it controls your Microsoft account under its own terms and your organization's.
 
 6.3 bloop does not sell personal data, and shares it with no one else except where the law requires it.
+
+6.4 The one exception: Cloudflare also uses Turnstile's browser signals to improve its own bot detection, as a controller in its own right under its Turnstile privacy terms. Turnstile runs only when you ask for a sign-in code, accept an invite or send a report.
 
 ## Where Data Is Stored {#transfers}
 
@@ -233,7 +235,11 @@ Caption: What bloop stores in your browser, why, for how long, and its status
 | --- | --- | --- | --- | --- |
 | `bloop.pid` | phone, local storage | Lets your phone end or control the Session after you close the tab | Until the Session ends | Live |
 | `bloop.sid` | Screen, session storage | Keeps the Screen in its Session on reload | Until the Session ends or the tab closes | Live |
-| `__Host-bloop_sid` | phone, cookie | Keeps you signed in on your phone | 30 days unused, 90 days at most | Planned |
+| `__Host-bloop_sid` | cookie | Keeps you signed in | 30 days unused, 90 days at most | Live |
+| `__Host-bloop_in` | cookie | Tells bloop's pages you are signed in, so they show Library in place of Sign In; it holds no secret | As long as your sign-in | Live |
+| `__Host-bloop_bind` | cookie | Ties a passkey step to the browser that started it | 10 minutes | Live |
+| `__Host-bloop_dev` | cookie | Recognizes a browser you signed in from before, so a sign-in code from it is not held to the stricter limit; cleared by Sign Out Everywhere | 400 days | Live |
+| `__Host-bloop_view` | cookie | Lets the person who runs bloop preview the pages that are not open yet | 8 hours | Live |
 | `__Host-bloop_oauth` | phone, cookie | Protects the Microsoft sign-in step | 10 minutes | Planned |
 | `__Host-bloop_room` | Screen, cookie | Shows a registered room's name | Set by the room's IT team | Planned |
 
@@ -246,13 +252,10 @@ In short: ask to see, fix, move or delete your data; bloop answers within a mont
 9.1 You have the right to:
 :::
 :::open
-| A file in your Library, and its converted copies | Until you delete it. A deleted file goes to your Trash for {{retention.trash}}, where you can restore it, and is then deleted for good. You can also delete it from the Trash at once |
-| Your Account (email, passkeys, sign-ins) and everything in your Library | Until you delete your Account, which takes effect {{retention.deleteGrace}} after you ask (you can cancel by signing in before then); or, if you do not use your Account for 12 months, bloop emails you a warning and deletes it {{retention.inactiveGrace}} later unless you sign in |
 | A Guest File's bytes and converted copies | Deleted when its Session ends, and in any case within about 2 days: an hourly check, and a storage rule on the bucket, catch any the first step misses |
 | A Guest File's record (name, type, size, times) | 30 days after the file is deleted |
 | Session and access records | {{retention.audit}}. In the Demo, {{retention.demo}} |
 | Sign-in codes and passkey steps | A sign-in code works for {{limits.emailCode}}; the record goes 1 day after it expires |
-| A phone sign-in | 30 days unused, 90 days at most; ends at once when you sign out everywhere or delete your Account |
 | Invites | {{retention.invite}} to accept; the record goes 90 days after it is accepted, revoked or expired |
 | Reports about content | 1 year |
 | Records of what bloop did to an Account or file, and why | 2 years |
@@ -280,7 +283,7 @@ In short: you, the Screens you choose, and the one person who runs bloop when th
 
 6.1 **You** see your Library, your sign-ins and your live Screens on your phone or computer. **A Screen** gets only the Items you approve for it, and only for the Session. Your speaker notes go only to your phone.
 
-6.2 **The person who runs bloop.** Your files are encrypted at rest by Cloudflare, but they are not end-to-end encrypted: bloop's server must read them to convert and show them. So the person who runs bloop can technically open any file or record bloop stores, using bloop's admin tools or the Cloudflare account that hosts it. bloop's admin tools show Accounts, invites, reports and records of actions, and the names, types and sizes of files; they open a file's contents only when that file has been reported. bloop looks at a file's contents only to act on a report about it, to fix a fault you ask it to look at, or when the law requires it, and never for a report of child sexual abuse content, which goes to the National Crime Agency unopened. Every action through bloop's admin tools is recorded with its reason, each opened file included. The Cloudflare account is protected by multi-factor sign-in.
+6.2 **The person who runs bloop.** Your files are encrypted at rest by Cloudflare, but they are not end-to-end encrypted: bloop's server must read them to convert and show them. So the person who runs bloop can technically open any file or record bloop stores, using bloop's admin tools or the Cloudflare account that hosts it. bloop's admin tools show Accounts, invites, reports and records of actions; they never show a file's name or open its contents, and for a reported file they can only disable it, after saving a copy as evidence. bloop looks at a file's contents only to fix a fault you ask it to look at, or when the law requires it, and never for a report of child sexual abuse content, which goes to the National Crime Agency unopened. Every action through bloop's admin tools is recorded with its reason, each disabled file included. The Cloudflare account is protected by multi-factor sign-in.
 
 6.3 No one else at bloop can see your data: bloop has no other staff.
 
@@ -294,12 +297,12 @@ Caption: The processors, what each does, the data it handles and where
 
 | Processor | What it does | Data | Where |
 | --- | --- | --- | --- |
-| Cloudflare, Inc. (US) | Hosting, database, file storage, file conversion, network, DNS, the emails bloop sends (Cloudflare Email Service) and the bot check on sign-in and reports (Turnstile) | Everything in section 3 except waitlist answers held by Tally and your emails to <{{email}}>, and its request logs if they are turned on | Files and the database are stored in Cloudflare's EU jurisdiction, and files are converted there; each request is handled at the nearest Cloudflare data center |
-| Tally BV (Belgium) | The waitlist form | Waitlist answers | EU; Tally uses its own subprocessors, some in the US |
+| Cloudflare, Inc. (US) | Hosting, database, file storage, file conversion, network, DNS, the emails bloop sends (Cloudflare Email Service) and the bot check on sign-in and reports (Turnstile) | Everything in section 3 except your emails to <{{email}}>, and its request logs if they are turned on | Files and the database are stored in Cloudflare's EU jurisdiction, and files are converted there; each request is handled at the nearest Cloudflare data center |
+| Tally BV (Belgium) | The waitlist form | Waitlist answers, which it also sends to bloop | EU; Tally uses its own subprocessors, some in the US |
 | Apple (iCloud Mail) | The mailbox behind <{{email}}> | Emails you send and bloop's replies | Apple's data centers, in the US and elsewhere |
 | Anthropic, PBC (US) | Claude, the AI assistant the person who runs bloop uses only for support and to handle incidents | What that work reads from bloop's database, such as email addresses, file names, Session records and reports | US |
 
-7.2 The one exception: Cloudflare also uses Turnstile's browser signals to improve its own bot detection, as a controller in its own right under its Turnstile privacy terms. Turnstile runs only when you ask for a sign-in code or send a report.
+7.2 The one exception: Cloudflare also uses Turnstile's browser signals to improve its own bot detection, as a controller in its own right under its Turnstile privacy terms. Turnstile runs only when you ask for a sign-in code, accept an invite or send a report.
 
 7.3 **Microsoft is not a processor for bloop.** When OneDrive is live, Microsoft is where your files and sign-in come from, and it controls your Microsoft account under its own terms and your organization's.
 
@@ -331,6 +334,8 @@ Caption: What bloop stores in your browser, why, for how long, and its status
 | `__Host-bloop_sid` | cookie | Keeps you signed in | 30 days unused, 90 days at most | Live |
 | `__Host-bloop_in` | cookie | Tells bloop's pages you are signed in, so they show Library in place of Sign In; it holds no secret | As long as your sign-in | Live |
 | `__Host-bloop_bind` | cookie | Ties a passkey step to the browser that started it | 10 minutes | Live |
+| `__Host-bloop_dev` | cookie | Recognizes a browser you signed in from before, so a sign-in code from it is not held to the stricter limit; cleared by Sign Out Everywhere | 400 days | Live |
+| `__Host-bloop_view` | cookie | Lets the person who runs bloop preview the pages that are not open yet | 8 hours | Live |
 | `bloop.pid` | phone, local storage | Lets your phone end or control the Session after you close the tab | Until the Session ends | Live |
 | `bloop.sid` | Screen, session storage | Keeps the Screen in its Session on reload | Until the Session ends or the tab closes | Live |
 | `__Host-bloop_oauth` | phone, cookie | Protects the Microsoft sign-in step | 10 minutes | Planned |

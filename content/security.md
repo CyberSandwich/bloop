@@ -45,6 +45,11 @@ Caption: What works today and what is planned
 | Feature | Status |
 | --- | --- |
 | The Demo, with bloop's sample files | Live |
+| Accounts by invite, with email codes and passkeys | Live |
+| Your Library: upload, rename, Trash, Export, Delete Account | Live |
+| PowerPoint, PDF, Word, Excel, text, photos and videos, converted to show in the browser | Live |
+| Speaker notes on your phone | Live |
+| Reporting a file from the Screen or the Report page | Live |
 :::preview
 | Pairing a Screen by QR or typed code, approval on the phone | Live |
 | Choosing the Session length on your phone | Live |
@@ -53,15 +58,10 @@ Caption: What works today and what is planned
 | Guest photos (JPEG, PNG) and videos (MP4, MOV), cleaned on the phone | Live |
 :::
 :::open
-| Accounts by invite, with email codes and passkeys | Live |
-| Your Library: upload, rename, Trash, Export, Delete Account | Live |
-| PowerPoint, PDF, Word, Excel, text, photos and videos, converted to show in the browser | Live |
-| Speaker notes on your phone | Live |
 | Pairing a Screen by QR or typed code, approval on the phone | Live |
 | Choosing the Session length on your phone | Live |
 | Controlling the Screen from your phone (next, previous, present) | Live |
 | Guest Files from a phone without an Account | Live |
-| Reporting a file from the Screen or the Report page | Live |
 :::
 | Microsoft OneDrive sign-in and files | Planned |
 | Dropbox, Google Drive™, Box | Planned |
@@ -77,7 +77,7 @@ bloop runs on Cloudflare Workers. Its database (D1) and Guest File storage (R2) 
 ## Encryption and Links {#encryption}
 
 - HTTPS only, with HSTS for 2 years; bloop.here is on browsers' HTTPS-only list.
-- A strict Content Security Policy with Trusted Types on every page, no third-party scripts, and no framing.
+- A strict Content Security Policy with Trusted Types on every page, no third-party scripts except Cloudflare's bot check on the sign-in, invite and report pages, and no framing.
 - A link to an Item works only during its Session. A link that opens a file dies {{link.firstFetch}} after it is made if unused and {{link.window}} after its first use, and allows at most {{link.maxFetches}} fetches; a link that shows a picture in the page lasts the Session, under its own rate limit. bloop stores only a hash of each link.
 - Session IDs and pairing secrets are random (128 to 256 bits) and stored only as hashes.
 - When OneDrive is live: your Microsoft access is encrypted per user with AES-256-GCM, under a key held outside the database, so a copy of the database alone reveals nothing usable. Access is read-only, and no Microsoft access token lasts more than 1 hour.
@@ -103,7 +103,7 @@ bloop runs on Cloudflare Workers. Its database (D1), your Library and Guest File
 
 - **You**, on any device where you are signed in.
 - **A Screen**, only the Items you approve, only during the Session. bloop sends speaker notes only to your phone, though a .pptx opened on the Screen is your original file and still contains its own notes.
-- **The person who runs bloop** can technically open any file or record bloop stores. bloop's admin tools open a file only after it has been reported, and record every action with its reason. The full rule: [Privacy, Who Can See Your Data](/privacy#access).
+- **The person who runs bloop** can technically open any file or record bloop stores. bloop's admin tools never show a file's name or open its contents: for a reported file they can only disable it, after saving a copy as evidence, and every action is recorded with its reason. The full rule: [Privacy, Who Can See Your Data](/privacy#access).
 - **No one else.** bloop has no other staff, and does not sell or share files.
 
 ## Sign-In {#sign-in}
@@ -117,7 +117,7 @@ bloop runs on Cloudflare Workers. Its database (D1), your Library and Guest File
 ## Encryption and Links {#encryption}
 
 - HTTPS only, with HSTS for 2 years; bloop.here is on browsers' HTTPS-only list.
-- A strict Content Security Policy with Trusted Types on every page, no third-party scripts except Cloudflare's bot check on the sign-in and report pages, and no framing.
+- A strict Content Security Policy with Trusted Types on every page, no third-party scripts except Cloudflare's bot check on the sign-in, invite and report pages, and no framing.
 - A link to an Item works only during its Session. A link that opens a file dies {{link.firstFetch}} after it is made if unused and {{link.window}} after its first use, and allows at most {{link.maxFetches}} fetches; a link that shows a picture or converted slides in the page lasts the Session, under its own rate limit. A preview of your own file lasts 5 minutes. bloop stores only a hash of each link.
 - Session IDs and pairing secrets are random (128 to 256 bits) and stored only as hashes.
 - When OneDrive is live: your Microsoft access is encrypted per user with AES-256-GCM, under a key held outside the database, so a copy of the database alone reveals nothing usable. Access is read-only, and no Microsoft access token lasts more than 1 hour.
