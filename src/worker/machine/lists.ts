@@ -65,8 +65,12 @@ function approveItems(
 
 type Pairing = NonNullable<Machine["pairing"]>;
 
-/** Only a signed-in owner's phone approves its own staged files (DROP-06); a guest, or a demo owner with no account, waits for the screen's tap. */
-export const selfApproves = (p: Pairing | null): boolean => p?.kind === "owner" && p.userId !== null;
+/**
+ * Only the owner pairing whose match is confirmed approves its own staged files (DROP-06), and on a live screen only a
+ * member (a signed-out owner cannot exist there). A guest's wait for the screen's tap. A demo screen has no account to ask.
+ */
+export const selfApproves = (m: Machine): boolean =>
+  m.pairing?.kind === "owner" && !unconfirmed(m) && (m.pairing.userId !== null || m.mode === "demo");
 
 /** The listed items and the staged ids together: one to MAX_ITEMS, the listed refs and the staged ids each distinct. */
 const validItems = (items: readonly ItemDraft[], staged: readonly string[]): boolean =>
@@ -130,7 +134,7 @@ export function approve(m: Machine, ev: EventOf<"approve">): Step {
   // Only an owner's phone approves (DROP-06): a guest's staged files wait for the screen's tap.
   const p = m.pairing;
   if ((m.state !== "claimed" && m.state !== "choosing") || p?.kind !== "owner") return fail("wrong_state");
-  if (ids.length > 0 && !selfApproves(p)) return fail("wrong_state");
+  if (ids.length > 0 && !selfApproves(m)) return fail("wrong_state");
   if (unconfirmed(m)) return fail("match_required");
   if (ev.extra && !Object.values(ev.extra).every(validExtra)) return fail("bad_request");
   const staged = stagedDrafts(p, ids);
@@ -156,7 +160,7 @@ export function openClick(m: Machine, ev: EventOf<"open.click">): Step {
   const p = m.pairing;
   // A guest's added files, with no owner paired: the screen's tap approves the ones that are ready (D7), and a file
   // still uploading is deleted with the rest of the unchosen (D11).
-  if (m.state === "claimed" && p && !selfApproves(p) && p.staged.length > 0) {
+  if (m.state === "claimed" && p && !selfApproves(m) && p.staged.length > 0) {
     const ids = p.staged.filter((r) => r.ready).map((r) => r.id);
     const staged = stagedDrafts(p, ids);
     if (ids.length === 0 || !staged.ok) return fail("wrong_state");

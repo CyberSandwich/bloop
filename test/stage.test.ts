@@ -6,8 +6,10 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import {
   api,
+  claim,
   d1,
   hex,
+  member,
   ORIGIN,
   pair,
   putDrop,
@@ -103,31 +105,49 @@ describe.skipIf(OFF)("Add a File", () => {
     expect([extra.status, extra.body.code]).toEqual([409, "session_full"]);
   });
 
-  // Break: the machine lets a pairing with no account (a guest, or a demo owner) approve its own staged ids.
-  it.each(["guest", "demo-owner"] as const)(
-    "DROP-06 a %s phone cannot approve its own staged ids; the screen's tap approves the ready ones",
-    async (kind) => {
-      const { pid, sock, scr } = await live(kind);
-      const one = await stage(pid);
-      const own = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
-      expect([own.status, own.body.code]).toEqual([409, "wrong_state"]);
-      // The Screen object refuses on its own, whatever the route let through.
-      const direct = await screenObject(scr.ref).approve(pid, [], null, undefined, [one.fileId]);
-      expect(direct).toEqual({ ok: false, error: "wrong_state" });
-      expect((await view(pid)).state).toBe("claimed");
-      sock.send({ t: "open.click" });
-      const open = await sock.waitFor((f) => f.t === "open");
-      expect(open.t).toBe("open");
-      expect((await view(pid)).staged).toEqual([]);
-    },
-  );
+  // Break: selfApproves ignores the pairing's kind or its confirmed match.
+  it("DROP-06 a guest phone cannot approve its own staged ids; the screen's tap approves the ready ones", async () => {
+    const { pid, sock, scr } = await live("guest");
+    const one = await stage(pid);
+    const own = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
+    expect([own.status, own.body.code]).toEqual([409, "wrong_state"]);
+    // The Screen object refuses on its own, whatever the route let through.
+    const direct = await screenObject(scr.ref).approve(pid, [], null, undefined, [one.fileId]);
+    expect(direct).toEqual({ ok: false, error: "wrong_state" });
+    expect((await view(pid)).state).toBe("claimed");
+    sock.send({ t: "open.click" });
+    expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
+    expect((await view(pid)).staged).toEqual([]);
+  });
 
-  it("DROP-06 a signed-in owner's phone approves its own staged ids, with no tap", async () => {
+  it("DROP-06 an owner whose match is not confirmed cannot approve staged ids, at the Screen object", async () => {
+    const m = await member();
+    const scr = await screen("live");
+    const claimed = await claim(scr.code, "owner", as(m.sid));
+    expect(claimed.status).toBe(200);
+    const direct = await screenObject(scr.ref).approve(claimed.body.pid, [], m.id, undefined, ["any"]);
+    expect(direct).toEqual({ ok: false, error: "wrong_state" });
+  });
+
+  it("DROP-06 a second phone cannot take over the owner pairing", async () => {
+    const { scr } = await memberOwner();
+    expect((await claim(scr.code, "owner")).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("DROP-06 a confirmed owner on a demo screen, signed out, approves its own staged ids with no tap", async () => {
+    const { pid, sock } = await live("demo-owner");
+    const one = await stage(pid);
+    const ok = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
+  });
+
+  it("DROP-06 a member owner's phone approves its own staged ids, with no tap", async () => {
     const { pid, m, sock } = await memberOwner();
     const one = await stage(pid);
     const ok = await approveStaged(pid, m.sid, [], [one.fileId]);
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-    await sock.waitFor((f) => f.t === "open" || f.t === "state");
+    expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
   });
 
   it("DROP-06 an owner phone's drop is wrong_state: the owner stays an owner", async () => {
