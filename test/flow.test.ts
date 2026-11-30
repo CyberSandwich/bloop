@@ -22,6 +22,7 @@ import {
   phoneSocket,
   pick,
   problemOf,
+  request,
   screen,
   screenObject,
   screenSocket,
@@ -31,6 +32,7 @@ import {
 import {
   approveAs,
   as,
+  bundleBodies,
   converted,
   fetchOnLibrary,
   HOSTILE,
@@ -38,6 +40,7 @@ import {
   libraryFile,
   linkUrl,
   listed,
+  PAGE_BYTES,
   pairedMember,
   presentedDeck,
 } from "./library-live.ts";
@@ -429,10 +432,10 @@ describe("a converted deck from the file origin", () => {
       ["doc.pdf", "application/pdf"],
       ["s/1/480.webp", "image/webp"],
       ["s/480.pack", "application/octet-stream"],
-    ]) {
+    ] as const) {
       const res = await onHost(`${bundle}${name}`);
       expect(res.status, name).toBe(200);
-      expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(HOSTILE);
+      expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(bundleBodies(2)[name] ?? HOSTILE);
       expect(res.headers.get("content-type"), name).toBe(type);
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(res.headers.get("content-security-policy")).toContain("sandbox");
@@ -472,6 +475,40 @@ describe("a converted deck from the file origin", () => {
     const { pid } = await presentedDeck(["", "Say hello"]);
     const notes = await api("/api/notes?item=i1", { auth: pid, vars: LIBRARY });
     expect(notes.body).toEqual({ notes: ["", "Say hello"] });
+  });
+
+  it("the phone reads each page of an approved converted deck from /api/notes/slide, cut from the 480 pack", async () => {
+    const { pid } = await presentedDeck();
+    const page = (n: number) => api(`/api/notes/slide?item=i1&page=${n}`, { auth: pid, vars: LIBRARY });
+    for (const [n, bytes] of [
+      [1, HOSTILE.slice(0, PAGE_BYTES)],
+      [2, HOSTILE.slice(PAGE_BYTES)],
+    ] as const) {
+      const res = await call(request(`/api/notes/slide?item=i1&page=${n}`, { auth: pid }), LIBRARY);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/webp");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(bytes);
+    }
+    expect((await page(3)).body).toMatchObject({ code: "file_not_found" });
+  });
+
+  it.each([
+    ["an item the session never approved", "i9", 1],
+    ["a page past the deck", "i1", 3],
+    ["page zero", "i1", 0],
+  ])("a slide of %s is a 404 or a bad request, never bytes", async (_name, item, page) => {
+    const { pid } = await presentedDeck();
+    const res = await api(`/api/notes/slide?item=${item}&page=${page}`, { auth: pid, vars: LIBRARY });
+    expect([400, 404]).toContain(res.status);
+  });
+
+  it("a slide before any approve, and a slide asked by a guest phone, is a 404", async () => {
+    const { pid } = await pairedMember();
+    expect((await api("/api/notes/slide?item=i1&page=1", { auth: pid, vars: LIBRARY })).status).toBe(404);
+    const guest = await claim((await screen("live")).code, "guest");
+    expect((await api("/api/notes/slide?item=i1&page=1", { auth: guest.body.pid, vars: LIBRARY })).status).toBe(404);
   });
 
   it("PAIR-13 REL-13 the confirmed owner's phone commands a converted deck within its pages, the screen cannot, and an equal seq changes nothing", async () => {

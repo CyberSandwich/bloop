@@ -1,0 +1,51 @@
+// A converted library version's stored bundle, read the one way (LIB-14): the serving predicate first, then the
+// version's finished conversion, then only names its stored set holds. The file origin's /b/ and /p/ and the phone's
+// page image all read through here, so no second serving rule exists.
+import { dbOf } from "../auth/db.ts";
+import { bundleAllowlist, outputKey, prefixOf } from "../convert/keys.ts";
+import { type Outputs, outputsSchema, readRun } from "../convert/results.ts";
+import type { Env } from "../env.ts";
+import type { Asset } from "../seams/open-path/bundle.ts";
+import { bucketOf } from "./bucket.ts";
+import { libDbOf, type Pinned, servable } from "./store.ts";
+
+/** A library version that may be served now: the prefix its outputs sit under, and what its conversion stored. */
+export interface Stored {
+  prefix: string;
+  outputs: Outputs;
+}
+
+/** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
+export async function storedBundle(
+  env: Env,
+  userId: string,
+  fileId: string,
+  version: number,
+  pinned: Pinned,
+): Promise<Stored | null> {
+  const row = (await servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned)).get(fileId);
+  if (!row) return null;
+  const run = await readRun(dbOf(env.DB), fileId, version, "library");
+  if (run?.status !== "done" || run.outputs === null) return null;
+  const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
+  return outputs.success ? { prefix: prefixOf(row.r2Key), outputs: outputs.data } : null;
+}
+
+/** The asset `rel` of a stored bundle, or null when the item has no such asset: the allowlist is the stored set minus the notes. */
+export function assetOf(env: Env, stored: Stored, rel: string): Asset | null {
+  const size = bundleAllowlist(stored.outputs).includes(rel)
+    ? stored.outputs.files.find((f) => f.path === rel)?.size
+    : undefined;
+  if (size === undefined) return null;
+  const [bucket, key] = [bucketOf(env.LIBRARY), outputKey(stored.prefix, rel)];
+  return {
+    rel,
+    size,
+    async body(range) {
+      const object = await bucket.get(key, range ? { range } : undefined);
+      // The stored size is the checked one: an object of another size is gone or half written.
+      if (!object || object.size !== size) return { ok: false, error: "file_not_found" };
+      return { ok: true, stream: object.body, length: range ? range.length : size };
+    },
+  };
+}

@@ -5,62 +5,19 @@
 // authorized by the link's own token and the pairing's session, a preview by its token and the session it names.
 // Every answer runs the one serving predicate, so a trashed, foreign, unready or signed-out file is a bad token's 404.
 import type { FileType } from "../../shared/protocol.ts";
-import { dbOf } from "../auth/db.ts";
 import type { Config } from "../config.ts";
-import { bundleAllowlist, outputKey, prefixOf } from "../convert/keys.ts";
-import { type Outputs, outputsSchema, readRun } from "../convert/results.ts";
 import type { Env } from "../env.ts";
 import { withPolicy } from "../headers.ts";
 import { fail } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
+import { assetOf, storedBundle } from "../library/bundle.ts";
 import { previewKeys, verifyPreview } from "../library/preview.ts";
-import { libDbOf, type Pinned, servable } from "../library/store.ts";
+import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
 import { LibraryFileSource } from "../seams/file-source/library.ts";
-import { type Asset, serveAsset, serveOriginal } from "../seams/open-path/bundle.ts";
+import { serveAsset, serveOriginal } from "../seams/open-path/bundle.ts";
 import { limited, withConfig } from "./common.ts";
 import { acceptLink } from "./open.ts";
-
-/** A library version that may be served now: the prefix its outputs sit under, and what its conversion stored. */
-interface Stored {
-  prefix: string;
-  outputs: Outputs;
-}
-
-/** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
-async function storedBundle(
-  env: Env,
-  userId: string,
-  fileId: string,
-  version: number,
-  pinned: Pinned,
-): Promise<Stored | null> {
-  const row = (await servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned)).get(fileId);
-  if (!row) return null;
-  const run = await readRun(dbOf(env.DB), fileId, version, "library");
-  if (run?.status !== "done" || run.outputs === null) return null;
-  const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
-  return outputs.success ? { prefix: prefixOf(row.r2Key), outputs: outputs.data } : null;
-}
-
-/** The asset `rel` of a stored bundle, or null when the item has no such asset: the allowlist is the stored set minus the notes. */
-function assetOf(env: Env, stored: Stored, rel: string): Asset | null {
-  const size = bundleAllowlist(stored.outputs).includes(rel)
-    ? stored.outputs.files.find((f) => f.path === rel)?.size
-    : undefined;
-  if (size === undefined) return null;
-  const [bucket, key] = [bucketOf(env.LIBRARY), outputKey(stored.prefix, rel)];
-  return {
-    rel,
-    size,
-    async body(range) {
-      const object = await bucket.get(key, range ? { range } : undefined);
-      // The stored size is the checked one: an object of another size is gone or half written.
-      if (!object || object.size !== size) return { ok: false, error: "file_not_found" };
-      return { ok: true, stream: object.body, length: range ? range.length : size };
-    },
-  };
-}
 
 /** The app's pages read these cross-origin (`fetch` of `slides.json` and the packs): its own origin only, no credentials. */
 function forApp(response: Response, config: Config): Response {
