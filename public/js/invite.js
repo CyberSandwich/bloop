@@ -1,7 +1,7 @@
 // Accept an invite (/invite): the token is in the address fragment; it is read once and cleared. Peek writes nothing,
 // and an unknown, used or expired invite reads the same. Accept leads to the code step, then the passkey offer.
 
-import { acceptInvite, lazyTurnstile, peekInvite, signOut, verifyInvite } from "./auth/net.js";
+import { acceptInvite, lazyTurnstile, me, peekInvite, signOut, verifyInvite } from "./auth/net.js";
 import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { byId, el, focusTitle, setText } from "./core/ui.js";
@@ -50,6 +50,8 @@ function open(address) {
     if (res.ok) return enter(res.value.challengeId);
     // Only a dead invite is dead; the network, the rate limit and the service each say so, and the invite stays open.
     if (res.error === "invite_dead") return dead();
+    // Another member's session came with the request: sign them out first.
+    if (/** @type {string} */ (res.error) === "invite_refused") return other(address);
     go.disabled = false;
     setText(go, COPY.accept);
     setText(line, refusalLine(res.error ?? ""));
@@ -100,20 +102,23 @@ async function start() {
     if (/** @type {string} */ (res.error) === "invite_dead") return dead();
     return show(COPY.inviteTrouble, refusalLine(res.error), [button(COPY.tryAgain, "invite-retry", start)]);
   }
-  const { email, session } = res.value;
-  if (session === "invitee") return location.replace("/library");
-  if (session === "other") {
-    const out = button(COPY.inviteSignOut, "invite-signout", async () => {
-      const done = await signOut();
-      // Never on to Accept while the other account is still signed in.
-      if (!done.ok) {
-        out.disabled = false;
-        return setText(line, `${COPY.inviteOtherLine} ${refusalLine(done.error)}`);
-      }
-      open(email);
-    });
-    return show(COPY.inviteOther, COPY.inviteOtherLine, [out]);
-  }
-  open(email);
+  // The peek names only a masked address, so a signed-in visitor is treated as another account: signing out is one tap.
+  const member = await me();
+  if (member.ok && member.value.signedIn) return other(res.value.hint);
+  open(res.value.hint);
+}
+
+/** @param {string} address */
+function other(address) {
+  const out = button(COPY.inviteSignOut, "invite-signout", async () => {
+    const done = await signOut();
+    // Never on to Accept while the other account is still signed in.
+    if (!done.ok) {
+      out.disabled = false;
+      return setText(line, `${COPY.inviteOtherLine} ${refusalLine(done.error)}`);
+    }
+    open(address);
+  });
+  show(COPY.inviteOther, COPY.inviteOtherLine, [out]);
 }
 start();

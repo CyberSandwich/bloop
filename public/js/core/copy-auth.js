@@ -53,6 +53,7 @@ export const COPY = {
   inviteNew: "New Invite",
   inviteSend: "Send Invite",
   inviteEmail: "Email address",
+  inviteCap: "The invite limit is reached.",
   cap: (/** @type {number} */ used, /** @type {number} */ limit) => `${used} of ${limit} places are taken.`,
   inviteUnmailed: "The invite email wasn't sent. Copy the link and send it yourself.",
   inviteLink: "Invite link, shown once",

@@ -25,7 +25,8 @@ function showError(text) {
   errorLine.classList.toggle("is-on", text !== "");
   ariaFlag(email, "aria-invalid", text !== "");
 }
-const refusal = (/** @type {string} */ error) => refusalLine(error, COPY.actionFailed);
+const refusal = (/** @type {string} */ error) =>
+  error === "invite_cap" ? COPY.inviteCap : refusalLine(error, COPY.actionFailed);
 /** The list and its rows have their own line, apart from the address field's. @param {string} text */
 const listError = (text) => {
   setText(byId("list-error"), text);
@@ -77,9 +78,9 @@ async function load() {
   if (!res.ok) return listError(COPY.loadFailed);
   listError("");
   invites = res.value.invites;
-  const cap = res.value.cap;
-  byId("cap").hidden = !cap;
-  if (cap) setText(byId("cap"), COPY.cap(cap.used, cap.limit));
+  const { open, members, cap } = res.value.usage;
+  byId("cap").hidden = cap === null;
+  if (cap !== null) setText(byId("cap"), COPY.cap(open + members, cap));
   render();
 }
 

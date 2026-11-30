@@ -14,7 +14,7 @@ const signin = (id, title, api, steps = []) => ({
   title,
   surface: "signin",
   search: "",
-  api: { "GET /api/auth/config": config, ...api },
+  api: { "GET /api/auth/config": config, "GET /api/me": () => ok({ signedIn: false }), ...api },
   frames: () => [],
   steps,
 });
@@ -46,7 +46,8 @@ const admin = (id, title, api, steps = []) => ({
   steps,
 });
 const listed = (/** @type {object[]} */ invites) => ({
-  "GET /api/admin/invites": () => ok({ invites, cap: { used: invites.length, limit: 25 } }),
+  "GET /api/admin/invites": () =>
+    ok({ invites, usage: { open: invites.length, members: 3, cap: 25 }, you: "admin@example.test" }),
 });
 const NEW_INVITE = [typed("#invite-email", "ada@example.test"), { click: "#send" }];
 
@@ -71,7 +72,9 @@ export const AUTH_STATES = [
     { ...SENT, "POST /api/auth/code/verify": () => ok({ next: "/library" }) },
     [...TO_CODE, typed(CODE, "123456")],
   ),
-  invite("auth-invite-open", "Invite: open", { "POST /api/invite/peek": () => ok({ email: "a***@example.test" }) }),
+  invite("auth-invite-open", "Invite: open", {
+    "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
+  }),
   invite("auth-invite-dead", "Invite: used, expired or unknown", {
     "POST /api/invite/peek": () => refuse("invite_dead", 410),
   }),
@@ -79,7 +82,7 @@ export const AUTH_STATES = [
     "auth-invite-code",
     "Invite: the code",
     {
-      "POST /api/invite/peek": () => ok({ email: "a***@example.test" }),
+      "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
       "POST /api/invite/accept": () => ok({ challengeId: "c1" }),
     },
     [{ click: "[data-feature='invite-accept']" }],
