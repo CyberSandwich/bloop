@@ -1,11 +1,12 @@
 // The phone's Open on a link item, and the screen's answer (LINK-02).
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import type { EventOf, Machine, Step } from "../machine.ts";
-import { fail, ok } from "./step.ts";
+import { fail, ok, unconfirmed } from "./step.ts";
 
 export function linkOpen(m: Machine, ev: EventOf<"link.open">): Step {
-  // Like `control`, a demo's remote: a live screen has no viewer. Only an approved LINK item by id.
-  if (!IN_SESSION.includes(m.state) || !m.session || m.mode === "live") return fail("wrong_state");
+  if (!IN_SESSION.includes(m.state) || !m.session) return fail("wrong_state");
+  // Like `control`, a live session takes it from a confirmed owner's phone only (PAIR-13). Only an approved LINK item by id.
+  if (m.mode === "live" && (m.pairing?.kind !== "owner" || unconfirmed(m))) return fail("wrong_state");
   if (!m.session.items.some((i) => i.kind === "link" && i.id === ev.item)) return fail("file_not_found");
   // The clock keeps `n` above any earlier session's, so a screen page that outlives a session still acts on the new ask.
   const n = Math.max((m.session.linkOpen?.n ?? 0) + 1, ev.now);

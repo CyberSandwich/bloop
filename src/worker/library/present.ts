@@ -21,7 +21,7 @@ const versionOf = (ref: string): Version => {
 };
 
 /** The flags and phone extras of a finished conversion, or null for a row that is not done or not readable. */
-function convertedOf(row: DerivedRow): { derived: DerivedFlags; extra: PhoneItemExtra } | null {
+export function convertedOf(row: DerivedRow): { derived: DerivedFlags; extra: PhoneItemExtra } | null {
   if (row.status !== "done" || row.outputs === null) return null;
   try {
     const outputs = outputsSchema.parse(JSON.parse(row.outputs));

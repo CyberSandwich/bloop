@@ -133,7 +133,8 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     if (!previewsOn || !key || !base) return null;
     if (row.derived.state !== "ready" || row.trashedAt !== null || row.disabled) return null;
     const exp = (Math.floor(ctx.now / TOKEN_STEP_MS) + 2) * TOKEN_STEP_MS;
-    const { token } = await mintPreview(key, { f: row.id, v: row.version, a: "bundle" }, ctx.now, exp - ctx.now);
+    const claims = { f: row.id, v: row.version, a: "bundle", s: ctx.member.sessionPublicId } as const;
+    const { token } = await mintPreview(key, claims, ctx.now, exp - ctx.now);
     return `${base}/p/${token}/t.webp`;
   }
 
@@ -285,7 +286,8 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     if (!(await servable(db, userId, [{ id: row.id, version: row.version }], pinned)).has(row.id)) {
       return fail("not_found");
     }
-    const { token, exp } = await mintPreview(key, { f: row.id, v: row.version, a: parsed.value.asset }, ctx.now);
+    const claims = { f: row.id, v: row.version, a: parsed.value.asset, s: sessionPublicId };
+    const { token, exp } = await mintPreview(key, claims, ctx.now);
     return json({ base: `${base}/p/${token}`, exp });
   };
 

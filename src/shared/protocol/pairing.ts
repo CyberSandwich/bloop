@@ -211,6 +211,7 @@ export interface MatchResponse {
 }
 /** What a screen may ask a link for: an open mode, or a viewer item's bundle. */
 export const LINK_PURPOSES = [...OPEN_MODES, "bundle"] as const;
+export type LinkPurpose = (typeof LINK_PURPOSES)[number];
 export interface LinkResponse {
   item: number;
   links: LinkSet;

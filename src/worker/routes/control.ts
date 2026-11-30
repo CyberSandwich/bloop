@@ -1,8 +1,10 @@
 // The phone's session controls. The remote: the phone commands what the screen shows (`POST /api/control`, pid), and
-// the screen reports its own taps so the phone's highlight stays true (`POST /api/screen/shown`, sid), demo sessions
-// only; a link item's Open asks the screen to open it (`POST /api/control/link`, pid) and the screen answers
-// (`POST /api/screen/opened`, sid), LINK-02. The length: the phone sets when the session ends (`POST /api/session/length`, pid), in both modes. The live
-// pick: the phone's choice of the number on the screen (`POST /api/match`, pid).
+// the screen reports its own taps, and its viewer's page after a reload, so the phone's highlight stays true
+// (`POST /api/screen/shown`, sid); live, only a confirmed owner's phone commands and only a deck, PDF or document
+// takes it (PAIR-13). A link item's Open asks the screen to open it (`POST /api/control/link`, pid) and the screen
+// answers (`POST /api/screen/opened`, sid), LINK-02. The length: the phone sets when the session ends
+// (`POST /api/session/length`, pid), in both modes. The live pick: the phone's choice of the number on the screen
+// (`POST /api/match`, pid).
 // Order: config, CSRF checks (PAIR-06), the per-IP rate limit, the capped body and Zod, the per-credential rate limit,
 // one Screen object call.
 import { z } from "zod";

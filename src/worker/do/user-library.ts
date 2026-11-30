@@ -4,7 +4,10 @@
 // A socket's close needs no handler work: the runtime answers a Close itself.
 import { DurableObject } from "cloudflare:workers";
 import { HOUR_MS } from "../../../public/js/shared/units.js";
+import { dbOf } from "../auth/db.ts";
+import { readRun } from "../convert/results.ts";
 import type { Env } from "../env.ts";
+import { convertedOf } from "../library/present.ts";
 import { purgeDueFiles } from "../library/purge.ts";
 import { purgeDepsFor } from "../library/wiring.ts";
 import { screenStub } from "../stubs.ts";
@@ -116,6 +119,26 @@ export class UserLibrary extends DurableObject<Env> {
   async derivedReady(id: string, version: number): Promise<void> {
     clearProgress(this.ctx.storage.sql, id, version);
     this.broadcast({ t: "ready", id });
+    await this.tellScreens(id, version);
+  }
+
+  /**
+   * A session approved before its file finished converting learns the flags now (flow: Present from the library). The
+   * Screen ignores a ref it does not hold or a session that ended, so a late or repeated call changes nothing; a
+   * screen that cannot be reached asks again when its viewer reloads, so a failure is only logged.
+   */
+  private async tellScreens(id: string, version: number): Promise<void> {
+    const rows = liveScreens(this.ctx.storage.sql).filter((r) => r.fileIds.includes(id));
+    if (rows.length === 0) return;
+    const row = await readRun(dbOf(this.env.DB), id, version, "library");
+    const done = row ? convertedOf(row) : null;
+    if (!done) return;
+    const ref = `${id}:${version}`;
+    for (const r of rows) {
+      await screenStub(this.env, r.screenRef)
+        .derivedReady(ref, done.derived, done.extra)
+        .catch(() => console.error(JSON.stringify({ evt: "derived_ready_failed" })));
+    }
   }
 
   async derivedFailed(id: string, version: number, code: string): Promise<void> {

@@ -10,6 +10,7 @@ import type {
   ItemKind,
   Kind,
   LinkOpen,
+  LinkPurpose,
   Mode,
   OpenMode,
   PairingAccountError,
@@ -151,7 +152,7 @@ export type Event =
   | { e: "link.open"; now: number; item: string } // the phone asks the screen to open a link item
   | { e: "link.opened"; now: number; n: number; opened: boolean; refused?: true } // the screen's answer to ask `n`
   | { e: "length"; now: number; seconds: number; maxMinutes: number } // the phone sets the end; maxMinutes: the mode's cap
-  | { e: "fallback"; now: number; mode: OpenMode; item: number | null; maxMints: number } // null: the launched item; maxMints: per item, after its first link
+  | { e: "fallback"; now: number; mode: LinkPurpose; item: number | null; maxMints: number } // null: the launched item; maxMints: per item, after its first link
   | { e: "cancel"; now: number }
   | { e: "restart"; now: number }
   | { e: "end"; now: number; by: "phone" | "screen" | "system" | "account" } // account: endFromOwner
@@ -176,7 +177,7 @@ export type Effect =
   | { fx: "directory.put"; code: string; expiresAt: number }
   | { fx: "directory.remove"; code: string }
   | { fx: "push"; to: "screen" | "phone" | "both" }
-  | { fx: "mint"; purpose: OpenMode; item: number }
+  | { fx: "mint"; purpose: LinkPurpose; item: number }
   | { fx: "revokeLinks" }
   | { fx: "purge"; file: FileRef | null } // Residue.server
   | { fx: "audit"; type: AuditType; actor: "screen" | "phone" | "system"; cause?: MachineError }

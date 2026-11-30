@@ -17,7 +17,8 @@ export type Policy =
   | "file-origin"
   | "file-pptx"
   | "file-pdf"
-  | "file-image";
+  | "file-image"
+  | "file-bundle";
 
 const PERMISSION_FEATURES = [
   "accelerometer",
@@ -117,6 +118,9 @@ export const CSP: Readonly<Record<Policy, string>> = {
   // A photo or video, read by the screen page (its canvas, its <video>); opened on its own, the document is sandboxed
   // with an opaque origin and plays nothing, so the screen never opens it in a window.
   "file-image": "default-src 'none'; sandbox; frame-ancestors 'none'",
+  // A converted page, a pack, `slides.json` or a preview, read by the app's own pages from the file origin: never a
+  // document of its own, so it is sandboxed whatever its type (LIB-05, OPEN-08).
+  "file-bundle": "default-src 'none'; sandbox; frame-ancestors 'none'",
 };
 
 const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
@@ -138,6 +142,12 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   "file-pptx": { "Content-Disposition": "attachment", "Cache-Control": "no-store" },
   "file-pdf": { "Content-Disposition": "inline", "Cache-Control": "no-store" },
   "file-image": { "Content-Disposition": "inline", "Cache-Control": "no-store" },
+  // Cross-origin on purpose: the app's pages load these from the file origin; the handler adds the CORS answer.
+  "file-bundle": {
+    "Content-Disposition": "inline",
+    "Cache-Control": "no-store",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+  },
 };
 
 export function headersFor(policy: Policy): Record<string, string> {

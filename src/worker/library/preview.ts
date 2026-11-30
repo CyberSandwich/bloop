@@ -1,6 +1,7 @@
 // Preview tokens (LIB-04): `p1.<kid>.<claims>.<mac>`, a bearer for one file version and one asset kind, good for at most
-// 300 s. The /p/ handler verifies it, then runs the serving predicate with the owner from the row, so a token proves
-// only that bloop minted it for this file lately, never that the file is still servable.
+// 300 s. The /p/ handler verifies it, then runs the serving predicate with the owner from the row and the minting
+// session, so a token proves only that bloop minted it for this file lately, never that the file is still servable or
+// that the member is still signed in.
 import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex } from "../ids.ts";
 
 const PREVIEW_TTL_MS = 300_000;
@@ -13,6 +14,8 @@ export interface Claims {
   /** The version the token was minted for; a row at another version refuses it. */
   v: number;
   a: Asset;
+  /** The minting phone session's public id: `/p/` serves only while it lives, so a sign-out ends a token at once. */
+  s: string;
   /** Epoch ms. */
   exp: number;
 }
@@ -35,6 +38,7 @@ const isClaims = (c: unknown): c is Claims => {
   const x = c as Partial<Claims> | null;
   return (
     typeof x?.f === "string" &&
+    typeof x.s === "string" &&
     Number.isSafeInteger(x.v) &&
     (x.a === "bundle" || x.a === "original") &&
     Number.isSafeInteger(x.exp)
@@ -62,11 +66,7 @@ export async function verifyPreview(keys: readonly string[], token: string, now:
   return null;
 }
 
-/**
- * TRANSITIONAL(file-origin): the file origin verifies tokens under these keys.
- * The keys a token may verify under: the current, then the previous during a rotation. None without a current key.
- * @public
- */
+/** The keys a token may verify under: the current, then the previous during a rotation. None without a current key. */
 export const previewKeys = (secrets: { fileTokenKey: string | null; fileTokenKeyPrevious: string | null }): string[] =>
   secrets.fileTokenKey === null
     ? []

@@ -1,10 +1,11 @@
 // The open path's two routes: `/f/:token/:name`, which PowerPoint or the browser fetches, and
 // `POST /api/screen/link`, where the screen asks for one more link (download, PDF, relaunch).
 // Order for /f/: config, per-IP rate limit, token shape, the Screen object's link rules (checkLink), the per-screen or
-// per-view-link rate limit, the counted fetch (useLink), the source, the answer.
+// per-view-link rate limit, the counted fetch (useLink), the source, the answer. `/b/` (routes/fileorigin.ts) shares
+// the first six steps through `acceptLink`.
 // Every refusal before the Screen object is the same 404 as an unknown token (OPEN-01).
 import { z } from "zod";
-import { OPEN_MODES } from "../../shared/protocol.ts";
+import { LINK_PURPOSES } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
@@ -16,7 +17,7 @@ import type { GuestDrop } from "../seams/guest-drop/index.ts";
 import { QuotaExhausted } from "../seams/guest-drop/index.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
 import { sourceFailure } from "../seams/open-path/index.ts";
-import { clientClass, parseToken } from "../seams/open-path/links.ts";
+import { clientClass, parseToken, readsInRanges } from "../seams/open-path/links.ts";
 import { openPathFor } from "../seams/open-path/select.ts";
 import type { UsedLink } from "../seams/pairing.ts";
 import { accessForUser } from "../source-access.ts";
@@ -42,7 +43,7 @@ export function logFetch(request: Request, response: Response): void {
 
 const linkBody = z
   .object({
-    purpose: z.enum(OPEN_MODES),
+    purpose: z.enum(LINK_PURPOSES),
     item: z
       .number()
       .int()
@@ -96,33 +97,53 @@ async function resolveFor(env: Env, config: Config, used: UsedLink): Promise<Res
   return resolved.ok ? resolved.file : sourceFailure(resolved.error);
 }
 
-async function serveLink(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
+/**
+ * The link rules every file-origin request of a screen's link runs: the per-IP limit, the token's shape, the Screen
+ * object's check, the link's own limit and the counted fetch. A `/b/` request takes only a bundle link and a `/f/`
+ * request anything else, so one kind of token never opens the other's path.
+ */
+export async function acceptLink(
+  request: Request,
+  env: Env,
+  config: Config,
+  token: string,
+  bundle: boolean,
+): Promise<{ ok: true; used: UsedLink } | { ok: false; response: Response }> {
+  const refuse = (response: Response) => ({ ok: false as const, response });
   const tooMany = await limited(env, "RL_FETCH", request, config);
-  if (tooMany) return tooMany;
-  const token = match.pathname.groups.token ?? "";
+  if (tooMany) return refuse(tooMany);
   const parsed = parseToken(token);
-  if (!parsed) return fail("link_unknown");
+  if (!parsed) return refuse(fail("link_unknown"));
   const [tokenHash, ip] = [await sha256Hex(token), await ipHash(request, config)];
   const via = { method: request.method, client: clientClass(request.headers.get("User-Agent")) };
   const screen = screenStub(env, parsed.screenRef);
   const checked = await screen.checkLink(tokenHash, ip, via);
-  if (!checked.ok) return fail(checked.error);
+  if (!checked.ok) return refuse(fail(checked.error));
+  if ((checked.value.purpose === "bundle") !== bundle) return refuse(fail("link_unknown"));
   // The per-IP limit above does not bound one screen's reads (VID-02). Charged between the check and the count, so a
-  // guessed token never spends it and a 429 never spends a fetch. A view link, which a player reads in many ranges,
-  // has its own budget, so one leaked link cannot lock the screen's other links out.
+  // guessed token never spends it and a 429 never spends a fetch. A view or bundle link, which is read in many
+  // ranges, has its own budget, so one leaked link cannot lock the screen's other links out.
   const keyed = await limited(
     env,
     "RL_FETCH",
     request,
     config,
-    checked.value.purpose === "view" ? tokenHash : parsed.screenRef,
+    readsInRanges(checked.value.purpose) ? tokenHash : parsed.screenRef,
   );
-  if (keyed) return keyed;
+  if (keyed) return refuse(keyed);
   const used = await screen.useLink(tokenHash, ip, via);
-  if (!used.ok) return fail(used.error);
-  const file = await resolveFor(env, config, used.value);
+  return used.ok ? { ok: true, used: used.value } : refuse(fail(used.error));
+}
+
+async function serveLink(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
+  const accepted = await acceptLink(request, env, config, match.pathname.groups.token ?? "", false);
+  if (!accepted.ok) return accepted.response;
+  const { used } = accepted;
+  // Narrows the type: acceptLink already refused a bundle link on this path.
+  if (used.purpose === "bundle") return fail("link_unknown");
+  const file = await resolveFor(env, config, used);
   if (file instanceof Response) return file;
-  return openPathFor(config.openPathMode, config.downloadHosts).serve(request, file, used.value.purpose);
+  return openPathFor(config.openPathMode, config.downloadHosts).serve(request, file, used.purpose);
 }
 
 export const openRoutes: readonly Route[] = [

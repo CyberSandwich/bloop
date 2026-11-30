@@ -1,7 +1,7 @@
 // The /f/ link: its shape, its life rules and the request classification. Pure apart from the random
 // draw and the hash, so unit tests cover every rule without a Worker (threat model OPEN-01).
 import { linkFileName, MAX_BASE } from "../../../../public/js/shared/names.js";
-import type { OpenError, OpenMode } from "../../../shared/protocol.ts";
+import type { LinkPurpose, OpenError, OpenMode } from "../../../shared/protocol.ts";
 import type { LinkConfig } from "../../config.ts";
 import { base64url, randomBytes, safeEqual, sha256Hex } from "../../ids.ts";
 import { effectivePurpose } from "../../items.ts";
@@ -18,14 +18,14 @@ export interface MintedLink {
   /** screenRef plus secret. Only its SHA-256 is stored. */
   token: string;
   tokenHash: string;
-  purpose: OpenMode;
+  purpose: LinkPurpose;
   url: string;
 }
 
 /** What a Screen object keeps per link. No token, no URL. */
 export interface LinkRecord {
   tokenHash: string;
-  purpose: OpenMode;
+  purpose: LinkPurpose;
   /** Index into the session's items: the file this link serves. */
   item: number;
   mintedAt: number;
@@ -51,6 +51,12 @@ export const refusalSession = (record: LinkRecord, current: string): string | nu
 /** Distinct foreign IP hashes audited per view link: enough to show a leak, and the record stays small. */
 export const MAX_AUDITED_IPS = 16;
 
+/** The purposes a player or viewer reads in many requests (ranges, seeks, one per page pack): never counted or windowed after the first fetch. */
+export const readsInRanges = (purpose: LinkPurpose): boolean => purpose === "view" || purpose === "bundle";
+
+/** screenRef plus a fresh secret. */
+export const newToken = (screenRef: string): string => `${screenRef}${base64url(randomBytes((SECRET_CHARS * 3) / 4))}`;
+
 /** The longest name segment that keeps the whole link inside MAX_LINK_CHARS for this origin. */
 function nameBudget(origin: string, extLength: number): number {
   const fixed = `${origin}/f//`.length + SECRET_CHARS + 22 + 1 + extLength;
@@ -66,7 +72,7 @@ export async function mintLink(
 ): Promise<MintedLink> {
   const effective = effectivePurpose(file.type, purpose);
   const ext = effective === "pdf" ? "pdf" : file.type;
-  const token = `${screenRef}${base64url(randomBytes((SECRET_CHARS * 3) / 4))}`;
+  const token = newToken(screenRef);
   const url = `${origin}/f/${token}/${linkFileName(file.name, ext, nameBudget(origin, ext.length))}`;
   if (url.length > MAX_LINK_CHARS) throw new Error("link too long for this origin");
   return { token, tokenHash: await sha256Hex(token), purpose: effective, url };
@@ -90,9 +96,10 @@ export function findLink(records: readonly LinkRecord[], tokenHash: string): Lin
 export function refusal(rec: LinkRecord, now: number, limits: LinkConfig): OpenError | null {
   if (rec.revoked) return "link_revoked";
   if (rec.firstFetchAt === null) return now >= rec.mintedAt + limits.firstFetchSeconds * 1000 ? "link_expired" : null;
-  // A view link feeds an <img> or a <video>, which reads in ranges and seeks back at any point of the talk: once
-  // fetched it has no count and no window, and dies with the session (revoked at end); its own rate limit bounds it.
-  if (rec.purpose === "view") return null;
+  // A view link feeds an <img> or a <video>, and a bundle link a viewer, which read in ranges and seek back at any
+  // point of the talk: once fetched it has no count and no window, and dies with the session (revoked at end); its own
+  // rate limit bounds it.
+  if (readsInRanges(rec.purpose)) return null;
   if (rec.fetches >= limits.maxFetches) return "link_exhausted";
   return now >= rec.firstFetchAt + limits.fetchWindowSeconds * 1000 ? "link_expired" : null;
 }

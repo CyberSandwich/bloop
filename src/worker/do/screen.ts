@@ -11,11 +11,11 @@ import type {
   CodeView,
   DerivedFlags,
   ErrorCode,
+  LinkPurpose,
   LinkResponse,
   LinkSet,
   MatchResponse,
   Mode,
-  OpenMode,
   PhoneItemExtra,
   PhoneView,
   ScreenView,
@@ -42,12 +42,14 @@ import { ipHash, netHash } from "../routes/common.ts";
 import { effectivePolicy } from "../seams/guest-drop/index.ts";
 import { purgeGuest } from "../seams/guest-drop/purge.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
+import { mintBundleLink } from "../seams/open-path/bundle.ts";
 import {
   type ClientClass,
   type LinkRecord,
   MAX_AUDITED_IPS,
   mintLink,
   protocolUri,
+  readsInRanges,
   refusalSession,
 } from "../seams/open-path/links.ts";
 import {
@@ -80,7 +82,7 @@ import {
   type UsedLink,
 } from "../seams/pairing.ts";
 import { auditFor, metricsFor } from "../stores.ts";
-import { directoryStub } from "../stubs.ts";
+import { directoryStub, userLibraryStub } from "../stubs.ts";
 import { type Meta, phoneView, roomView, screenView } from "../views.ts";
 import {
   bestEffort,
@@ -524,7 +526,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return this.phoneEvent(pid, () => ({ e: "upload.failed", now: Date.now(), error }));
   }
 
-  async mintFallback(sid: string, mode: OpenMode, item: number | null): Promise<Result<LinkResponse>> {
+  async mintFallback(sid: string, mode: LinkPurpose, item: number | null): Promise<Result<LinkResponse>> {
     const auth = await this.screenAuth(sid);
     if (!auth.ok) return auth;
     const maxMints = this.config().links.maxMints;
@@ -533,7 +535,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return applied.minted ? { ok: true, value: applied.minted } : fail("internal");
   }
 
-  async checkLink(tokenHash: string, ipHashed: string, via: LinkVia): Promise<Result<{ purpose: OpenMode }>> {
+  async checkLink(tokenHash: string, ipHashed: string, via: LinkVia): Promise<Result<{ purpose: LinkPurpose }>> {
     const { m } = this;
     if (!m?.pairing) return fail("link_unknown");
     const now = Date.now();
@@ -948,18 +950,18 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   /**
-   * A player reads a view link in many ranges, so a row per range would let one video flood D1 (VID-02): a view link
-   * writes its first fetch, and one more per foreign IP hash (`foreign`), up to MAX_AUDITED_IPS. Every other link
-   * writes every fetch.
+   * A player reads a view link in many ranges, and a viewer a bundle link in as many, so a row per range would let one
+   * video flood D1 (VID-02): such a link writes its first fetch, and one more per foreign IP hash (`foreign`), up to
+   * MAX_AUDITED_IPS. Every other link writes every fetch.
    */
   private auditsFetch(record: LinkRecord, foreign: string | null): boolean {
-    if (record.purpose !== "view" || record.fetches === 1) return true;
+    if (!readsInRanges(record.purpose) || record.fetches === 1) return true;
     if (foreign === null || record.ips.includes(foreign) || record.ips.length >= MAX_AUDITED_IPS) return false;
     this.links.update(record, { ips: [...record.ips, foreign] });
     return true;
   }
 
-  /** Audits a refusal and records a failure metric; a view link does so once, since its player retries every range. */
+  /** Audits a refusal and records a failure metric; a view or bundle link does so once, since its reader retries every range. */
   private async linkRefused(
     refused: Use & { ok: false },
     now: number,
@@ -968,7 +970,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const { m, meta } = this;
     const { error, record } = refused;
     if (error === "link_unknown" || !record || !m?.pairing || !meta) return fail(error);
-    if (record.purpose === "view") {
+    if (readsInRanges(record.purpose)) {
       if (record.refused) return fail(error);
       this.links.update(record, { refused: true });
     }
@@ -976,7 +978,6 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (session) await this.auditLink(session, now, "link.refused", { cause: error, ...via });
     // The likely cause if this session never starts (REL-16); outside a session the machine refuses it, harmlessly.
     if (session === m.pairing.sessionId) await this.apply({ e: "started", now, cause: "fetch_refused" });
-    // transitional: removed in P1 commit 6 (the screen's hello `fo: "main"` sends started fo_fallback, FO-01)
     await bestEffort(
       metricsFor(this.env).record({
         at: now,
@@ -990,6 +991,12 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return fail(error);
   }
 
+  /** Where the screen's bundle links point: the file origin its hello chose (FO-01), else the app's own. */
+  private bundleOrigin(meta: Meta): string {
+    const { fileOrigin } = this.config().library;
+    return meta.linkOrigin === "file" && fileOrigin ? fileOrigin : this.config().origin;
+  }
+
   /** The link seams (seam: open path): mint pushes the link to the screen, revoke kills them all. */
   private linkSeams(): Pick<SessionSeams, "mint" | "revokeLinks"> {
     return {
@@ -998,7 +1005,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         const file = m?.session && fileAt(m.session.items, item);
         if (!m?.pairing || !meta || !file) return null;
         const now = Date.now();
-        const link = await mintLink(meta.screenRef, file, purpose, this.config().origin);
+        const link =
+          purpose === "bundle"
+            ? await mintBundleLink(meta.screenRef, this.bundleOrigin(meta))
+            : await mintLink(meta.screenRef, file, purpose, this.config().origin);
         this.links.add({
           tokenHash: link.tokenHash,
           purpose: link.purpose,
@@ -1016,12 +1026,22 @@ export class Screen extends DurableObject<Env> implements PairingStore {
           download: link.purpose === "download" ? link.url : null,
           pdf: link.purpose === "pdf" ? link.url : null,
           view: link.purpose === "view" ? link.url : null,
+          ...(link.purpose === "bundle" ? { bundle: link.url } : {}),
         };
-        this.sendOpen(item, links);
+        // A bundle is the viewer's own read of an item it already shows: the answer carries it, no `open` frame.
+        if (link.purpose !== "bundle") this.sendOpen(item, links);
         await this.auditLink(m.pairing.sessionId, now, "link.minted", { purpose: link.purpose });
         return { item, links };
       },
       revokeLinks: async () => void this.links.revokeAll(),
+    };
+  }
+
+  /** The member's UserLibrary keeps the row that lets a sign-out or a deletion end this screen (`endScreens`). */
+  private libraryScreenSeams(): Pick<SessionSeams, "screenStarted" | "screenEnded"> {
+    return {
+      screenStarted: (userId, row) => userLibraryStub(this.env, userId).screenStarted(row),
+      screenEnded: (userId, sessionId) => userLibraryStub(this.env, userId).screenEnded(sessionId),
     };
   }
 
@@ -1056,7 +1076,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       directory: directoryStub(this.env),
       audit: auditFor(this.env),
       metrics: metricsFor(this.env),
-      seams: { ...noopSeams, ...this.linkSeams(), ...this.guestSeams() },
+      seams: { ...noopSeams, ...this.linkSeams(), ...this.guestSeams(), ...this.libraryScreenSeams() },
       push: (to) => this.push(to),
       deleteAll: async () => {
         // Gone before the first await, so an upgrade still hashing sees it at its object check (fetch).

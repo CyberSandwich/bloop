@@ -1,6 +1,6 @@
 // Applies the machine's effects, in order, for the Screen object. No Cloudflare types, so unit tests
 // drive it with fakes. Each effect maps to one seam; the stubs are replaced by their modules.
-import type { LinkResponse, OpenMode } from "../../shared/protocol.ts";
+import type { LinkPurpose, LinkResponse } from "../../shared/protocol.ts";
 import type { AuditEvent, AuditLog } from "../audit.ts";
 import type { Effect, FileRef, Machine, StartCause } from "../machine.ts";
 import type { Metrics } from "../metrics.ts";
@@ -9,11 +9,15 @@ import type { CodeDirectory } from "../seams/pairing.ts";
 import type { Meta } from "../views.ts";
 import type { Kv } from "./ledger.ts";
 import { CORRUPT_END_KEY, type CorruptEnd } from "./schema.ts";
+import type { ScreenRow } from "./user-library-rules.ts";
 
-/** Seams owned by later modules: the open path (links), file sources and guest drop (purge). */
+/** Seams owned by later modules: the open path (links), file sources and guest drop (purge), the member's live screens. */
 export interface SessionSeams {
-  /** Mints a link for the session's item at `item`, sends `open` to the screen, and answers it (null: nothing minted). */
-  mint(purpose: OpenMode, item: number): Promise<LinkResponse | null>;
+  /** The member's UserLibrary hears of a live screen at approve and at its end, so a sign-out or a deletion can end it. */
+  screenStarted(userId: string, row: ScreenRow): Promise<void>;
+  screenEnded(userId: string, sessionId: string): Promise<void>;
+  /** Mints a link for the session's item at `item`, sends `open` to the screen (not for a bundle), and answers it (null: nothing minted). */
+  mint(purpose: LinkPurpose, item: number): Promise<LinkResponse | null>;
   revokeLinks(): Promise<void>;
   /** Deletes a guest object and drops any in-memory access token. `file` is null when none was stored yet. */
   purge(input: { sessionId: string | null; file: FileRef | null }): Promise<void>;
@@ -22,6 +26,8 @@ export interface SessionSeams {
 }
 
 export const noopSeams: SessionSeams = {
+  async screenStarted() {},
+  async screenEnded() {},
   async mint() {
     return null;
   },
@@ -61,6 +67,20 @@ function auditDetail(fx: Extract<Effect, { fx: "audit" }>, { prev, next }: Effec
     ...(withReason && next.endReason ? { reason: next.endReason } : {}),
     ...(fx.cause ? { cause: fx.cause } : {}),
     ...(fx.type === "session.length" && next.session?.endsAt != null ? { endsAt: next.session.endsAt } : {}),
+  };
+}
+
+/** The library's row for a live approved session: the files by id (not version), whose screen it is, and how it is labeled. */
+function screenRowOf({ meta, next }: EffectContext, sessionId: string, bySession: string): ScreenRow {
+  const items = next.session?.items ?? [];
+  return {
+    sessionId,
+    screenRef: meta.screenRef,
+    bySession,
+    label: meta.roomName ?? "a screen",
+    fileIds: items.flatMap((i) => (i.kind === "file" && i.source === "library" ? [i.ref.split(":")[0] ?? ""] : [])),
+    startedAt: next.session?.approvedAt ?? 0,
+    endsAt: next.session?.endsAt ?? null,
   };
 }
 
@@ -186,6 +206,16 @@ export async function runEffects(
           // Demo has no accounts; a live approval marks the account active this ISO week.
           if (fx.type === "approved" && pairing.userId && meta.mode === "live") {
             await bestEffort(deps.metrics.activeWeek(pairing.userId, now));
+            if (pairing.phoneSession) {
+              await bestEffort(
+                deps.seams.screenStarted(pairing.userId, screenRowOf(ctx, pairing.sessionId, pairing.phoneSession)),
+              );
+            }
+          }
+          // The end drops the pairing's user, so the member is the one the session started with.
+          const member = prev.pairing?.userId;
+          if (fx.type === "ended" && member && meta.mode === "live") {
+            await bestEffort(deps.seams.screenEnded(member, pairing.sessionId));
           }
         }
         break;

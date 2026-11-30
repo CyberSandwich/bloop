@@ -35,7 +35,10 @@ import { uploadRoutes } from "./routes/uploads.ts";
 import { SpendGuard } from "./spend/guard.ts";
 
 /** Paths the routes own; everything else is a page. wrangler.jsonc `run_worker_first` sends every path to the Worker except the static trees, so the host check sees every page. */
-const DYNAMIC = /^\/(api|f|auth|yt)\/|^\/fo\/ping$/;
+const DYNAMIC = /^\/(api|f|b|p|auth|yt)\/|^\/fo\/ping$/;
+
+/** The secret-token paths a file is served on: whatever throws there is the "cannot serve it now" answer. */
+const FILE_PATHS = /^\/[fbp]\//;
 
 /** First match wins. Later modules add their routes here, one line each. */
 const routes: readonly Route[] = [
@@ -74,13 +77,13 @@ async function dispatch(
   ctx: ExecutionContext,
 ): Promise<{ response: Response; policy: Policy }> {
   const url = new URL(request.url);
-  if (!url.pathname.startsWith("/f/")) return matchRoute(request, env, ctx, url);
-  // Anything that throws while a file is served is the existing "cannot serve it now" answer, and the fetch is logged either way.
+  if (!FILE_PATHS.test(url.pathname)) return matchRoute(request, env, ctx, url);
+  // Anything that throws while a file is served is the existing "cannot serve it now" answer; a `/f/` fetch is logged either way.
   const out = await matchRoute(request, env, ctx, url).catch((error) => {
     logUnhandled(error);
     return { response: fail("upstream_failed"), policy: "api" as Policy };
   });
-  logFetch(request, out.response);
+  if (url.pathname.startsWith("/f/")) logFetch(request, out.response);
   return out;
 }
 

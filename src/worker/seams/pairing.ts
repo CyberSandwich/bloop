@@ -4,10 +4,10 @@ import type {
   CodeView,
   ErrorCode,
   Kind,
+  LinkPurpose,
   LinkResponse,
   MatchResponse,
   Mode,
-  OpenMode,
   PairingAccountError,
   PhoneItemExtra,
   PhoneView,
@@ -42,7 +42,7 @@ export interface ScreenCreated {
 /** What an accepted /f/ request needs to answer: the file, the purpose of the link, and whose account reads it. */
 export interface UsedLink {
   file: FileRef;
-  purpose: OpenMode;
+  purpose: LinkPurpose;
   mode: Mode;
   userId: string | null;
   /** The pinned phone session's public id: the library source serves only while that session lives. */
@@ -111,8 +111,8 @@ export interface PairingStore {
   /** The screen reports its own tap, so the phone's highlight stays true. Same rules as `control`, with its own `seq`. */
   reportShown(sid: string, command: ShownCommand): Promise<Result<ScreenView>>;
   /**
-   * The phone asks the screen to open a link item in a new tab (LINK-02): the item's id only, never a URL. Demo
-   * sessions only; an id that is not an approved link is `file_not_found`. Each ask counts in `linkOpen.n`.
+   * The phone asks the screen to open a link item in a new tab (LINK-02): the item's id only, never a URL. Live, only
+   * a confirmed owner's phone; an id that is not an approved link is `file_not_found`. Each ask counts in `linkOpen.n`.
    */
   openLink(pid: string, item: string): Promise<Result<PhoneView>>;
   /** The screen's answer to ask `n`: whether its browser opened the tab. A stale `n` or a second answer changes nothing. */
@@ -142,9 +142,11 @@ export interface PairingStore {
   dropFailed(pid: string, error: ErrorCode): Promise<Result<PhoneView>>;
   /**
    * Mints one more link for an approved file (a download, the PDF or image view, or a relaunch) and pushes it to the
-   * screen. `item` null is the launched item; a link item or an index out of range is `file_not_found`.
+   * screen; a bundle link (a viewer item's converted pages, served on `/b/`) is answered, never pushed. `item` null
+   * is the launched item; a link item or an index out of range is `file_not_found`; a bundle for an item not
+   * converted yet is `wrong_state`.
    */
-  mintFallback(sid: string, mode: OpenMode, item: number | null): Promise<Result<LinkResponse>>;
+  mintFallback(sid: string, mode: LinkPurpose, item: number | null): Promise<Result<LinkResponse>>;
   /**
    * An /f/ request arrived. Applies the link rules without counting a fetch and answers the link's purpose, so the
    * route can rate-limit before `useLink`: a refused request never spends a fetch (VID-02). Audits a refusal.
@@ -153,7 +155,7 @@ export interface PairingStore {
     tokenHash: string,
     ipHash: string,
     via: { method: string; client: ClientClass },
-  ): Promise<Result<{ purpose: OpenMode }>>;
+  ): Promise<Result<{ purpose: LinkPurpose }>>;
   /**
    * Applies the link rules again, counts the fetch, audits it, and moves the session to open on the first accepted
    * one. Unknown hashes answer link_unknown whatever the reason (OPEN-01).

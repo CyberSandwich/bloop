@@ -107,9 +107,11 @@ export function openClick(m: Machine, ev: EventOf<"open.click">): Step {
 }
 
 export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
-  // From `approved` the screen asks again for the protocol link it never received (a reload).
-  const relaunch = ev.mode === "protocol";
-  if (!IN_SESSION.includes(m.state) || !m.session || (m.state === "approved" && !relaunch)) {
+  // From `approved` the screen asks again for the protocol link it never received (a reload), or for the bundle of an
+  // item its viewer shows before any fetch.
+  const { mode } = ev;
+  const relaunch = mode === "protocol";
+  if (!IN_SESSION.includes(m.state) || !m.session || (m.state === "approved" && !relaunch && mode !== "bundle")) {
     return fail("wrong_state");
   }
   // A screen can mint only for a file it was approved to show (PAIR-11): never a link, never out of range.
@@ -117,16 +119,19 @@ export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
   const item = ev.item ?? launch;
   const file = fileAt(m.session.items, item);
   if (!file) return fail("file_not_found");
+  // A bundle exists once conversion has finished (the item's flags): until its `derivedReady` push it is not asked for.
+  if (mode === "bundle" && !file.derived) return fail("wrong_state");
   // Every item's first link is free; `maxMints` counts the links after it.
   if ((m.session.minted[item] ?? 0) >= 1 + ev.maxMints) return fail("mint_limit");
   const minted = m.session.minted.map((n, i) => (i === item ? n + 1 : n));
   // openMode is how the launched item is served: another item's fallback leaves it, and it records what the
-  // link serves for the type (a deck's view is its PDF), not what was asked.
-  const served = relaunch || item !== launch ? m.session.openMode : effectivePurpose(file.type, ev.mode);
+  // link serves for the type (a deck's view is its PDF), not what was asked. A bundle launches no app.
+  const served =
+    relaunch || mode === "bundle" || item !== launch ? m.session.openMode : effectivePurpose(file.type, mode);
   const session = { ...m.session, minted, openMode: served };
   return ok({ ...m, session }, [
-    { fx: "mint", purpose: ev.mode, item },
-    ...(relaunch ? [] : [{ fx: "metric" as const, name: "fallback" as const }]),
+    { fx: "mint", purpose: mode, item },
+    ...(relaunch || mode === "bundle" ? [] : [{ fx: "metric" as const, name: "fallback" as const }]),
     { fx: "push", to: "both" },
   ]);
 }

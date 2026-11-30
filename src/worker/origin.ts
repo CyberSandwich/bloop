@@ -1,8 +1,8 @@
 import { withHeaders } from "./headers.ts";
 import { fail } from "./http.ts";
 
-/** What the file-origin host serves itself. The present-server change adds /f/, /b/ and /p/ here. */
-const FILE_ORIGIN_PATHS: ReadonlySet<string> = new Set(["/fo/ping"]);
+/** What the file-origin host serves itself: the probe, and the originals (`/f/`), bundles (`/b/`) and previews (`/p/`) under a secret token. */
+const FILE_ORIGIN_PATHS = /^\/(?:fo\/ping$|[fbp]\/)/;
 
 /** Paths whose URL is itself a secret (view links, file tokens): their redirect is never stored. */
 const SECRET_PATHS = /^\/(f|b|p|fo)\//;
@@ -22,7 +22,10 @@ export function offOrigin(request: Request, publicOrigin: string, fileOrigin?: s
   const url = new URL(request.url);
   if (url.origin === target.origin) return null;
   const isFileHost = Boolean(fileOrigin) && url.origin === fileOrigin;
-  if (isFileHost && FILE_ORIGIN_PATHS.has(url.pathname)) return null;
+  if (isFileHost && FILE_ORIGIN_PATHS.test(url.pathname)) {
+    // A service worker's script is fetched with this header: a hostile file must not register one over the shared host.
+    return request.headers.has("Service-Worker") ? withHeaders(fail("forbidden_origin"), "api") : null;
+  }
   const oldHost = isFileHost || url.hostname.endsWith(".workers.dev");
   const plainHttp = url.protocol === "http:" && target.protocol === "https:" && url.hostname === target.hostname;
   if (!oldHost && !plainHttp) return null;
