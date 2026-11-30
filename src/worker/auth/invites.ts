@@ -88,24 +88,31 @@ export interface NewInvite {
   note: string | null;
   createdBy: string;
   expiresAt: number;
-  /** In preview, open invites plus members may not pass this in total; null in open mode. A reissue is never refused. */
+  /** The Idempotency-Key hash this create came with; a replay of it finds the row again. */
+  idemKeyHash: string;
+  /**
+   * In preview, open invites plus members may not pass this in total; null in open mode. Only a reissue of a live
+   * invite is exempt: an expired row counts for nothing, so reviving it takes a place.
+   */
   cap: number | null;
 }
 
 /**
- * Creates the invite, or reissues the open row for the address (expired or not) with the new token. Null when the cap
- * is full: the count, the guard and the insert are one statement, so racing creates cannot pass it together (AUTH-21).
+ * Creates the invite, or reissues the open row for the address with the new token (the codes issued through the old
+ * token die with it). Null when the cap is full: the count, the guard and the insert are one statement, so racing
+ * creates cannot pass it together (AUTH-21).
  */
 export async function createInvite(db: Db, n: NewInvite, now: number): Promise<{ id: string } | null> {
   const row = await db
     .prepare(
-      `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at, sends)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1
-       WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${OPEN})
+      `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at, sends,
+         idem_key_hash)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+       WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${LIVE})
          OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?
        ON CONFLICT (email_norm) WHERE ${OPEN} DO UPDATE SET token_hash = excluded.token_hash,
          expires_at = excluded.expires_at, last_sent_at = excluded.last_sent_at, sends = sends + 1,
-         note = excluded.note, created_by = excluded.created_by
+         note = excluded.note, created_by = excluded.created_by, idem_key_hash = excluded.idem_key_hash
        RETURNING id`,
     )
     .bind(
@@ -118,12 +125,15 @@ export async function createInvite(db: Db, n: NewInvite, now: number): Promise<{
       now,
       n.expiresAt,
       now,
+      n.idemKeyHash,
       n.cap,
       n.emailNorm,
+      now,
       now,
       n.cap,
     )
     .first<{ id: string }>();
+  if (row && row.id !== n.id) await killCodes(db, row.id, now);
   return row;
 }
 
@@ -168,23 +178,32 @@ export async function listInvites(db: Db, now: number): Promise<InviteEntry[]> {
   }));
 }
 
-/** Reissues an open invite under a new token: the old link and every code issued through it die. Null when none is open. */
+/**
+ * Reissues an open invite under a new token: the old link and every code issued through it die. Null when none is
+ * open; "cap" when the invite had expired and the preview cap has no place for reviving it.
+ */
 export async function resendInvite(
   db: Db,
   id: string,
   token: string,
   expiresAt: number,
   now: number,
-): Promise<{ email: string } | null> {
+  cap: number | null,
+): Promise<{ email: string } | "cap" | null> {
   const row = await db
     .prepare(
       `UPDATE invite SET token_hash = ?, expires_at = ?, last_sent_at = ?, sends = sends + 1
-       WHERE id = ? AND ${OPEN} RETURNING email`,
+       WHERE id = ? AND ${OPEN}
+         AND (expires_at > ? OR ? IS NULL OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?) RETURNING email`,
     )
-    .bind(await sha256Hex(token), expiresAt, now, id)
+    .bind(await sha256Hex(token), expiresAt, now, id, now, cap, now, cap)
     .first<{ email: string }>();
-  if (row) await killCodes(db, id, now);
-  return row;
+  if (row) {
+    await killCodes(db, id, now);
+    return row;
+  }
+  const open = await db.prepare(`SELECT 1 AS hit FROM invite WHERE id = ? AND ${OPEN}`).bind(id).first();
+  return open ? "cap" : null;
 }
 
 /** Null when no open invite has this id. */

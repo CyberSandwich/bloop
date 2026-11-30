@@ -16,6 +16,10 @@ export interface BatchDb extends Db {
   batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]>;
 }
 
+/** Whether a failed write lost to a UNIQUE or FOREIGN KEY constraint; any other failure (an outage) is not this. */
+export const isConstraintError = (error: unknown): boolean =>
+  error instanceof Error && /UNIQUE constraint failed|FOREIGN KEY constraint failed/.test(error.message);
+
 /** The one cast from the platform binding to the slice above. */
 export const dbOf = (binding: unknown): BatchDb => binding as BatchDb;
 

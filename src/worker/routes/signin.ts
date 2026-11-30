@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
 import { DEVICE_COOKIE, readCookie, SESSION_COOKIE, withCookies } from "../auth/cookies.ts";
-import { dbOf } from "../auth/db.ts";
+import { dbOf, isConstraintError } from "../auth/db.ts";
 import { mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
 import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/invites.ts";
@@ -115,9 +115,10 @@ const codeVerify = withPepper(async (request, env, config, _ctx, pepper) => {
         ? await startSession(env, config, pepper, request, who, "code")
         : await bootstrap(env, config, pepper, request, row.emailNorm);
     return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
-  } catch {
+  } catch (error) {
     // The unique address lost a race (AUTH-20): the address has a user now, so this code signs nobody in.
-    return fail("code_invalid");
+    if (isConstraintError(error)) return fail("code_invalid");
+    throw error;
   }
 });
 
@@ -144,6 +145,13 @@ async function admits(env: Env, config: Config, pepper: string, emailNorm: strin
   return admitted(state, config.account, emailNorm) && !(await isEmailBlocked(dbOf(env.DB), pepper, emailNorm));
 }
 
+/** The invitee must not be signed in as someone else: verify would replace that session. Checked at accept and at verify. */
+async function signedInAsAnother(request: Request, env: Env, config: Config, emailNorm: string): Promise<boolean> {
+  const cookie = readCookie(request, SESSION_COOKIE);
+  const current = cookie ? await servicesFor(env, config).sessions.lookup(cookie) : null;
+  return current !== null && current.emailNorm !== emailNorm;
+}
+
 const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
   const body = await write(request, config, acceptBody);
   if (!body.ok) return body.response;
@@ -154,10 +162,7 @@ const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
   const db = dbOf(env.DB);
   const invite = await liveInviteByToken(db, body.value.token, Date.now());
   if (!invite) return fail("invite_dead");
-  // The invitee must not be signed in as someone else: verify would replace that session.
-  const cookie = readCookie(request, SESSION_COOKIE);
-  const current = cookie ? await servicesFor(env, config).sessions.lookup(cookie) : null;
-  if (current && current.emailNorm !== invite.emailNorm) return fail("invite_refused");
+  if (await signedInAsAnother(request, env, config, invite.emailNorm)) return fail("invite_refused");
   if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
   const member = await db.prepare("SELECT 1 AS hit FROM app_user WHERE email_norm = ?").bind(invite.emailNorm).first();
   if (member) return fail("already_member");
@@ -185,6 +190,7 @@ const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   const now = Date.now();
   const invite = row?.inviteId ? await liveInviteById(db, row.inviteId, now) : null;
   if (!invite) return fail("invite_dead");
+  if (await signedInAsAnother(request, env, config, invite.emailNorm)) return fail("invite_refused");
   if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
   const userId = newRef();
   try {
@@ -198,9 +204,10 @@ const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
       acceptStatements(db, invite, userId, now),
     );
     return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
-  } catch {
+  } catch (error) {
     // A revoke or a second account won the race: the batch wrote nothing, and the invite reads as dead (INV-04).
-    return fail("invite_dead");
+    if (isConstraintError(error)) return fail("invite_dead");
+    throw error;
   }
 });
 

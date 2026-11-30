@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { clearCookie, setCookie, VIEW_COOKIE, VIEW_MAX_AGE_SECONDS, withCookies } from "../auth/cookies.ts";
-import { dbOf } from "../auth/db.ts";
+import { dbOf, isConstraintError } from "../auth/db.ts";
 import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
 import {
@@ -42,23 +42,35 @@ const inviteBody = z.object({ email: z.string().min(1).max(320), note: note.opti
 
 const inviteLink = (config: Config, token: string): string => `${config.origin}/invite#t=${token}`;
 
-/** The Idempotency-Key's store: the token is derived from the key, so the row found by its hash is the first answer. */
-const inviteIdem = (
-  db: ReturnType<typeof dbOf>,
-  pepper: string,
-): IdemStore<{ id: string; token: string; expiresAt: number }> => ({
+/**
+ * What a replayed create answers: the link while the row still holds the token the key derives; `token` is null once a
+ * resend or a later create moved it, and the replay then gives the row's state and never a link (INV-05).
+ */
+interface Replayed {
+  id: string;
+  token: string | null;
+  expiresAt: number;
+}
+
+/** The Idempotency-Key's store: the row that last took this key, whatever has happened to its token since. */
+const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Replayed> => ({
   async find(owner, keyHash, since) {
-    const token = await tokenFromKey(pepper, owner, keyHash);
     const row = await db
       .prepare(
-        "SELECT id, email_norm, note, expires_at FROM invite WHERE token_hash = ? AND created_by = ? AND last_sent_at >= ?",
+        `SELECT id, email_norm, note, expires_at, token_hash FROM invite
+         WHERE created_by = ? AND idem_key_hash = ? AND last_sent_at >= ?`,
       )
-      .bind(await sha256Hex(token), owner, since)
-      .first<{ id: string; email_norm: string; note: string | null; expires_at: number }>();
+      .bind(owner, keyHash, since)
+      .first<{ id: string; email_norm: string; note: string | null; expires_at: number; token_hash: string }>();
     if (!row) return null;
+    const token = await tokenFromKey(pepper, owner, keyHash);
     return {
       bodyHash: await bodyDigest(`${row.email_norm}\n${row.note ?? ""}`),
-      stored: { id: row.id, token, expiresAt: row.expires_at },
+      stored: {
+        id: row.id,
+        token: row.token_hash === (await sha256Hex(token)) ? token : null,
+        expiresAt: row.expires_at,
+      },
     };
   },
 });
@@ -113,27 +125,35 @@ export const adminRoutes: readonly Route[] = [
       const idem = await idempotency(request, text, member.userId, inviteIdem(db, pepper));
       if (idem.kind === "replay") {
         const { id, token, expiresAt } = idem.stored;
-        return json({ id, link: inviteLink(config, token), expiresAt, mailed: false }, 201);
+        return json({ id, link: token ? inviteLink(config, token) : null, expiresAt, mailed: false }, 201);
       }
       if (idem.kind !== "fresh") return fail("bad_request");
       const now = Date.now();
       const token = await tokenFromKey(pepper, member.userId, idem.keyHash);
       const expiresAt = now + config.account.inviteTtlDays * DAY_MS;
       const { mode } = await launchState(env, { fresh: true });
-      const created = await createInvite(
-        db,
-        {
-          id: newRef(),
-          token,
-          email: body.email.trim(),
-          emailNorm,
-          note: body.note || null,
-          createdBy: member.userId,
-          expiresAt,
-          cap: mode === "preview" ? config.account.previewInviteCap : null,
-        },
-        now,
-      );
+      let created: { id: string } | null;
+      try {
+        created = await createInvite(
+          db,
+          {
+            id: newRef(),
+            token,
+            email: body.email.trim(),
+            emailNorm,
+            note: body.note || null,
+            createdBy: member.userId,
+            expiresAt,
+            idemKeyHash: idem.keyHash,
+            cap: mode === "preview" ? config.account.previewInviteCap : null,
+          },
+          now,
+        );
+      } catch (error) {
+        // A key reused after its window derives a token an old row still holds: never revive that link.
+        if (isConstraintError(error)) return fail("bad_request");
+        throw error;
+      }
       if (!created) return fail("invite_cap");
       const email = body.email.trim();
       const mailed = await sendInvite(
@@ -154,7 +174,10 @@ export const adminRoutes: readonly Route[] = [
       const now = Date.now();
       const token = newSecret();
       const expiresAt = now + config.account.inviteTtlDays * DAY_MS;
-      const row = await resendInvite(dbOf(env.DB), id, token, expiresAt, now);
+      const { mode } = await launchState(env, { fresh: true });
+      const cap = mode === "preview" ? config.account.previewInviteCap : null;
+      const row = await resendInvite(dbOf(env.DB), id, token, expiresAt, now, cap);
+      if (row === "cap") return fail("invite_cap");
       if (!row) return fail("not_found");
       const mailed = await sendInvite(
         { env, config, ctx, member },

@@ -808,8 +808,9 @@ const block = async (email: string) =>
     "INSERT INTO email_block (email_hash, reason, created_at) VALUES (?, 'banned', 1)",
     `v1:${await hmacHex(PEPPER_A, email)}`,
   );
-const forcedCode = async (emailNorm: string) => {
-  const r = await issueCode(dbOf(env.DB), PEPPER_A, { purpose: "signin", emailNorm }, 600);
+/** A sign-in code made directly; `known` picks the other bucket, so two codes for one address can both live. */
+const forcedCode = async (emailNorm: string, known = false) => {
+  const r = await issueCode(dbOf(env.DB), PEPPER_A, { purpose: "signin", emailNorm, known }, 600);
   if (r.limited) throw new Error("limited");
   return { body: { challengeId: r.challengeId }, code: r.code };
 };
@@ -977,6 +978,15 @@ describe("bootstrap", () => {
     const forced = await forcedCode(ADMIN_ADDRESS);
     const refused = await post("/api/auth/code/verify", { challengeId: forced.body.challengeId, code: forced.code });
     expect([refused.status, refused.body.code]).toEqual([400, "code_invalid"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", ADMIN_ADDRESS)).toBe(1);
+  });
+
+  it("AUTH-20 race: two valid codes verified at once create exactly one user, and the loser is code_invalid", async () => {
+    const [a, b] = [await forcedCode(ADMIN_ADDRESS), await forcedCode(ADMIN_ADDRESS, true)];
+    const done = await Promise.all(
+      [a, b].map((c) => post("/api/auth/code/verify", { challengeId: c.body.challengeId, code: c.code })),
+    );
+    expect(done.map((r) => r.status).sort()).toEqual([200, 400]);
     expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", ADMIN_ADDRESS)).toBe(1);
   });
 
@@ -1177,13 +1187,7 @@ describe("invites", () => {
   });
 
   it("AUTH-21 cap: in preview open invites plus members stop at the cap, a reissue still passes, and open mode has no cap", async () => {
-    const used = () =>
-      count(
-        `SELECT (SELECT count(*) FROM invite WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?)
-          + (SELECT count(*) FROM app_user WHERE tid = 'email') AS n`,
-        Date.now(),
-      );
-    const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await used()) + 2) };
+    const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await usedNow()) + 2) };
     const [a, b, c] = [addr(), addr(), addr()];
     const got = [];
     for (const email of [a, b, c, a]) got.push(await makeInvite(owner, email, { vars }));
@@ -1244,6 +1248,107 @@ describe("invites", () => {
     const res = await post("/api/invite/accept", { token, turnstile: "t" }, as((await member()).sid));
     expect([res.status, res.body.code]).toEqual([403, "invite_refused"]);
     expect(await count("SELECT count(*) AS n FROM email_code WHERE email_norm = ?", email)).toBe(0);
+  });
+
+  /** The state of the open invites, as the admin list counts them: the cap tests set the cap to what is in use plus room. */
+  const usedNow = () =>
+    count(
+      `SELECT (SELECT count(*) FROM invite WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?)
+        + (SELECT count(*) FROM app_user WHERE tid = 'email') AS n`,
+      Date.now(),
+    );
+  const keyed = (sid: string, key: string) => as(sid, { "Idempotency-Key": key });
+
+  it.each([
+    ["a resend", async (id: string) => post(`/api/admin/invites/${id}/resend`, {}, as(owner))],
+    [
+      "a revoke",
+      async (id: string) =>
+        api(`/api/admin/invites/${id}`, { method: "DELETE", body: {}, vars: VARS, ip: freshIp(), ...as(owner) }),
+    ],
+  ])(
+    "INV-05 replay: after %s, replaying the create key reissues nothing and the old link stays dead",
+    async (_n, act) => {
+      const [email, key] = [addr("rep"), crypto.randomUUID()];
+      const first = await post("/api/admin/invites", { email }, keyed(owner, key));
+      const old = tokenOf(first.body.link);
+      const second = await act(first.body.id);
+      const hashBefore = (await d1("SELECT token_hash FROM invite WHERE id = ?", first.body.id))[0]?.token_hash;
+      const replay = await post("/api/admin/invites", { email }, keyed(owner, key));
+      const hashAfter = (await d1("SELECT token_hash FROM invite WHERE id = ?", first.body.id))[0]?.token_hash;
+      expect([replay.status, hashAfter]).toEqual([201, hashBefore]);
+      expect((await post("/api/invite/peek", { token: old })).body.code).toBe("invite_dead");
+      // A resend moved the token: the replay answers the row without a link, and the resend's link still works.
+      if (typeof second.body.link === "string") {
+        expect((await post("/api/invite/peek", { token: tokenOf(second.body.link) })).status).toBe(200);
+        expect(replay.body.link).toBeNull();
+      } else expect(replay.body.link).toBe(first.body.link);
+    },
+  );
+
+  it("INV-05 replay: a key reused after its window and after the invite closed is bad_request, not a 500, and revives nothing", async () => {
+    const [email, key] = [addr("old"), crypto.randomUUID()];
+    const first = await post("/api/admin/invites", { email }, keyed(owner, key));
+    await api(`/api/admin/invites/${first.body.id}`, {
+      method: "DELETE",
+      body: {},
+      vars: VARS,
+      ip: freshIp(),
+      ...as(owner),
+    });
+    await d1("UPDATE invite SET last_sent_at = 1 WHERE id = ?", first.body.id);
+    const again = await post("/api/admin/invites", { email }, keyed(owner, key));
+    expect([again.status, again.body.code]).toEqual([400, "bad_request"]);
+    expect((await post("/api/invite/peek", { token: tokenOf(first.body.link) })).body.code).toBe("invite_dead");
+  });
+
+  it("AUTH-21 cap: an expired invite is not exempt, so recreating or resending it needs a free place, while a live reissue never does", async () => {
+    const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await usedNow()) + 1) };
+    const [live, stale] = [addr("live"), addr("stale")];
+    expect((await makeInvite(owner, live, { vars })).status).toBe(201);
+    const id = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
+    await d1(
+      "INSERT INTO invite (id, token_hash, email_norm, email, created_at, expires_at, sends) VALUES (?, ?, ?, ?, 1, 2, 1)",
+      id,
+      await hex(id),
+      stale,
+      stale,
+    );
+    const [recreate, resend, reissue] = [
+      await makeInvite(owner, stale, { vars }),
+      await post(`/api/admin/invites/${id}/resend`, {}, { ...as(owner), vars }),
+      await makeInvite(owner, live, { vars }),
+    ];
+    expect([recreate.body.code, resend.body.code, reissue.status]).toEqual(["invite_cap", "invite_cap", 201]);
+  });
+
+  it("AUTH-21 cap: parallel creates with one place left admit exactly one", async () => {
+    const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await usedNow()) + 1) };
+    const got = await Promise.all([addr(), addr(), addr()].map((email) => makeInvite(owner, email, { vars })));
+    expect(got.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+  });
+
+  it("INV-05 reissue: a create with a new key kills the codes issued through the old token", async () => {
+    const email = addr("kill");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    const accepted = await post("/api/invite/accept", { token, turnstile: "t" });
+    const code = codeOf(email);
+    await makeInvite(owner, email);
+    const done = await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code });
+    expect([done.status, done.body.code]).toEqual([410, "invite_dead"]);
+  });
+
+  it("INV-02 session: verify refuses a request signed in as another member, and creates no user", async () => {
+    const email = addr("vsess");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    const accepted = await post("/api/invite/accept", { token, turnstile: "t" });
+    const done = await post(
+      "/api/invite/verify",
+      { challengeId: accepted.body.challengeId, code: codeOf(email) },
+      as((await member()).sid),
+    );
+    expect([done.status, done.body.code]).toEqual([403, "invite_refused"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
   });
 
   it("AUTH-10 config: the public Turnstile site key is served, nothing else", async () => {
