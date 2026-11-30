@@ -291,14 +291,14 @@ describe("retention", () => {
     [
       "report",
       "id",
-      "INSERT INTO report (id, created_at, channel, category, detail) VALUES (?1, ?2, 'site', 'other', 'x')",
+      "INSERT INTO report (id, created_at, channel, category, detail, status, resolved_at) VALUES (?1, 0, 'site', 'other', 'x', 'resolved', ?2)",
       365,
     ],
     [
       "report",
       "id",
       "INSERT INTO report (id, created_at, channel, category, detail, nca_ref) VALUES (?1, ?2, 'site', 'other', 'x', 'N')",
-      5 * 365,
+      1826,
     ],
     [
       "admin_action",
@@ -336,6 +336,17 @@ describe("retention", () => {
       expect(left).toEqual([{ k: inside }]);
     },
   );
+
+  it("DATA-02 a report still open is kept, however old", async () => {
+    const id = `o-${tag()}`;
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail) VALUES (?, ?, 'site', 'other', 'x')",
+      id,
+      0,
+    );
+    await runRetention(env, config(), NOW);
+    expect(await count("SELECT count(*) AS n FROM report WHERE id = ?", id)).toBe(1);
+  });
 
   it("DATA-02 a report held for the NCA loses its text and reporter after a year and keeps its row and reference", async () => {
     const [past, inside] = [`p-${tag()}`, `i-${tag()}`];

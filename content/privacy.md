@@ -182,7 +182,7 @@ Caption: How long bloop keeps each kind of data
 | A phone sign-in | 30 days unused, 90 days at most; ends at once when you sign out everywhere or delete your Account |
 | Sign-in codes and passkey steps | A sign-in code works for {{limits.emailCode}}; the record goes 1 day after it expires |
 | Invites | {{retention.invite}} to accept; the record goes 90 days after it is accepted, revoked or expired |
-| Reports about content | 1 year; for a report sent to the National Crime Agency, its text and your email go after 1 year and its reference after 5 |
+| Reports about content | 1 year after bloop has dealt with the report (an open report is kept); for a report sent to the National Crime Agency, its text and your email go after 1 year and its reference after 5 years |
 | Records of what bloop did to an Account or file, and why | 2 years |
 | Waitlist answers | Until you ask bloop to delete them, or the waitlist closes; once you are invited or dismissed, 90 days after that |
 :::preview

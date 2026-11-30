@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { hmacHex } from "../src/worker/ids.ts";
-import { admin, api, cookie, d1, freshIp } from "./harness.ts";
+import { admin, api, cookie, d1, freshIp, later } from "./harness.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by key across shapes
 type J = Record<string, any>;
@@ -33,7 +33,10 @@ beforeEach(async () => {
     );
   });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const count = async (sql: string, ...binds: unknown[]) => (await d1(sql, ...binds))[0]?.n as number;
 const send = (body: Record<string, unknown>, o: { key?: string; vars?: Record<string, string>; ip?: string } = {}) =>
@@ -131,10 +134,22 @@ describe("reports", () => {
     ]);
   });
 
-  it("OSA-06 flood: reports sent inside one window mail the admins once", async () => {
-    for (let i = 0; i < 3; i++) expect((await send({ detail: `flood ${i}` })).status).toBe(201);
-    expect(await count("SELECT count(*) AS n FROM report")).toBe(3);
-    expect(readDevMailbox("admin@example.test")).toHaveLength(1);
+  /** Moves the clock to a minute into the next mail window. */
+  const alignToWindow = () => later(10 * 60_000 - (Date.now() % (10 * 60_000)) + 60_000);
+
+  it.each([
+    ["three reports inside one window mail once", [0, 1, 2], "illegal_content", 1],
+    ["a steady trickle mails once per window, not once ever", [0, 6, 12, 18], "illegal_content", 2],
+    ["a child-safety report always mails", [0, 1, 2], "child_safety", 3],
+  ])("OSA-06 flood: %s", async (_n, minutes, category, mails) => {
+    alignToWindow();
+    let at = 0;
+    for (const m of minutes) {
+      later((m - at) * 60_000);
+      at = m;
+      expect((await send({ category, detail: `flood ${m}` })).status).toBe(201);
+    }
+    expect(readDevMailbox("admin@example.test")).toHaveLength(mails);
   });
 
   it("a resent form with the same key is the same report: one row, one mail", async () => {

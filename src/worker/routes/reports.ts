@@ -14,7 +14,7 @@ import { type Route, route } from "../router.ts";
 import { limited, withConfig, write } from "./common.ts";
 
 const CATEGORIES = ["child_safety", "intimate_image", "illegal_content", "copyright", "other"] as const;
-/** At most one admin mail in this window. */
+/** At most one admin mail per window of this length, counted from the epoch. */
 const MAIL_WINDOW_MS = 10 * MINUTE_MS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Room for 1,000 characters of any script plus a Turnstile token. */
@@ -60,18 +60,20 @@ const createReport = withConfig(async (request, env, config, ctx) => {
     )
     .bind(id, now, s ? "screen" : "site", s ?? null, email, category, detail)
     .run();
-  // One admin mail per quiet window, whatever is sent: the first report mails, the rest wait in the Reports tab.
+  // One admin mail per fixed window, for the first report of it (two at once agree on which); a child-safety report
+  // always mails. The rest wait in the Reports tab.
   if (inserted.meta.changes === 1) {
     const window = await db
       .prepare(
-        "SELECT (SELECT count(*) FROM report WHERE created_at > ?1) AS recent, (SELECT count(*) FROM report WHERE status = 'open') AS open",
+        `SELECT (SELECT id FROM report WHERE created_at >= ?1 ORDER BY created_at, id LIMIT 1) AS first,
+                (SELECT count(*) FROM report WHERE status = 'open') AS open`,
       )
-      .bind(now - MAIL_WINDOW_MS)
-      .first<{ recent: number; open: number }>();
-    if (window?.recent === 1) {
+      .bind(now - (now % MAIL_WINDOW_MS))
+      .first<{ first: string; open: number }>();
+    if (category === "child_safety" || window?.first === id) {
       const mailer = await mailerFor(env, config, ctx);
       const notice = newReport(
-        { category: category.replaceAll("_", " "), at: now, open: window.open },
+        { category: category.replaceAll("_", " "), at: now, open: window?.open ?? 0 },
         templateConfig(config),
       );
       void mailAdmins(mailer, config, notice);
