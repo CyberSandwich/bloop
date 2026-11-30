@@ -2,11 +2,11 @@
 /** @import {ScreenView} from "../../src/shared/protocol.ts" */
 import { createApi } from "./core/api.js";
 import { openChannel } from "./core/channel.js";
-import { endLine, screenCopy } from "./core/copy-screen.js";
+import { endLine, REPORT, screenCopy } from "./core/copy-screen.js";
 import { nextSeq } from "./core/demo.js";
 import { clock, itemName, qrLabel } from "./core/format.js";
 import { qrMatrix, qrPath, qrSize } from "./core/qr.js";
-import { firstFile, guestOnStage, hasPdf, screenKey } from "./core/states.js";
+import { firstFile, guestOnStage, hasPdf, liveViewable, screenKey } from "./core/states.js";
 import { PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
 import {
   CODE_GRACE_MS,
@@ -75,6 +75,20 @@ const buttons = {
   pdf: byId("b-pdf"),
 };
 
+/** Where a live file on stage can be reported: the screen's non-secret ref names the session (the page never sees a file). */
+const reportLink = el(
+  "a",
+  {
+    class: "btn text",
+    target: "_blank",
+    rel: "noopener",
+    "data-feature": "report-link",
+  },
+  [REPORT],
+);
+reportLink.hidden = true;
+controls.append(reportLink);
+
 /** @type {import("./types.js").ScreenPage} */
 const s = {
   view: null,
@@ -91,10 +105,16 @@ const s = {
 
 let seq = 0;
 let reporting = 0;
-/** A tap here, so the phone's mark stays true (PAIR-13; a live session refuses it). */
+/** A live session takes the report of a deck only (PAIR-13): a photo's or a video's tap stays here. */
+const reportable = () => {
+  const item = viewer.item();
+  return DEMO || (item?.kind === "file" && item.show === "deck");
+};
+
+/** A tap here, so the phone's mark stays true (PAIR-13). */
 async function report() {
   const shown = viewer.shown();
-  if (!DEMO || !shown) return;
+  if (!shown || !reportable()) return;
   reporting += 1;
   seq = nextSeq(Math.max(seq, s.view?.seq ?? 0));
   const res = await api.post("/api/screen/shown", { ...shown, seq }, s.sid, true);
@@ -103,8 +123,12 @@ async function report() {
   else render();
 }
 
+/** The file on stage is shown in this page, not launched in an app. */
+const shownHere = () => guestOnStage(s.view) || liveViewable(s.view);
+
 const viewer = createViewer({
   relink: (item) => launcher.relink(item),
+  bundle: (item) => launcher.bundle(item),
   onChange: () => render(),
   tapped: report,
   busy: () => reporting > 0,
@@ -114,8 +138,7 @@ const launcher = createLauncher({
   api,
   sid: () => s.sid,
   assign: (url) => (DEMO ? fetchOpen(url) : location.assign(url)),
-  openWindow: (url, item, mode) =>
-    DEMO || guestOnStage(s.view) ? viewer.take(url, item, mode) : window.open(url, "bloop-pdf"),
+  openWindow: (url, item, mode) => (DEMO || shownHere() ? viewer.take(url, item, mode) : window.open(url, "bloop-pdf")),
   startDownload(url) {
     const a = el("a", { href: url, download: "" });
     document.body.append(a);
@@ -239,7 +262,13 @@ const MODE = {
 let failed = null;
 /** The network failures' words, loaded by the first one. @type {typeof import("./core/net-states.js") | null} */
 let net = null;
-const keyNow = () => screenKey({ view: s.view, link: s.link, errored: s.errored, limited: s.limited });
+const keyNow = () =>
+  screenKey({
+    view: s.view,
+    link: s.link,
+    errored: s.errored,
+    limited: s.limited,
+  });
 
 function render() {
   const key = keyNow();
@@ -368,6 +397,9 @@ function paint(f) {
   buttons.download.classList.toggle("secondary", instead);
   buttons.download.classList.toggle("primary", !instead);
   show(buttons.pdf, f.mintable && has("pdf") && hasPdf(v));
+  // Only where a report can name the file on stage: a live viewer, never the demo; the pill is hidden while presenting.
+  show(reportLink, viewing && !f.demo && !!s.sid && item?.kind === "file");
+  if (s.sid) reportLink.setAttribute("href", `/report?s=${refOf(s.sid)}`);
   // A photo on its way holds Present's place, disabled, so the pill keeps one shape.
   show(buttons.present, viewing && (f.presentable || f.arriving));
   buttons.present.toggleAttribute("disabled", !f.presentable);
@@ -553,7 +585,9 @@ function connect(/** @type {string} */ sid) {
     onView: (view) => ch === s.channel && onView(view),
     onError: (code) => ch === s.channel && onError(code),
     onFrame: (frame) => {
-      if (ch === s.channel && frame.t === "open") launcher.launch(frame.links, frame.item);
+      // A deck the page shows itself is never launched in PowerPoint: the approval's protocol link goes unused.
+      if (ch === s.channel && frame.t === "open")
+        launcher.launch(shownHere() ? { ...frame.links, protocol: null } : frame.links, frame.item);
     },
     onLink: (link) => ch === s.channel && onLink(link),
   });
@@ -566,10 +600,17 @@ async function resume() {
   if (!sid) return null;
   const res = await api.get("/api/screen/state", sid);
   if (!res.ok && (res.error === "offline" || res.error === "service_down" || res.error === "network_blocked")) {
-    return /** @type {import("./types.js").Booted} */ ({ ok: false, error: res.error });
+    return /** @type {import("./types.js").Booted} */ ({
+      ok: false,
+      error: res.error,
+    });
   }
   if (res.ok && res.value.mode === (DEMO ? "demo" : "live"))
-    return /** @type {import("./types.js").Booted} */ ({ ok: true, sid, view: res.value });
+    return /** @type {import("./types.js").Booted} */ ({
+      ok: true,
+      sid,
+      view: res.value,
+    });
   // A screen of the other mode would otherwise keep its session (and a demo slot) until it timed out.
   if (res.ok) await api.post("/api/screen/end", {}, sid);
   residue.forget();
@@ -578,7 +619,10 @@ async function resume() {
 
 /** @returns {Promise<import("./types.js").Booted>} */
 async function create() {
-  const res = await api.call("POST", "/api/screens", { body: { mode: DEMO ? "demo" : "live" }, timeout: true });
+  const res = await api.call("POST", "/api/screens", {
+    body: { mode: DEMO ? "demo" : "live" },
+    timeout: true,
+  });
   if (!res.ok) return { ok: false, error: res.error };
   return { ok: true, sid: res.value.sid, view: res.value.view };
 }

@@ -4,7 +4,7 @@
 
 import { tuneOf } from "../shared/session.js";
 import { createApi } from "./api.js";
-import { pagesOf } from "./demo.js";
+import { pagesOf, swipeStep } from "./demo.js";
 import { isVideo, itemName } from "./format.js";
 import { refused, styled } from "./lazy.js";
 import { canPresent, createRemote } from "./remote.js";
@@ -15,7 +15,6 @@ await styled("/css/remote.css");
 const links = await import("./link-ask.js").catch(() => null);
 
 const api = createApi();
-const SWIPE = 50;
 
 /**
  * @param {PhonePage} c
@@ -94,27 +93,44 @@ export function mount(c, onView) {
       drawn = key;
       const kind = item.kind === "file" && item.type === "pdf" ? "Page" : "Slide";
       preview.setAttribute("aria-label", `${itemName(item)}, ${kind} ${at.page} of ${pages.length}`);
-      // A picture, so the browser fetches the format it picks.
+      // The demo's page is a picture, so the browser fetches the format it picks; a live deck's is drawn from what the
+      // pairing reads (core/live-pages.js: the credential is a header, which an <img> cannot send).
       const p = pages[at.page - 1];
-      const pic = el("picture", { "data-item": at.item }, [
-        el("source", { type: "image/avif", srcset: `${p}.avif` }),
-        el("img", { src: `${p}.webp`, alt: "" }),
-      ]);
+      const slide =
+        c.info?.mode === "live"
+          ? import("./live-pages.js").then((m) => {
+              const { canvas, ready } = m.previewOf(c.pid ?? "", at.item, at.page);
+              return {
+                pic: el("picture", { "data-item": at.item }, [canvas]),
+                ready,
+              };
+            })
+          : Promise.resolve({
+              pic: el("picture", { "data-item": at.item }, [
+                el("source", { type: "image/avif", srcset: `${p}.avif` }),
+                el("img", { src: `${p}.webp`, alt: "" }),
+              ]),
+              ready: undefined,
+            });
       // Another item cross-fades over the last (core/crossfade.js); not loaded, the page swaps at once.
       const tally = `${at.page} / ${pages.length}`;
-      import("./crossfade.js").then(
-        // The decoded page can change the preview's height: place again once it lands.
-        (m) =>
-          m
-            .swap(preview, pic, count, tally, () => drawn === key)
-            .then((landed) => {
-              if (landed) place();
-            }),
-        () => {
-          preview.replaceChildren(pic, count);
-          setText(count, tally);
-        },
-      );
+      slide
+        .then(({ pic, ready }) =>
+          import("./crossfade.js").then(
+            // The decoded page can change the preview's height: place again once it lands.
+            (m) =>
+              m
+                .swap(preview, pic, count, tally, () => drawn === key, ready)
+                .then((landed) => {
+                  if (landed) place();
+                }),
+            () => {
+              preview.replaceChildren(pic, count);
+              setText(count, tally);
+            },
+          ),
+        )
+        .catch(() => {});
     }
     paged = !!pages;
     if (at.present && pages)
@@ -165,9 +181,10 @@ export function mount(c, onView) {
   preview.addEventListener("pointerdown", (e) => {
     [x, y] = [e.clientX, e.clientY];
   });
+  // touch-action: pan-y (remote.css) leaves vertical drags to the page, which cancels the pointer: no pointerup.
   preview.addEventListener("pointerup", (e) => {
-    const dx = e.clientX - x;
-    if (Math.abs(dx) > SWIPE) remote.tap({ step: dx < 0 ? 1 : -1 });
+    const step = swipeStep(e.clientX - x, e.clientY - y);
+    if (step) remote.tap({ step });
   });
   preview.addEventListener("click", (e) => {
     if (Math.hypot(e.clientX - x, e.clientY - y) > 10) return;

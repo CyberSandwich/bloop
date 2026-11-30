@@ -65,7 +65,8 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
       const reply = route ? await route(body, url.searchParams) : refuse("bad_request", 404);
       if (reply === HANG) return new Promise(() => {});
       if (reply === OFFLINE) throw new TypeError("offline");
-      return new Response(JSON.stringify(reply.body), {
+      // A Blob answers as itself (a picture the page reads by its credential), anything else as JSON.
+      return new Response(reply.body instanceof Blob ? reply.body : JSON.stringify(reply.body), {
         status: reply.status,
         headers: {
           "Content-Type": "application/json",

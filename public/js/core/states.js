@@ -83,6 +83,29 @@ export const onStage = (item) => item?.kind === "file" && item.type !== "pptx" &
 /** In the page, live too (design.md section 7, The viewer). @param {ScreenView | null} v */
 export const guestOnStage = (v) => v?.kind === "guest" && onStage(firstFile(v.items));
 
+/** What the screen's own viewer shows of a library file (a PDF still goes the open way). @type {readonly string[]} */
+const VIEWED = ["deck", "image", "video"];
+
+/**
+ * A live owner's file the room screen shows itself, from its converted pages or its own bytes, unless the phone
+ * chose the app (`via`). A deck still converting counts: the viewer holds its place until the pages arrive.
+ * @param {ScreenView | PhoneView | null} v
+ */
+export function liveViewable(v) {
+  if (v?.mode !== "live" || v.kind !== "owner" || v.shown?.via === "app") return false;
+  return VIEWED.includes(firstFile(v.items)?.show ?? "");
+}
+
+/**
+ * Where the phone's remote shows: a demo's items, or a live deck the viewer holds. A live photo or video takes no
+ * command (PAIR-13), so it has no remote.
+ * @param {PhoneView | null} v
+ */
+export const remoteable = (v) => v?.mode === "demo" || (liveViewable(v) && firstFile(v?.items ?? [])?.show === "deck");
+
+/** A deck whose conversion has not finished: its flags arrive with `derivedReady`. @param {Item | null} item */
+export const converting = (item) => item?.kind === "file" && item.show === "deck" && !item.derived;
+
 /** A deck shown as a PDF is the fallback; a file that is a PDF is just opened as one. */
 const pdfKey = (/** @type {ScreenView | PhoneView} */ v) =>
   firstFile(v.items)?.type === "pdf" ? "pdf_file" : "pdf_fallback";
@@ -121,7 +144,7 @@ export function screenKey(c) {
     case "opening":
     case "open":
       // The page shows the file itself, so a reload or a lost frame lands here too.
-      if (v.mode === "demo" || guestOnStage(v)) return "demo_open";
+      if (v.mode === "demo" || guestOnStage(v) || liveViewable(v)) return "demo_open";
       if (v.state === "approved") return "approved";
       if (v.openMode === "download") return "open_fallback";
       if (v.openMode === "pdf") return pdfKey(v);

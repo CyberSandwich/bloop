@@ -104,7 +104,8 @@ export function mount(c, at, place) {
     const view = c.view;
     if (!now?.present) asked.clear();
     const it = now && now.present ? view?.items.find((x) => x.id === now.item) : undefined;
-    const paged = !!it && !!view && !!pagesOf(it, view);
+    // A live file says whether it has notes (`extra`); the demo's does not say, so it asks.
+    const paged = !!it && !!view && !!pagesOf(it, view) && it.extra?.notes !== false;
     const key = it ? `${c.pid}:${it.id}` : "";
     const notes = it && paged ? held.get(key) : undefined;
     if (it && paged && !notes && !asked.has(key)) {

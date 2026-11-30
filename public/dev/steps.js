@@ -10,9 +10,27 @@ async function appears(selector, ms = 8000) {
   return null;
 }
 
-/** @param {{click?: string, clickAll?: string, type?: [string, string]}[]} steps */
+/** @param {{click?: string, clickAll?: string, type?: [string, string], swipe?: [string, number]}[]} steps swipe: a drag of dx px across the element */
 export async function walk(steps) {
   for (const step of steps) {
+    if (step.swipe) {
+      const node = await appears(step.swipe[0]);
+      if (node) {
+        const box = node.getBoundingClientRect();
+        const at = (/** @type {string} */ type, /** @type {number} */ dx) =>
+          node.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              clientX: box.left + box.width / 2 + dx,
+              clientY: box.top + box.height / 2,
+            }),
+          );
+        at("pointerdown", 0);
+        at("pointerup", step.swipe[1]);
+        // The next one starts after the page has changed.
+        await new Promise((done) => setTimeout(done, 300));
+      }
+    }
     if (step.type) {
       const field = /** @type {HTMLInputElement | null} */ (await appears(step.type[0]));
       if (field) {

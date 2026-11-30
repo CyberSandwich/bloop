@@ -7,6 +7,10 @@ import { VERIFIED } from "./verified.js";
 /** A claim's status, for screen readers only: the room screen shows the title and the match number alone. */
 const WAITING_LINE = "Waiting for Approval";
 export const CANT_PLAY = "This Video Can't Play Here";
+/** A library deck still converting: its pages replace this line in place. */
+export const PREPARING = "Preparing Slides";
+/** The report link under a live file on stage. */
+export const REPORT = "Report";
 
 /**
  * @param {ScreenStateKey} key
@@ -31,7 +35,12 @@ export function screenCopy(key, f) {
         controls: f.mine ? ["start_over", "continue"] : ["start_over"],
       };
     case "approved":
-      return { ...base, heading: "Approved", line: `Opening ${file}.`, controls: END };
+      return {
+        ...base,
+        heading: "Approved",
+        line: `Opening ${file}.`,
+        controls: END,
+      };
     case "opening":
       return {
         ...base,
@@ -73,7 +82,12 @@ export function screenCopy(key, f) {
         controls: END,
       };
     case "pdf_file":
-      return { ...base, heading: "Opened as a PDF", line: `${file}.`, controls: END };
+      return {
+        ...base,
+        heading: "Opened as a PDF",
+        line: `${file}.`,
+        controls: END,
+      };
     case "guest_open":
       return {
         ...base,
@@ -82,7 +96,12 @@ export function screenCopy(key, f) {
         controls: ["open", "start_over"],
       };
     case "ended":
-      return { ...base, heading: SESSION_ENDED, line: f.endLine ?? "", controls: f.demo ? ["waitlist"] : [] };
+      return {
+        ...base,
+        heading: SESSION_ENDED,
+        line: f.endLine ?? "",
+        controls: f.demo ? ["waitlist"] : [],
+      };
     case "offline":
       return {
         ...base,
@@ -92,7 +111,11 @@ export function screenCopy(key, f) {
     // Until core/net-states.js is in, a plain line.
     case "service_down":
     case "network_blocked":
-      return { ...base, heading: "Can't Reach bloop", line: "Trying again by itself." };
+      return {
+        ...base,
+        heading: "Can't Reach bloop",
+        line: "Trying again by itself.",
+      };
     case "rate_limited":
       return {
         ...base,

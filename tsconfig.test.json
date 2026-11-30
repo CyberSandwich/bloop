@@ -11,5 +11,5 @@
     "vitest.config.ts",
     "src/worker/seams/file-source/assets.d.ts"
   ],
-  "exclude": ["test/upload-engine.test.ts", "test/machine.property.test.ts"]
+  "exclude": ["test/upload-engine.test.ts", "test/machine.property.test.ts", "test/viewer-client.test.ts"]
 }

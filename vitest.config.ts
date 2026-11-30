@@ -80,6 +80,7 @@ export default defineConfig({
             "test/machine.property.test.ts",
             "test/dev-build.test.ts",
             "test/framed.test.ts",
+            "test/viewer-client.test.ts",
           ],
         },
       },

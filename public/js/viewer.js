@@ -1,19 +1,20 @@
-// The demo viewer (DEMO-01, design.md section 7): the page fetches the launched link itself.
-// A photo or a video is kept for the session: a second mint spends the budget.
+// The room screen's viewer (DEMO-01, design.md section 7): the page fetches the launched link itself, and a live
+// library deck draws its converted pages (core/live-pages.js). A photo or a video is kept for the session: a second
+// mint spends the budget.
 /** @import {Item, OpenMode, ScreenView, Sound} from "../../src/shared/protocol.ts" */
 /** @import {Minted} from "./types.js" */
-import { CANT_PLAY } from "./core/copy-screen.js";
+import { CANT_PLAY, PREPARING } from "./core/copy-screen.js";
 import { halves, isVideoLink, openTarget, pageMode, pagesOf, placeControls, stepPage, thumbOf } from "./core/demo.js";
 import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
 import { loader, readAll, setProgress } from "./core/loader.js";
 import { linkRow, linkTo, rowFace, tile } from "./core/rows.js";
-import { onStage } from "./core/states.js";
+import { converting, onStage } from "./core/states.js";
 import { byId, el, icon, setText, show } from "./core/ui.js";
 import { TUNE, tuneOf } from "./shared/session.js";
 
 /** @typedef {{play: boolean, sound: Sound}} Tune */
-/** @typedef {{node?: HTMLCanvasElement | HTMLVideoElement, ratio?: number | null, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, tune?: (want: Tune, retune: (next: Tune) => void) => void}} Shot */
+/** @typedef {{node?: HTMLCanvasElement | HTMLVideoElement, ratio?: number | null, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean, tune?: (want: Tune, retune: (next: Tune) => void) => void}} Shot */
 
 /**
  * A photo's view link, read by script to count its bytes, drawn on a canvas: the CSP has no blob: for an <img>.
@@ -37,7 +38,12 @@ function shoot(url, onProgress, onDone) {
       canvas.width = 0;
     },
   };
-  fetch(url, { signal: abort.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" })
+  fetch(url, {
+    signal: abort.signal,
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  })
     .then((res) => {
       if (!res.ok) throw Error(res.statusText);
       return readAll(res, (f) => {
@@ -97,7 +103,12 @@ let fader = null;
 export function fetchOpen(/** @type {string} */ link) {
   const url = openTarget(link, location.origin);
   if (!url) return false;
-  fetch(url, { method: "HEAD", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).catch(() => {});
+  fetch(url, {
+    method: "HEAD",
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  }).catch(() => {});
   return true;
 }
 
@@ -111,8 +122,8 @@ const KEYS = /** @type {Record<string, number>} */ ({
 });
 
 /**
- * @param {{relink: (item: number) => Promise<Minted>, onChange: () => void, tapped?: () => void, busy?: () => boolean}} deps
- * tapped: a tap here changed what it shows; busy: its report is on its way
+ * @param {{relink: (item: number) => Promise<Minted>, bundle: (item: number) => Promise<string | null>, onChange: () => void, tapped?: () => void, busy?: () => boolean}} deps
+ * tapped: a tap here changed what it shows; busy: its report is on its way; bundle: a converted item's link
  */
 export function createViewer(deps) {
   const side = byId("side");
@@ -177,7 +188,13 @@ export function createViewer(deps) {
       side.getBoundingClientRect().top + side.scrollHeight + inset + stackH <= end.getBoundingClientRect().bottom;
     let place = /** @type {"under" | "right" | "rail" | "float"} */ (item ? "under" : "float");
     if (ratio && listed)
-      place = placeControls({ w, h: w / ratio }, stage, { pill: pillH, stackW, stackH, inset, rail: railFits });
+      place = placeControls({ w, h: w / ratio }, stage, {
+        pill: pillH,
+        stackW,
+        stackH,
+        inset,
+        rail: railFits,
+      });
     pane.classList.toggle("is-stacked", place === "right" || place === "rail");
     pane.classList.toggle("is-under", place === "under");
     // A list that grows while the stack is on the rail scrolls above it (app.css, the rail's .side cap).
@@ -224,7 +241,12 @@ export function createViewer(deps) {
       );
     if (!img) return;
     fitSound();
-    const box = { left: img.offsetLeft, top: img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
+    const box = {
+      left: img.offsetLeft,
+      top: img.offsetTop,
+      width: img.offsetWidth,
+      height: img.offsetHeight,
+    };
     for (const [i, part] of halves(box).entries()) {
       const zone = i ? next : prev;
       zone.style.left = `${part.left}px`;
@@ -267,6 +289,10 @@ export function createViewer(deps) {
   const refused = new Set();
   /** @type {Set<string>} */
   const tall = new Set();
+  /** A live deck's page reader, and the bundle link it reads, by server id. @type {Map<string, ReturnType<typeof import("./core/live-pages.js").openDeck>>} */
+  const decks = new Map();
+  /** @type {Map<string, string>} */
+  const bundles = new Map();
   const seen = new IntersectionObserver(
     (entries) => {
       const was = page;
@@ -358,7 +384,7 @@ export function createViewer(deps) {
     let files = 0;
     list.replaceChildren(
       ...v.items.map((item, i) => {
-        const face = rowFace(item, thumbOf(item, v));
+        const face = rowFace(item, thumbOf(item, v, bundles.get(item.id)));
         const row =
           item.kind === "link"
             ? linkRow(item.url, "item", face)
@@ -366,8 +392,8 @@ export function createViewer(deps) {
         if (item.kind === "file") row.addEventListener("click", () => select(i));
         const split = item.kind === "link" && files > 0 && files === i;
         if (item.kind === "file") files += 1;
-        const p = pagesOf(item, v);
-        p?.map((s) => (new Image().src = `${s}.avif`));
+        // The demo's pages are files of this site; a live deck's are read from its bundle.
+        if (v.mode === "demo") pagesOf(item, v)?.map((s) => (new Image().src = `${s}.avif`));
         return el("li", split ? { class: "split" } : {}, [row]);
       }),
     );
@@ -379,7 +405,7 @@ export function createViewer(deps) {
     return el("div", unplayable ? { class: "item-card", role: "alert" } : { class: "item-card" }, [
       tile(itemIcon(item)),
       el("p", { class: "item-title" }, [unplayable ? CANT_PLAY : host || itemName(item)]),
-      el("p", { class: "small" }, [item.kind === "link" ? item.title : itemLine(item)]),
+      el("p", { class: "small" }, [item.kind === "link" ? item.title : converting(item) ? PREPARING : itemLine(item)]),
       ...(item.kind === "link"
         ? [linkTo(item.url, { class: "btn primary" }, [`Open ${host}`, el("span", { class: "sr" }, [" in a New Tab"])])]
         : []),
@@ -396,6 +422,29 @@ export function createViewer(deps) {
     deps.relink(i).then(() => {
       asked.delete(key);
       if (shown && !images.has(key)) refused.add(key);
+      paint();
+    });
+    return null;
+  }
+
+  /** A live deck's pages are drawn from its bundle (core/live-pages.js); the demo's are pictures. */
+  const lived = () => !!pages() && shown?.mode === "live";
+
+  /** The deck's page reader: its bundle link, then the module; null while they are on their way or refused. */
+  function deck(/** @type {number} */ i) {
+    const key = keyOf(i);
+    const held = decks.get(key);
+    if (held || asked.has(key) || refused.has(key)) return held ?? null;
+    asked.add(key);
+    deps.bundle(i).then(async (url) => {
+      const m = url ? await import("./core/live-pages.js").catch(() => null) : null;
+      asked.delete(key);
+      if (!shown) return;
+      if (m && url) {
+        decks.set(key, m.openDeck(url, deps.onChange));
+        bundles.set(key, url);
+        buildList();
+      } else refused.add(key);
       paint();
     });
     return null;
@@ -421,14 +470,22 @@ export function createViewer(deps) {
     show(dots, true);
     if (instant) return show(dots, on);
     const css = getComputedStyle(dots);
-    const full = { width: `${dots.offsetWidth}px`, opacity: 1, paddingInline: css.paddingInline, marginRight: "0px" };
+    const full = {
+      width: `${dots.offsetWidth}px`,
+      opacity: 1,
+      paddingInline: css.paddingInline,
+      marginRight: "0px",
+    };
     const none = {
       width: "0px",
       opacity: 0,
       paddingInline: "0px",
       marginRight: `-${getComputedStyle(pill).columnGap}`,
     };
-    const a = dots.animate(on ? [none, full] : [full, none], { duration: 300, easing: easeOut() });
+    const a = dots.animate(on ? [none, full] : [full, none], {
+      duration: 300,
+      easing: easeOut(),
+    });
     if (!on) a.onfinish = () => show(dots, false);
   }
 
@@ -463,23 +520,37 @@ export function createViewer(deps) {
     );
 
     const p = pages();
-    const scroll = !!p && tall.has(keyOf(at));
-    // A guest's deck or PDF has no pages, only a card.
-    const photo = !p && onStage(item);
+    const live = lived();
+    const scroll = !!p && !live && tall.has(keyOf(at));
+    // A guest's deck or PDF has no pages, only a card; a converted deck is drawn like a photo, a page at a time.
+    const photo = live || (!p && onStage(item));
     const key = keyOf(at);
-    const shot = photo ? image(at) : null;
+    const reader = live ? deck(at) : null;
+    // The neighbors first: the page asked for last is the one the reader keeps.
+    if (reader && page > 0) reader.shot(page);
+    if (reader && p && page < p.length - 1) reader.shot(page + 2);
+    const shot = live ? (reader?.shot(page + 1) ?? null) : photo ? image(at) : null;
     const img = shot?.ready ? shot.node : null;
-    const loading = photo && !img && alive();
+    const loading = photo && !img && alive() && !shot?.failed;
     arriving = loading;
-    const want = p ? `p${at}:${scroll ? "all" : page}` : img ? `i${at}` : loading ? `w${at}` : `c${at}`;
+    // A page still on its way leaves the last one in place.
+    const keeps = live && !img && !shot?.failed && !!framed?.startsWith(`l${at}:`);
+    const stood = img ? `i${at}` : loading ? `w${at}` : `c${at}`;
+    const want = keeps
+      ? framed
+      : live && img
+        ? `l${at}:${page}`
+        : p && !live
+          ? `p${at}:${scroll ? "all" : page}`
+          : stood;
     if (want !== framed) {
       framed = want;
       /** @type {HTMLElement[]} */
       let nodes;
       if (scroll && p) nodes = p.map((base, n) => picture(base, n, p.length));
-      else if (p) nodes = [picture(p[page] ?? "", page, p.length)];
+      else if (p && !live) nodes = [picture(p[page] ?? "", page, p.length)];
       else if (img) {
-        img.setAttribute("aria-label", itemName(item));
+        img.setAttribute("aria-label", live ? `Slide ${page + 1} of ${p?.length}` : itemName(item));
         nodes = [img];
       } else if (loading) {
         // While the photo loads, the loader holds the stage in its box, over the row's thumbnail.
@@ -494,7 +565,7 @@ export function createViewer(deps) {
         if (building !== nodes) return;
         building = null;
         seen.disconnect();
-        view.classList.toggle("is-card", !p && !img && !loading);
+        view.classList.toggle("is-card", !(p && !live) && !img && !loading);
         // Another item, or a photo after its loader, cross-fades over the last (core/crossfade.js); a page turn or a
         // document scrolling as one column (to or from; its pages are many) swaps at once. One still fading out from an
         // earlier change leaves now.
@@ -595,6 +666,9 @@ export function createViewer(deps) {
     lastPlace = "";
     asked.clear();
     refused.clear();
+    for (const reader of decks.values()) reader.stop();
+    decks.clear();
+    bundles.clear();
     lastPage.clear();
     seen.disconnect();
     list.replaceChildren();
@@ -762,7 +836,15 @@ export function createViewer(deps) {
       if (!clicker && nextView.items.length) {
         clicker = true;
         void import("./core/clicker.js").then((m) =>
-          m.clickerKeys({ live: () => !!shown && !parked, typing, presenting, can, pages: () => !!pages(), ask, jump }),
+          m.clickerKeys({
+            live: () => !!shown && !parked,
+            typing,
+            presenting,
+            can,
+            pages: () => !!pages(),
+            ask,
+            jump,
+          }),
         );
         // Failed, an item swaps at once.
         void import("./core/crossfade.js").then(

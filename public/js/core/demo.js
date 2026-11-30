@@ -58,23 +58,40 @@ export const halves = (box) => [
 ];
 
 /**
- * The pre-rendered pages of a demo account's deck; null for anything else (a guest's own file has none).
+ * The pages of a file the screen shows itself: a demo account's pre-rendered deck, or a converted deck, one `s/<n>` a
+ * page (its place in the bundle's pack, never a URL of its own); null for anything else (a guest's own file has none).
  * @param {Item} item
  * @param {{mode: Mode, kind: string | null}} view
  */
-export const pagesOf = (item, view) =>
-  view.mode === "demo" && view.kind === "owner" && item.kind === "file" && item.type === "pptx" ? SLIDES : null;
+export function pagesOf(item, view) {
+  if (item.kind !== "file") return null;
+  if (view.mode === "demo") return view.kind === "owner" && item.type === "pptx" ? SLIDES : null;
+  const count = item.derived?.slides ? item.derived.pages : null;
+  return count ? Array.from({ length: count }, (_, i) => `s/${i + 1}`) : null;
+}
 
 /**
- * A row's thumbnail: a link's same-origin preview; in a demo account page 1 of the deck, the photo's own thumbnail;
- * null shows the type tile.
+ * A row's thumbnail: a link's same-origin preview; a converted file's, once its bundle link is known; in a demo
+ * account page 1 of the deck, the photo's own thumbnail; null shows the type tile.
  * @param {Item} item
  * @param {{mode: Mode, kind: string | null}} view
+ * @param {string | null} [bundle] the item's bundle link, `.../b/<token>/`
  */
-export function thumbOf(item, view) {
+export function thumbOf(item, view, bundle = null) {
   if (item.kind === "link") return item.preview ?? null;
-  if (pagesOf(item, view)) return `${SLIDES[0]}.webp`;
-  return view.mode === "demo" && view.kind === "owner" && item.kind === "file" && item.type === "jpg"
+  if (bundle && item.derived) return `${bundle}t.webp`;
+  if (view.mode === "demo" && pagesOf(item, view)) return `${SLIDES[0]}.webp`;
+  return view.mode === "demo" && view.kind === "owner" && item.type === "jpg"
     ? `/img/${demoId(item.name)}-thumb.webp`
     : null;
 }
+
+/** A swipe goes this far sideways before it steps. */
+const SWIPE_PX = 50;
+
+/**
+ * The step a swipe makes: left is next, right is previous. A drag short of the threshold, or more up and down than
+ * across, is a tap or a scroll and steps nothing.
+ */
+export const swipeStep = (/** @type {number} */ dx, /** @type {number} */ dy) =>
+  Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy) ? 0 : dx < 0 ? 1 : -1;

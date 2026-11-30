@@ -16,7 +16,7 @@ export function crossfade(into, out) {
   };
   for (const n of [...into, ...out]) {
     const gone = out.includes(n);
-    const face = n.localName === "picture" ? (n.querySelector("img") ?? n) : n;
+    const face = n.localName === "picture" ? (n.querySelector("img, canvas") ?? n) : n;
     n.inert = gone;
     // One grid cell on the stage; the preview places its last one itself.
     n.style.gridArea = "1/1";
@@ -33,14 +33,13 @@ export function crossfade(into, out) {
  * `data-item`), `pic` cross-fades over it. The chip's `tally` changes with the page it counts.
  * @param {HTMLElement} box @param {HTMLElement} pic @param {HTMLElement} count @param {string} tally
  * @param {() => boolean} live false once a later page took its place
+ * @param {Promise<unknown>} [ready] what `pic` waits on when it is no image (a page drawn on a canvas)
  * @returns {Promise<boolean>} whether `pic` landed
  */
-export function swap(box, pic, count, tally, live) {
-  return /** @type {HTMLImageElement} */ (pic.querySelector("img"))
-    .decode()
-    .catch(() => {})
-    .then(() => {
-      if (!live()) return false;
+export function swap(box, pic, count, tally, live, ready) {
+  return (ready ?? /** @type {HTMLImageElement} */ (pic.querySelector("img")).decode().catch(() => {})).then(
+    (drawn) => {
+      if (drawn === false || !live()) return false;
       const was = /** @type {HTMLElement | null} */ (box.querySelector("picture"));
       const last = was && was.dataset.item !== pic.dataset.item && !still() ? was : null;
       box.replaceChildren(pic, ...(last ? [last] : []), count);
@@ -50,5 +49,6 @@ export function swap(box, pic, count, tally, live) {
         crossfade([pic], [last]);
       }
       return true;
-    });
+    },
+  );
 }

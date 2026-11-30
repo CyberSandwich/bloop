@@ -14,7 +14,7 @@ import { ago, countdown } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
 import { loader, setProgress } from "./core/loader.js";
 import { linkRow, rowFace, tile } from "./core/rows.js";
-import { adopt, firstFile, leave, liveClaim, onRefusal, phoneKey, retryStep } from "./core/states.js";
+import { adopt, firstFile, leave, liveClaim, onRefusal, phoneKey, remoteable, retryStep } from "./core/states.js";
 import { dropPid, PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
 import { toast } from "./core/toast.js";
 import { ariaFlag, byId, el, focusTitle, icon, isFramed, reloadOnRestore, setText, show, wsUrl } from "./core/ui.js";
@@ -30,7 +30,11 @@ const pids = pidStore();
 let nocode = false;
 const EXITS = ["done", "code", "end"];
 const drop = (/** @type {string | null} */ pid) => dropPid(pids, pid);
-const io = { post: api.post, drop, assign: (/** @type {string} */ to) => location.assign(to) };
+const io = {
+  post: api.post,
+  drop,
+  assign: (/** @type {string} */ to) => location.assign(to),
+};
 /** A file offered or refused on top of a list (the guest's own landing counts as one): Cancel and Back return to it. */
 const fromList = (/** @type {Pick<typeof c, "files" | "drop" | "error">} */ state = c) =>
   !!state.files && (state.drop === "confirm" || state.error === "guest_refused");
@@ -114,19 +118,41 @@ function fail(/** @type {ErrorCode} */ code, /** @type {(() => void) | null} */ 
   render();
 }
 
-const look = () => ({ mode: c.info?.mode ?? "live", kind: c.info?.kind ?? "owner" });
+const look = () => ({
+  mode: c.info?.mode ?? "live",
+  kind: c.info?.kind ?? "owner",
+});
 
 const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
 
-/** Demo: any items; live: one file (radios), as a live screen shows one. */
+/** The listed entries in the owner's Up Next, in its order: ticked when the list opens. */
+let upNext = /** @type {string[]} */ ([]);
+
+/** The entries a live list shows: Up Next first in its order, then the rest as the source listed them. */
+function liveRows(/** @type {Entry[]} */ all) {
+  const files = all.filter((e) => e.kind === "file");
+  return upNext.length
+    ? [
+        ...files.filter((e) => upNext.includes(e.id)).sort((a, b) => upNext.indexOf(a.id) - upNext.indexOf(b.id)),
+        ...files.filter((e) => !upNext.includes(e.id)),
+      ]
+    : orderItems(files);
+}
+
+/** Demo: any items; live: one file (radios), or, with an Up Next, those files (ticks), as a live screen shows them. */
 function buildRows(/** @type {Entry[]} */ all, /** @type {boolean} */ add) {
   const demo = c.info?.mode === "demo";
-  const entries = /** @type {Entry[]} */ (orderItems(demo ? all : all.filter((e) => e.kind === "file")));
+  const many = demo || upNext.length > 0;
+  const entries = /** @type {Entry[]} */ (demo ? orderItems(all) : liveRows(all));
   fileList.replaceChildren(
     ...entries.map((entry) => {
-      const input = el("input", { type: demo ? "checkbox" : "radio", name: "item", value: entry.id });
+      const input = el("input", {
+        type: many ? "checkbox" : "radio",
+        name: "item",
+        value: entry.id,
+      });
       input.addEventListener("change", () => {
-        const on = new Set(demo ? c.selected : []);
+        const on = new Set(many ? c.selected : []);
         if (input.checked) on.add(entry.id);
         else on.delete(entry.id);
         c.selected = entries.filter((e) => on.has(e.id)).map((e) => e.id);
@@ -251,14 +277,14 @@ function renderActions(/** @type {import("./types.js").PhoneAction[]} */ actions
 const CHOOSER = ["match", "empty", "choose", "approving", "approve", "approve_demo", "unregistered", "guest_add"];
 
 /**
- * core/states.js's key with the live pick over it (present-live.md 3.2): here, so the room screen's first load never
- * carries the pick.
+ * core/states.js's key with the live pick over it (seam: pairing): here, so the room screen's first load never carries
+ * the pick.
  */
 const withPick = (/** @type {PhoneStateKey} */ key) =>
   c.info?.choices && !c.view?.confirmed && CHOOSER.includes(key) ? "pick" : key;
 
-/** Where the remote shows (a demo, opening or open), and so its Reload toast. */
-const remoteOn = () => c.info?.mode === "demo" && ["opening", "open"].includes(phoneKey(c));
+/** Where the remote shows (a demo, or a live deck the screen's viewer holds; opening or open), and so its Reload toast. */
+const remoteOn = () => remoteable(c.view) && ["opening", "open"].includes(phoneKey(c));
 
 /**
  * What the page says in a state: the key, the page's state and the two facts only the page knows.
@@ -334,9 +360,10 @@ function render() {
   countDown();
   // An end pushed meanwhile closes Revoke's question.
   if (!copy.actions.some((a) => a.id === "end")) revokeAsk.close();
-  // The remote (core/remote-ui.js, lazy): fetched on a demo claim, so it is ready at the approval.
+  // The remote (core/remote-ui.js, lazy): fetched on a demo claim, so it is ready at the approval; a live phone asks
+  // when its deck is up.
   const on = remoteOn();
-  if (demo && !remoteAsked) {
+  if ((demo || on) && !remoteAsked) {
     remoteAsked = true;
     import("./core/remote-ui.js").then(
       (m) => {
@@ -351,7 +378,6 @@ function render() {
   }
   remote?.(on);
   // The pick (core/match.js, lazy) on a claim with choices; a.html's skeleton pills hold its boxes until it lands.
-  // A live phone never loads the remote, so the Reload toast's tappedAway touches nothing here.
   show(pickEl, key === "pick");
   if (key === "pick" && !picker) {
     picker = true;
@@ -416,7 +442,12 @@ back.addEventListener("click", (e) => {
 ends.addEventListener("click", () =>
   import("./core/length.js").then(
     (m) => m.openLength(c, setView),
-    () => toast({ title: "You're Offline", body: "Check your connection.", error: true }),
+    () =>
+      toast({
+        title: "You're Offline",
+        body: "Check your connection.",
+        error: true,
+      }),
   ),
 );
 
@@ -484,7 +515,13 @@ const refuse = (/** @type {import("./core/refusal.js").Problem} */ problem, /** 
   const maxMB = wholeMB(c.maxBytes);
   import("./core/refusal.js").then(
     (m) =>
-      toast(m.refusalToast(problem, { demo: c.info?.mode === "demo", maxMB, video: kindOf(file.name) === "video" })),
+      toast(
+        m.refusalToast(problem, {
+          demo: c.info?.mode === "demo",
+          maxMB,
+          video: kindOf(file.name) === "video",
+        }),
+      ),
     () => toast({ title: REFUSED, body: refusedLine(maxMB), error: true }),
   );
 };
@@ -621,7 +658,7 @@ function wrong() {
   letGo();
 }
 
-/** A right pick: the chooser follows (present-live.md 3.4). */
+/** A right pick: the chooser follows. */
 function picked(/** @type {PhoneView} */ view) {
   setView(view);
   listOwn(view.kind);
@@ -648,11 +685,21 @@ async function listFiles() {
   const res = await loadFiles(api, /** @type {string} */ (c.pid));
   listing = false;
   if (!res.ok) return fail(res.error, listFiles);
+  upNext = c.info?.mode === "live" ? await upNextOf(res.files) : [];
   c.files = res.files;
-  c.selected = (c.info?.mode === "demo" ? res.files : res.files.slice(0, 1)).map((e) => e.id);
+  // The demo ticks every item; a live list ticks its Up Next, else its first file.
+  const first = c.info?.mode === "demo" ? res.files : res.files.slice(0, 1);
+  c.selected = upNext.length ? upNext : first.map((e) => e.id);
   render();
   c.account = c.info?.mode === "live" && (await signedInToOneDrive());
   render();
+}
+
+/** The listed entries that are the library's Up Next, in its order; none where it cannot be read. @param {Entry[]} files */
+async function upNextOf(files) {
+  const res = await api.get("/api/library");
+  const ids = res.ok && Array.isArray(res.value?.upNext) ? res.value.upNext : [];
+  return ids.flatMap((/** @type {string} */ id) => files.filter((e) => e.id.split(":")[0] === id).map((e) => e.id));
 }
 
 /** Only the Graph source has an account to disconnect; the mock and demo sources answer `source: mock`. */
@@ -679,7 +726,12 @@ function attach(/** @type {string} */ pid) {
     api,
     connect: (url) => new WebSocket(url),
     onView: (view) => setView(view),
-    onError: (code) => onRefusal(c, code, { drop: () => drop(pid), stop: () => c.channel?.stop(), fail }),
+    onError: (code) =>
+      onRefusal(c, code, {
+        drop: () => drop(pid),
+        stop: () => c.channel?.stop(),
+        fail,
+      }),
     onLink: (link) => {
       offline = link !== "ok";
       countDown();

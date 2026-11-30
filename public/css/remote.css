@@ -22,9 +22,13 @@ button.row {
 }
 /* The box is the page's own shape (its natural ratio; 16 : 9 only until it loads), so nothing bands it. */
 .preview picture,
-.preview img {
+.preview img,
+.preview canvas {
   display: block;
   width: 100%;
+}
+.preview canvas {
+  height: auto;
 }
 .preview img {
   aspect-ratio: auto 16 / 9;

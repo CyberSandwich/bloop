@@ -1,4 +1,4 @@
-// The screen's launch ladder (seam: open path, ADR 0003). Every browser effect is injected.
+// The screen's launch ladder (seam: open path). Every browser effect is injected.
 /** @import {LinkSet, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {LauncherDeps, Minted, ScreenLauncher} from "./types.js" */
 import { firstFile } from "./core/states.js";
@@ -142,6 +142,11 @@ export function createLauncher(deps) {
     },
 
     download,
+    // A converted item's pages: the answer carries the link; no `open` frame, nothing launched.
+    async bundle(item) {
+      const res = await deps.api.post("/api/screen/link", { purpose: "bundle", item }, deps.sid());
+      return res.ok ? (res.value.links.bundle ?? null) : null;
+    },
     showPdf: () => request("pdf"),
     // No mode change and no fallback metric (seam: pairing).
     relink: (item) => request("protocol", item),

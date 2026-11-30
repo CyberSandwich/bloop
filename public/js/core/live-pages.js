@@ -1,0 +1,137 @@
+// A converted deck's pages, drawn (seam: open path). The pages of a deck sit in one pack read by range, and the CSP has
+// no blob: for an <img>, so each page is decoded and drawn to a canvas. Lazy: the screen loads it with its first live
+// deck, the phone with its first preview.
+/** @import {Shot} from "../viewer.js" */
+
+/** The pages kept decoded either side of the one shown. */
+const WINDOW = 2;
+/** The widest decode a page is asked for, in device pixels. */
+const WIDE = 2400;
+
+/**
+ * Decodes `blob` onto `canvas`; the page's width over its height.
+ * @param {HTMLCanvasElement} canvas @param {Blob} blob
+ */
+async function draw(canvas, blob) {
+  const bitmap = await createImageBitmap(blob);
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  const ratio = bitmap.width / bitmap.height;
+  bitmap.close();
+  return ratio;
+}
+
+/** The pack of the smallest width that is sharp at this size, else the widest. @param {string[]} widths */
+export const widthFor = (widths, device = WIDE) => {
+  const sorted = widths.map(Number).sort((a, b) => a - b);
+  return String(sorted.find((w) => w >= device) ?? sorted.at(-1));
+};
+
+/**
+ * A deck's pages by bundle link, one range read each; `shot(n)` is page n (1-based) as a canvas, and pages further
+ * than WINDOW from the last one asked for are freed.
+ * @param {string} bundle `.../b/<token>/`
+ * @param {() => void} onChange a page landed or failed
+ */
+export function openDeck(bundle, onChange) {
+  const abort = new AbortController();
+  const get = (/** @type {string} */ path, /** @type {Record<string, string>} */ headers = {}) =>
+    fetch(bundle + path, {
+      signal: abort.signal,
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      headers,
+    }).then((res) => {
+      if (!res.ok) throw Error(String(res.status));
+      return res;
+    });
+  /** The pack to read and where each page sits in it. */
+  const where = get("slides.json")
+    .then((res) => res.json())
+    .then((meta) => {
+      const w = widthFor(Object.keys(meta.packs), devicePixelRatio * innerWidth);
+      const spans = meta.offsets?.[w];
+      if (!Array.isArray(spans)) throw Error("slides.json");
+      return {
+        pack: `s/${w}.pack`,
+        spans: /** @type {[number, number][]} */ (spans),
+      };
+    });
+  /** @type {Map<number, Shot>} */
+  const shots = new Map();
+
+  return {
+    /** @param {number} n */
+    shot(n) {
+      for (const [at, old] of shots) {
+        if (Math.abs(at - n) > WINDOW) {
+          old.stop();
+          shots.delete(at);
+        }
+      }
+      const held = shots.get(n);
+      if (held) return held;
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("role", "img");
+      /** @type {Shot} */
+      const shot = {
+        node: canvas,
+        ready: false,
+        failed: false,
+        fraction: null,
+        stop: () => {
+          canvas.width = 0;
+          shot.stopped = true;
+        },
+      };
+      shots.set(n, shot);
+      where
+        .then(({ pack, spans }) => {
+          const span = spans[n - 1];
+          if (!span) throw Error("page");
+          const [start, length] = span;
+          return get(pack, { Range: `bytes=${start}-${start + length - 1}` });
+        })
+        .then((res) => res.blob())
+        .then((blob) => (shot.stopped ? null : draw(canvas, blob)))
+        .then((ratio) => {
+          if (ratio === null) return;
+          shot.ratio = ratio;
+          shot.ready = true;
+        })
+        .catch(() => {
+          shot.failed = true;
+        })
+        .then(() => shot.stopped || onChange());
+      return shot;
+    },
+
+    stop() {
+      abort.abort();
+      for (const shot of shots.values()) shot.stop();
+      shots.clear();
+    },
+  };
+}
+
+/**
+ * The phone's preview of one page: the 480-wide rendition, read as the pairing (the credential is a header, so an
+ * <img> cannot carry it). `ready` settles when it is drawn or has failed.
+ * @param {string} pid @param {string} item the item's id @param {number} page 1-based
+ */
+export function previewOf(pid, item, page) {
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  const ready = fetch(`/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}`, {
+    headers: { Authorization: `Bearer ${pid}` },
+    cache: "no-store",
+    credentials: "same-origin",
+  })
+    .then((res) => (res.ok ? res.blob() : Promise.reject(Error(String(res.status)))))
+    .then((blob) => draw(canvas, blob))
+    .then(() => true)
+    .catch(() => false);
+  return { canvas, ready };
+}

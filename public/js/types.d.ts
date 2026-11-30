@@ -105,7 +105,9 @@ export interface Xhr {
   send: (body: unknown) => void;
   abort: () => void;
   getResponseHeader: (name: string) => string | null;
-  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null };
+  upload: {
+    onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null;
+  };
   onload: (() => void) | null;
   onerror: (() => void) | null;
   onabort: (() => void) | null;
@@ -143,6 +145,8 @@ export interface ScreenLauncher {
   download: (item?: number) => Promise<Minted>;
   /** Mint the PDF link and open it. */
   showPdf: () => Promise<Minted>;
+  /** Mint a converted item's bundle link (its pages); null when it cannot be had. */
+  bundle: (item: number) => Promise<string | null>;
   /** Mint the launch link of another item (an image's view link). */
   relink: (item: number) => Promise<Minted>;
   /** That item's mint budget ran out (`mint_limit`), so no fallback for it can be minted; no item means the first file. */
