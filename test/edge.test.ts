@@ -30,6 +30,7 @@ import {
   putDrop,
   screen,
   screenObject,
+  setLaunchMode,
 } from "./harness.ts";
 import { powerpoint } from "./pdf-corpus.ts";
 import { validDeck } from "./zip-builder.ts";
@@ -314,11 +315,76 @@ describe("the local dev loop (DEV_LOCAL)", () => {
       );
       expect(page.headers.get("X-Frame-Options")).toBe("DENY");
       expect(await page.text()).toBe(PAGE);
+      const staged = await serve("/plain?state=x", vars, headers);
+      expect([await staged.text(), staged.headers.get("ETag")]).toEqual([PAGE, '"v1"']);
       for (const path of ["/dev/page", "/proto/x.css", "/DEV/page", "/proto", "/dev.html", "/Proto.html"]) {
         expect((await serve(path, vars, headers)).status, path).toBe(404);
       }
     },
   );
+
+  const STAGE = '<script type="module" src="/dev/stage.js"></script>';
+
+  it("SITE-10 on and local: ?state= puts the stage script first in the head under its own ETag, from the whole file", async () => {
+    seen.length = 0;
+    const page = await serve(
+      "/plain?state=s-open",
+      { DEV_LOCAL: "1" },
+      { Range: "bytes=0-9", "If-None-Match": '"v1"' },
+    );
+    expect(await page.text()).toBe(`<html><head>${STAGE}<title>t</title></head><body>b</body></html>`);
+    expect([page.status, page.headers.get("ETag"), page.headers.get("Cache-Control")]).toEqual([
+      200,
+      '"v1-state-s-open"',
+      "private, no-cache",
+    ]);
+    expect(seen[0]?.get("Range")).toBeNull();
+    expect(seen[0]?.get("If-None-Match")).toBeNull();
+    const both = await serve("/plain?state=a&proto=both", { DEV_LOCAL: "1" });
+    expect(await both.text()).toBe(
+      `<html><head>${STAGE}<title>t</title><link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script></head><body>b</body></html>`,
+    );
+    expect(both.headers.get("ETag")).toBe('"v1-proto-both-state-a"');
+  });
+
+  it.each(["", "X", "a_b", "../x", "x.css", "x%2Fy"])(
+    "SITE-10 on and local: ?state=%s is no state and the page is served as written",
+    async (id) => {
+      const page = await serve(`/plain?state=${encodeURIComponent(id)}`, { DEV_LOCAL: "1" });
+      expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
+    },
+  );
+
+  it("SITE-10 on and local: the gallery's own pages are never staged", async () => {
+    const page = await serve("/dev/page?state=x", { DEV_LOCAL: "1" });
+    expect(await page.text()).toBe(PAGE);
+  });
+
+  it.each([
+    ["off", {}, 404],
+    ["on and a deployed origin", { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" }, 404],
+    ["on and local", { DEV_LOCAL: "1" }, 200],
+  ])(
+    "SITE-10 %s: a member page's shell with ?state= answers %s in preview, with no session",
+    async (_n, vars, want) => {
+      await setLaunchMode("preview");
+      const shell = await api("/library?state=l-rows", { vars });
+      expect(shell.status).toBe(want);
+      if (want === 200) {
+        expect(shell.body).toContain(STAGE);
+        expect(shell.headers.get("Cache-Control")).toBe("private, no-cache");
+        // The shell only: the API still wants a session.
+        expect((await api("/api/library?state=l-rows", { vars })).status).toBe(401);
+      }
+      // Without a state nothing opens.
+      expect((await api("/library", { vars })).status).toBe(404);
+    },
+  );
+
+  it("SITE-10 on and a non-loopback client: a member page's shell with ?state= still answers 404", async () => {
+    await setLaunchMode("preview");
+    expect((await api("/library?state=l-rows", { vars: { DEV_LOCAL: "1" }, ip: "203.0.113.7" })).status).toBe(404);
+  });
 
   it("SITE-10 on and local: a page may be framed from localhost and carries no X-Frame-Options", async () => {
     const page = await serve("/plain", { DEV_LOCAL: "1" });

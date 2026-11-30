@@ -154,8 +154,9 @@ export async function servePage(
   const config = env.DEV_LOCAL === "1" ? configFor(env) : null;
   if (!config?.ok || !devRelaxed(original, config.config)) return servePath(original, env, variants, false);
   const proto = protoName(original);
-  const request = proto ? wholeFile(original) : original;
-  return devPage(request, await servePath(request, env, variants, true), env, proto);
+  const state = stateName(original);
+  const request = proto || state ? wholeFile(original) : original;
+  return devPage(request, await servePath(request, env, variants, true), env, proto, state);
 }
 
 /** `?proto=<name>` when it is a plain name, else null (the page is served as written). */
@@ -163,6 +164,15 @@ function protoName(request: Request): string | null {
   const name = new URL(request.url).searchParams.get("proto") ?? "";
   return PROTO_NAME.test(name) ? name : null;
 }
+
+/** `?state=<id>` when it is a plain name, else null: a state of the gallery (public/dev/), which stubs the page's network. */
+function stateName(request: Request): string | null {
+  const name = new URL(request.url).searchParams.get("state") ?? "";
+  return PROTO_NAME.test(name) ? name : null;
+}
+
+/** First in the head, so it runs before every module script the page carries (module scripts run in document order). */
+const STAGE_TAG = '<script type="module" src="/dev/stage.js"></script>';
 
 /** The request without its conditions and range, so the asset layer answers with the whole file to rewrite. */
 function wholeFile(request: Request): Request {
@@ -173,20 +183,30 @@ function wholeFile(request: Request): Request {
 
 /**
  * A local HTML page under DEV_LOCAL: framable from localhost, and with the stylesheet and script of `public/proto/<name>`
- * (those that exist) added before `</head>` when asked for. Anything else is as served.
+ * (those that exist) added before `</head>` when asked for, and the gallery's stage script first in the head for a
+ * `?state=` (never on the gallery's own pages). Anything else is as served.
  */
-async function devPage(request: Request, response: Response, env: PageEnv, proto: string | null): Promise<Response> {
+async function devPage(
+  request: Request,
+  response: Response,
+  env: PageEnv,
+  proto: string | null,
+  state: string | null,
+): Promise<Response> {
   if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
   const out = new Response(response.body, response);
   const csp = out.headers.get("Content-Security-Policy");
   if (csp) out.headers.set("Content-Security-Policy", csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS));
   out.headers.delete("X-Frame-Options");
-  if (!proto || out.status !== 200) return out;
-  const tags = await protoTags(env, request, proto);
-  if (!tags) return out;
-  return rewriteBody(request, out, new Headers(out.headers), `-proto-${proto}`, (html) =>
-    html.replace("</head>", () => `${tags}</head>`),
-  );
+  if (out.status !== 200) return out;
+  const tags = proto ? await protoTags(env, request, proto) : "";
+  const stage = state !== null && !DEV_TREES.test(normalizePath(new URL(request.url).pathname) ?? "");
+  if (!tags && !stage) return out;
+  const suffix = `${tags ? `-proto-${proto}` : ""}${stage ? `-state-${state}` : ""}`;
+  return rewriteBody(request, out, new Headers(out.headers), suffix, (html) => {
+    const staged = stage ? html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${STAGE_TAG}`) : html;
+    return tags ? staged.replace("</head>", () => `${tags}</head>`) : staged;
+  });
 }
 
 /** The tags for the files `public/proto/<name>.css` and `.js` that the build holds. */
@@ -237,6 +257,8 @@ async function servePath(
   if (shell || member) {
     if (state.mode === "open") return asset(env, request, path);
     if (shell) return noindex(await asset(env, request, path));
+    // A gallery state shows a member page's shell with no session; its API calls are stubbed, and the real ones still need auth.
+    if (dev && stateName(request)) return privateCopy(await asset(env, request, path));
     const config = configFor(env);
     return config.ok && (await memberVisible(request, env, config.config, key))
       ? privateCopy(await asset(env, request, path))

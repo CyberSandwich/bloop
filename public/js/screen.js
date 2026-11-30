@@ -36,14 +36,6 @@ import { ERRORS } from "./shared/errors.js";
 import { IN_SESSION } from "./shared/session.js";
 import { createViewer, fetchOpen } from "./viewer.js";
 
-// Dev only: a tab marked by the state gallery (public/dev/, served under DEV_LOCAL alone) stubs the network first.
-try {
-  const stage = "/dev/stage.js";
-  if (sessionStorage.getItem("bloop.gallery")) await import(stage);
-} catch {
-  // an unmarked tab, or no /dev/ here: the page boots as it is
-}
-
 const api = createApi();
 const store = sessionStore();
 const pids = pidStore();

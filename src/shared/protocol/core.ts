@@ -140,6 +140,5 @@ export type ScreenStateKey =
   | "service_down"
   | "network_blocked"
   | "error"
-  | "phone_width"
   | "rate_limited"
   | "demo_open"; // the page shows the approved file itself: a demo screen (DEMO-01), and a guest's photo or video anywhere

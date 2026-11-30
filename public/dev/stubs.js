@@ -1,9 +1,6 @@
 // The gallery's network boundary: what the pages call (fetch for /api/*, WebSocket) answers from a state's fixture, so the
 // real page modules run unchanged. Anything that is not /api/* (images, video, lazy modules) goes to the real network.
 
-/** The tab's mark: the state asked for. states.js sets it, stage.js reads it, and each page's one dev line tests it. */
-export const MARK = "bloop.gallery";
-
 /** A route answers with one of these. */
 export const ok = (/** @type {unknown} */ body, /** @type {Record<string, string>} */ headers = {}) => ({
   status: 200,

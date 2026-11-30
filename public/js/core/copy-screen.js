@@ -106,12 +106,6 @@ export function screenCopy(key, f) {
         line: "Try again on your phone.",
         alert: true,
       };
-    case "phone_width":
-      return {
-        ...base,
-        heading: "Use the Room's Screen",
-        line: "Open this page there, then scan its code with your phone.",
-      };
     case "demo_open":
       return { ...base, heading: file, controls: END };
   }

@@ -1,8 +1,6 @@
-// The state gallery (dev only, served under DEV_LOCAL): `?state=<id>` marks the tab and opens the real page of that state;
-// the page stubs its own network through stage.js. With no state it lists them all.
-// The page's CSP (no connect-src, no frames, no Trusted Types policy) rules out fetching or framing it from here.
+// The state gallery (dev only, served under DEV_LOCAL): `?state=<id>` opens the real page of that state with the same
+// `?state=` on it, and the Worker adds stage.js there. With no state it lists them all.
 import { STATES } from "./fixtures.js";
-import { MARK } from "./stubs.js";
 
 const wanted = new URLSearchParams(location.search).get("state");
 const state = STATES.find((s) => s.id === wanted);
@@ -32,10 +30,5 @@ function list() {
   }
 }
 
-if (state) {
-  sessionStorage.setItem(MARK, state.id);
-  location.replace(`${PATH[state.surface]}${state.search ? `?${state.search}` : ""}`);
-} else {
-  sessionStorage.removeItem(MARK);
-  list();
-}
+if (state) location.replace(`${PATH[state.surface]}?state=${state.id}${state.search ? `&${state.search}` : ""}`);
+else list();

@@ -22,14 +22,6 @@ const CLEARED_MS = 30_000;
 const POLL_MS = 10_000;
 const SLOW_MS = 4000;
 
-// Dev only: a tab marked by the state gallery (public/dev/, served under DEV_LOCAL alone) stubs the network first.
-try {
-  const stage = "/dev/stage.js";
-  if (sessionStorage.getItem("bloop.gallery")) await import(stage);
-} catch {
-  // an unmarked tab, or no /dev/ here: the page boots as it is
-}
-
 const net = createNet({ timeoutMs: 15_000 });
 const store = sessionStore();
 const prefs = (() => {
