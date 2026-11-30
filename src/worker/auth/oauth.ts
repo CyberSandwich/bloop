@@ -57,6 +57,8 @@ export interface Endpoint {
   clientSecret: string;
   /** An Entra authority: each token's issuer is rebuilt from its own `tid`. Null for a provider with one issuer. */
   authority: string | null;
+  /** Other documented spellings of `server.issuer` that a token may carry. */
+  altIssuers: readonly string[];
 }
 
 export function entraEndpoint(authority: string, clientId: string, clientSecret: string): Endpoint {
@@ -72,6 +74,7 @@ export function entraEndpoint(authority: string, clientId: string, clientSecret:
     clientId,
     clientSecret,
     authority,
+    altIssuers: [],
   };
 }
 
@@ -88,14 +91,15 @@ function requestOptions(ep: Endpoint, deps: OAuthDeps) {
   };
 }
 
-/** The `tid` claim of the response's id_token, read without trusting it: it only picks the issuer to check against. */
-async function peekTid(response: Response): Promise<string | null> {
+/** A claim of the response's id_token, read without trusting it: it only picks the issuer to check against. */
+async function peekClaim(response: Response, name: "tid" | "iss"): Promise<string | null> {
   try {
     const body = (await response.clone().json()) as { id_token?: unknown };
     if (typeof body.id_token !== "string") return null;
     const payload = body.id_token.split(".")[1] ?? "";
-    const claims = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as { tid?: unknown };
-    return typeof claims.tid === "string" ? claims.tid : null;
+    const claims = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as Record<string, unknown>;
+    const value = claims[name];
+    return typeof value === "string" ? value : null;
   } catch {
     return null;
   }
@@ -103,12 +107,16 @@ async function peekTid(response: Response): Promise<string | null> {
 
 /**
  * Multi-tenant authorities have no single issuer. The token must name its own tenant, and `iss` must equal
- * the issuer built from that `tid` (AUTH-04); oauth4webapi then checks `iss`, `aud`, `exp` and the nonce.
+ * the issuer built from that `tid` (AUTH-04); oauth4webapi then checks `iss`, `aud`, `exp` and the nonce. A provider
+ * that documents more than one spelling of its issuer lists them in `altIssuers`: exactly those, nothing wider.
  */
 async function withIssuer(ep: Endpoint, response: Response): Promise<oauth.AuthorizationServer> {
-  if (!ep.authority) return ep.server;
-  const tid = await peekTid(response);
-  return tid === null ? ep.server : { ...ep.server, issuer: issuerFor(ep.authority, tid) };
+  if (ep.authority) {
+    const tid = await peekClaim(response, "tid");
+    return tid === null ? ep.server : { ...ep.server, issuer: issuerFor(ep.authority, tid) };
+  }
+  const iss = await peekClaim(response, "iss");
+  return iss !== null && ep.altIssuers.includes(iss) ? { ...ep.server, issuer: iss } : ep.server;
 }
 
 /** Scopes for the authorize request: `offline_access` only when a refresh token is wanted. */

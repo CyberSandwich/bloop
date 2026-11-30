@@ -39,6 +39,8 @@ function endpointFor(provider: OidcProvider, clients: OidcConfig["clients"]): En
     clientId: client.clientId,
     clientSecret: client.clientSecret,
     authority: null,
+    // Google documents both spellings of its issuer; an identity is keyed by the first (assertedBy).
+    altIssuers: ["accounts.google.com"],
   };
 }
 
@@ -74,7 +76,7 @@ function assertedBy(provider: OidcProvider, claims: IDToken): Asserted | null {
   if (provider === "google") {
     return {
       provider,
-      issuer,
+      issuer: GOOGLE_ISSUER,
       subject,
       email,
       verified: email !== null && truthy(claims.email_verified),

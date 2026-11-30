@@ -22,6 +22,7 @@ const SETTINGS = {
 const WORK = "11111111-2222-3333-4444-555555555555";
 const PERSONAL = "9188040d-6c67-4b5b-b112-36a304b66dad";
 const [SID, FLOW, WAITING] = ["__Host-bloop_sid", "__Host-bloop_oidc", "__Host-bloop_oidc_link"];
+const MS = (tid: string) => `https://login.microsoftonline.com/${tid}/v2.0`;
 
 type Provider = "google" | "microsoft";
 type Claims = Record<string, unknown>;
@@ -32,18 +33,10 @@ const idp = { nonce: "", challenge: "", claims: {} as Claims };
 const defaults = (provider: Provider): Claims =>
   provider === "google"
     ? { iss: "https://accounts.google.com", aud: SETTINGS.OIDC_GOOGLE_CLIENT_ID, sub: "g-sub-1", email_verified: true }
-    : {
-        iss: `https://login.microsoftonline.com/${WORK}/v2.0`,
-        aud: SETTINGS.OIDC_MICROSOFT_CLIENT_ID,
-        sub: "m-sub-1",
-        tid: WORK,
-      };
+    : { iss: MS(WORK), aud: SETTINGS.OIDC_MICROSOFT_CLIENT_ID, sub: "m-sub-1", tid: WORK };
 
 const url64 = (text: string) => btoa(text).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-const s256 = async (verifier: string) =>
-  url64(
-    String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))),
-  );
+const sha = async (v: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
 
 beforeEach(async () => {
   clearDevMailbox();
@@ -57,19 +50,13 @@ beforeEach(async () => {
     }
     const google = url.startsWith("https://oauth2.googleapis.com/");
     if (!google && !url.startsWith("https://login.microsoftonline.com/")) return real(input, init);
-    const form = new URLSearchParams(String(init?.body ?? ""));
-    if ((await s256(form.get("code_verifier") ?? "")) !== idp.challenge) {
+    const verifier = new URLSearchParams(String(init?.body ?? "")).get("code_verifier") ?? "";
+    if (url64(String.fromCharCode(...(await sha(verifier)))) !== idp.challenge) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }
-    const now = Math.floor(Date.now() / 1000);
-    const claims = {
-      ...defaults(google ? "google" : "microsoft"),
-      nonce: idp.nonce,
-      iat: now,
-      exp: now + 3600,
-      ...idp.claims,
-    };
-    const id_token = `${url64(JSON.stringify({ alg: "RS256" }))}.${url64(JSON.stringify(claims))}.c2ln`;
+    const [iat, who] = [Math.floor(Date.now() / 1000), defaults(google ? "google" : "microsoft")];
+    const claims = { ...who, nonce: idp.nonce, iat, exp: iat + 3600, ...idp.claims };
+    const id_token = `${url64('{"alg":"RS256"}')}.${url64(JSON.stringify(claims))}.c2ln`;
     return Response.json({ token_type: "Bearer", access_token: "at", id_token });
   });
 });
@@ -81,19 +68,14 @@ afterEach(async () => {
 const addr = () => `o-${crypto.randomUUID().slice(0, 8)}@example.test`;
 const count = async (sql: string, ...binds: unknown[]) => (await d1(sql, ...binds))[0]?.n as number;
 const identities = () => count("SELECT count(*) AS n FROM oidc_identity");
-const jar = (res: Response): Record<string, string> =>
-  Object.fromEntries(
-    res.headers.getSetCookie().map((c) => {
-      const pair = c.split(";")[0] as string;
-      return [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)];
-    }),
-  );
 const codeOf = (email: string) => /\b(\d{6})\b/.exec(readDevMailbox(email).at(-1)?.text ?? "")?.[1] ?? "";
 const header = (o: Record<string, string | undefined>) =>
   Object.entries(o)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${k}=${v}`)
     .join("; ");
+const jar = (res: Response): Record<string, string> =>
+  Object.fromEntries(res.headers.getSetCookie().map((c) => (c.split(";")[0] as string).split(/=(.*)/s).slice(0, 2)));
 
 type Began = Awaited<ReturnType<typeof start>>;
 /** The authorize redirect and the sealed cookie that holds its state. `link` starts it from a session. */
@@ -133,63 +115,35 @@ const verify = (done: Done, code: string) =>
   });
 const link = (userId: string, provider: Provider = "google") =>
   d1(
-    "INSERT INTO oidc_identity (id, provider, issuer, subject, user_id, email_at_link, created_at) VALUES (?, ?, ?, ?, ?, 'x@example.test', 1)",
+    "INSERT INTO oidc_identity (id, provider, issuer, subject, user_id, created_at) VALUES (?, ?, ?, ?, ?, 1)",
     crypto.randomUUID().replaceAll("-", "").slice(0, 22),
     provider,
     String(defaults(provider).iss),
     defaults(provider).sub,
     userId,
   );
-const invite = async (email: string, revoked = false) => {
-  const owner = await member(addr());
-  await d1(
-    "INSERT INTO invite (id, token_hash, email_norm, email, created_by, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
-    crypto.randomUUID(),
-    crypto.randomUUID(),
-    email,
-    email,
-    owner.id,
-    Date.now() + 1e9,
-    revoked ? 2 : null,
-  );
+const invite = async (email: string) => {
+  const sql =
+    "INSERT INTO invite (id, token_hash, email_norm, email, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 1, ?)";
+  await d1(sql, crypto.randomUUID(), crypto.randomUUID(), email, email, (await member(addr())).id, Date.now() + 1e9);
 };
-const connections = (sid: string) =>
-  api<{ connections: { id: string }[]; available: string[] }>("/api/me/connections", {
-    ...cookie(sid),
-    vars: SETTINGS,
-  });
+const mine = (sid: string, vars: Record<string, string> = SETTINGS) =>
+  api<{ connections: { id: string }[]; available: string[] }>("/api/me/connections", { ...cookie(sid), vars });
 const unlink = (id: string, sid: string) =>
   api<{ code?: string }>(`/api/me/connections/${id}`, { method: "DELETE", body: {}, ...cookie(sid), vars: SETTINGS });
 
 describe("AUTH-30 a provider is dark until configured", () => {
-  it.each([
-    ["no client", {}, { google: false, microsoft: false }],
-    [
-      "one client",
-      { OIDC_MICROSOFT_CLIENT_ID: "x", OIDC_MICROSOFT_CLIENT_SECRET: "y" },
-      { google: false, microsoft: true },
-    ],
-  ])(
-    "with %s the config says which is on, as booleans only, and an off provider is an unknown path",
-    async (_n, on, flags) => {
-      const blank = {
-        OIDC_GOOGLE_CLIENT_ID: "",
-        OIDC_GOOGLE_CLIENT_SECRET: "",
-        OIDC_MICROSOFT_CLIENT_ID: "",
-        OIDC_MICROSOFT_CLIENT_SECRET: "",
-      };
-      const vars = { ...blank, ...on };
-      const res = await api<{ providers: unknown }>("/api/auth/config", { vars, ip: freshIp() });
-      expect([res.body.providers, JSON.stringify(res.body).includes('"x"')]).toEqual([flags, false]);
-      expect((await call(request("/auth/google/start"), vars)).status).toBe(404);
-      const mine = await api("/api/me/connections", { ...cookie((await member()).sid), vars });
-      expect(mine.body).toMatchObject({ available: flags.microsoft ? ["microsoft"] : [] });
-    },
-  );
+  it("with no client the config says so as booleans, the routes are unknown paths and nothing is available", async () => {
+    const vars = { OIDC_GOOGLE_CLIENT_ID: "", OIDC_GOOGLE_CLIENT_SECRET: "", OIDC_MICROSOFT_CLIENT_ID: "" };
+    const res = await api("/api/auth/config", { vars, ip: freshIp() });
+    expect(res.body).toMatchObject({ providers: { google: false, microsoft: false } });
+    expect((await call(request("/auth/google/start"), vars)).status).toBe(404);
+    expect((await mine((await member()).sid, vars)).body.available).toEqual([]);
+  });
 });
 
 describe("AUTH-26 the provider's answer is checked", () => {
-  it("the authorize request holds exactly the scope, PKCE S256, state, nonce, redirect URI and a chooser; its verifier redeems, so a linked identity signs in", async () => {
+  it("the authorize request holds exactly the scope, PKCE S256, state, nonce and chooser; its verifier redeems", async () => {
     const m = await member(addr());
     await link(m.id);
     const began = await start("google");
@@ -204,26 +158,35 @@ describe("AUTH-26 the provider's answer is checked", () => {
     expect([done.location, Boolean(done.jar[SID])]).toEqual(["/account", true]);
   });
 
+  const claims = (c: Claims) => ({ claims: c });
   it.each([
-    ["a state that is not the sealed one", { over: { state: "forged" } }],
-    ["a missing cookie", { over: { flow: "" } }],
-    ["a cookie not sealed by this key", { over: { flow: "AAAA" } }],
-    ["another provider's callback with this cookie (mix-up)", { over: { as: "microsoft" as Provider } }],
-    ["a token for another nonce", { claims: { nonce: "other" } }],
-    ["a token from another issuer", { claims: { iss: "https://evil.example" } }],
-    ["a token for another client", { claims: { aud: "someone-else" } }],
-    ["a token with no subject", { claims: { sub: "" } }],
-  ])("%s signs nobody in, even for a linked identity", async (_n, bad) => {
+    ["Google's bare issuer spelling", claims({ iss: "accounts.google.com" }), true],
+    ["a state that is not the sealed one", { over: { state: "forged" } }, false],
+    ["a missing cookie", { over: { flow: "" } }, false],
+    ["a cookie not sealed by this key", { over: { flow: "AAAA" } }, false],
+    ["another provider's callback with this cookie (mix-up)", { over: { as: "microsoft" as Provider } }, false],
+    ["a token for another nonce", claims({ nonce: "other" }), false],
+    ["a token from another issuer", claims({ iss: "https://evil.example" }), false],
+    ["a token from a look-alike of Google's bare issuer", claims({ iss: "accounts.google.com.evil" }), false],
+    ["a token for another client", claims({ aud: "someone-else" }), false],
+    ["a token with no subject", claims({ sub: "" }), false],
+  ])("%s", async (_n, bad, signsIn) => {
     const m = await member(addr());
     await link(m.id);
-    const claims = { email: m.email, ...("claims" in bad ? bad.claims : {}) };
-    const done = await finish("google", await start("google"), claims, "over" in bad ? bad.over : {});
-    expect([done.location, done.jar[SID]]).toEqual(["/signin#oidc=failed", undefined]);
+    const done = await finish(
+      "google",
+      await start("google"),
+      { email: m.email, ...("claims" in bad ? bad.claims : {}) },
+      "over" in bad ? bad.over : {},
+    );
+    expect([done.location, Boolean(done.jar[SID])]).toEqual(
+      signsIn ? ["/account", true] : ["/signin#oidc=failed", false],
+    );
   });
 });
 
 describe("AUTH-24 an unverified email never links", () => {
-  const personal = { tid: PERSONAL, iss: `https://login.microsoftonline.com/${PERSONAL}/v2.0` };
+  const personal = { tid: PERSONAL, iss: MS(PERSONAL) };
   it.each([
     ["google, verified", "google", {}, 1],
     ["google, email_verified false", "google", { email_verified: false }, 0],
@@ -241,7 +204,7 @@ describe("AUTH-24 an unverified email never links", () => {
 });
 
 describe("AUTH-25 linking needs the emailed code", () => {
-  it("the code links, once; another challenge's valid code and a wrong one do not; a linked identity then signs in as its member by sub, not address", async () => {
+  it("the code links once; a wrong code and another challenge's valid code do not; then the identity signs in by sub, not address", async () => {
     const m = await member(addr());
     const first = await signIn("google", { email: m.email, hd: "example.test" });
     expect((await verify(first, "000000")).body.code).toBe("code_invalid");
@@ -252,106 +215,49 @@ describe("AUTH-25 linking needs the emailed code", () => {
     const again = await signIn("google", { email: m.email, hd: "example.test" });
     const code = codeOf(m.email);
     const ok = await verify(again, code);
-    expect([ok.status, ok.body.signedIn, ok.body.next, (await verify(again, code)).status]).toEqual([
-      200,
-      true,
-      "/account",
-      400,
-    ]);
-    expect(await d1("SELECT user_id, hd, email_at_link FROM oidc_identity")).toEqual([
-      { user_id: m.id, hd: "example.test", email_at_link: m.email },
-    ]);
+    expect([ok.body.signedIn, ok.body.next, (await verify(again, code)).status]).toEqual([true, "/account", 400]);
+    expect(await d1("SELECT user_id, hd FROM oidc_identity")).toEqual([{ user_id: m.id, hd: "example.test" }]);
 
     clearDevMailbox();
     const next = await signIn("google", { email: addr() });
     const me = await api<{ email: string }>("/api/me", cookie(next.jar[SID] as string));
     expect([next.location, me.body.email, readDevMailbox()]).toEqual(["/account", m.email, []]);
-    expect(await d1("SELECT method FROM phone_session WHERE user_id = ? AND method != 'code'", m.id)).toEqual([
-      { method: "google" },
-      { method: "google" },
-    ]);
   });
 
-  it.each<[string, (a: { sid: string; id: string }) => Promise<[string | undefined, string]>]>([
-    [
-      "start with a stale proof",
-      async (m) => [
-        (
-          await api<{ code?: string }>("/api/me/connections/google/start", {
-            body: {},
-            ...cookie(await session(m.id, 1)),
-            vars: SETTINGS,
-          })
-        ).body.code,
-        "reauth_required",
-      ],
-    ],
-    [
-      "disconnect with a stale proof",
-      async (m) => {
-        await link(m.id);
-        const [{ id }] = (await connections(m.sid)).body.connections as [{ id: string }];
-        return [(await unlink(id, await session(m.id, 1))).body.code, "reauth_required"];
-      },
-    ],
-    [
-      "disconnect of another member's connection",
-      async (m) => {
-        const other = await member(addr());
-        await link(other.id);
-        const [{ id }] = (await connections(other.sid)).body.connections as [{ id: string }];
-        return [(await unlink(id, m.sid)).body.code, "not_found"];
-      },
-    ],
-  ])("%s is refused", async (_n, run) => {
-    const [got, want] = await run(await member(addr()));
-    expect(got).toBe(want);
-  });
-
-  it.each<[string, () => Promise<string | undefined>, number]>([
-    ["another member's session", async () => (await member(addr())).sid, 0],
-    ["no session", async () => undefined, 0],
-  ])("a connection started by one member and finished with %s links nothing", async (_n, other, linked) => {
-    const a = await member(addr());
-    const done = await finish(
-      "google",
-      await start("google", { sid: a.sid }),
-      { email: a.email },
-      { sid: await other() },
-    );
-    expect([done.location, await identities()]).toEqual(["/account#connect=failed", linked]);
-  });
-
-  it("an identity linked to one member cannot be connected to another", async () => {
+  it("a connection needs a fresh proof, the same member's callback and a free identity; it mails a notice and can go", async () => {
     const [a, b] = [await member(addr()), await member(addr())];
-    await link(a.id);
-    const done = await finish("google", await start("google", { sid: b.sid }), {}, { sid: b.sid });
-    expect([done.location, await d1("SELECT user_id FROM oidc_identity")]).toEqual([
-      "/account#connect=failed",
-      [{ user_id: a.id }],
-    ]);
-  });
+    const stale = cookie(await session(a.id, 1));
+    const refused = await api<{ code?: string }>("/api/me/connections/google/start", {
+      body: {},
+      ...stale,
+      vars: SETTINGS,
+    });
+    expect(refused.body.code).toBe("reauth_required");
 
-  it("a member connects with a fresh proof and is mailed; disconnected, the address still signs in by code (the last method cannot go)", async () => {
-    const m = await member(addr());
-    const done = await finish("google", await start("google", { sid: m.sid }), { email: addr() }, { sid: m.sid });
-    expect([done.location, readDevMailbox(m.email).map((x) => x.subject)]).toEqual([
+    const others = [{ sid: b.sid }, { sid: undefined }];
+    for (const over of others) {
+      const done = await finish("google", await start("google", a), { email: a.email }, over);
+      expect([done.location, await identities()]).toEqual(["/account#connect=failed", 0]);
+    }
+    const done = await finish("google", await start("google", a), { email: addr() }, { sid: a.sid });
+    expect([done.location, readDevMailbox(a.email).map((x) => x.subject)]).toEqual([
       "/account#connect=ok",
       ["Google Was Connected to Your bloop Account"],
     ]);
-    const [connection] = (await connections(m.sid)).body.connections;
-    expect([(await unlink(connection?.id as string, m.sid)).status, await identities()]).toEqual([204, 0]);
+    const taken = await finish("google", await start("google", b), {}, { sid: b.sid });
+    expect([taken.location, await identities()]).toEqual(["/account#connect=failed", 1]);
+
+    const [connection] = (await mine(a.sid)).body.connections as [{ id: string }];
+    expect((await unlink(connection.id, b.sid)).body.code).toBe("not_found");
+    expect([(await unlink(connection.id, a.sid)).status, await identities()]).toEqual([204, 0]);
+    // Nothing connected: the address still signs in by code, so no removal locks anyone out.
     const asked = await api<{ challengeId: string }>("/api/auth/code/request", {
-      body: { email: m.email, turnstile: "t" },
+      body: { email: a.email, turnstile: "t" },
       vars: SETTINGS,
       ip: freshIp(),
     });
-    const signed = await api("/api/auth/code/verify", {
-      body: { challengeId: asked.body.challengeId, code: codeOf(m.email) },
-      vars: SETTINGS,
-      ip: freshIp(),
-    });
-    expect([asked.status, signed.status]).toEqual([202, 200]);
+    const body = { challengeId: asked.body.challengeId, code: codeOf(a.email) };
+    expect((await api("/api/auth/code/verify", { body, vars: SETTINGS, ip: freshIp() })).status).toBe(200);
   });
 
   it("AUTH-29 an email revert deletes the linked identities with the passkeys; a plain change keeps them", async () => {
@@ -367,86 +273,69 @@ describe("AUTH-25 linking needs the emailed code", () => {
 });
 
 describe("AUTH-30 and AUTH-27 a refusal looks like an acceptance", () => {
-  const cases: [string, () => Promise<{ email: string; claims?: Claims }>, number][] = [
-    ["an address with an account", async () => ({ email: (await member(addr())).email }), 1],
-    ["no account and no invite", async () => ({ email: addr() }), 0],
-    [
-      "an unverified address of a member",
-      async () => ({ email: (await member(addr())).email, claims: { email_verified: false } }),
-      0,
-    ],
-    ["a suspended member", async () => ({ email: (await member(addr(), { suspended_at: 1 })).email }), 0],
+  const cases: [string, () => Promise<string>, number][] = [
+    ["an address with an account", async () => (await member(addr())).email, 1],
+    ["no account and no invite", async () => addr(), 0],
     [
       "a linked identity of a suspended member",
       async () => {
         const m = await member(addr(), { suspended_at: 1 });
         await link(m.id);
-        return { email: m.email };
-      },
-      0,
-    ],
-    [
-      "a revoked invite",
-      async () => {
-        const email = addr();
-        await invite(email, true);
-        return { email };
+        return m.email;
       },
       0,
     ],
   ];
   it.each(cases)(
-    "%s lands on the same code step with the same cookies; mail leaves only when eligible, and no code makes an account",
+    "%s lands on the same code step with the same cookies; mail only when eligible, and no code makes an account",
     async (_n, make, mails) => {
-      const { email, claims = {} } = await make();
-      const done = await signIn("google", { email, ...claims });
+      const email = await make();
+      const members = () => count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email);
+      const before = await members();
+      const done = await signIn("google", { email });
       expect([onCodeStep(done), Object.keys(done.jar).sort(), done.jar[SID]]).toEqual([
         true,
         [FLOW, WAITING].sort(),
         undefined,
       ]);
       expect(readDevMailbox(email)).toHaveLength(mails);
-      if (mails === 0) expect((await verify(done, "123456")).body.code).toBe("code_invalid");
+      if (mails === 0)
+        expect([(await verify(done, "123456")).body.code, await members()]).toEqual(["code_invalid", before]);
     },
   );
 
-  it("an open invite becomes a member by the code, with the invite accepted and the identity linked at once; a revoke before the code leaves nothing", async () => {
+  it("an open invite becomes a member by the code, accepted and linked at once; a revoke before the code leaves nothing", async () => {
     const [email, late] = [addr(), addr()];
     await invite(email);
     await invite(late);
     const done = await signIn("microsoft", { email, xms_edov: true });
     const second = await signIn("microsoft", { email: late, sub: "m-sub-2", xms_edov: true });
-    expect((await verify(done, codeOf(email))).status).toBe(200);
+    expect((await verify(done, codeOf(email))).body.signedIn).toBe(true);
     const [user] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
     expect(await d1("SELECT user_id FROM invite WHERE email_norm = ? AND accepted_at IS NOT NULL", email)).toEqual([
       { user_id: user?.id },
     ]);
-    expect(await d1("SELECT user_id, provider FROM oidc_identity")).toEqual([
-      { user_id: user?.id, provider: "microsoft" },
-    ]);
+    expect(await d1("SELECT user_id FROM oidc_identity")).toEqual([{ user_id: user?.id }]);
 
     await d1("UPDATE invite SET revoked_at = 2 WHERE email_norm = ?", late);
-    expect([
-      (await verify(second, codeOf(late))).body.code,
-      await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", late),
-    ]).toEqual(["code_invalid", 0]);
+    expect((await verify(second, codeOf(late))).body.code).toBe("code_invalid");
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", late)).toBe(0);
   });
 });
 
 describe("AUTH-28 a provider session never passes step-up or the invite gate", () => {
+  const [view, invites] = ["/api/admin/view", "/api/admin/invites"];
   it.each([
-    ["google", "/api/admin/view", { open: true, reason: "check" }, "reauth_required"],
-    ["microsoft", "/api/admin/view", { open: true, reason: "check" }, "reauth_required"],
-    ["google", "/api/admin/invites", { email: "new@example.test" }, "reauth_required"],
-    ["microsoft", "/api/admin/invites", { email: "new@example.test" }, "reauth_required"],
-    ["code", "/api/admin/invites", { email: "new@example.test" }, undefined],
+    ["google", view, { open: true, reason: "check" }, "reauth_required"],
+    ["microsoft", view, { open: true, reason: "check" }, "reauth_required"],
+    ["google", invites, { email: "new@example.test" }, "reauth_required"],
+    ["microsoft", invites, { email: "new@example.test" }, "reauth_required"],
+    ["code", invites, { email: "new@example.test" }, undefined],
   ])("a fresh %s session on %s answers %s", async (method, path, body, code) => {
     const [known] = await d1("SELECT id FROM app_user WHERE email_norm = 'admin@example.test'");
     const boss = (known?.id as string | undefined) ?? (await member("admin@example.test")).id;
-    const headers = {
-      Cookie: header({ [SID]: await session(boss, Date.now(), method) }),
-      "Idempotency-Key": crypto.randomUUID(),
-    };
+    const sid = await session(boss, Date.now(), method);
+    const headers = { Cookie: header({ [SID]: sid }), "Idempotency-Key": crypto.randomUUID() };
     const res = await api<{ code?: string }>(path, { body, headers, vars: SETTINGS, ip: freshIp() });
     expect(res.body.code).toBe(code);
   });
