@@ -254,9 +254,10 @@ const STAGES = [
 ];
 
 const started = Date.now();
-let failed = false;
+/** @type {string[]} */
+const failedSteps = [];
 for (const stage of STAGES) {
-  if (failed) break;
+  if (failedSteps.length) break;
   const results = await Promise.all(
     stage.map(async ({ name, fn }) => {
       const t = Date.now();
@@ -267,16 +268,20 @@ for (const stage of STAGES) {
   for (const r of results) {
     console.log(`${r.code === 0 ? "ok  " : "FAIL"} ${r.name.padEnd(14)} ${r.s.toFixed(1)}s`);
     if (r.out.trim() && (r.code !== 0 || r.show || /WARN|rewrote|skipped/i.test(r.out))) console.log(r.out.trimEnd());
-    if (r.code !== 0) failed = true;
+    if (r.code !== 0) failedSteps.push(r.name);
   }
 }
 const total = (Date.now() - started) / 1000;
 // Wall time is the regrowth control: past twice the target the gate fails, so a slow suite is fixed, not tolerated.
-if (!failed && total > TARGET_S * 2) {
+if (!failedSteps.length && total > TARGET_S * 2) {
   console.log(
     `FAIL gate took ${total.toFixed(1)}s, more than twice its ${TARGET_S}s target: make the slow step faster`,
   );
-  failed = true;
+  failedSteps.push("time");
 }
-console.log(`gate ${failed ? "FAILED" : "passed"} in ${total.toFixed(1)}s (target ${TARGET_S}s)`);
-process.exit(failed ? 1 : 0);
+console.log(
+  failedSteps.length
+    ? `gate FAILED (${failedSteps.join(", ")}) in ${total.toFixed(1)}s`
+    : `gate passed in ${total.toFixed(1)}s (target ${TARGET_S}s)`,
+);
+process.exit(failedSteps.length ? 1 : 0);
