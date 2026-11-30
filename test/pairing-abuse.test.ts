@@ -269,10 +269,18 @@ describe("what a credential allows", () => {
     const real = await openSocket(path, venue);
     real.send({ t: "hello", sid: scr.sid });
     expect((await real.stateWhere((v) => v.code !== null)).t).toBe("state");
-    expect((await idle[0]?.waitFor((f) => f.t === "error"))?.code).toBe("unauthorized");
+    // The evicted socket is closed by the alarm: run it now, not when the scheduler gets to it, and which of the two
+    // idle sockets went (equal hello deadlines tie) is not the case's claim.
+    await runDurableObjectAlarm(screenObject(scr.ref));
+    const errored = () => idle.filter((s) => s?.frames.some((f) => f.t === "error"));
+    await vi.waitFor(() => expect(errored()).toHaveLength(1), { timeout: 5000 });
+    const [evicted] = errored();
+    expect(evicted?.frames.find((f) => f.t === "error")?.code).toBe("unauthorized");
     const other = await openSocket(path, { headers: { "CF-Connecting-IP": freshIp() } });
     const phone = await openSocket(`/api/pair/ws?ref=${scr.ref}`, venue);
-    expect([other, phone, idle[1]].every((s) => !s?.frames.some((f) => f.t === "error"))).toBe(true);
+    expect([other, phone, idle.find((s) => s !== evicted)].every((s) => !s?.frames.some((f) => f.t === "error"))).toBe(
+      true,
+    );
     for (const s of [...idle, real, other, phone]) s?.close();
   });
 
