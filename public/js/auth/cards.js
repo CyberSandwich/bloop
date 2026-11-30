@@ -1,6 +1,8 @@
 // The parts of the account page and the admin tabs: a white card with a heading, two-line rows with a text action at
 // the end, the status chip and the stacking table (design-surfaces.md "Account and admin"). Needs /css/auth.css on the page.
+
 import { el } from "../core/ui.js";
+import { dateLabel } from "../shared/date.js";
 
 /** @param {string} id @param {string} title @param {Node[]} kids */
 export const card = (id, title, kids) =>
@@ -31,7 +33,7 @@ export function action(label, feature, run, kind = "secondary text") {
 export const chip = (text, tone = "") => el("span", { class: `status ${tone}`.trim() }, [text]);
 
 /** @param {number} ms */
-export const when = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+export const when = (ms) => dateLabel(ms);
 
 /**
  * A `.legal` table that stacks below 640: each cell carries its column's name above it. The first column heads its row.

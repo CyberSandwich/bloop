@@ -181,7 +181,7 @@ export function createViewer(deps) {
     // The column's height is read with it on.
     pane.classList.toggle("is-stacked", true);
     const stackH = pill.offsetHeight;
-    const listed = !side.hidden && matchMedia("(min-width: 760px)").matches;
+    const listed = !side.hidden && matchMedia("(min-width: 768px)").matches;
     // The list's full height, not its box: on the rail its cap reserves the stack, so the box would always fit.
     const railFits =
       listed &&

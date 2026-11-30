@@ -16,7 +16,7 @@ import { ICONS } from "./core/icons.js";
 import { loader } from "./core/loader.js";
 import { rowBody } from "./core/rows.js";
 import { sessionStore } from "./core/store.js";
-import { createToaster } from "./core/toast.js";
+import { liftToast, toast, toastShowing } from "./core/toast.js";
 import { byId, el, focusTitle, icon, lostFocus, setText, show } from "./core/ui.js";
 import { GLYPHS } from "./library/glyphs.js";
 import * as M from "./library/model.js";
@@ -101,33 +101,7 @@ let reverse = prefs?.getItem(`${SORT_KEY}.reverse`) === "1";
 /** The name filter's text (library/folders.js sets it); rows and folders show only the names that hold it. */
 let filterText = "";
 
-// ---- Toasts: core/toast.js draws them; the page times the ones with an action and pauses them under the pointer. ----
-/** @type {HTMLElement | null} */
-let shown = null;
-const toaster = createToaster({
-  createElement: (/** @type {string} */ tag) => document.createElement(tag),
-  body: {
-    append: (/** @type {HTMLElement} */ node) => {
-      shown = node;
-      document.body.append(node);
-      lift();
-    },
-  },
-});
-
-/**
- * An open sheet is modal: the page under it is inert, so a toast there could not be pressed. The toast moves into the
- * sheet, where nothing is inert, and into the top layer above it as a popover; when no sheet is open it goes back.
- * Every dialog on the page is a sheet.
- */
-function lift() {
-  const open = document.querySelector("dialog[open]");
-  if (!shown?.isConnected) return;
-  // append moves the node, and a move hides a shown popover, so showPopover never finds it open.
-  (open ?? document.body).append(shown);
-  shown.popover = open && "manual";
-  if (open) shown.showPopover();
-}
+// ---- Toasts: core/toast.js draws them; a sheet opening or closing moves the one showing (liftToast). ----
 /** The one Undo that a toast offers right now; Cmd+Z runs it while that toast shows. @type {(() => void) | null} */
 let undoing = null;
 let undoKind = "";
@@ -135,29 +109,8 @@ let undoKind = "";
 /** @param {import("./core/toast.js").Toast} t */
 const say = (t) => {
   undoing = null;
-  toaster(t);
+  toast(t);
 };
-
-/** A toast with an action, gone after `ms` unless the pointer or focus rests on it. */
-function held(/** @type {import("./core/toast.js").Toast} */ t, /** @type {number} */ ms) {
-  toaster(t);
-  const node = shown;
-  if (!node) return;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let timer;
-  const leave = () => {
-    if (!node.isConnected) return;
-    node.classList.add("out");
-    setTimeout(() => node.remove(), 200);
-  };
-  const run = () => {
-    clearTimeout(timer);
-    timer = setTimeout(leave, ms);
-  };
-  for (const type of ["pointerenter", "focusin"]) node.addEventListener(type, () => clearTimeout(timer));
-  for (const type of ["pointerleave", "focusout"]) node.addEventListener(type, run);
-  run();
-}
 
 /**
  * An Undo toast: one level, so a second press does nothing.
@@ -169,7 +122,7 @@ function undoToast(title, body, revert, ms = UNDO_MS, kind = "") {
     undoing = null;
     revert();
   };
-  held({ title, body, action: { label: T.undo, run: () => once() } }, ms);
+  toast({ title, body, ms, action: { label: T.undo, run: () => once() } });
   undoing = () => once();
   undoKind = kind;
 }
@@ -784,7 +737,7 @@ async function sheet(labelledBy, parts, opener, cls = "") {
   // A repaint while the sheet is open replaces a row's opener; its data-key finds the one drawn in its place.
   const key = opener?.getAttribute("data-key");
   dialog.addEventListener("close", () => {
-    lift();
+    liftToast();
     dialog.remove();
     const back = opener?.isConnected ? opener : byKey(key);
     if (back) back.focus();
@@ -792,7 +745,7 @@ async function sheet(labelledBy, parts, opener, cls = "") {
   });
   document.body.append(dialog);
   dialog.showModal();
-  lift();
+  liftToast();
   const title = /** @type {HTMLElement | null} */ (dialog.querySelector("[tabindex='-1']"));
   if (title) focusTitle(title);
   return dialog;
@@ -933,7 +886,7 @@ main.addEventListener("keydown", (e) => {
 addEventListener("keydown", (e) => {
   if (!(e.key === "z" || e.key === "Z") || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
   if (/** @type {Element} */ (e.target).closest?.("input, textarea")) return;
-  if (undoing && shown?.isConnected) {
+  if (undoing && toastShowing()) {
     e.preventDefault();
     undoing();
   }

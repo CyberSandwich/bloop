@@ -1,5 +1,8 @@
 // The library's strings (the rules: copy.js). Numbers come from the list answer, never from a constant here.
+
+import { dateLabel } from "../shared/date.js";
 import { DAY_MS, GIB as GB, KIB as KB, MIB as MB } from "../shared/units.js";
+import { clock } from "./format.js";
 
 /** One decimal under 10, whole above, never a trailing ".0" (upload.md, Units). @param {number} n */
 const short = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
@@ -71,21 +74,11 @@ export function kindOf(ext) {
 export const isPaged = (ext) =>
   ["presentation", "file-text"].includes(kindOf(ext).glyph) && !["txt", "md"].includes(ext);
 
-/** "3 Nov", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
-const dayMonth = (ms, timeZone) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...(timeZone ? { timeZone } : {}) }).format(ms);
-
-/** @param {number} ms @param {string} [timeZone] */
-const clockOf = (ms, timeZone) =>
-  new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    ...(timeZone ? { timeZone } : {}),
-  }).format(ms);
+/** "Nov 3", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
+const dayMonth = (ms, timeZone) => dateLabel(ms, { timeZone });
 
 /**
- * The date part of line 2: "Edited today", "Edited 3 Nov", or "Presented 10:02" when presenting was the last thing done
+ * The date part of line 2: "Edited today", "Edited Nov 3", or "Presented 10:02" when presenting was the last thing done
  * (its date instead of its time on an earlier day).
  * @param {{updatedAt: number, lastPresentedAt?: number}} row @param {number} now @param {string} [timeZone]
  */
@@ -93,7 +86,7 @@ export function dateText(row, now, timeZone) {
   const presented = row.lastPresentedAt !== undefined && row.lastPresentedAt > row.updatedAt;
   const at = presented ? /** @type {number} */ (row.lastPresentedAt) : row.updatedAt;
   const today = dayMonth(at, timeZone) === dayMonth(now, timeZone) && now - at < DAY_MS;
-  if (presented) return `Presented ${today ? clockOf(at, timeZone) : dayMonth(at, timeZone)}`;
+  if (presented) return `Presented ${today ? clock(at, "en-GB", timeZone) : dayMonth(at, timeZone)}`;
   return `Edited ${today ? "today" : dayMonth(at, timeZone)}`;
 }
 
@@ -145,7 +138,7 @@ export const emptyTrashLine = (n) =>
 export const positionText = (/** @type {string} */ name, /** @type {number} */ at, /** @type {number} */ of) =>
   `${name}, position ${at} of ${of}`;
 
-/** "Your account is deleted on 2 Dec." @param {number} at */
+/** "Your account is deleted on Dec 2." @param {number} at */
 export const deletingLine = (at) => `Your account is deleted on ${dayMonth(at)}.`;
 
 /** "12 of 40 Slides" while the converter counts, else "Preparing Slides". @param {number | undefined} done @param {number | undefined} total */

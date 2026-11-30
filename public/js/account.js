@@ -20,13 +20,13 @@ import { COPY } from "./core/copy-auth.js";
 import { ago } from "./core/format.js";
 import { toast } from "./core/toast.js";
 import { byId, el, focusTitle, setText } from "./core/ui.js";
+import { dateLabel } from "./shared/date.js";
 
 /** The question dialog loads on the first tap that needs it: the first load carries only the first paint. @param {Parameters<typeof import("./core/ask.js").ask>[0]} question */
 const ask = async (question) => (await import("./core/ask.js")).ask(question);
 
 const view = byId("view");
-const day = (/** @type {number} */ ms) =>
-  new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const day = (/** @type {number} */ ms) => dateLabel(ms, { year: true });
 
 /** Whether this browser can make a passkey, asked while the first answers load. */
 const probe = import("./core/webauthn.js").then((w) => w.available()).catch(() => false);
