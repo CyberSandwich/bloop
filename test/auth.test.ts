@@ -1451,9 +1451,12 @@ describe("invites", () => {
     expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
   });
 
-  it("AUTH-10 config: the public Turnstile site key is served, nothing else", async () => {
+  it("AUTH-10 config: the public Turnstile site key and which providers are on are served, nothing else", async () => {
     const res = await api<J>("/api/auth/config", { vars: VARS, ip: freshIp() });
-    expect([res.status, res.body]).toEqual([200, { turnstileSiteKey: VARS.TURNSTILE_SITE_KEY }]);
+    expect([res.status, res.body]).toEqual([
+      200,
+      { turnstileSiteKey: VARS.TURNSTILE_SITE_KEY, providers: { google: false, microsoft: false } },
+    ]);
   });
 });
 

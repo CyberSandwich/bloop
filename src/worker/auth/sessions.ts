@@ -26,10 +26,11 @@ export interface Identity {
 }
 
 /**
- * How the session's latest proof was made: `code`, `entra`, or `passkey:<credentialId>`. The passkey form is written
- * only after an assertion whose UV flag the server checked, so it is what the admin step-up reads (member.ts).
+ * How the session's latest proof was made: `code`, `entra`, a sign-in provider (`google`, `microsoft`), or
+ * `passkey:<credentialId>`. The passkey form is written only after an assertion whose UV flag the server checked, so it
+ * is what the admin step-up reads (member.ts); no other method counts.
  */
-type SessionMethod = "code" | "entra" | `passkey:${string}`;
+type SessionMethod = "code" | "entra" | "google" | "microsoft" | `passkey:${string}`;
 
 export interface SessionOptions {
   method: SessionMethod;
@@ -59,7 +60,7 @@ export interface SessionView {
 export interface SessionEntry {
   id: string;
   label: string | null;
-  method: "code" | "entra" | "passkey" | null;
+  method: Exclude<SessionMethod, `passkey:${string}`> | "passkey" | null;
   createdAt: number;
   lastSeenAt: number;
   current: boolean;
@@ -278,6 +279,10 @@ export class Sessions {
           .bind(userId, keepHash, keepHash, userId, to),
         this.db
           .prepare(`DELETE FROM passkey WHERE user_id = ? AND ? AND ${moved}`)
+          .bind(userId, move.dropPasskeys ? 1 : 0, userId, to),
+        // A revert undoes what a hijacked session could have linked (AUTH-29), as it does the passkeys.
+        this.db
+          .prepare(`DELETE FROM oidc_identity WHERE user_id = ? AND ? AND ${moved}`)
           .bind(userId, move.dropPasskeys ? 1 : 0, userId, to),
       ]);
       return done?.meta.changes === 1 ? ended : null;

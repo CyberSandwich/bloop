@@ -145,6 +145,13 @@ export const passkeyAdded = (v: { label: string; at: number }, c: TemplateConfig
     `Was this you? Then there's nothing to do. If it wasn't, sign in at ${host(c)}/account, remove it, and choose Sign Out Everywhere.`,
   ]);
 
+/** A provider sign-in was connected from the account page (AUTH-25). `provider` is a fixed name, never a typed one. */
+export const signInConnected = (v: { provider: string; label: string; at: number }, c: TemplateConfig): Email =>
+  render(c, `${oneLine(v.provider)} Was Connected to Your bloop Account`, [
+    `${oneLine(v.provider)} can now sign in to your bloop account. It was connected on ${oneLine(v.label)} at ${formatTime(v.at)}.`,
+    `Was this you? Then there's nothing to do. If it wasn't, sign in at ${host(c)}/account, disconnect it, and choose Sign Out Everywhere.`,
+  ]);
+
 /** To the member who asked to delete the account. */
 export const deletionScheduled = (v: { deleteAfter: number }, c: TemplateConfig): Email =>
   render(c, `Your bloop Account Will Be Deleted on ${formatDay(v.deleteAfter)}`, [

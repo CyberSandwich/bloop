@@ -102,7 +102,7 @@ export const coreVars = {
     "Secret. JSON of key id to base64 32-byte key-encryption keys; must hold TOKEN_KEK_CURRENT.",
   ),
   COOKIE_KEY: optional(key32).describe(
-    "Secret. Base64 32-byte key that seals the OAuth state cookie; required when FILE_SOURCE=graph.",
+    "Secret. Base64 32-byte key that seals the OAuth state cookies; required when FILE_SOURCE=graph or a sign-in provider is set.",
   ),
   CODE_LENGTH: int(6, 7).describe("Characters in a pairing code."),
   CODE_TTL_SECONDS: z.coerce.number().min(1).describe("A pairing code lives this long; production floor 30."),

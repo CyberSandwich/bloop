@@ -91,7 +91,7 @@ export default defineConfig({
       worker("worker", [
         "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-duplicate}.test.ts",
       ]),
-      worker("graph", ["test/auth.test.ts"], GRAPH_VARS),
+      worker("graph", ["test/{auth,oidc}.test.ts"], GRAPH_VARS),
       worker(
         "sockets",
         ["test/{flow,pairing-abuse}.test.ts"],

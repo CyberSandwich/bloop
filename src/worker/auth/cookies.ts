@@ -6,6 +6,9 @@ import { SESSION_MAX_AGE_SECONDS } from "./sessions.ts";
 
 export const SESSION_COOKIE = "__Host-bloop_sid";
 export const OAUTH_COOKIE = "__Host-bloop_oauth";
+/** A provider sign-in's state (oidc.ts), and, after it, the identity waiting for its emailed code. */
+export const OIDC_COOKIE = "__Host-bloop_oidc";
+export const OIDC_LINK_COOKIE = "__Host-bloop_oidc_link";
 /** `1` beside a member session, read only by the server to pick the landing's Library link; it grants nothing. */
 export const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */

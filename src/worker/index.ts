@@ -24,6 +24,7 @@ import { fileRoutes } from "./routes/files.ts";
 import { hookRoutes } from "./routes/hooks.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { noteRoutes } from "./routes/notes.ts";
+import { oidcRoutes } from "./routes/oidc.ts";
 import { logFetch, openRoutes } from "./routes/open.ts";
 import { pairingRoutes } from "./routes/pairing.ts";
 import { reportRoutes } from "./routes/reports.ts";
@@ -48,6 +49,7 @@ const routes: readonly Route[] = [
   ...controlRoutes,
   ...authRoutes,
   ...signinRoutes,
+  ...oidcRoutes,
   ...openRoutes,
   ...exportRoutes,
   ...accountRoutes,

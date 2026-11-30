@@ -41,6 +41,15 @@ export async function liveInviteByToken(db: Db, token: string, now: number): Pro
   return row ? { id: row.id, email: row.email, emailNorm: row.email_norm } : null;
 }
 
+/** The open invite for an address (one per address, by the unique index), for a provider sign-in that matches it. */
+export async function liveInviteByEmail(db: Db, emailNorm: string, now: number): Promise<LiveInvite | null> {
+  const row = await db
+    .prepare(`SELECT id, email, email_norm FROM invite WHERE email_norm = ? AND ${LIVE}`)
+    .bind(emailNorm, now)
+    .first<{ id: string; email: string; email_norm: string }>();
+  return row ? { id: row.id, email: row.email, emailNorm: row.email_norm } : null;
+}
+
 export async function liveInviteById(db: Db, id: string, now: number): Promise<LiveInvite | null> {
   const row = await db
     .prepare(`SELECT id, email, email_norm FROM invite WHERE id = ? AND ${LIVE}`)

@@ -39,7 +39,28 @@ export const accountVars = {
   TEST_EMAILS: optional(z.string()).describe(
     "Secret. Comma-separated test addresses: the only invitees and sign-ins in preview mode (ADR 0026).",
   ),
+  OIDC_GOOGLE_CLIENT_ID: optional(z.string().min(1)).describe(
+    "Secret. The Google OAuth client id of Continue with Google; the button shows only while this and its secret are set.",
+  ),
+  OIDC_GOOGLE_CLIENT_SECRET: optional(z.string().min(1)).describe("Secret. The Google OAuth client's secret."),
+  OIDC_MICROSOFT_CLIENT_ID: optional(z.string().min(1)).describe(
+    "Secret. The Entra app (sign-in only, any directory and personal accounts) of Continue with Microsoft.",
+  ),
+  OIDC_MICROSOFT_CLIENT_SECRET: optional(z.string().min(1)).describe("Secret. The Entra sign-in app's client secret."),
 };
+
+/** Each provider's client id and secret variables. */
+export const OIDC_VARS = {
+  google: ["OIDC_GOOGLE_CLIENT_ID", "OIDC_GOOGLE_CLIENT_SECRET"],
+  microsoft: ["OIDC_MICROSOFT_CLIENT_ID", "OIDC_MICROSOFT_CLIENT_SECRET"],
+} as const;
+export type OidcProvider = keyof typeof OIDC_VARS;
+
+/** The sign-in providers that are set up; the cookie key (COOKIE_KEY) seals their state. Null while none is. */
+export interface OidcConfig {
+  cookieKey: string;
+  clients: Partial<Record<OidcProvider, { clientId: string; clientSecret: string }>>;
+}
 
 /** Account and sign-in settings (ADRs 0013, 0014, 0026). */
 export interface AccountConfig {
@@ -56,4 +77,5 @@ export interface AccountConfig {
   adminEmails: ReadonlySet<string>;
   testEmails: ReadonlySet<string>;
   devMailbox: boolean;
+  oidc: OidcConfig | null;
 }

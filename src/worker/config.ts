@@ -5,14 +5,14 @@ import { SILENCE_MS } from "../../public/js/core/timing.js";
 import { secToMs } from "../../public/js/shared/units.js";
 import { emailSet } from "./auth/email-norm.ts";
 import type { Keks } from "./auth/vault.ts";
-import { type AccountConfig, accountVars } from "./config/account.ts";
+import { type AccountConfig, accountVars, OIDC_VARS, type OidcConfig, type OidcProvider } from "./config/account.ts";
 import { coreVars, isLocalOrigin } from "./config/core.ts";
 import { type LibraryConfig, libraryVars } from "./config/library.ts";
 import { spendVars } from "./config/spend.ts";
 import type { MachineConfig } from "./machine.ts";
 import { THUMB_ORIGIN } from "./yt-thumb.ts";
 
-export type { AccountConfig };
+export type { AccountConfig, OidcConfig, OidcProvider };
 export { isLocalOrigin };
 
 const schema = z.object({ ...coreVars, ...libraryVars, ...accountVars, ...spendVars }).superRefine((v, ctx) => {
@@ -28,6 +28,10 @@ const schema = z.object({ ...coreVars, ...libraryVars, ...accountVars, ...spendV
       issue("ENTRA_AUTHORITY", "must be https");
     }
     if (!v.ENTRA_SCOPES.split(/\s+/).includes("openid")) issue("ENTRA_SCOPES", "must include openid");
+  }
+  for (const [id, secret] of Object.values(OIDC_VARS)) {
+    if (Boolean(v[id]) !== Boolean(v[secret])) issue(id, "the client id and secret are set together");
+    if (v[id] && !v.COOKIE_KEY) issue("COOKIE_KEY", "required when a sign-in provider is set");
   }
   if (v.DEV_MAILBOX === "1" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
     issue("DEV_MAILBOX", "refused: PUBLIC_ORIGIN is not a local address");
@@ -177,6 +181,16 @@ export type ConfigResult = { ok: true; config: Config } | { ok: false; problems:
 export const problemVars = (problems: readonly string[]): string[] =>
   [...new Set(problems.map((p) => p.split(":")[0] ?? ""))].filter(Boolean).sort();
 
+/** The providers whose client id and secret are both set; the superRefine guarantees COOKIE_KEY for them. */
+function oidcOf(v: z.output<typeof schema>): OidcConfig | null {
+  const clients: OidcConfig["clients"] = {};
+  for (const provider of Object.keys(OIDC_VARS) as OidcProvider[]) {
+    const [clientId, clientSecret] = OIDC_VARS[provider].map((name) => v[name]);
+    if (clientId && clientSecret) clients[provider] = { clientId, clientSecret };
+  }
+  return v.COOKIE_KEY && Object.keys(clients).length > 0 ? { cookieKey: v.COOKIE_KEY, clients } : null;
+}
+
 export function parseConfig(env: Record<string, unknown>): ConfigResult {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
@@ -266,6 +280,7 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
         adminEmails: emailSet(v.ADMIN_EMAILS),
         testEmails: emailSet(v.TEST_EMAILS),
         devMailbox: v.DEV_MAILBOX === "1",
+        oidc: oidcOf(v),
       },
       secrets: {
         r2AccountId: v.R2_ACCOUNT_ID ?? null,
