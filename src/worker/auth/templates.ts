@@ -166,11 +166,7 @@ export const accountDeleted = (v: { deletedAt: number; backupDays: number }, c: 
     "Thank you for trying bloop.",
   ]);
 
-/**
- * TRANSITIONAL(a-9): a report sends it.
- * To the admin: no detail and no file name, so the alert holds nothing the reporter typed.
- * @public
- */
+/** To the admin, when a report arrives: no detail and no file name, so the alert holds nothing the reporter typed. */
 export const newReport = (v: { category: string; at: number }, c: TemplateConfig): Email =>
   render(c, "New bloop Report", [
     `A ${oneLine(v.category)} report arrived at ${formatTime(v.at)}. Open ${c.origin}/admin#reports.`,

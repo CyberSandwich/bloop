@@ -19,11 +19,22 @@
   margin-bottom: 8px;
 }
 /* An address and a link read as typed, not as the code field's upper-case digits. */
-.field:is(.email, .link) {
+.field:is(.email, .link, .area, .menu) {
   font-size: var(--fs-17);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+}
+/* The report form: a menu, a few lines of text and an optional address, one field after another. */
+#report-form > .field:not(:first-child) {
+  margin-top: 16px;
+}
+.field.area {
+  height: auto;
+  min-height: 140px;
+  padding-block: 16px;
+  resize: vertical;
+  font-family: inherit;
 }
 .field.link {
   text-overflow: ellipsis;

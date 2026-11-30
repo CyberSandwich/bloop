@@ -4,6 +4,7 @@ import { CODE_TTL_MS } from "../js/core/timing.js";
 import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { liveStates } from "./fixtures-live.js";
+import { REPORT_STATES } from "./fixtures-report.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
 
 const MIN = 60_000;
@@ -580,5 +581,6 @@ export const STATES = [
   library("l-failed", "Couldn't load", OFFLINE),
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
+  ...REPORT_STATES,
   ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry }),
 ];

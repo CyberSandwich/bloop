@@ -51,14 +51,15 @@ export const limited = (
   key?: string,
 ): Promise<Response | null> => spendLimit(env[name], name, request, config, key);
 
-/** A write route: checks, then the JSON body. */
+/** A write route: checks, then the JSON body (4 KiB, or `max` bytes). */
 export async function write<T>(
   request: Request,
   config: Config,
   schema: z.ZodType<T>,
+  max?: number,
 ): Promise<{ ok: true; value: T } | { ok: false; response: Response }> {
   const refused = checkWrite(request, config.origin);
-  return refused ? { ok: false, response: refused } : readJson(request, schema);
+  return refused ? { ok: false, response: refused } : readJson(request, schema, max);
 }
 
 /** The Screen object a Bearer credential names, with the credential and its ref; null when it is not well formed. */

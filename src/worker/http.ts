@@ -89,19 +89,19 @@ export function checkOrigin(request: Request, origin: string): Response | null {
 const MAX_BODY_BYTES = 4096;
 
 /**
- * The body as text, or null past MAX_BODY_BYTES: a declared length over it is refused unread, and a body without one
+ * The body as text, or null past `max` bytes: a declared length over it is refused unread, and a body without one
  * is read only until it passes the cap, so an oversized body is never buffered whole.
  */
-async function boundedText(request: Request): Promise<string | null> {
-  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY_BYTES) return null;
+export async function boundedText(request: Request, max: number = MAX_BODY_BYTES): Promise<string | null> {
+  if (Number(request.headers.get("Content-Length") ?? 0) > max) return null;
   const reader = request.body?.getReader();
   if (!reader) return "";
-  const body = new Uint8Array(MAX_BODY_BYTES);
+  const body = new Uint8Array(max);
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (size + value.byteLength > MAX_BODY_BYTES) {
+    if (size + value.byteLength > max) {
       await reader.cancel();
       return null;
     }
@@ -118,8 +118,9 @@ async function boundedText(request: Request): Promise<string | null> {
 export async function readJson<T>(
   request: Request,
   schema: ZodType<T>,
+  max?: number,
 ): Promise<{ ok: true; value: T; text: string } | { ok: false; response: Response }> {
-  const text = await boundedText(request);
+  const text = await boundedText(request, max);
   if (text === null) return { ok: false, response: fail("bad_request") };
   let body: unknown = {};
   if (text !== "") {

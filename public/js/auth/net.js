@@ -48,6 +48,9 @@ export const requestCode = (email, turnstile) => api.post("/api/auth/code/reques
 /** @param {string} challengeId @param {string} code @param {string | null} next */
 export const verifyCode = (challengeId, code, next) =>
   api.post("/api/auth/code/verify", { challengeId, code, ...(next ? { next } : {}) });
+/** A report; the key makes a resend of the same form the same report. @param {object} body @param {string} key */
+export const sendReport = (body, key) =>
+  api.call("POST", "/api/reports", { body, headers: { "Idempotency-Key": key } });
 /** @param {string} token */
 export const peekInvite = (token) => api.post("/api/invite/peek", { token });
 /** @param {string} token @param {string} turnstile */

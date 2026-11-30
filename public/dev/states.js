@@ -12,6 +12,7 @@ const PATH = {
   invite: "/invite",
   admin: "/admin",
   account: "/account",
+  report: "/report",
 };
 
 function list() {

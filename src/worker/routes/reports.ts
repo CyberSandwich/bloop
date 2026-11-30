@@ -1,4 +1,61 @@
-// Abuse reports (/api/reports, public in both launch modes). Owned by the accounts change (ADR 0024). Empty until it lands.
-import type { Route } from "../router.ts";
+// Abuse reports (seam: moderation; OSA-06): public in both launch modes. The page never sends a file id or name: a
+// screen ref (`?s=`) is mapped to its latest session here. Write checks, the platform limit, Turnstile, then D1.
+import { z } from "zod";
+import { dbOf } from "../auth/db.ts";
+import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
+import { normalizeEmail } from "../auth/email-norm.ts";
+import { PUBLIC_ID } from "../auth/sessions.ts";
+import { newReport } from "../auth/templates.ts";
+import { verifyTurnstile } from "../auth/turnstile.ts";
+import { fail, json } from "../http.ts";
+import { sha256Hex } from "../ids.ts";
+import { type Route, route } from "../router.ts";
+import { limited, withConfig, write } from "./common.ts";
 
-export const reportRoutes: readonly Route[] = [];
+const CATEGORIES = ["child_safety", "intimate_image", "illegal_content", "copyright", "other"] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Room for 1,000 characters of any script plus a Turnstile token. */
+const MAX_BODY_BYTES = 16_384;
+
+const reportBody = z
+  .object({
+    category: z.enum(CATEGORIES),
+    detail: z.string().trim().min(1).max(1000),
+    email: z.string().max(320).optional(),
+    s: z.string().regex(PUBLIC_ID).optional(),
+    turnstile: z.string().min(1).max(2048),
+  })
+  .strict();
+
+const createReport = withConfig(async (request, env, config, ctx) => {
+  const body = await write(request, config, reportBody, MAX_BODY_BYTES);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_REPORT", request, config);
+  if (tooMany) return tooMany;
+  const key = request.headers.get("Idempotency-Key");
+  if (key !== null && !UUID.test(key)) return fail("bad_request");
+  const { category, detail, s, turnstile } = body.value;
+  const typed = body.value.email?.trim() ?? "";
+  const email = typed ? normalizeEmail(typed) : null;
+  if (typed && !email) return fail("email_invalid");
+  if (!(await verifyTurnstile(config, turnstile, { request, action: "report" })).ok) return fail("turnstile_failed");
+
+  // A retry with the same key is the same row: the insert is ignored and nobody is mailed twice.
+  const id = key ? (await sha256Hex(key.toLowerCase())).slice(0, 32) : crypto.randomUUID().replaceAll("-", "");
+  const now = Date.now();
+  const inserted = await dbOf(env.DB)
+    .prepare(
+      `INSERT OR IGNORE INTO report (id, created_at, channel, session_id, reporter_email, category, detail)
+       VALUES (?1, ?2, ?3, (SELECT id FROM session WHERE screen_ref = ?4 ORDER BY claimed_at DESC LIMIT 1), ?5, ?6, ?7)`,
+    )
+    .bind(id, now, s ? "screen" : "site", s ?? null, email, category, detail)
+    .run();
+  if (inserted.meta.changes === 1) {
+    const mailer = await mailerFor(env, config, ctx);
+    const notice = newReport({ category: category.replace("_", " "), at: now }, templateConfig(config));
+    void mailAdmins(mailer, config, notice);
+  }
+  return json({ received: true }, 201);
+});
+
+export const reportRoutes: readonly Route[] = [route(["POST"], "/api/reports", "api", createReport)];

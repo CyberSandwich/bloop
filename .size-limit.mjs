@@ -1,6 +1,6 @@
 // The gzip first-load budgets, each the page's HTML plus every stylesheet and script it loads before any tap, read
 // from the built page so the file list never goes stale. Each limit is the size measured at adoption plus 25%
-// (landing 11682 B, screen 36797 B, phone 28239 B, sign-in 17720 B, invite 17075 B, admin 17102 B, account 21030 B). `npm run size`
+// (landing 11682 B, screen 36797 B, phone 28239 B, sign-in 17720 B, invite 17075 B, admin 17102 B, account 21030 B, report 16600 B). `npm run size`
 // reports them all; only a size over its limit
 // fails. Lazy modules are not budgeted: they load on intent.
 import { readFileSync } from "node:fs";
@@ -21,4 +21,5 @@ export default [
   { name: "invite (/invite)", path: firstLoad("invite.html"), limit: "21344 B", gzip: true },
   { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "21378 B", gzip: true },
   { name: "account (/account)", path: firstLoad("account.html"), limit: "26288 B", gzip: true },
+  { name: "report (/report)", path: firstLoad("report.html"), limit: "20750 B", gzip: true },
 ];
