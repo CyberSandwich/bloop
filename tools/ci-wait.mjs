@@ -5,11 +5,15 @@
 // read the log with the GitHub MCP get_job_logs), 2 when no run appeared in 6 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
-let sha = process.argv[2];
-if (!/^[0-9a-f]{7,40}$/.test(sha ?? "")) {
+import { execFileSync } from "node:child_process";
+
+let sha = process.argv[2] ?? "";
+if (!/^[0-9a-f]{7,40}$/.test(sha)) {
   console.error("usage: node tools/ci-wait.mjs <sha>");
   process.exit(64);
 }
+// The API's head_sha filter matches only a full sha: a short one silently lists no runs.
+if (sha.length < 40) sha = execFileSync("git", ["rev-parse", `${sha}^{commit}`], { encoding: "utf8" }).trim();
 const API = "https://api.github.com/repos/CyberSandwich/bloop/actions";
 const POLL_MS = 120_000;
 const NO_RUN_MS = 360_000;
