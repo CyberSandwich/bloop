@@ -23,6 +23,7 @@
     "build": "node tools/build-assets-cli.mjs",
     "facts": "node tools/facts.mjs",
     "gate": "node tools/gate.mjs",
+    "ab": "node tools/ab.mjs",
     "hotfix": "node tools/hotfix.mjs",
     "preview": "wrangler preview",
     "prepare": "git config core.hooksPath tools/hooks || true"
