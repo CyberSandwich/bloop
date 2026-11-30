@@ -24,7 +24,7 @@ const home = () => g.document.querySelector("dialog[open]") ?? g.document.body;
 
 /** Moves the toast showing to where it can be pressed; a sheet calls it as it opens and closes. */
 export function liftToast() {
-  if (!node?.isConnected) return;
+  if (!node) return;
   // append moves the node, and a move hides a shown popover, so showPopover goes after it.
   home().append(node);
   node.showPopover();
