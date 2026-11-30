@@ -22,6 +22,8 @@ const CFG: MachineConfig = {
   endedMinSeconds: 3,
 };
 const MAX_MINUTES = 90;
+/** A live claim carries the pick's choices; without them it is refused. */
+const CHOICES = ["17", "42", "85"];
 const T0 = 1_000_000;
 const DECK: FileRef = { source: "mock", ref: "deck-1", name: "Deck.pptx", type: "pptx" };
 const GUEST_FILE: FileRef = { source: "guest", ref: "g/abc", name: "Guest.pptx", type: "pptx", size: 2048 };
@@ -219,6 +221,7 @@ function run(steps: { dt: number; a: Action }[], observe: (t: Trace) => void, mo
       kind: guest ? "guest" : "owner",
       userId: null,
       passHash: null,
+      choices: CHOICES,
     };
   }
 }
@@ -228,23 +231,28 @@ const PAIRED_OR_LIVE = ["claimed", "choosing", "uploading", "offered", "approved
 
 describe("machine properties", () => {
   it("PAIR-01 a code is never accepted twice", () => {
+    let claims = 0;
     fc.assert(
       fc.property(script, (steps) => {
         const accepted = new Map<string, number>();
         run(steps, ({ event, ok }) => {
           if (event.e === "claim" && ok) accepted.set(event.code, (accepted.get(event.code) ?? 0) + 1);
         });
+        claims += accepted.size;
         for (const n of accepted.values()) expect(n).toBe(1);
       }),
       RUNS,
     );
+    expect(claims, "the scripts claim").toBeGreaterThan(0);
   });
 
   it("PAIR-01 a code is never accepted after its window plus grace", () => {
+    let claims = 0;
     fc.assert(
       fc.property(script, (steps) => {
         run(steps, ({ event, ok, issued }) => {
           if (event.e !== "claim" || !ok) return;
+          claims++;
           const at = issued.get(event.code);
           expect(at).toBeDefined();
           expect(event.now).toBeLessThan((at as number) + (CFG.codeTtlSeconds + CFG.codeGraceSeconds) * 1000);
@@ -252,16 +260,23 @@ describe("machine properties", () => {
       }),
       RUNS,
     );
+    expect(claims, "the scripts claim").toBeGreaterThan(0);
   });
 
   it("PAIR-05 a second phone never takes over a locked session", () => {
+    let claims = 0;
+    let held = 0;
     fc.assert(
       fc.property(script, (steps) => {
         run(steps, ({ before, after, event, ok }) => {
           // A claim only ever succeeds from waiting.
-          if (event.e === "claim" && ok) expect(before.state).toBe("waiting");
+          if (event.e === "claim" && ok) {
+            claims++;
+            expect(before.state).toBe("waiting");
+          }
           // While a pairing is held, its secret and session never change.
           if (PAIRED_OR_LIVE.includes(before.state) && PAIRED_OR_LIVE.includes(after.state)) {
+            held++;
             expect(after.pairing?.secretHash).toBe(before.pairing?.secretHash);
             expect(after.pairing?.sessionId).toBe(before.pairing?.sessionId);
             expect(after.pairing?.match).toBe(before.pairing?.match);
@@ -270,9 +285,12 @@ describe("machine properties", () => {
       }),
       RUNS,
     );
+    expect(claims, "the scripts claim").toBeGreaterThan(0);
+    expect(held, "the scripts hold a pairing").toBeGreaterThan(0);
   });
 
   it("PAIR-05 no code, current or previous, claims a session a phone already holds", () => {
+    let locked = 0;
     fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 70_000 }), // second code issued this long after the first
@@ -301,12 +319,14 @@ describe("machine properties", () => {
                 kind: "owner",
                 userId: null,
                 passHash: null,
+                choices: CHOICES,
               },
               CFG,
             );
           const first = claimWith(claimAt, firstUsesOld ? "OLD" : "NEW");
           if (!first.ok) return; // not claimable at that moment: nothing to protect
           m = first.next;
+          locked++;
           for (const code of ["OLD", "NEW"]) {
             expect(claimWith(claimAt + secondDelay, code).ok).toBe(false);
           }
@@ -314,6 +334,7 @@ describe("machine properties", () => {
       ),
       { numRuns: 500 },
     );
+    expect(locked, "a first claim lands").toBeGreaterThan(0);
   });
 
   it("PC-04 every approved session reaches ended by its maximum duration", () => {
