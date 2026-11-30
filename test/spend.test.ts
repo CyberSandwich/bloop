@@ -459,6 +459,20 @@ describe("lockdown rungs", () => {
     }
   });
 
+  it("the lockdown workflow's meter options are exactly the rung table's switches", () => {
+    // Called in place so Vite sees the glob at build time.
+    const yml = Object.values(
+      (import.meta as unknown as { glob: (p: string, o: object) => object }).glob("../.github/workflows/lockdown.yml", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      }),
+    )[0] as string;
+    const options = /^ {6}meter:\n(?: {8}.*\n)*? {8}options:\n((?: {10}- \S+\n)+)/m.exec(yml)?.[1] ?? "";
+    const meters = [...options.matchAll(/- (\S+)/g)].map((m) => m[1]).filter((m) => m !== "none");
+    expect(meters.sort()).toEqual(Object.keys(table.switches).sort());
+  });
+
   it("assertSafeCall refuses any delete of a Worker, class, bucket or database and any deploy, and allows reads and the subresources it uses", () => {
     const acct = "/accounts/a1";
     for (const path of [`${acct}/workers/scripts/bloop`, `${acct}/r2/buckets/b`, `${acct}/d1/database/x`])

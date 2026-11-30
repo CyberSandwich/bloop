@@ -4,13 +4,13 @@
 // usage: node tools/trim-uqr.mjs <path to uqr dist/index.mjs> <version>, then node tools/rehash-immutable.mjs
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "./lib.mjs";
 
 const [source, version] = process.argv.slice(2);
 if (!source || !version) throw new Error("usage: node tools/trim-uqr.mjs <dist/index.mjs> <version>");
 // The vendored folder carries the hash of its bytes (immutable caching, ADR 0023); rehash-immutable.mjs renames it
 // and follows the import in core/qr.js, the size budget and the docs.
-const vendor = fileURLToPath(new URL("../public/js/vendor/", import.meta.url));
+const vendor = `${ROOT}public/js/vendor/`;
 const folder = readdirSync(vendor).find((name) => name.startsWith("uqr-"));
 if (!folder) throw new Error("no uqr-<hash> folder under public/js/vendor");
 const target = `${vendor}${folder}/uqr.js`;

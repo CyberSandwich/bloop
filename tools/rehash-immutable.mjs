@@ -1,13 +1,10 @@
 // Gives every immutable unit under public/ the name its bytes call for (ADR 0023, `staleUnits` in build-assets.mjs) and
 // rewrites every reference to the old name. Run it after a font is regenerated or a vendored library is replaced; a new
 // unit is named with a `-00000000` placeholder first.
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { builtFiles, staleBuilt } from "./build-assets.mjs";
-
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
+import { git, ROOT } from "./lib.mjs";
 
 /**
  * Each old name replaced by its new one where it stands alone as a path segment or file name.
@@ -27,11 +24,8 @@ export function rewriteRefs(text, renames) {
 
 /** @param {string} root @returns {string[]} the repo's files on disk, tracked or not ignored */
 function repoFiles(root) {
-  return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    cwd: root,
-    encoding: "utf8",
-  })
-    .split("\0")
+  return git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root)
+    .out.split("\0")
     .filter((file) => file !== "" && existsSync(join(root, file)));
 }
 

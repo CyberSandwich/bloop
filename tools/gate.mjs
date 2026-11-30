@@ -3,15 +3,14 @@
 // Prints each step's time and the total. Exit 1 when a blocking step fails; WARN lines never fail.
 // Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the repo's decisions) skip when the file is
 // absent, as it always is in CI. The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { git as gitIn, MAIN, ROOT } from "./lib.mjs";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TARGET_S = 60;
 const BIOME_EXT = /\.(?:[cm]?[jt]s|json|jsonc|css|html)$/;
 const BUDGETS = [
-  { file: "CLAUDE.md", max: 5000, unit: "bytes" },
+  { file: "CLAUDE.md", max: 4500, unit: "bytes" },
   { file: "tasks/todo.md", max: 80, unit: "lines" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
   { file: "tasks/log.md", max: 40, unit: "lines" },
@@ -20,6 +19,10 @@ const BUDGETS = [
 const INTERNAL_WARN = 300;
 const INTERNAL_BLOCK = 500;
 const CONTENTS_AFTER = 100;
+// Past this many files, internal/ is sprawl around its good files: merge before adding one.
+const INTERNAL_MAX_FILES = 12;
+// A backticked name with no slash is read as a repo file when it has one of these extensions.
+const SOURCE_EXT = /\.(?:md|mjs|ts|js|css|html|yml|py|sh)$/;
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
 // The threat table may be split across internal/threats*.md; every file's rows are checked.
@@ -34,9 +37,10 @@ const COPY = [
 ];
 
 /** @param {string[]} args @returns {string} */
-const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
-// The venture folder sits beside the main checkout, which a lane worktree reaches through the common git dir.
-const DECISIONS = `${git(["rev-parse", "--path-format=absolute", "--git-common-dir"])}/../../context/repo-decisions.md`;
+const git = (args) => gitIn(args).out;
+// The venture folder sits beside the main checkout.
+const VENTURE = `${MAIN}/../context`;
+const DECISIONS = `${VENTURE}/repo-decisions.md`;
 const lines = (/** @type {string} */ s) => (s ? s.split("\n") : []);
 const bin = (/** @type {string} */ name) => `${ROOT}node_modules/.bin/${name}`;
 
@@ -109,7 +113,73 @@ function budgets() {
     const n = unit === "bytes" ? Buffer.byteLength(text) : text.split("\n").length - 1;
     if (n > max) over.push(`budget: ${file} is ${n} ${unit}, cap ${max}`);
   }
+  // tasks/ holds only the budgeted files; a plan or report is archived to the drive when its work lands.
+  const allowed = BUDGETS.filter((b) => b.file.startsWith("tasks/")).map((b) => b.file.slice("tasks/".length));
+  if (existsSync(`${ROOT}tasks`))
+    for (const f of readdirSync(`${ROOT}tasks`).filter((f) => !allowed.includes(f)))
+      over.push(`tasks/${f}: only ${allowed.join(", ")} belong in tasks/; archive it`);
   return Promise.resolve({ code: over.length ? 1 : 0, out: over.join("\n") });
+}
+
+/** Every backticked repo path in CLAUDE.md, internal/ and the repo's decisions file exists (a bare tail such as
+ * `auth/email.ts` may stand for any tracked path ending in it); a seam the docs name but no src file cites is a WARN. */
+function refs() {
+  const listed = (/** @type {string} */ dir) => (existsSync(`${ROOT}${dir}`) ? readdirSync(`${ROOT}${dir}`) : []);
+  /** @type {[string, string][]} label and file */
+  const docs = [
+    ["CLAUDE.md", `${ROOT}CLAUDE.md`],
+    ["context/repo-decisions.md", DECISIONS],
+  ];
+  for (const f of listed("internal")) if (f.endsWith(".md")) docs.push([`internal/${f}`, `${ROOT}internal/${f}`]);
+  // Tracked and unignored files, plus the gitignored internal/ and tasks/ the docs also name.
+  const known = [
+    ...lines(git(["ls-files", "--cached", "--others", "--exclude-standard"])),
+    ...["internal", "tasks"].flatMap((d) => listed(d).map((f) => `${d}/${f}`)),
+  ];
+  const tails = known.map((f) => `/${f}\n`).join("");
+  const top = new Set(listed(""));
+  const bad = [];
+  const seams = new Map();
+  for (const [label, file] of docs.filter(([, f]) => existsSync(f))) {
+    lines(readFileSync(file, "utf8")).forEach((text, i) => {
+      const at = `${label}:${i + 1}`;
+      const seam = /^## Seam: (.+)$/i.exec(text)?.[1];
+      if (seam) seams.set(seam, at);
+      for (const [, span = ""] of text.matchAll(/`([^`\s]+)`/g)) {
+        const [, claim = "", lineNo] = /^([^:]+)(?::(\d+)(?:-\d+)?)?$/.exec(span) ?? [];
+        if (!/^(?:\.\.\/)?[\w.@+*-]+(?:\/[\w.@+*-]*)*\/?$/.test(claim) || /^\d-/.test(claim)) continue;
+        const venture = /^(?:\.\.\/)?context\/(.+)$/.exec(claim)?.[1];
+        if (venture !== undefined) {
+          if (existsSync(VENTURE) && !existsSync(`${VENTURE}/${venture}`)) bad.push(`${at}: no such path ${span}`);
+          continue;
+        }
+        const path = claim.replace(/\/$/, "");
+        const [first = "", ...rest] = path.split("/");
+        // A bare name must look like source; a path must start in a real top-level entry or end in a file name, which
+        // leaves out `application/json`, a route or a runtime output name such as slides.json.
+        const looksLikePath = rest.length ? top.has(first) || /\.\w+$/.test(path) : SOURCE_EXT.test(path);
+        if (first === ".." || !looksLikePath) continue;
+        const stands = new RegExp(`/${path.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/\\n]*")}[/\\n]`);
+        const onDisk = existsSync(`${ROOT}${path}`);
+        if (!onDisk && !stands.test(tails)) bad.push(`${at}: no such path ${span}`);
+        else if (onDisk && lineNo && Number(lineNo) > lines(readFileSync(`${ROOT}${path}`, "utf8")).length)
+          bad.push(`${at}: ${span} is past the end of the file`);
+      }
+    });
+  }
+  const src = known
+    .filter((f) => f.startsWith("src/") && existsSync(`${ROOT}${f}`))
+    .map((f) => readFileSync(`${ROOT}${f}`, "utf8"))
+    .join("\n");
+  for (const [seam, at] of seams) {
+    const words = seam
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\s+/g, "[\\s-]+");
+    if (!new RegExp(`seam: ${words}|${words}[\\s-]+seam`, "i").test(src))
+      bad.push(`WARN ${at}: no src file cites seam: ${seam}`);
+  }
+  return Promise.resolve({ code: bad.some((b) => !b.startsWith("WARN")) ? 1 : 0, out: bad.join("\n") });
 }
 
 /** Private design docs stay small enough to open whole, say what they hold, and each have a row in internal/toc.md. */
@@ -119,6 +189,8 @@ function internalDocs() {
   const docs = readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "toc.md");
   const out = [];
   let code = 0;
+  if (docs.length + 1 > INTERNAL_MAX_FILES)
+    out.push(`WARN internal/ holds ${docs.length + 1} files, past ${INTERNAL_MAX_FILES}: merge before adding one`);
   for (const f of docs) {
     const text = readFileSync(`${dir}/${f}`, "utf8");
     const n = text.split("\n").length - 1;
@@ -246,6 +318,7 @@ const STAGES = [
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
     { name: "internal docs", fn: internalDocs },
+    { name: "refs", fn: refs },
     { name: "threat ids", fn: threatIds },
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },

@@ -3,6 +3,7 @@
 // is written, CONV-06) and the account id from CLOUDFLARE_ACCOUNT_ID, which the repo never holds.
 //   node tools/container-pin.mjs
 import { readFileSync, writeFileSync } from "node:fs";
+import { ROOT } from "./lib.mjs";
 
 const NO_ACCOUNT = "0".repeat(32);
 const NO_DIGEST = `sha256:${"0".repeat(64)}`;
@@ -39,9 +40,7 @@ export function fillAccount(config, env) {
 }
 
 if (process.argv[1]?.endsWith("container-pin.mjs")) {
-  const pinned = withDigest(
-    readFileSync("wrangler.jsonc", "utf8"),
-    readFileSync("container/digest.txt", "utf8").trim(),
-  );
-  writeFileSync("wrangler.jsonc", fillAccount(pinned, process.env));
+  const config = `${ROOT}wrangler.jsonc`;
+  const pinned = withDigest(readFileSync(config, "utf8"), readFileSync(`${ROOT}container/digest.txt`, "utf8").trim());
+  writeFileSync(config, fillAccount(pinned, process.env));
 }

@@ -1,14 +1,13 @@
 // `node tools/facts.mjs` writes .facts/ (gitignored, one per worktree): what the code says, for an agent to read
 // instead of a doc that could be stale. config.txt, errors.txt, routes.txt, schema.txt, tokens.txt, headers.txt.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { ERRORS } from "../public/js/shared/errors.js";
 import { CONFIG_VARS } from "../src/worker/config.ts";
 import { CSP, DYNAMIC_PAGES } from "../src/worker/headers.ts";
 import { AUTH_SHELLS, MEMBER_PAGES, VARIANTS } from "../src/worker/page-registry.ts";
+import { ROOT } from "./lib.mjs";
 import { wranglerConfig } from "./wrangler-config.mjs";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const OUT = `${ROOT}.facts/`;
 /** @param {string} rel */
 const read = (rel) => readFileSync(`${ROOT}${rel}`, "utf8");

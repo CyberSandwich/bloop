@@ -5,21 +5,30 @@
 // read the log with the GitHub MCP get_job_logs), 2 when no run appeared in 6 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fail, git, repoSlug } from "./lib.mjs";
 
+if (process.argv.includes("--help")) {
+  console.log(`Landing a change:
+  1. git fetch origin && git rebase origin/main
+  2. npm run gate
+  3. git push origin HEAD:main
+  4. in the background, so it wakes you (never sleep): NODE_USE_ENV_PROXY=1 node tools/ci-wait.mjs <sha>
+CI then deploys and live-checks. Exit 0: every run passed. 1: a run failed (read it with the GitHub MCP get_job_logs).
+2: no run appeared, as for a docs-only push (read runs with the GitHub MCP actions_list).`);
+  process.exit(0);
+}
 let sha = process.argv[2] ?? "";
 if (!/^[0-9a-f]{7,40}$/.test(sha)) {
-  console.error("usage: node tools/ci-wait.mjs <sha>");
+  console.error("usage: node tools/ci-wait.mjs <sha> | --help");
   process.exit(64);
 }
 // The API's head_sha filter matches only a full sha: a short one silently lists no runs.
-if (sha.length < 40)
-  sha = execFileSync("git", ["rev-parse", `${sha}^{commit}`], {
-    encoding: "utf8",
-    cwd: fileURLToPath(new URL("../", import.meta.url)),
-  }).trim();
-const API = "https://api.github.com/repos/CyberSandwich/bloop/actions";
+if (sha.length < 40) {
+  const full = git(["rev-parse", `${sha}^{commit}`]);
+  if (!full.ok) fail(full.err);
+  sha = full.out;
+}
+const API = `https://api.github.com/repos/${repoSlug()}/actions`;
 const POLL_MS = 120_000;
 const NO_RUN_MS = 360_000;
 /** @param {string} url @returns {Promise<any>} */

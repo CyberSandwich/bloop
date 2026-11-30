@@ -5,18 +5,24 @@
 // is reachable (needs a login), the deployed commit..HEAD (CI deploys with `--message <sha>`).
 // --dry-run prints the refusal or the commands it would run.
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fail, git, ROOT } from "./lib.mjs";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DATA_PATHS = /^(?:migrations\/|wrangler\.jsonc$|src\/worker\/.*schema[^/]*$)/;
 const dry = process.argv.includes("--dry-run");
+if (process.argv.includes("--help")) {
+  console.log(`Hotfix: node tools/hotfix.mjs [--dry-run]
+Runs the gate, then wrangler deploy --message <sha>, then prints the rollback command (wrangler rollback <id>).
+A range touching migrations/, wrangler.jsonc or a schema file is refused: roll forward instead.
+--dry-run prints the refusal, or the commands it would run. Push to main afterwards; CI runs then.`);
+  process.exit(0);
+}
 
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, stdio = "pipe") =>
   spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", stdio: /** @type {any} */ (stdio) });
 const wrangler = (/** @type {string[]} */ args, stdio = "pipe") => sh(`${ROOT}node_modules/.bin/wrangler`, args, stdio);
 const changed = (/** @type {string} */ range) =>
-  sh("git", ["diff", "--name-only", range])
-    .stdout.split("\n")
+  git(["diff", "--name-only", range])
+    .out.split("\n")
     .filter((f) => DATA_PATHS.test(f));
 
 /** The deployments, newest last; empty when wrangler has no login or the answer is not the expected JSON. */
@@ -37,16 +43,12 @@ const deployed = live.at(-1);
 const deployedSha = deployed?.annotations?.["workers/message"];
 const ranges = ["origin/main..HEAD", ...(/^[0-9a-f]{40}$/.test(deployedSha ?? "") ? [`${deployedSha}..HEAD`] : [])];
 const touched = [...new Set(ranges.flatMap(changed))];
-if (touched.length > 0) {
-  console.error(
-    `hotfix: roll forward, do not hotfix. ${touched.join(", ")} changed, and a rollback cannot revert data.`,
-  );
-  process.exit(1);
-}
+if (touched.length > 0)
+  fail(`roll forward, do not hotfix. ${touched.join(", ")} changed, and a rollback cannot revert data.`);
 if (live.length === 0)
   console.log("hotfix: wrangler deployments unreachable (no login?); the deployed range was not checked");
 
-const sha = sh("git", ["rev-parse", "HEAD"]).stdout.trim();
+const sha = git(["rev-parse", "HEAD"]).out;
 if (dry) {
   console.log(`hotfix: dry run, ${ranges.join(" and ")} touch no migration, wrangler.jsonc or schema.`);
   console.log(`would run: node tools/gate.mjs, then wrangler deploy --message ${sha}`);
