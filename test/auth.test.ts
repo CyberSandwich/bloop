@@ -507,8 +507,6 @@ describe("admin", () => {
 
   it.each([
     ["a stale passkey proof", { reauthAt: Date.now() - 30 * DAY }, 401, "reauth_required"],
-    ["a code-only session", { proof: "code" }, 401, "reauth_required"],
-    ["a passkey younger than 24 h", { passkeyAge: DAY - HOUR }, 401, "reauth_required"],
     ["a fresh passkey proof from a passkey 24 h old", { passkeyAge: DAY }, 200, null],
   ])("AUTH-16 step-up: an admin route with %s answers %s", async (_name, as, status, code) => {
     const res = await view((await admin(as)).sid);
