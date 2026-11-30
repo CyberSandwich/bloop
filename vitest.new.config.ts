@@ -62,6 +62,8 @@ const worker = (name: string, include: string[], vars: Record<string, unknown> =
 
 export default defineConfig({
   test: {
+    // Each file starts a workerd; past a few at once, a loaded machine misses the pool's 10 s connect timeout.
+    maxWorkers: 4,
     projects: [
       {
         test: {
