@@ -97,6 +97,8 @@ export async function issueCode(
   now: number = Date.now(),
 ): Promise<Issued> {
   const bucket = bucketOf(input);
+  // A newer revert code must not kill an older one: each change's own link restores its own address.
+  const supersedes = input.purpose !== "email_revert";
   const windows = LIMITS[input.purpose];
   const below = windows
     .map((w) => `(SELECT count(*) FROM email_code WHERE ${bucket.where} AND created_at > ?) < ${w.max}`)
@@ -111,7 +113,8 @@ export async function issueCode(
   const [, inserted] = await db.batch([
     db
       .prepare(
-        `UPDATE email_code SET expires_at = ? WHERE ${bucket.where} AND used_at IS NULL AND expires_at > ? AND ${below}`,
+        `UPDATE email_code SET expires_at = ? WHERE ${bucket.where} AND used_at IS NULL AND expires_at > ? AND ${below}
+         AND ${supersedes ? 1 : 0}`,
       )
       .bind(now, ...bucket.params, now, ...belowParams),
     db
@@ -170,6 +173,7 @@ export interface CodeRow {
   userId: string | null;
   inviteId: string | null;
   known: boolean;
+  createdAt: number;
 }
 
 /**
@@ -192,7 +196,7 @@ export async function verifyCode(
     .prepare(
       `UPDATE email_code SET attempts = attempts + 1
        WHERE id = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ${MAX_ATTEMPTS}${pinned}
-       RETURNING email_norm, new_email_norm, user_id, invite_id, known, code_mac`,
+       RETURNING email_norm, new_email_norm, user_id, invite_id, known, code_mac, created_at`,
     )
     .bind(input.id, input.purpose, now, ...(input.userId === undefined ? [] : [input.userId]))
     .first<{
@@ -202,6 +206,7 @@ export async function verifyCode(
       invite_id: string | null;
       known: number;
       code_mac: string;
+      created_at: number;
     }>();
   if (!row) return null;
   const mac = await codeMac(pepper, {
@@ -225,6 +230,7 @@ export async function verifyCode(
     userId: row.user_id,
     inviteId: row.invite_id,
     known: row.known === 1,
+    createdAt: row.created_at,
   };
 }
 

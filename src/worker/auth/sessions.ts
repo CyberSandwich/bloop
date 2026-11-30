@@ -4,7 +4,7 @@
 import { DAY_MS, HOUR_MS } from "../../../public/js/shared/units.js";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
 import { BUMP_DEVICE_EPOCH, bumpDeviceEpochIf } from "./codes.ts";
-import type { BatchDb, Statement } from "./db.ts";
+import { type BatchDb, isConstraintError, type Statement } from "./db.ts";
 
 export const IDLE_DAYS = 30;
 const ABSOLUTE_DAYS = 90;
@@ -245,32 +245,45 @@ export class Sessions {
   }
 
   /**
-   * Moves the member's address from `from` to `to` (an email change, or its revert) while it is still `from`: the
-   * address, the device epoch and every session but `keepHash` (none when null) change in one batch, so a lost race
-   * ends nothing. Returns the public ids that ended, or null when the move did not happen (the address moved already,
-   * or `to` belongs to someone else, which the unique index refuses).
+   * Moves the member's address to `to` (an email change, or its revert): the address, the device epoch and every
+   * session but `keepHash` (none when null) change in one batch, so a lost race ends nothing. An email change moves
+   * only while the address is still `from`; a revert (`from` null) restores whatever the address is now, and with
+   * `passkeysSince` also deletes the passkeys registered at or after that time, which a hijacker may have added.
+   * Returns the public ids that ended, or null when the move did not happen (the address moved already, or `to`
+   * belongs to someone else, which the unique index refuses).
    */
-  async changeEmail(userId: string, from: string, to: string, keepHash: string | null): Promise<string[] | null> {
+  async changeEmail(move: {
+    userId: string;
+    from: string | null;
+    to: string;
+    keepHash: string | null;
+    passkeysSince?: number;
+  }): Promise<string[] | null> {
+    const { userId, from, to, keepHash } = move;
     const ended = await this.publicIds(
       "SELECT public_id FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?)",
       [userId, keepHash, keepHash],
     );
+    const moved = `EXISTS (SELECT 1 FROM app_user WHERE id = ? AND email_norm = ?)`;
     try {
-      const [moved] = await this.db.batch([
-        this.db
-          .prepare("UPDATE app_user SET email = ?, email_norm = ? WHERE id = ? AND tid = 'email' AND email_norm = ?")
-          .bind(to, to, userId, from),
-        this.db.prepare(`${BUMP_DEVICE_EPOCH} AND email_norm = ?`).bind(userId, to),
+      const [done] = await this.db.batch([
         this.db
           .prepare(
-            `DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?)
-             AND EXISTS (SELECT 1 FROM app_user WHERE id = ? AND email_norm = ?)`,
+            `UPDATE app_user SET email = ?, email_norm = ? WHERE id = ? AND tid = 'email' AND (? IS NULL OR email_norm = ?)`,
           )
+          .bind(to, to, userId, from, from),
+        this.db.prepare(`${BUMP_DEVICE_EPOCH} AND email_norm = ?`).bind(userId, to),
+        this.db
+          .prepare(`DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?) AND ${moved}`)
           .bind(userId, keepHash, keepHash, userId, to),
+        this.db
+          .prepare(`DELETE FROM passkey WHERE user_id = ? AND created_at >= ? AND ${moved}`)
+          .bind(userId, move.passkeysSince ?? Number.MAX_SAFE_INTEGER, userId, to),
       ]);
-      return moved?.meta.changes === 1 ? ended : null;
-    } catch {
-      return null;
+      return done?.meta.changes === 1 ? ended : null;
+    } catch (error) {
+      if (isConstraintError(error)) return null;
+      throw error;
     }
   }
 

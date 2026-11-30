@@ -256,7 +256,7 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
     ? await signInWho(env, config, pepper, owner.email_norm, await launchState(env, { fresh: true }))
     : null;
   if (who?.kind !== "member") return fail("passkey_invalid");
-  await usedPasskey(db, stored.id, verified.counter, verified.backedUp, now);
+  await usedPasskey(db, stored.userId, stored.id, verified.counter, verified.backedUp, now);
   const cookies = await startSession(env, config, pepper, request, who, `passkey:${stored.id}`);
   return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
 });

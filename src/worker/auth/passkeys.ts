@@ -124,11 +124,20 @@ export async function addPasskey(
   ]);
 }
 
-/** After a verified assertion: the counter, backup state and use time. */
-export async function usedPasskey(db: Db, id: string, counter: number, backedUp: boolean, now: number): Promise<void> {
+/** After a verified assertion: the counter (never lowered, so a racing older assertion cannot rewind it), backup state and use time. */
+export async function usedPasskey(
+  db: Db,
+  userId: string,
+  id: string,
+  counter: number,
+  backedUp: boolean,
+  now: number,
+): Promise<void> {
   await db
-    .prepare("UPDATE passkey SET sign_count = ?, backed_up = ?, last_used_at = ? WHERE id = ?")
-    .bind(counter, backedUp ? 1 : 0, now, id)
+    .prepare(
+      "UPDATE passkey SET sign_count = max(sign_count, ?), backed_up = ?, last_used_at = ? WHERE id = ? AND user_id = ?",
+    )
+    .bind(counter, backedUp ? 1 : 0, now, id, userId)
     .run();
 }
 

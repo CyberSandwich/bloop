@@ -5,8 +5,8 @@ import { z } from "zod";
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { deviceEpoch, issueCode, newDeviceValue, verifyCode } from "../auth/codes.ts";
 import { deviceCookie, readCookie, SESSION_COOKIE, signedInCookies, withCookies } from "../auth/cookies.ts";
-import { dbOf } from "../auth/db.ts";
-import { mailerFor, templateConfig } from "../auth/email.ts";
+import { dbOf, isConstraintError } from "../auth/db.ts";
+import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
 import { requireFresh } from "../auth/member.ts";
 import { displayName } from "../auth/names.ts";
@@ -104,17 +104,24 @@ const register = memberRoute(["POST"], "/api/me/passkeys", { body: registerBody,
   );
   const made = challenge ? await verifyRegistration(config, challenge, body.credential) : null;
   if (!made) return fail("passkey_invalid");
+  const pepper = pepperOf(config);
+  if (!pepper) return fail("internal");
   const name = body.name ?? "Passkey";
   try {
     await addPasskey(db, member.userId, made, name, now);
-  } catch {
+  } catch (error) {
     // The credential id is already registered, to this member or another.
-    return fail("passkey_invalid");
+    if (isConstraintError(error)) return fail("passkey_invalid");
+    throw error;
   }
   const label = deviceLabel(request.headers.get("User-Agent"));
   const mailer = await mailerFor(env, config, ctx);
-  void mailer({ to: member.emailNorm, ...passkeyAdded({ label, at: now }, templateConfig(config)) });
-  return json({ id: made.id, name }, 201);
+  const notice = passkeyAdded({ label, at: now }, templateConfig(config));
+  // An admin's passkey unlocks the admin surface a day later, so every admin hears of it, as with an invite (AUTH-21).
+  void (member.admin ? mailAdmins(mailer, config, notice) : mailer({ to: member.emailNorm, ...notice }));
+  // The epoch bump forgets every known device; this one just proved itself, so it keeps its own.
+  const device = await newDeviceValue(pepper, member.userId, await deviceEpoch(db, member.userId));
+  return withCookies(json({ id: made.id, name }, 201), [deviceCookie(device)]);
 });
 
 const reauthCodeRequest = memberRoute(
@@ -178,10 +185,19 @@ const reauthPasskey = memberRoute(
         ? await verifyAssertion(config, challenge, body.credential, stored)
         : null;
     if (!stored || !verified) return fail("passkey_invalid");
-    await usedPasskey(db, stored.id, verified.counter, verified.backedUp, now);
+    await usedPasskey(db, member.userId, stored.id, verified.counter, verified.backedUp, now);
     return reproved(call, `passkey:${stored.id}`);
   },
 );
+
+/** A change's revert link is still live: a second change waits for it to be used or to lapse. */
+const revertOpen = async (db: ReturnType<typeof dbOf>, userId: string): Promise<boolean> =>
+  (await db
+    .prepare(
+      "SELECT 1 AS hit FROM email_code WHERE user_id = ? AND purpose = 'email_revert' AND used_at IS NULL AND expires_at > ?",
+    )
+    .bind(userId, Date.now())
+    .first()) !== null;
 
 /**
  * AUTH-14: the code goes to the new address only. The answer is the same whether or not that address is free,
@@ -200,6 +216,7 @@ const emailRequest = memberRoute(
     const to = normalizeEmail(body.email);
     if (!to) return fail("email_invalid");
     const db = dbOf(env.DB);
+    if (await revertOpen(db, member.userId)) return fail("forbidden");
     const issued = await issueCode(
       db,
       pepper,
@@ -207,13 +224,14 @@ const emailRequest = memberRoute(
       config.account.codeTtlSeconds,
     );
     if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
-    // The member's own address is taken too, so it is mailed nothing.
+    // The same reads and work for every address, so timing tells nothing; only the send differs. The member's own
+    // address is taken too, so it is mailed nothing.
     const taken = await db.prepare("SELECT 1 AS hit FROM app_user WHERE email_norm = ?").bind(to).first();
-    if (!taken && (await admits(env, config, pepper, to))) {
-      const mailer = await mailerFor(env, config, ctx);
-      const email = emailChangeCode({ code: issued.code }, templateConfig(config));
-      void mailer({ to, ...email, codeScope: await ipHash(request, config) });
-    }
+    const allowed = await admits(env, config, pepper, to);
+    const mailer = await mailerFor(env, config, ctx);
+    const email = emailChangeCode({ code: issued.code }, templateConfig(config));
+    const codeScope = await ipHash(request, config);
+    if (!taken && allowed) void mailer({ to, ...email, codeScope });
     return challenged(config, issued.challengeId);
   },
 );
@@ -229,6 +247,7 @@ const emailVerify = memberRoute(
     const pepper = pepperOf(config);
     if (!pepper) return fail("internal");
     const db = dbOf(env.DB);
+    if (await revertOpen(db, member.userId)) return fail("forbidden");
     const row = await verifyCode(db, pepper, {
       id: body.challengeId,
       purpose: "email_change",
@@ -247,12 +266,12 @@ const emailVerify = memberRoute(
       REVERT_DAYS * (DAY_MS / 1000),
     );
     if (revert.limited) return fail("rate_limited", undefined, revert.retryAfterSeconds);
-    const ended = await servicesFor(env, config).sessions.changeEmail(
-      member.userId,
-      member.emailNorm,
+    const ended = await servicesFor(env, config).sessions.changeEmail({
+      userId: member.userId,
+      from: member.emailNorm,
       to,
-      member.session.hash,
-    );
+      keepHash: member.session.hash,
+    });
     if (!ended) return fail("code_invalid");
     await endSessions(screenDeps, env, member.userId, ended);
     const mailer = await mailerFor(env, config, ctx);
@@ -277,7 +296,15 @@ const emailRevert = withConfig(async (request, env, config, ctx) => {
   const [id = "", entered = ""] = body.value.token.split(".");
   const row = await verifyCode(dbOf(env.DB), pepper, { id, purpose: "email_revert", code: entered });
   if (!row?.userId || !row.newEmailNorm) return fail("code_invalid");
-  const ended = await servicesFor(env, config).sessions.changeEmail(row.userId, row.newEmailNorm, row.emailNorm, null);
+  // Whatever the address is now: this link undoes its own change, even after a later one. Passkeys registered since
+  // the change are the hijacker's to have added, so they go too.
+  const ended = await servicesFor(env, config).sessions.changeEmail({
+    userId: row.userId,
+    from: null,
+    to: row.emailNorm,
+    keepHash: null,
+    passkeysSince: row.createdAt,
+  });
   if (!ended) return fail("code_invalid");
   await endSessions(screenDeps, env, row.userId, ended);
   const mailer = await mailerFor(env, config, ctx);

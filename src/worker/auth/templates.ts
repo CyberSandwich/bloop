@@ -117,7 +117,7 @@ export const emailChanged = (v: { newMasked: string; token: string; revertDays: 
 /** To the old address after a revert. */
 export const emailBack = (_v: Record<string, never>, c: TemplateConfig): Email =>
   render(c, "Your bloop Email Is Back", [
-    `Your bloop account signs in with this address again, and every device was signed out. Sign in at ${host(c)}/signin.`,
+    `Your bloop account signs in with this address again, and every device was signed out. Any passkey added since the change was removed. Sign in at ${host(c)}/signin.`,
   ]);
 
 export const invite = (v: { email: string; token: string; expiresAt: number }, c: TemplateConfig): Email =>

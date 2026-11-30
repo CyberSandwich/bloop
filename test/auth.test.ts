@@ -8,6 +8,7 @@ import { dbOf } from "../src/worker/auth/db.ts";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { acceptStatements } from "../src/worker/auth/invites.ts";
 import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
+import { usedPasskey } from "../src/worker/auth/passkeys.ts";
 import { Sessions } from "../src/worker/auth/sessions.ts";
 import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
 import type { Config } from "../src/worker/config.ts";
@@ -1377,34 +1378,35 @@ const holding = (res: { headers: Headers }, sid?: string) => ({
 });
 const rejected = { status: 400, code: "passkey_invalid" };
 
+const registerWith = async (m: { sid: string }, key: SoftKey, ceremony: Ceremony = {}, extra: object = {}) => {
+  const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
+  const credential = await key.register(opt.body.options, ceremony);
+  return post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential, ...extra }, holding(opt, m.sid));
+};
+/** A member with this key registered. */
+const enrolled = async (alg: Alg = -7) => {
+  const [m, key] = [await member(), await softKey(alg)];
+  expect((await registerWith(m, key)).status).toBe(201);
+  return { m, key };
+};
+const signInOptions = () => post("/api/auth/passkey/options", {});
+const signInWith = async (
+  key: SoftKey,
+  o: Ceremony & { counter?: number; next?: string; sid?: string; noBinder?: boolean; signWith?: SoftKey } = {},
+) => {
+  const opt = await signInOptions();
+  const credential = await key.assert(opt.body.options, o);
+  return post(
+    "/api/auth/passkey/verify",
+    { challengeId: opt.body.challengeId, credential, ...(o.next ? { next: o.next } : {}) },
+    o.noBinder ? {} : holding(opt, o.sid),
+  );
+};
+
 describe("passkeys", () => {
   beforeEach(() => clearDevMailbox());
   afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
 
-  const registerWith = async (m: { sid: string }, key: SoftKey, ceremony: Ceremony = {}, extra: object = {}) => {
-    const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
-    const credential = await key.register(opt.body.options, ceremony);
-    return post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential, ...extra }, holding(opt, m.sid));
-  };
-  /** A member with this key registered. */
-  const enrolled = async (alg: Alg = -7) => {
-    const [m, key] = [await member(), await softKey(alg)];
-    expect((await registerWith(m, key)).status).toBe(201);
-    return { m, key };
-  };
-  const signInOptions = () => post("/api/auth/passkey/options", {});
-  const signInWith = async (
-    key: SoftKey,
-    o: Ceremony & { counter?: number; next?: string; sid?: string; noBinder?: boolean; signWith?: SoftKey } = {},
-  ) => {
-    const opt = await signInOptions();
-    const credential = await key.assert(opt.body.options, o);
-    return post(
-      "/api/auth/passkey/verify",
-      { challengeId: opt.body.challengeId, credential, ...(o.next ? { next: o.next } : {}) },
-      o.noBinder ? {} : holding(opt, o.sid),
-    );
-  };
   const passkeysOf = (id: string) => count("SELECT count(*) AS n FROM passkey WHERE user_id = ?", id);
   const sessionsOf = (id: string) => count("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", id);
 
@@ -1416,6 +1418,34 @@ describe("passkeys", () => {
     expect(listed.body.map((p) => p.name)).toEqual(["Work Laptop"]);
     expect(await deviceEpoch(dbOf(env.DB), m.id)).toBe(1);
     expect(readDevMailbox(m.email).map((x) => x.subject)).toEqual(["A Passkey Was Added to Your bloop Account"]);
+    // The epoch bump forgets known devices but not sessions: this device stays signed in, with a fresh device cookie.
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
+    const me = await api<J>("/api/me", { ...as(m.sid), vars: VARS, ip: freshIp() });
+    expect(me.body.signedIn).toBe(true);
+  });
+
+  it("AUTH-11 register: an admin's new passkey is mailed to every admin", async () => {
+    const vars = { ...VARS, ADMIN_EMAILS: `${ADMIN_ADDRESS},second@example.test` };
+    const a = await admin();
+    const opt = await post("/api/me/passkeys/options", {}, { ...as(a.sid), vars });
+    const credential = await (await softKey()).register(opt.body.options);
+    const res = await post(
+      "/api/me/passkeys",
+      { challengeId: opt.body.challengeId, credential },
+      { ...holding(opt, a.sid), vars },
+    );
+    expect(res.status).toBe(201);
+    expect([ADMIN_ADDRESS, "second@example.test"].map((to) => readDevMailbox(to).length)).toEqual([1, 1]);
+  });
+
+  it("AUTH-12 counter: a stored counter never goes back, and another user's id updates nothing", async () => {
+    const { m, key } = await enrolled();
+    const db = dbOf(env.DB);
+    await usedPasskey(db, m.id, key.id, 5, true, 1);
+    await usedPasskey(db, m.id, key.id, 3, true, 2);
+    await usedPasskey(db, "someone-else", key.id, 9, true, 3);
+    const [row] = await d1("SELECT sign_count, last_used_at FROM passkey WHERE id = ?", key.id);
+    expect([row?.sign_count, row?.last_used_at]).toEqual([5, 2]);
   });
 
   it("AUTH-11 register: a stale proof is reauth_required at the options and at the registration, and stores nothing", async () => {
@@ -1827,6 +1857,39 @@ describe("AUTH-14 email change", () => {
     ]);
     const again = await post("/api/email/revert", { token });
     expect([again.status, again.body.code]).toEqual([400, "code_invalid"]);
+  });
+
+  it("AUTH-14 chain: a second change waits for the first one's revert link, and after A to B to C the first link still restores A", async () => {
+    const m = await member();
+    const { token } = await change(m, addr("b"));
+    expect((await ask(m.sid, addr("c"))).body.code).toBe("forbidden");
+    // The state a second change would leave: its own revert code, and the address moved on.
+    const issued = await issueCode(
+      dbOf(env.DB),
+      PEPPER_A,
+      { purpose: "email_revert", emailNorm: addr("b"), newEmailNorm: addr("c"), userId: m.id },
+      600,
+    );
+    expect(issued.limited).toBe(false);
+    await d1("UPDATE app_user SET email = ?, email_norm = ? WHERE id = ?", addr("c"), addr("c"), m.id);
+    const back = await post("/api/email/revert", { token });
+    expect([back.status, (await d1("SELECT email_norm FROM app_user WHERE id = ?", m.id))[0]?.email_norm]).toEqual([
+      200,
+      m.email,
+    ]);
+  });
+
+  it("AUTH-14 revert: passkeys registered since the change are removed, earlier ones stay", async () => {
+    const m = await member();
+    const [early, late] = [await softKey(), await softKey()];
+    await registerWith(m, early);
+    await d1("UPDATE passkey SET created_at = created_at - 10000 WHERE user_id = ?", m.id);
+    const { token } = await change(m, addr("new"));
+    expect((await registerWith(m, late)).status).toBe(201);
+    expect((await post("/api/email/revert", { token })).status).toBe(200);
+    expect((await d1("SELECT id FROM passkey WHERE user_id = ?", m.id)).map((r) => r.id)).toEqual([early.id]);
+    expect([(await signInWith(late)).status, (await signInWith(early)).status]).toEqual([400, 200]);
+    expect(readDevMailbox(m.email).at(-1)?.text).toContain("passkey added since the change was removed");
   });
 
   it("AUTH-14 revert: a sign-in code is not a revert token, and a wrong code is code_invalid", async () => {
