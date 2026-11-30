@@ -14,7 +14,12 @@ const BUDGETS = [
   { file: "CLAUDE.md", max: 5000, unit: "bytes" },
   { file: "tasks/todo.md", max: 80, unit: "lines" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
+  { file: "tasks/log.md", max: 40, unit: "lines" },
 ];
+// internal/*.md: a file grows to WARN lines, then splits before BLOCK; one past CONTENTS_AFTER lines has a Contents: line.
+const INTERNAL_WARN = 300;
+const INTERNAL_BLOCK = 500;
+const CONTENTS_AFTER = 100;
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
 // The threat table may be split across internal/threats*.md; every file's rows are checked.
@@ -105,6 +110,30 @@ function budgets() {
     if (n > max) over.push(`budget: ${file} is ${n} ${unit}, cap ${max}`);
   }
   return Promise.resolve({ code: over.length ? 1 : 0, out: over.join("\n") });
+}
+
+/** Private design docs stay small enough to open whole, say what they hold, and each have a row in internal/toc.md. */
+function internalDocs() {
+  const dir = `${ROOT}internal`;
+  if (!existsSync(dir)) return Promise.resolve({ code: 0, out: "" });
+  const docs = readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "toc.md");
+  const out = [];
+  let code = 0;
+  for (const f of docs) {
+    const text = readFileSync(`${dir}/${f}`, "utf8");
+    const n = text.split("\n").length - 1;
+    if (n > INTERNAL_BLOCK) {
+      code = 1;
+      out.push(`internal/${f} is ${n} lines, cap ${INTERNAL_BLOCK}: split it`);
+    } else if (n > INTERNAL_WARN) out.push(`WARN internal/${f} is ${n} lines, split before ${INTERNAL_BLOCK}`);
+    if (n > CONTENTS_AFTER && !/^Contents:/m.test(text)) out.push(`WARN internal/${f} has no Contents: line`);
+  }
+  const toc = existsSync(`${dir}/toc.md`) ? readFileSync(`${dir}/toc.md`, "utf8") : "";
+  for (const f of docs.filter((d) => !toc.includes(`](${d})`))) {
+    code = 1;
+    out.push(`internal/toc.md has no row linking ${f}`);
+  }
+  return Promise.resolve({ code, out: out.join("\n") });
 }
 
 /** The first string argument of every it() and test() call. An it.each title with a `%` placeholder takes its id from
@@ -215,6 +244,7 @@ const STAGES = [
     { name: "html-validate", fn: npm("html-validate") },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
+    { name: "internal docs", fn: internalDocs },
     { name: "threat ids", fn: threatIds },
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
