@@ -5,10 +5,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clock, codeFailure, digitsOf, grouped, landing } from "../public/js/auth/rules.js";
+import { TURNSTILE_SCRIPT, turnstileUrl } from "../public/js/core/tt.js";
+import { create, get } from "../public/js/core/webauthn.js";
 import { linkFileName, slugBase } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { configFor } from "../src/worker/config.ts";
+import { headersFor } from "../src/worker/headers.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
@@ -46,6 +50,10 @@ const APP_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
 const SCREEN_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types bloop-worker; upgrade-insecure-requests";
+// The sign-in, invite and report pages: the app policy plus the Turnstile script and frame, and the one Trusted Types
+// policy that script's URL goes through.
+const AUTH_CSP =
+  "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types bloop-turnstile; upgrade-insecure-requests";
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
@@ -77,6 +85,32 @@ describe("headers on real responses", () => {
       expect(csp).not.toMatch(/unsafe-(inline|eval)/);
     }
     expect(LANDING_CSP).not.toMatch(/connect-src|manifest-src/);
+  });
+
+  it.each([["/signin"], ["/invite"]])(
+    "SITE-02 %s is served under the auth policy (Turnstile named, nothing else widened) and holds no inline script, handler or style",
+    async (path) => {
+      const res = await api(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Content-Security-Policy"), path).toBe(AUTH_CSP);
+      expect(res.headers.get("Permissions-Policy"), path).toContain("publickey-credentials-get=(self)");
+      expect(res.headers.get("Permissions-Policy"), path).toContain("camera=()");
+      const html = res.body as unknown as string;
+      // Every script is an external module file; no attribute carries code or style.
+      expect(html.match(/<script\b[^>]*>/g)).toEqual([
+        expect.stringMatching(/^<script type="module" src="\/js\/\w+\.js">$/),
+      ]);
+      expect(html).not.toMatch(/<script\b[^>]*>\s*[^<\s]/);
+      expect(html).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|javascript:/i);
+    },
+  );
+
+  it("SITE-02 the report class carries the auth policy and none of its passkey permissions", () => {
+    const report = headersFor("report");
+    expect(report["Content-Security-Policy"]).toBe(AUTH_CSP);
+    expect(report["Permissions-Policy"]).toContain("publickey-credentials-get=()");
+    expect(report["Permissions-Policy"]).toContain("publickey-credentials-create=()");
+    expect(headersFor("auth")["Content-Security-Policy"]).toBe(AUTH_CSP);
   });
 
   it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
@@ -693,5 +727,103 @@ describe("incident switches", () => {
     expect((await claim(demo.code, "owner", { vars })).status).toBe(404);
     expect((await api("/api/screens", { body: { mode: "live" }, vars })).status).toBe(201);
     expect((await api("/s?mode=demo", { vars })).status).toBe(200);
+  });
+});
+
+describe("the sign-in pages' client rules", () => {
+  it.each([
+    ["/library", "/library"],
+    ["/account", "/account"],
+    ["//evil.example/x", "/library"],
+    ["https://evil.example/", "/library"],
+    ["/\\evil.example", "/library"],
+    ["/\t/evil.example", "/library"],
+    ["javascript:alert(1)", "/library"],
+    [undefined, "/library"],
+    [42, "/library"],
+  ])("AUTH-22 a sign-in's next %j lands on %s, never off this site", (next, expected) => {
+    expect(landing(next)).toBe(expected);
+  });
+
+  it("SITE-02 the Turnstile policy passes its one script URL and refuses every other, with or without Trusted Types", () => {
+    expect(turnstileUrl(TURNSTILE_SCRIPT)).toBe(
+      "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
+    );
+    for (const url of [
+      "https://evil.example/api.js",
+      "https://challenges.cloudflare.com/turnstile/v0/api.js",
+      "/js/x.js",
+    ])
+      expect(() => turnstileUrl(url), url).toThrow("script URL not allowed");
+  });
+
+  it.each([
+    ["code_invalid", 1, 0, "That code didn't match. Try again."],
+    ["code_invalid", 5, 0, "Too many tries. Ask for a new code."],
+    ["code_invalid", 1, -1, "That code expired. Ask for a new one."],
+    ["offline", 1, 0, "You're offline. Check your connection."],
+    ["rate_limited", 1, 0, "Too many tries. Wait a minute."],
+    ["service_down", 1, 0, "bloop is unavailable. Try again in a moment."],
+  ])("AUTH-10 one server answer, %s on try %i with %i ms left, reads as %j", (error, tries, left, line) => {
+    const now = Date.now();
+    expect(codeFailure(error, { tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
+  });
+
+  it.each([
+    ["12", "12"],
+    ["1234", "123 4"],
+    [" 123-456 ", "123 456"],
+    ["12345678", "123 456"],
+    ["ab", ""],
+  ])("the code field takes digits only, in two groups of 3: %j reads %j", (typed, shown) => {
+    expect(grouped(digitsOf(typed))).toBe(shown);
+  });
+
+  it.each([
+    [30_000, "0:30"],
+    [59_500, "1:00"],
+    [61_000, "1:01"],
+    [600_000, "10:00"],
+  ])("the new-code countdown at %i ms reads %s", (ms, text) => {
+    expect(clock(ms)).toBe(text);
+  });
+
+  it("AUTH-23 a canceled or failed passkey sheet is null, so the caller changes nothing", async () => {
+    const credentials = {
+      create: () => Promise.reject(new DOMException("canceled", "NotAllowedError")),
+      get: () => Promise.resolve(null),
+    };
+    vi.stubGlobal("navigator", { credentials });
+    const options = { challenge: "AQID", user: { id: "AQID" }, allowCredentials: [{ id: "AQID", type: "public-key" }] };
+    expect(await create(options)).toBeNull();
+    expect(await get(options)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("AUTH-12 a passkey comes back as base64url JSON, the challenge decoded for the browser", async () => {
+    const seen: unknown[] = [];
+    const bytes = (...b: number[]) => new Uint8Array(b).buffer;
+    vi.stubGlobal("navigator", {
+      credentials: {
+        get: async (o: { publicKey: { challenge: Uint8Array } }) => {
+          seen.push([...o.publicKey.challenge]);
+          return {
+            id: "cred",
+            type: "public-key",
+            rawId: bytes(251, 255),
+            response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3), userHandle: null },
+          };
+        },
+      },
+    });
+    const got = await get({ challenge: "AQID" });
+    vi.unstubAllGlobals();
+    expect(seen).toEqual([[1, 2, 3]]);
+    expect(got).toEqual({
+      id: "cred",
+      rawId: "-_8",
+      type: "public-key",
+      response: { clientDataJSON: "AQ", authenticatorData: "Ag", signature: "Aw", userHandle: null },
+    });
   });
 });

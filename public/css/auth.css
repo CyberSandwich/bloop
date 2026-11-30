@@ -1,0 +1,99 @@
+/* The sign-in, invite and admin pages, after base.css and app.css: the 480 column and the code field are the phone's
+   own (app.css); this file holds only what they lack. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.column.auth {
+  justify-content: center;
+  padding-bottom: calc(var(--inset) + var(--frame-h) + 24px);
+}
+.auth :is(form, #step) {
+  margin-top: 16px;
+}
+.auth .title + .body {
+  margin-top: 8px;
+}
+.auth .small a {
+  text-underline-offset: 2px;
+}
+/* The skeleton stands where the heading will be, so the page does not move when the invite is read. */
+.auth .skel-title {
+  margin-bottom: 8px;
+}
+/* An address and a link read as typed, not as the code field's upper-case digits. */
+.field:is(.email, .link) {
+  font-size: var(--fs-17);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.field.link {
+  text-overflow: ellipsis;
+}
+.code-line {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+}
+/* An invisible challenge shows nothing; one that needs a tap shows in flow under the form. */
+.captcha {
+  margin-top: 16px;
+}
+.captcha:empty {
+  display: none;
+}
+.leave .code-step {
+  margin-block: 16px;
+}
+.leave .field {
+  text-align: center;
+}
+.up-pill .up-tile:empty {
+  display: none;
+}
+
+.column.admin {
+  max-width: 880px;
+  justify-content: flex-start;
+}
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.tab {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+#invites {
+  margin-top: 16px;
+}
+.copy-frame {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.copy-frame .paste-row {
+  margin-top: 8px;
+  align-items: center;
+}
+.copy-frame .field {
+  box-shadow: inset 0 0 0 1px var(--g1);
+}
+#list,
+#empty {
+  margin-top: 24px;
+}
+#rows .btn.text {
+  min-height: 36px;
+  padding: 0 12px 0 0;
+}

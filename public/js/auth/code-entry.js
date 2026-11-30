@@ -1,0 +1,104 @@
+// The code step every sign-in path shares (sign-in, invite, reauth, email change): one field, digits only, shown in two
+// groups of 3. The 6th digit or a pasted code submits; there is no button. The line under it counts down to a new code.
+import { ariaFlag, el, icon, setText } from "../core/ui.js";
+import { COPY } from "./copy.js";
+import { clock, codeFailure, digitsOf, grouped, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
+
+const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
+
+/**
+ * @param {object} o
+ * @param {(code: string) => Promise<{ok: boolean, error?: string}>} o.submit the code, answered by the route
+ * @param {(res: any) => void} o.done a code was accepted, with the route's answer
+ * @param {() => Promise<boolean>} o.resend asks for a new code; false when it could not
+ * @param {number} [o.expiresAt]
+ */
+export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS }) {
+  const field = el("input", {
+    class: "field code",
+    type: "text",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    autocorrect: "off",
+    spellcheck: "false",
+    maxlength: "7",
+    "aria-label": COPY.codeLabel,
+    "aria-describedby": "code-error",
+  });
+  const text = el("span", { id: "code-error-text" });
+  const error = el("p", { class: "field-error", id: "code-error", "aria-live": "polite" }, [icon(ALERT), text]);
+  const wait = el("span");
+  const again = el("button", { class: "btn text", type: "button", "data-feature": "code-resend", hidden: "" }, [
+    COPY.codeNew,
+  ]);
+  const node = el("form", { class: "code-step", novalidate: "" }, [
+    field,
+    error,
+    el("p", { class: "small code-line" }, [wait, again]),
+  ]);
+  let tries = 0;
+  let busy = false;
+  let readyAt = Date.now() + WAIT_MS;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+
+  const showError = (/** @type {string} */ line) => {
+    setText(text, line);
+    error.classList.toggle("is-on", line !== "");
+    ariaFlag(field, "aria-invalid", line !== "");
+  };
+  function tick() {
+    const left = readyAt - Date.now();
+    again.hidden = left > 0;
+    wait.hidden = left <= 0;
+    if (left > 0) {
+      setText(wait, COPY.codeWait(clock(left)));
+      timer = setTimeout(tick, 1000);
+    }
+  }
+  tick();
+
+  async function send(/** @type {string} */ code) {
+    busy = true;
+    field.readOnly = true;
+    showError("");
+    const res = await submit(code);
+    busy = false;
+    field.readOnly = false;
+    if (res.ok) return done(res);
+    tries += 1;
+    showError(codeFailure(res.error ?? "", { tries, expiresAt, now: Date.now() }));
+    // A wrong code leaves the digits selected, so the next try types over them.
+    field.focus();
+    field.select();
+  }
+  field.addEventListener("input", () => {
+    const d = digitsOf(field.value);
+    field.value = grouped(d);
+    if (d.length === LENGTH && !busy) send(d);
+    else if (d.length < LENGTH) showError("");
+  });
+  node.addEventListener("submit", (e) => e.preventDefault());
+  again.addEventListener("click", async () => {
+    again.disabled = true;
+    const sent = await resend();
+    again.disabled = false;
+    if (!sent) return showError(COPY.down);
+    expiresAt = Date.now() + TTL_MS;
+    tries = 0;
+    readyAt = Date.now() + WAIT_MS;
+    field.value = "";
+    showError("");
+    tick();
+    field.focus();
+  });
+
+  return {
+    node,
+    focus: () => field.focus(),
+    destroy: () => {
+      clearTimeout(timer);
+      node.remove();
+    },
+  };
+}

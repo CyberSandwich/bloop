@@ -10,9 +10,16 @@ async function appears(selector, ms = 8000) {
   return null;
 }
 
-/** @param {{click?: string, clickAll?: string}[]} steps */
+/** @param {{click?: string, clickAll?: string, type?: [string, string]}[]} steps */
 export async function walk(steps) {
   for (const step of steps) {
+    if (step.type) {
+      const field = /** @type {HTMLInputElement | null} */ (await appears(step.type[0]));
+      if (field) {
+        field.value = step.type[1];
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
     if (step.clickAll) {
       await appears(step.clickAll);
