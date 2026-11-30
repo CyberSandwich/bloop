@@ -1,8 +1,8 @@
 // Waits for every Actions run of a commit to finish. Run it as one background command so the harness wakes the agent:
 //   node tools/ci-wait.mjs <sha>
-// Polls the public API every 60 s (unauthenticated, so no token and no `gh`). Exit 0 when every run succeeded or was
-// skipped, 1 on a failure (failed jobs and steps are named; read the log with the GitHub MCP get_job_logs), 2 when no
-// run appeared in 3 minutes (a docs-only push is filtered out by ci.yml's paths).
+// Polls the public API every 120 s (unauthenticated, so no token and no `gh`; its 60 an hour is shared by every waiter
+// on the machine). Exit 0 when every run succeeded or was skipped, 1 on a failure (failed jobs and steps are named;
+// read the log with the GitHub MCP get_job_logs), 2 when no run appeared in 6 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
 let sha = process.argv[2];
@@ -11,8 +11,8 @@ if (!/^[0-9a-f]{7,40}$/.test(sha ?? "")) {
   process.exit(64);
 }
 const API = "https://api.github.com/repos/CyberSandwich/bloop/actions";
-const POLL_MS = 60_000;
-const NO_RUN_MS = 180_000;
+const POLL_MS = 120_000;
+const NO_RUN_MS = 360_000;
 /** @param {string} url @returns {Promise<any>} */
 const get = async (url) => {
   const res = await fetch(url, {
@@ -23,7 +23,9 @@ const get = async (url) => {
   if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") {
     const reset = Number(res.headers.get("x-ratelimit-reset")) * 1000;
     console.error(`ci-wait: rate limited until ${new Date(reset).toISOString()}`);
-    await new Promise((r) => setTimeout(r, Math.max(reset - Date.now(), 0) + 1000));
+    const wait = Math.max(reset - Date.now(), 0) + 1000;
+    if (wait > 300_000) console.error("ci-wait: the GitHub MCP actions_list (authenticated) can read the run meanwhile");
+    await new Promise((r) => setTimeout(r, wait));
     return get(url);
   }
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
@@ -44,7 +46,7 @@ for (;;) {
     console.error(`ci-wait: ${/** @type {Error} */ (e).message}; retrying`);
   }
   if (answered && runs.length === 0 && Date.now() - started > NO_RUN_MS) {
-    console.log(`ci-wait: no run for ${sha} after 3 minutes`);
+    console.log(`ci-wait: no run for ${sha} after 6 minutes`);
     process.exit(2);
   }
   if (runs.length > 0 && runs.every((r) => r.status === "completed")) {
