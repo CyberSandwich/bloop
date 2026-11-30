@@ -15,7 +15,6 @@ import {
   ENDED_QR_RETURN_MS,
   ENDED_SKIP_GRACE_MS,
   ERROR_RECOVER_MS,
-  ROTATE_AHEAD_MS,
 } from "./core/timing.js";
 import {
   ariaFlag,
@@ -365,7 +364,7 @@ function schedule(/** @type {import("../../src/shared/protocol.ts").ScreenStateK
   const v = s.view;
   if (key === "waiting" && v) {
     if (!v.code) after("rotate", 0, requestCode);
-    else after("rotate", Math.max(0, v.code.expiresAt - ROTATE_AHEAD_MS - serverNow()), requestCode);
+    else after("rotate", Math.max(0, v.code.expiresAt - CODE_GRACE_MS - serverNow()), requestCode);
   } else cancel("rotate");
 
   if (key === "ended") after("ended", Math.max(0, endedHold - (Date.now() - endedSince)), leaveEnded);

@@ -1,9 +1,8 @@
 // Client timings. The code values mirror the config defaults and only drive visuals and the rotation
 // request; the server decides what is valid.
 export const CODE_TTL_MS = 60_000;
+/** The last stretch of a shown code, and how long before it hard-expires the screen asks for the next one. */
 export const CODE_GRACE_MS = 10_000;
-/** The screen asks for the next code this long before the shown one hard-expires. */
-export const ROTATE_AHEAD_MS = CODE_GRACE_MS;
 export const ENDED_QR_RETURN_MS = 3000;
 /** Session Ended stays this long when it says what to clean up, or on the demo (its waitlist link). */
 export const ENDED_HOLD_MS = 10_000;
