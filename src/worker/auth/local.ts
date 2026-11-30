@@ -1,5 +1,5 @@
-// Whether a request was made on this machine. Every TEST_TIMING or DEV_MAILBOX relaxation needs this as well as its
-// flag, and config refuses either flag unless PUBLIC_ORIGIN is a local address, so a deployed Worker never relaxes.
+// Whether a request was made on this machine. Every TEST_TIMING, DEV_MAILBOX or DEV_LOCAL relaxation needs this as well
+// as its flag, and config refuses each flag unless PUBLIC_ORIGIN is a local address, so a deployed Worker never relaxes.
 import { isLocalOrigin } from "../config/core.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -18,3 +18,7 @@ export function isLocalRequest(request: Request): boolean {
 /** TEST_TIMING in force for this request. */
 export const testRelaxed = (request: Request, config: { testTiming: boolean }): boolean =>
   config.testTiming && isLocalRequest(request);
+
+/** DEV_LOCAL in force for this request: the one predicate every local dev-loop relaxation asks. */
+export const devRelaxed = (request: Request, config: { devLocal: boolean }): boolean =>
+  config.devLocal && isLocalRequest(request);

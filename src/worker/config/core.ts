@@ -171,4 +171,10 @@ export const coreVars = {
     .describe(
       "Test only, never set in a deployment. 1 lowers the production floors on the timing vars (so sub-minute values work), skips the platform rate-limit bindings, and is refused unless PUBLIC_ORIGIN is a local address.",
     ),
+  DEV_LOCAL: z
+    .enum(["0", "1"])
+    .default("0")
+    .describe(
+      "Local dev loop only, never set in a deployment. 1 lets a local request frame pages from localhost, load /proto/ assets through ?proto=<name>, reach /dev/, and use a passkey registered moments ago on admin routes; refused unless PUBLIC_ORIGIN is a local address.",
+    ),
 };

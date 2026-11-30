@@ -18,6 +18,17 @@ const number = (describe: string, positive: boolean, min = 0) => {
 const spec = (s: NumberSpec): [string, z.ZodType] => [s.var, number(s.reason, s.positive === true, s.min)];
 
 const entries: [string, z.ZodType][] = [
+  // Read from Env by the breaker, not through Config: listed so the summary names them.
+  [
+    "CF_ANALYTICS_TOKEN",
+    optional(z.string().min(1)).describe(
+      "Secret. Reads Cloudflare analytics for the spend breaker; unset means counters only.",
+    ),
+  ],
+  [
+    "CF_ACCOUNT_ID",
+    optional(z.string().min(1)).describe("The account the analytics read is made for; needed with CF_ANALYTICS_TOKEN."),
+  ],
   // A switch var is a floor, and the registry treats an unknown value as the most restrictive, so it is not rejected here.
   ...Object.entries(SWITCHES).map(([name, s]): [string, z.ZodType] => [
     s.var,
