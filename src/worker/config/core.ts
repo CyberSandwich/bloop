@@ -34,9 +34,14 @@ export const coreVars = {
     ),
   HASH_PEPPER: z.string().min(32).describe("Secret. Keyed hash for IP, code and session hashes at rest."),
   FILE_SOURCE: z
-    .enum(["mock", "graph"])
+    .enum(["mock", "graph", "library"])
     .default("mock")
-    .describe("mock: the bundled demo account. graph: Microsoft Graph, which needs the Entra settings."),
+    .describe(
+      "mock: the bundled demo account. graph: Microsoft Graph, which needs the Entra settings. library: the signed-in member's own library files.",
+    ),
+  FILE_LIST_LIMIT: int(1, 200)
+    .default(50)
+    .describe("The most entries the phone lists: Up Next first, then the newest."),
   OPEN_PATH_MODE: z
     .enum(["redirect", "stream"])
     .default("redirect")

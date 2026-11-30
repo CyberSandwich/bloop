@@ -6,6 +6,7 @@ import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
 import { MAX_ITEMS } from "../items.ts";
+import { prepareItems, stampPresented, startMissing } from "../library/present.ts";
 import { type Route, route } from "../router.ts";
 import { type Access, accessFor, listEntries, resolveListed } from "../source-access.ts";
 import { limited, respond, screenFor, withConfig, write } from "./common.ts";
@@ -45,6 +46,10 @@ async function phoneAccess(
   // The pin before the source: another signed-in user's cookie never lists or resolves a file (ADR 0015).
   const pinned = await screen.stub.pinnedUser(screen.credential);
   if (!pinned.ok || pinned.value.userId !== access.ctx.userId) return { ok: false, response: fail("pairing_invalid") };
+  // The library serves the session that claimed, not any session of the same user.
+  if (access.ctx.pinned && pinned.value.sessionPublicId !== access.ctx.pinned.publicId) {
+    return { ok: false, response: fail("pairing_invalid") };
+  }
   return { ok: true, screen, access, mode: view.value.mode };
 }
 
@@ -74,17 +79,24 @@ export const fileRoutes: readonly Route[] = [
     ["POST"],
     "/api/approve",
     "api",
-    withConfig(async (request, env, config) => {
+    withConfig(async (request, env, config, ctx) => {
       const body = await write(request, config, approveBody);
       if (!body.ok) return body.response;
       const phone = await phoneAccess(request, env, config);
       if (!phone.ok) return phone.response;
-      // A live screen shows one file: more ids cost no listing before the machine (the authority) would refuse them.
-      if (phone.mode === "live" && body.value.ids.length !== 1) return fail("bad_request");
       const resolved = await resolveListed(phone.access, body.value.ids);
       if (!resolved.ok) return fail(resolved.error);
       const { userId } = phone.access.ctx;
-      return respond(await phone.screen.stub.approve(phone.screen.credential, resolved.items, userId));
+      if (phone.access.source.kind !== "library" || userId === null) {
+        return respond(await phone.screen.stub.approve(phone.screen.credential, resolved.items, userId));
+      }
+      const prepared = await prepareItems(env, resolved.items);
+      const result = await phone.screen.stub.approve(phone.screen.credential, prepared.items, userId, prepared.extra);
+      if (result.ok) {
+        startMissing(env, ctx, userId, prepared.missing);
+        ctx.waitUntil(stampPresented(env, userId, prepared.items, Date.now()));
+      }
+      return respond(result);
     }),
   ),
 ];

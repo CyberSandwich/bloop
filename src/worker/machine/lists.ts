@@ -1,6 +1,7 @@
 // Choosing and approving items, the guest's Open, and the links a screen asks for after approval.
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import { MINUTE_MS } from "../../../public/js/shared/units.js";
+import type { PhoneItemExtra } from "../../shared/protocol.ts";
 import {
   effectivePurpose,
   fileAt,
@@ -22,9 +23,21 @@ const sameRefs = (a: readonly ItemRef[], b: readonly ItemDraft[]): boolean =>
   a.length === b.length && a.every((item, i) => item.ref === b[i]?.ref);
 
 /** The pairing's user is the claim's and never changes here: a pinned user is final (ADR 0015). */
-function approveItems(m: Machine, now: number, items: readonly ItemDraft[], minutes: number, actor: Actor): Step {
+function approveItems(
+  m: Machine,
+  now: number,
+  items: readonly ItemDraft[],
+  minutes: number,
+  actor: Actor,
+  extra: Readonly<Record<string, PhoneItemExtra>> = {},
+): Step {
   const ordered = withIds(orderItems(items));
   const launch = launchIndex(ordered);
+  const extraById: Record<string, PhoneItemExtra> = {};
+  for (const i of ordered) {
+    const found = i.kind === "file" && Object.hasOwn(extra, i.ref) ? extra[i.ref] : undefined;
+    if (found) extraById[i.id] = found;
+  }
   const next: Machine = {
     ...m,
     state: "approved",
@@ -33,6 +46,7 @@ function approveItems(m: Machine, now: number, items: readonly ItemDraft[], minu
         ordered,
         ordered.map((_, i) => (i === launch ? 1 : 0)),
       ),
+      extra: extraById,
       approvedAt: now,
       endsAt: now + minutes * MINUTE_MS,
       startedAt: null,
@@ -67,18 +81,20 @@ export function approve(m: Machine, ev: EventOf<"approve">): Step {
   if (m.state === "ended") return fail("session_ended");
   if ((m.state !== "claimed" && m.state !== "choosing") || m.pairing?.kind !== "owner") return fail("wrong_state");
   if (unconfirmed(m)) return fail("match_required");
-  // A live Up Next list was checked by the route's serving predicate; the machine holds no library to check it against.
-  if (m.mode === "live" && isUpNext(ev.items)) {
-    // A library file is read as the pinned user: with none pinned, no one may read it.
-    if (m.pairing.userId === null) return fail("auth_required");
-    if (!ev.items.every((i) => validLibraryRef(i.ref))) return fail("bad_request");
-  } else if (m.mode === "live") {
-    // transitional: removed in P1 commit 5 (one listed mock or Graph file, until the library is the live source)
+  if (ev.extra && !Object.values(ev.extra).every(validExtra)) return fail("bad_request");
+  // A live list is files the phone was just shown: the route checked each against the source's serving predicate, and
+  // the machine, which holds no library, checks they are the ones it was told.
+  if (m.mode === "live") {
     const { listed } = m.pairing;
-    if (ev.items.length !== 1 || ev.items[0]?.kind !== "file") return fail("bad_request");
+    if (ev.items.some((i) => i.kind !== "file")) return fail("bad_request");
     if (!ev.items.every((i) => listed.includes(i.ref))) return fail("file_not_found");
+    if (isUpNext(ev.items)) {
+      // A library file is read as the pinned user: with none pinned, no one may read it.
+      if (m.pairing.userId === null) return fail("auth_required");
+      if (!ev.items.every((i) => validLibraryRef(i.ref))) return fail("bad_request");
+    }
   }
-  return approveItems(m, ev.now, ev.items, ev.minutes, "phone");
+  return approveItems(m, ev.now, ev.items, ev.minutes, "phone", ev.extra);
 }
 
 export function openClick(m: Machine, ev: EventOf<"open.click">): Step {

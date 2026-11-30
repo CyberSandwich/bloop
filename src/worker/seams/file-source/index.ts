@@ -49,7 +49,8 @@ export interface FileSource {
     fileId: string,
   ): Promise<{ ok: true; file: Resolved } | { ok: false; error: SourceError | "pdf_unavailable" }>;
   /**
-   * Speaker notes, one entry per page, "" for a page with none; `[]` for a file that has none. Phone-only: the route
+   * Speaker notes, one entry per page, "" for a page with none (a trailing run of them may be left out); `[]` for a
+   * file that has none. Phone-only: the route
    * answers the pairing's pid and nothing else carries them (NOTES-01). A source with no notes leaves this out.
    */
   notes?(

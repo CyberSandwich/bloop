@@ -136,7 +136,8 @@ export type Event =
     }
   | { e: "match"; now: number; choice: string } // the phone's pick of the number on the screen
   | { e: "listed"; now: number; ids: string[] }
-  | { e: "approve"; now: number; items: ItemDraft[]; minutes: number } // minutes: the starting length
+  // minutes: the starting length; extra: the phone-only data of files already converted, by ref
+  | { e: "approve"; now: number; items: ItemDraft[]; minutes: number; extra?: Record<string, PhoneItemExtra> }
   | { e: "upload.start"; now: number; timeoutSeconds: number }
   | { e: "upload.progress"; now: number; bytes: number; total: number }
   | { e: "derivedReady"; now: number; ref: string; derived: DerivedFlags; extra: PhoneItemExtra }

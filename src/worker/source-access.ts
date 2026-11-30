@@ -1,48 +1,82 @@
-// Which FileSource serves a screen, and for whom. The source is decided here from the screen's mode (fixed
-// at creation, read from the Screen object) and FILE_SOURCE, never from anything the client sends (SRC-04).
+// Which FileSource serves a screen, and for whom (seam: file source). The source is decided here from the screen's
+// mode (fixed at creation, read from the Screen object) and FILE_SOURCE, never from anything the client sends (SRC-04).
 import type { Entry, LinkEntry, Mode, SourceError } from "../shared/protocol.ts";
+import { readCookie, SESSION_COOKIE } from "./auth/cookies.ts";
 import { refresher } from "./auth/oauth.ts";
-import { phoneUser, servicesFor } from "./auth/services.ts";
+import { servicesFor } from "./auth/services.ts";
 import type { Config } from "./config.ts";
 import type { Env } from "./env.ts";
 import { fail } from "./http.ts";
 import { type ItemDraft, listedLink } from "./items.ts";
+import { bucketOf } from "./library/bucket.ts";
+import { libDbOf } from "./library/store.ts";
 import { DEMO_LINKS, demoSource } from "./seams/file-source/demo.ts";
 import { GraphFileSource } from "./seams/file-source/graph.ts";
 import type { FileSource, SourceContext } from "./seams/file-source/index.ts";
+import { LibraryFileSource } from "./seams/file-source/library.ts";
 
-/** The phone lists, and may approve, at most this many recent files, plus the account's links. */
-const LIST_LIMIT = 5;
-
-/** `links`: the account's web links. Only the demo account has any; Graph offers none. */
+/** `links`: the account's web links. Only the demo account has any; Graph and the library offer none. */
 export type Access =
-  | { ok: true; source: FileSource; ctx: SourceContext; links: readonly LinkEntry[] }
+  | { ok: true; source: FileSource; ctx: SourceContext; links: readonly LinkEntry[]; listLimit: number }
   | { ok: false; response: Response };
 
-/**
- * Demo screens and FILE_SOURCE=mock use the demo account: no sign-in, no cookie read, no vault.
- * Only a live screen with FILE_SOURCE=graph builds a GraphFileSource, for the user the session cookie names.
- */
-export async function accessFor(request: Request, env: Env, config: Config, mode: Mode): Promise<Access> {
-  if (mode === "demo" || !config.graph) return accessForUser(env, config, mode, null);
-  const userId = await phoneUser(request, servicesFor(env, config));
-  return userId ? accessForUser(env, config, mode, userId) : { ok: false, response: fail("auth_required") };
+/** Whose files a request reads: the user and the phone session the pairing pinned with them (ADR 0015). */
+export interface Who {
+  userId: string;
+  sessionPublicId: string | null;
+}
+
+/** The phone's session cookie as an identity, or null: signed out, expired, idle, or a session with no public id. */
+export async function phoneIdentity(
+  request: Request,
+  env: Env,
+  config: Config,
+): Promise<(Who & { sessionPublicId: string }) | null> {
+  const cookie = readCookie(request, SESSION_COOKIE);
+  const view = cookie ? await servicesFor(env, config).sessions.lookup(cookie) : null;
+  return view?.publicId ? { userId: view.userId, sessionPublicId: view.publicId } : null;
 }
 
 /**
- * The same choice for a request with no phone cookie: PowerPoint fetching /f/ reads as the account the
- * session approved with, which the Screen object kept (`UsedLink.userId`).
+ * Demo screens and FILE_SOURCE=mock use the demo account: no sign-in, no cookie read, no vault. A live screen under
+ * `graph` or `library` serves the user the session cookie names.
  */
-export async function accessForUser(env: Env, config: Config, mode: Mode, userId: string | null): Promise<Access> {
-  if (mode === "demo" || !config.graph) {
+export async function accessFor(request: Request, env: Env, config: Config, mode: Mode): Promise<Access> {
+  if (mode === "demo" || config.fileSource === "mock") return accessForUser(env, config, mode, null);
+  const who = await phoneIdentity(request, env, config);
+  return who ? accessForUser(env, config, mode, who) : { ok: false, response: fail("auth_required") };
+}
+
+/**
+ * The same choice for a request with no phone cookie: PowerPoint fetching /f/ reads as the account the session
+ * approved with, which the Screen object kept (`UsedLink.userId`, `phoneSession`). The library source serves only
+ * while that phone session lives, so a sign-out stops it.
+ */
+export async function accessForUser(env: Env, config: Config, mode: Mode, who: Who | null): Promise<Access> {
+  const listLimit = config.fileListLimit;
+  if (mode === "demo" || config.fileSource === "mock") {
     return {
       ok: true,
       source: demoSource(),
       ctx: { mode, userId: null, folderId: null, accessToken: noToken },
       links: DEMO_LINKS,
+      listLimit,
     };
   }
-  if (!userId) return { ok: false, response: fail("auth_required") };
+  if (!who) return { ok: false, response: fail("auth_required") };
+  if (config.fileSource === "library") {
+    if (!who.sessionPublicId) return { ok: false, response: fail("auth_required") };
+    const pinned = { publicId: who.sessionPublicId, now: Date.now() };
+    return {
+      ok: true,
+      source: new LibraryFileSource({ DB: libDbOf(env.DB), LIBRARY: bucketOf(env.LIBRARY) }),
+      ctx: { mode, userId: who.userId, folderId: null, accessToken: noToken, pinned },
+      links: [],
+      listLimit,
+    };
+  }
+  if (!config.graph) return { ok: false, response: fail("auth_required") };
+  const { userId } = who;
   const services = servicesFor(env, config);
   const refresh = refresher(config.graph, { fetch: (input, init) => fetch(input, init) });
   return {
@@ -55,6 +89,7 @@ export async function accessForUser(env: Env, config: Config, mode: Mode, userId
       accessToken: () => services.vault.accessToken(userId, refresh),
     },
     links: [],
+    listLimit,
   };
 }
 
@@ -64,7 +99,7 @@ const noToken: SourceContext["accessToken"] = async () => ({ ok: false, error: "
 export async function listEntries(
   access: Extract<Access, { ok: true }>,
 ): Promise<{ ok: true; entries: Entry[] } | { ok: false; error: SourceError }> {
-  const listed = await access.source.listRecent(access.ctx, LIST_LIMIT);
+  const listed = await access.source.listRecent(access.ctx, access.listLimit);
   if (!listed.ok) return listed;
   return {
     ok: true,

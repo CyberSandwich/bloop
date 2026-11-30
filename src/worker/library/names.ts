@@ -1,7 +1,7 @@
 // The one place a library file name is judged (LIB-06). Names reach the page only through textContent, and downloads use
 // filename*; this file keeps the stored value free of characters that reorder, hide or break a line.
 
-import { isValidName, refusedChar } from "../../shared/name-rule.ts";
+import { isValidName, NAME_MAX, refusedChar } from "../../shared/name-rule.ts";
 
 /**
  * A rename's new name: `base` NFC-normalized and trimmed, joined to the file's unchanged extension. A typed extension
@@ -12,6 +12,22 @@ export function renamed(base: string, ext: string): string | null {
   const stem = base.normalize("NFC").trim();
   const name = `${stem}.${ext}`;
   return stem !== "" && isValidName(name) ? name : null;
+}
+
+/**
+ * `name` as it is, or the first of `stem (2).ext`, `stem (3).ext` not in `taken` (lower-cased, as Windows and macOS
+ * compare). A stem too long for the suffix is cut on a code point (D20: both files are kept).
+ */
+export function suffixed(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name.toLowerCase())) return name;
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  for (let n = 2; ; n++) {
+    const tail = ` (${n})${ext}`;
+    const room = NAME_MAX - Array.from(tail).length;
+    const candidate = `${Array.from(stem).slice(0, room).join("")}${tail}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
 }
 
 /** Characters Windows refuses in a file name, besides the ones `refused` covers. */

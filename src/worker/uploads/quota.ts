@@ -6,7 +6,7 @@
 // Invariant: for each user, `reserved_bytes` is the sum of their open library uploads' bytes and `used_bytes` the sum of
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
 import type { BatchDb, Db } from "../auth/db.ts";
-import { LIBRARY_FROM, LIBRARY_SERVABLE } from "../convert/keys.ts";
+import { SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import {
   CLAIM_MS,
   claimFree,
@@ -247,8 +247,8 @@ export interface ReadyFile {
 export async function unconverted(db: Db, limit: number): Promise<ReadyFile[]> {
   const { results } = await db
     .prepare(
-      `SELECT f.id, f.user_id AS userId, f.ext FROM ${LIBRARY_FROM}
-       WHERE f.status = 'ready' AND ${LIBRARY_SERVABLE}
+      `SELECT f.id, f.user_id AS userId, f.ext FROM ${SERVABLE_FROM}
+       WHERE ${SERVABLE_WHERE}
          AND NOT EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version)
        ORDER BY f.created_at, f.id LIMIT ?1`,
     )

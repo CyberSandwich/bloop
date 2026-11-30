@@ -24,9 +24,8 @@ export const pinnedUser = (m: Machine | null): Pinned | null =>
   m?.pairing ? { userId: m.pairing.userId, sessionPublicId: m.pairing.phoneSession ?? null } : null;
 
 /**
- * The approve gate (ADR 0015): the cookie user must be the pinned one, signed out included.
- * transitional: removed in P1 commit 5 (PAIR-15 auth-first holds only with sign-in configured; once the mock source
- * is no live default, a live pairing is always signed in and the signed-out match this lets through goes)
+ * The approve gate (ADR 0015): the cookie user must be the pinned one, signed out included. Only the mock source pins
+ * no user (null matches null); the library and Graph sources refuse a signed-out claim, so none of their pairings hold null.
  */
 export const cookieMismatch = (m: Machine | null, cookieUser: string | null): boolean =>
   !m?.pairing || m.pairing.userId !== cookieUser;

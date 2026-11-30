@@ -1,6 +1,7 @@
 // The R2 layout of a version's outputs and the one place a derived key is built (seam: convert). A prefix comes
 // from D1, never from a caller; a relative name must match the stored grammar, so no input shapes a key.
 import type { Db } from "../auth/db.ts";
+import { SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { STORED } from "./outputs.ts";
 
 export type OwnerKind = "library" | "guest";
@@ -19,17 +20,10 @@ export interface Located {
   userId: string | null;
 }
 
-/**
- * A library file that may be converted and shown: not trashed, not disabled, and its owner neither purging nor
- * suspended. One statement fragment, so a publish and a start agree (L's own export replaces it when it lands).
- */
-export const LIBRARY_SERVABLE =
-  "f.status IN ('checking', 'ready') AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status != 'purging' AND u.suspended_at IS NULL";
-export const LIBRARY_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
 export const GUEST_SERVABLE = "g.deleted_at IS NULL";
 
 /** The original's key without its `/orig` leaf; a guest object has no leaf and is its own prefix. */
-const prefixOf = (originalKey: string): string =>
+export const prefixOf = (originalKey: string): string =>
   originalKey.endsWith("/orig") ? originalKey.slice(0, -"/orig".length) : originalKey;
 
 const extOf = (name: string): string => (name.includes(".") ? (name.split(".").pop() ?? "") : "").toLowerCase();
@@ -39,7 +33,7 @@ export async function locate(db: Db, ownerKind: OwnerKind, fileId: string, versi
   if (ownerKind === "library") {
     const row = await db
       .prepare(
-        `SELECT f.r2_key, f.ext, f.bytes, f.sha256, f.user_id FROM ${LIBRARY_FROM} WHERE f.id = ? AND f.version = ? AND ${LIBRARY_SERVABLE}`,
+        `SELECT f.r2_key, f.ext, f.bytes, f.sha256, f.user_id FROM ${SERVABLE_FROM} WHERE f.id = ? AND f.version = ? AND ${SERVABLE_WHERE}`,
       )
       .bind(fileId, version)
       .first<{ r2_key: string; ext: string; bytes: number; sha256: string | null; user_id: string }>();

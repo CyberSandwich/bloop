@@ -25,10 +25,10 @@ export const noteRoutes: readonly Route[] = [
       }
       const found = await screen.stub.noteItem(screen.credential, id.data);
       if (!found.ok) return fail(found.error);
-      const { file, mode, userId } = found.value;
-      // Only the demo source has notes today; a link, a guest file or a live Graph file has none.
-      if (file?.source !== "mock") return json({ notes: [] });
-      const access = await accessForUser(env, config, mode, userId);
+      const { file, mode, userId, phoneSession } = found.value;
+      // Only the demo source and the library have notes; a link, a guest file or a Graph file has none.
+      if (file?.source !== "mock" && file?.source !== "library") return json({ notes: [] });
+      const access = await accessForUser(env, config, mode, userId ? { userId, sessionPublicId: phoneSession } : null);
       if (!access.ok) return access.response;
       const notes = (await access.source.notes?.(access.ctx, file.ref)) ?? { ok: true, notes: [] };
       return notes.ok ? json({ notes: notes.notes }) : fail(notes.error);

@@ -82,7 +82,12 @@ async function resolveFor(env: Env, config: Config, used: UsedLink): Promise<Res
       ? fail("pdf_unavailable")
       : guestResolved(used, guestDropFor(env, config));
   }
-  const access = await accessForUser(env, config, used.mode, used.userId);
+  const access = await accessForUser(
+    env,
+    config,
+    used.mode,
+    used.userId ? { userId: used.userId, sessionPublicId: used.phoneSession } : null,
+  );
   if (!access.ok) return fail("upstream_failed");
   const resolved =
     used.purpose === "pdf"

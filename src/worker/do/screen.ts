@@ -371,10 +371,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   /** `cookieUser` is the route's signed-in user (null signed out); anyone but the pinned one is `pairing_invalid`. */
-  async approve(pid: string, items: ItemDraft[], cookieUser: string | null): Promise<Result<PhoneView>> {
+  async approve(
+    pid: string,
+    items: ItemDraft[],
+    cookieUser: string | null,
+    extra?: Record<string, PhoneItemExtra>,
+  ): Promise<Result<PhoneView>> {
     return this.phoneEvent(
       pid,
-      () => ({ e: "approve", now: Date.now(), items, minutes: this.sessionMinutes() }),
+      () => ({ e: "approve", now: Date.now(), items, minutes: this.sessionMinutes(), ...(extra ? { extra } : {}) }),
       () => (cookieMismatch(this.m, cookieUser) ? "pairing_invalid" : null),
     );
   }
@@ -467,7 +472,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   async noteItem(
     pid: string,
     id: string,
-  ): Promise<Result<{ file: FileItemRef | null; mode: Mode; userId: string | null }>> {
+  ): Promise<Result<{ file: FileItemRef | null; mode: Mode; userId: string | null; phoneSession: string | null }>> {
     const auth = await this.phoneAuth(pid);
     if (!auth.ok) return auth;
     const { m, meta } = this;
@@ -476,7 +481,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!IN_SESSION.includes(m.state) || !m.session) return fail("wrong_state");
     const item = m.session.items.find((i) => i.id === id);
     if (!item) return fail("file_not_found");
-    return { ok: true, value: { file: item.kind === "file" ? item : null, mode: meta.mode, userId: m.pairing.userId } };
+    return {
+      ok: true,
+      value: {
+        file: item.kind === "file" ? item : null,
+        mode: meta.mode,
+        userId: m.pairing.userId,
+        phoneSession: m.pairing.phoneSession ?? null,
+      },
+    };
   }
 
   async beginDrop(pid: string, length: number): Promise<Result<{ sessionId: string }>> {
@@ -553,7 +566,13 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     await this.apply({ e: "fetched", now });
     return {
       ok: true,
-      value: { file, purpose: used.record.purpose, mode: meta.mode, userId: m.pairing.userId },
+      value: {
+        file,
+        purpose: used.record.purpose,
+        mode: meta.mode,
+        userId: m.pairing.userId,
+        phoneSession: m.pairing.phoneSession ?? null,
+      },
     };
   }
 

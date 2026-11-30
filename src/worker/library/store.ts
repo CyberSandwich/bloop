@@ -8,7 +8,7 @@ import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
 import { base64url, fromBase64url } from "../ids.ts";
-import { renamed } from "./names.ts";
+import { renamed, suffixed } from "./names.ts";
 
 /** D1's atomic batch, which the plain `Db` slice leaves out. */
 export interface LibDb extends Db {
@@ -30,12 +30,14 @@ const chunks = <T>(list: readonly T[]): T[][] =>
   );
 
 /**
- * The serving predicate, written once: ?1 is the owner; the aliases are f for the file row and u for the owner.
- * V2's publish reuses it, so what a presenter may fetch and what a conversion may publish never drift (LIB-14).
+ * The serving rule, written once (LIB-14): the aliases are f for the file row and u for the owner. The conversion's
+ * start and publish import it, so what a presenter may fetch and what a conversion may publish never drift.
  */
-const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
-const SERVABLE_SQL =
-  "f.user_id = ?1 AND f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL";
+export const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
+export const SERVABLE_WHERE =
+  "f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL";
+/** The same rule for one owner: ?1 is the owner. */
+const SERVABLE_SQL = `f.user_id = ?1 AND ${SERVABLE_WHERE}`;
 /**
  * A fetch on behalf of a screen also needs the pairing's session to be alive, neither expired nor idle as `lookup` reads
  * it: ?2 is its public id, ?3 the time.
@@ -383,13 +385,32 @@ export async function rename(db: Db, userId: string, id: string, base: string): 
     .bind(userId, id)
     .first<{ ext: string }>();
   if (!row) return "not_found";
-  const name = renamed(base, row.ext);
-  if (name === null) return "bad_request";
+  const wanted = renamed(base, row.ext);
+  if (wanted === null) return "bad_request";
+  const name = await freeName(db, userId, wanted, id);
   const done = await db
     .prepare(`UPDATE library_file SET name = ?3 WHERE ${OWNED} AND trashed_at IS NULL AND ext = ?4`)
     .bind(userId, id, name, row.ext)
     .run();
   return done.meta.changes === 1 ? "ok" : "not_found";
+}
+
+/**
+ * The name a new or renamed file keeps (D20): `wanted`, or with ` (2)`, ` (3)` when another of the owner's files that
+ * is not in the trash already has it, compared without case. `exceptId` is the file being renamed. A race between two
+ * writers can still leave a twin; both files are kept either way.
+ */
+async function freeName(db: Db, userId: string, wanted: string, exceptId: string | null): Promise<string> {
+  const dot = wanted.lastIndexOf(".");
+  const stem = (dot > 0 ? wanted.slice(0, dot) : wanted).toLowerCase().replace(/[\\%_]/g, "\\$&");
+  const { results } = await db
+    .prepare(
+      `SELECT lower(name) AS name FROM library_file
+       WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2 AND lower(name) LIKE ?3 ESCAPE '\\'`,
+    )
+    .bind(userId, exceptId ?? "", `${stem}%`)
+    .all<{ name: string }>();
+  return suffixed(wanted, new Set(results.map((r) => r.name)));
 }
 
 /** Absolute state: ticking a ticked row, or unticking an unticked one, is a success that changes nothing. */
@@ -502,31 +523,7 @@ export async function makeDue(db: Db, userId: string, ids: readonly string[] | "
   return n;
 }
 
-/**
- * TRANSITIONAL(p1-library): the library FileSource reads it.
- * One file as it is now, when servable: a fetch names no version.
- * @public
- */
-export async function servableById(
-  db: Db,
-  userId: string,
-  id: string,
-  pinned: Pinned | null,
-): Promise<Servable | null> {
-  const { results } = await db
-    .prepare(
-      `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)} AND f.id = ?${pinned ? 4 : 2}`,
-    )
-    .bind(userId, ...pinnedBinds(pinned), id)
-    .all<ServableRow>();
-  return results[0] ? servableOf(results[0]) : null;
-}
-
-/**
- * TRANSITIONAL(p1-library): the library FileSource lists with it.
- * What the library source lists: Up Next first in its order, then the newest, at most `limit`.
- * @public
- */
+/** What the library source lists: Up Next first in its order, then the newest, at most `limit`. */
 export async function servableRecent(
   db: Db,
   userId: string,
@@ -543,11 +540,7 @@ export async function servableRecent(
   return results.map(servableOf);
 }
 
-/**
- * TRANSITIONAL(p1-library): the approve batch writes it.
- * P1's approve batch: the files a screen was just given are the last presented. Only this owner's rows can change.
- * @public
- */
+/** The approve's batch: the files a screen was just given are the last presented. Only this owner's rows can change. */
 export function markPresented(db: Db, userId: string, ids: readonly string[], now: number): Statement[] {
   return chunks(ids).map((part) =>
     db

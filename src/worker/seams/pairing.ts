@@ -9,6 +9,7 @@ import type {
   Mode,
   OpenMode,
   PairingAccountError,
+  PhoneItemExtra,
   PhoneView,
   RoomView,
   ScreenView,
@@ -44,6 +45,8 @@ export interface UsedLink {
   purpose: OpenMode;
   mode: Mode;
   userId: string | null;
+  /** The pinned phone session's public id: the library source serves only while that session lives. */
+  phoneSession: string | null;
 }
 export interface PhoneInfo {
   kind: Kind;
@@ -87,7 +90,12 @@ export interface PairingStore {
    * MAX_ITEMS (`bad_request`), a live pick not yet made (`match_required`), and a `cookieUser` other than the
    * claim's pinned user (`pairing_invalid`, signed out included).
    */
-  approve(pid: string, items: ItemDraft[], cookieUser: string | null): Promise<Result<PhoneView>>;
+  approve(
+    pid: string,
+    items: ItemDraft[],
+    cookieUser: string | null,
+    extra?: Record<string, PhoneItemExtra>,
+  ): Promise<Result<PhoneView>>;
   /** A guest upload's bytes so far, for the screen's pill; monotonic (a lower count changes nothing). */
   uploadProgress(pid: string, bytes: number, total: number): Promise<Result<PhoneView>>;
   /** Where an item's notes live, for the paired phone only, or null for any miss (NOTES-01). */

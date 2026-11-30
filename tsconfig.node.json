@@ -8,6 +8,7 @@
   "exclude": [
     "test/fixtures",
     "test/harness.ts",
+    "test/library-live.ts",
     "test/setup.ts",
     "test/env.d.ts",
     "test/*.test.ts",

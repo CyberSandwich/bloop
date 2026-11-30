@@ -1,8 +1,13 @@
-// The library as a FileSource (seam: library): what a screen lists and fetches is exactly what the serving
-// predicate allows, checked at fetch time against the owner's row, never from a cached listing.
+// The library as a FileSource (seam: file source): what a screen lists and fetches is exactly what the serving
+// predicate allows, checked at fetch time against the owner's row, never from a cached listing. An entry's id is the
+// file's ref, `<id>:<version>`, so a newer version of the same file is a different, unlisted file.
+import { MIB } from "../../../../public/js/shared/units.js";
 import type { FileEntry, FileType, SourceError } from "../../../shared/protocol.ts";
+import { notesSchema } from "../../convert/contract.ts";
+import { outputKey, prefixOf } from "../../convert/keys.ts";
+import { kindOf, validLibraryRef } from "../../items.ts";
 import type { LibraryBucket } from "../../library/bucket.ts";
-import { type LibDb, type Servable, servableById, servableRecent } from "../../library/store.ts";
+import { type LibDb, type Servable, servable, servableRecent } from "../../library/store.ts";
 import type { FileSource, Resolved, SourceContext } from "./index.ts";
 
 export interface LibrarySourceEnv {
@@ -10,12 +15,15 @@ export interface LibrarySourceEnv {
   LIBRARY: LibraryBucket;
 }
 
-// transitional: U: the type guard becomes `ext in FORMATS` (guest-drop/formats.ts) once U's formats land
-const isFileType = (ext: string): ext is FileType => ["pptx", "pdf", "jpg", "png", "mp4", "mov"].includes(ext);
+/** A notes file is validated when stored; a larger one is not read. */
+const NOTES_MAX_BYTES = MIB;
+
+/** `kindOf` reads own keys only, so a stored ext such as `constructor` is not a type. */
+const isFileType = (ext: string): ext is FileType => kindOf(ext as FileType) !== null;
 
 const entryOf = (s: Servable): FileEntry | null =>
   isFileType(s.ext)
-    ? { kind: "file", id: s.id, name: s.name, type: s.ext, modifiedAt: s.updatedAt, size: s.bytes }
+    ? { kind: "file", id: `${s.id}:${s.version}`, name: s.name, type: s.ext, modifiedAt: s.updatedAt, size: s.bytes }
     : null;
 
 /** The row's own size and the bucket's disagree only when the object is gone or half written; neither is served. */
@@ -33,10 +41,6 @@ function resolvedOf(env: LibrarySourceEnv, s: Servable, type: FileType): Resolve
   };
 }
 
-/**
- * TRANSITIONAL(p1-library): the library source registered in source-access.
- * @public
- */
 export class LibraryFileSource implements FileSource {
   readonly kind = "library";
   constructor(private readonly env: LibrarySourceEnv) {}
@@ -62,12 +66,28 @@ export class LibraryFileSource implements FileSource {
     return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
   }
 
+  /** The converter's notes for a servable file, one entry per page up to the last that has a note; none stored is `[]`. */
+  async notes(ctx: SourceContext, fileId: string) {
+    const found = await this.find(ctx, fileId);
+    if (!found.ok) return found;
+    const none = { ok: true as const, notes: [] as string[] };
+    const object = await this.env.LIBRARY.get(outputKey(prefixOf(found.row.r2Key), "notes.json"));
+    if (!object || object.size > NOTES_MAX_BYTES) return none;
+    const parsed = notesSchema.safeParse(await object.text().then(JSON.parse, () => null));
+    if (!parsed.success) return none;
+    const notes: string[] = [];
+    for (const { n, text } of parsed.data.notes) notes[n - 1] = text;
+    return { ok: true as const, notes: Array.from(notes, (t) => t ?? "") };
+  }
+
   private async find(
     ctx: SourceContext,
-    fileId: string,
+    ref: string,
   ): Promise<{ ok: true; row: Servable; type: FileType } | { ok: false; error: SourceError }> {
     if (ctx.userId === null || ctx.pinned === undefined) return { ok: false, error: "auth_required" };
-    const row = await servableById(this.env.DB, ctx.userId, fileId, ctx.pinned);
+    if (!validLibraryRef(ref)) return { ok: false, error: "file_not_found" };
+    const [id = "", version = ""] = ref.split(":");
+    const row = (await servable(this.env.DB, ctx.userId, [{ id, version: Number(version) }], ctx.pinned)).get(id);
     if (!row) return { ok: false, error: "file_not_found" };
     return isFileType(row.ext) ? { ok: true, row, type: row.ext } : { ok: false, error: "file_type_refused" };
   }

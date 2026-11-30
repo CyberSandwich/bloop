@@ -18,6 +18,7 @@ import {
   freshIp,
   later,
   links,
+  member,
   openSocket,
   PROTOCOL_PREFIX,
   pair,
@@ -29,10 +30,12 @@ import {
   screen,
   screenObject,
   screenSocket,
+  session,
   upgrade,
   urlOf,
   type View,
 } from "./harness.ts";
+import { approveAs, as, LIBRARY, libraryFile, listed, pairedMember } from "./library-live.ts";
 import { validDeck } from "./zip-builder.ts";
 
 afterEach(() => {
@@ -826,5 +829,63 @@ describe("the guest drop and notes", () => {
     expect(codeOf(after)).toBe("wrong_state");
     noNotes("ended answer", after.body);
     sock.close();
+  });
+});
+
+describe("the library source", () => {
+  it("SRC-04 a live claim on the library source needs the sign-in and spends no code; a forged cookie is signed out; mock still stands in", async () => {
+    const scr = await screen("live");
+    for (const headers of [undefined, { Cookie: "__Host-bloop_sid=forged" }]) {
+      const refused = await claim(scr.code, "owner", { vars: LIBRARY, ...(headers ? { headers } : {}) });
+      expect([refused.status, codeOf(refused)]).toEqual([401, "auth_required"]);
+    }
+    expect((await claim(scr.code, "owner", as((await member()).sid))).status).toBe(200);
+    const mock = await screen("live");
+    expect((await claim(mock.code)).status).toBe(200);
+  });
+
+  it("SRC-02 only listed refs of the paired member approve: a foreign file, one listed after, another version and a bare id are file_not_found", async () => {
+    const { m, pid } = await pairedMember();
+    const mine = await libraryFile(m.id);
+    const theirs = await libraryFile((await member()).id);
+    await listed(pid, m.sid);
+    const late = await libraryFile(m.id);
+    for (const ref of [theirs.ref, late.ref, `${mine.id}:2`, mine.id, `${mine.id}:1/../x`]) {
+      const res = await approveAs(pid, m.sid, [ref]);
+      expect([res.status, codeOf(res)], ref).toEqual([404, "file_not_found"]);
+    }
+    expect((await approveAs(pid, m.sid, [mine.ref])).status).toBe(200);
+  });
+
+  it("SRC-02 the pairing pins the phone session: another member's cookie, and the same member's other session, list and approve nothing", async () => {
+    const { m, pid } = await pairedMember();
+    const file = await libraryFile(m.id);
+    expect((await listed(pid, m.sid)).status).toBe(200);
+    for (const sid of [(await member()).sid, await session(m.id)]) {
+      expect(codeOf(await listed(pid, sid))).toBe("pairing_invalid");
+      expect(codeOf(await approveAs(pid, sid, [file.ref]))).toBe("pairing_invalid");
+    }
+    expect(codeOf(await api("/api/files", { auth: pid, vars: LIBRARY }))).toBe("auth_required");
+  });
+
+  it("NOTES-01 library notes come from the pinned member's servable file only: stored notes answer the pid, and a trashed file or a signed-out phone gets none", async () => {
+    const { m, pid } = await pairedMember();
+    const file = await libraryFile(m.id);
+    await env.LIBRARY.put(
+      `u/${m.id}/${file.id}/v1/n/notes.json`,
+      JSON.stringify({ v: 1, notes: [{ n: 2, text: "Say hello" }] }),
+    );
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+    const notes = () => api<{ notes: string[] }>("/api/notes?item=i1", { auth: pid, vars: LIBRARY });
+    const ok = await notes();
+    expect(ok.body).toEqual({ notes: ["", "Say hello"] });
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    await d1("UPDATE library_file SET trashed_at = 1 WHERE id = ?", file.id);
+    expect(codeOf(await notes())).toBe("file_not_found");
+    await d1("UPDATE library_file SET trashed_at = NULL WHERE id = ?", file.id);
+    expect((await notes()).status).toBe(200);
+    await d1("DELETE FROM phone_session WHERE user_id = ?", m.id);
+    expect(codeOf(await notes())).toBe("file_not_found");
   });
 });

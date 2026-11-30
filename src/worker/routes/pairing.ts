@@ -2,7 +2,6 @@
 // (PAIR-06), then the platform rate limit, then Zod on the body, then one call into a Durable Object.
 import { z } from "zod";
 import { normalize } from "../../../public/js/shared/codes.js";
-import { phoneUser, servicesFor } from "../auth/services.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson } from "../http.ts";
@@ -11,6 +10,7 @@ import { newRef } from "../ids.ts";
 import { type Route, route } from "../router.ts";
 import { claimOwner } from "../seams/pairing/idem.ts";
 import type { GuestRefusal } from "../seams/pairing.ts";
+import { phoneIdentity } from "../source-access.ts";
 import { directoryStub, screenStub } from "../stubs.ts";
 import { emptyBody, ipHash, limited, netHash, respond, withConfig, withScreen, write } from "./common.ts";
 
@@ -148,9 +148,10 @@ export const pairingRoutes: readonly Route[] = [
       const hashed = await ipHash(request, config);
       const kind = body.value.kind ?? "owner";
       // The cookie first, so a signed-out owner never spends a live code (PAIR-15).
-      // transitional: removed in P1 commit 5 (no sign-in configured: the mock stands in for an account, a cookie for none)
-      const userId = config.graph ? await phoneUser(request, servicesFor(env, config)) : null;
-      const signedIn = userId !== null || config.graph === null;
+      // The mock source stands in for an account with no cookie; every other source needs the sign-in.
+      const phone = config.fileSource === "mock" ? null : await phoneIdentity(request, env, config);
+      const userId = phone?.userId ?? null;
+      const signedIn = phone !== null || config.fileSource === "mock";
       const who = { kind, signedIn, guestRefusal: guestRefusal(config) };
       const found = await directoryStub(env).lookup(code, hashed, Date.now(), who);
       if (!found.ok) return fail(found.error);
@@ -173,8 +174,7 @@ export const pairingRoutes: readonly Route[] = [
       }
       const claimed = await screen.claim(
         code,
-        // transitional: removed in A (the signed-in phone session's public id, once sessionUser lands)
-        { kind, ipHash: hashed, userId, phoneSession: null, passHash: null },
+        { kind, ipHash: hashed, userId, phoneSession: phone?.sessionPublicId ?? null, passHash: null },
         idem.kind === "fresh" && owner !== null ? { owner, keyHash: idem.keyHash, bodyHash: idem.bodyHash } : undefined,
       );
       return respond(claimed);

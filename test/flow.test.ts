@@ -8,10 +8,12 @@ import {
   approve,
   approveDemo,
   claim,
+  d1,
   fetchLink,
   files,
   later,
   links,
+  member,
   PROTOCOL_PREFIX,
   pair,
   phoneSocket,
@@ -23,6 +25,7 @@ import {
   urlOf,
   type View,
 } from "./harness.ts";
+import { approveAs, as, fetchOnLibrary, LIBRARY, libraryFile, linkUrl, listed, pairedMember } from "./library-live.ts";
 
 const MINUTE = 60_000;
 
@@ -327,5 +330,50 @@ describe("REL-14 claim replay", () => {
     expect(fresh.body.pid).not.toBe(first.body.pid);
     expect((await api("/api/pair/state", { auth: first.body.pid })).status).toBe(401);
     sock.close();
+  });
+});
+
+describe("present from the library", () => {
+  it("SRC-02 a member pairs live, lists Up Next then the newest, approves three in their own order and each link serves its own file; the approved are stamped and queued for conversion", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const [a, b, c] = [
+      await libraryFile(m.id, { updated_at: 1000 }, "AAA"),
+      await libraryFile(m.id, { updated_at: 3000 }, "BBB"),
+      await libraryFile(m.id, { updated_at: 2000, selected_at: 100 }, "CCC"),
+    ];
+    await libraryFile(m.id, { updated_at: 9000, trashed_at: 1, purge_after: Date.now() + 1e9 });
+    await libraryFile(m.id, { updated_at: 9000, status: "checking" });
+    await libraryFile((await member()).id, { updated_at: 9000 });
+    expect((await listed(pid, m.sid)).body.items.map((i) => i.id)).toEqual([c.ref, b.ref, a.ref]);
+
+    const sock = await screenSocket(scr.sid);
+    expect((await approveAs(pid, m.sid, [a.ref, c.ref, b.ref])).status).toBe(200);
+    await sock.waitFor((f) => f.t === "open");
+    sock.send({ t: "launched", mode: "protocol" });
+    await sock.stateWhere((v) => v.state === "opening");
+    const bodies = await Promise.all(
+      [0, 1, 2].map(async (i) => (await fetchOnLibrary(await linkUrl(scr.sid, i, "download"))).text()),
+    );
+    expect(bodies).toEqual(["AAA", "CCC", "BBB"]);
+    const stamped = await d1("SELECT id FROM library_file WHERE last_presented_at IS NOT NULL AND user_id = ?", m.id);
+    expect(stamped).toHaveLength(3);
+    const queued = await d1("SELECT file_id FROM derived WHERE file_id IN (?, ?, ?)", a.id, b.id, c.id);
+    expect(queued).toHaveLength(3);
+    sock.close();
+  });
+
+  it("SRC-02 the list is capped by config, and a session holds twelve items, no more", async () => {
+    const { m, pid } = await pairedMember();
+    const made = [];
+    for (let i = 0; i < 13; i++) made.push(await libraryFile(m.id, { updated_at: 1000 + i }));
+    const capped = await api<{ items: unknown[] }>("/api/files", {
+      ...as(m.sid, { auth: pid }),
+      vars: { ...LIBRARY, FILE_LIST_LIMIT: "2" },
+    });
+    expect(capped.body.items).toHaveLength(2);
+    expect((await listed(pid, m.sid)).body.items).toHaveLength(13);
+    const refs = made.map((f) => f.ref);
+    expect((await approveAs(pid, m.sid, refs)).body).toMatchObject({ code: "bad_request" });
+    expect((await approveAs(pid, m.sid, refs.slice(0, 12))).status).toBe(200);
   });
 });

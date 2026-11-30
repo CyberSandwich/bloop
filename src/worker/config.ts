@@ -109,7 +109,9 @@ export interface LinkConfig {
 export interface Config {
   origin: string;
   hashPepper: string;
-  fileSource: "mock" | "graph";
+  fileSource: "mock" | "graph" | "library";
+  /** The most entries the phone lists. */
+  fileListLimit: number;
   openPathMode: "redirect" | "stream";
   links: LinkConfig;
   tokenMode: "refresh" | "session";
@@ -182,6 +184,7 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
       origin: new URL(v.PUBLIC_ORIGIN).origin,
       hashPepper: v.HASH_PEPPER,
       fileSource: v.FILE_SOURCE,
+      fileListLimit: v.FILE_LIST_LIMIT,
       openPathMode: v.OPEN_PATH_MODE,
       links: {
         firstFetchSeconds: v.LINK_FIRST_FETCH_SECONDS,

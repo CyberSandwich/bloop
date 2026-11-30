@@ -10,6 +10,7 @@ import { type AuditEvent, type SessionContext, userScope } from "../src/worker/a
 import { D1AuditLog } from "../src/worker/audit-d1.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { configFor } from "../src/worker/config.ts";
+import { locate } from "../src/worker/convert/keys.ts";
 import worker from "../src/worker/index.ts";
 import {
   type AccountPurgeDeps,
@@ -18,6 +19,7 @@ import {
   sweepOrphans,
 } from "../src/worker/library/account-purge.ts";
 import { holdFiles, holdKey } from "../src/worker/library/hold.ts";
+import { suffixed } from "../src/worker/library/names.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../src/worker/library/store.ts";
 import { runRetention } from "../src/worker/retention.ts";
@@ -36,6 +38,7 @@ import {
   screenSocket,
   session,
 } from "./harness.ts";
+import { approveAs, fetchOnLibrary, libraryFile, linkUrl, listed, pairedMember } from "./library-live.ts";
 import { validDeck } from "./zip-builder.ts";
 
 const DAY = 86_400_000;
@@ -508,7 +511,8 @@ describe("the library", () => {
         if (concurrent) await Promise.all(run.map((go) => go()));
         else for (const go of run) await go();
         const row = await one("SELECT name, trashed_at, purge_after FROM library_file WHERE id = ?", f.id);
-        expect([`${f.id}.pptx`, "Renamed.pptx"], order.join()).toContain(row?.name);
+        // Every file the loop renames shares the user, so a later rename keeps its twin and takes a suffix (D20).
+        expect(String(row?.name), order.join()).toMatch(new RegExp(`^(${f.id}|Renamed( \\(\\d+\\))?)\\.pptx$`));
         expect(row?.trashed_at === null, order.join()).toBe(row?.purge_after === null);
       }
     }
@@ -553,5 +557,86 @@ describe("the library", () => {
       expect(new Uint8Array(await second.arrayBuffer())).toEqual(a);
       expect(second.headers.get("etag")).toBe(first.headers.get("etag"));
     });
+  });
+});
+
+describe("presenting from the library", () => {
+  /** A signed-in member paired on a live screen who approved one file; `fetch` reads its link as the open path does. */
+  async function approvedOne() {
+    const { m, scr, pid } = await pairedMember();
+    const file = await libraryFile(m.id, {}, "hello");
+    expect((await listed(pid, m.sid)).body.items.map((i) => i.id)).toEqual([file.ref]);
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+    const url = await linkUrl(scr.sid, 0);
+    return { m, file, fetch: () => fetchOnLibrary(url) };
+  }
+
+  const broken: [string, (m: { id: string }, f: { id: string }) => Promise<unknown>][] = [
+    ["trashed", (_m, f) => d1("UPDATE library_file SET trashed_at = 1 WHERE id = ?", f.id)],
+    ["disabled", (_m, f) => d1("UPDATE library_file SET disabled_at = 1 WHERE id = ?", f.id)],
+    ["still checking", (_m, f) => d1("UPDATE library_file SET status = 'checking' WHERE id = ?", f.id)],
+    ["a newer version", (_m, f) => d1("UPDATE library_file SET version = 2 WHERE id = ?", f.id)],
+    ["owner suspended", (m) => d1("UPDATE app_user SET suspended_at = 1 WHERE id = ?", m.id)],
+    ["owner deleting", (m) => d1("UPDATE app_user SET status = 'deleting' WHERE id = ?", m.id)],
+  ];
+
+  it.each(broken)(
+    "LIB-03 and LIB-14 a file %s after approve is not served, and the converter's locate agrees",
+    async (_name, change) => {
+      const { m, file, fetch } = await approvedOne();
+      const converting = () => locate(dbOf(env.DB), "library", file.id, 1);
+      expect((await fetch()).status).toBe(200);
+      expect(await converting()).not.toBeNull();
+      await change(m, file);
+      expect((await fetch()).status).toBe(404);
+      expect(await converting()).toBeNull();
+    },
+  );
+
+  it("LIB-03 a signed-out phone stops serving the screen's links at the next fetch", async () => {
+    const { m, fetch } = await approvedOne();
+    expect(await (await fetch()).text()).toBe("hello");
+    await d1("DELETE FROM phone_session WHERE user_id = ?", m.id);
+    expect((await fetch()).status).toBe(404);
+  });
+
+  it("LIB-11 a disabled file is not listed, so it can never be approved", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const [ok, off] = [await libraryFile(m.id), await libraryFile(m.id, { disabled_at: 1 })];
+    const items = (await listed(pid, m.sid)).body.items;
+    expect(items.map((i) => i.id)).toEqual([ok.ref]);
+    expect((await approveAs(pid, m.sid, [off.ref])).status).toBe(404);
+    expect(scr.sid).toBeTruthy();
+  });
+
+  it("LIB-15 renaming onto a name the owner already has keeps both: the second gets (2), then (3), without case or trash counting", async () => {
+    const u = await member();
+    const db = libDbOf(env.DB);
+    const [a, b, c, gone] = [
+      await libFile(u.id, { name: "Talk.pptx" }),
+      await libFile(u.id),
+      await libFile(u.id),
+      await libFile(u.id, { name: "Trashed.pptx", trashed_at: 1, purge_after: Date.now() + DAY }),
+    ];
+    const nameOf = async (id: string) => (await one("SELECT name FROM library_file WHERE id = ?", id))?.name;
+    expect(await rename(db, u.id, b.id, "talk")).toBe("ok");
+    expect(await nameOf(b.id)).toBe("talk (2).pptx");
+    expect(await rename(db, u.id, c.id, "TALK")).toBe("ok");
+    expect(await nameOf(c.id)).toBe("TALK (3).pptx");
+    expect(await rename(db, u.id, a.id, "Talk")).toBe("ok");
+    expect(await nameOf(a.id)).toBe("Talk.pptx");
+    expect(await rename(db, u.id, b.id, "Trashed")).toBe("ok");
+    expect(await nameOf(b.id)).toBe("Trashed.pptx");
+    expect(gone.id).toBeTruthy();
+  });
+
+  it.each([
+    ["a free name", "Talk.pptx", [], "Talk.pptx"],
+    ["a taken name", "Talk.pptx", ["talk.pptx"], "Talk (2).pptx"],
+    ["a taken suffix", "Talk.pptx", ["talk.pptx", "talk (2).pptx"], "Talk (3).pptx"],
+    ["no extension", "Notes", ["notes"], "Notes (2)"],
+    ["a long stem is cut, not the suffix", `${"x".repeat(200)}`, ["x".repeat(200)], `${"x".repeat(196)} (2)`],
+  ])("LIB-15 suffixed gives %s its place", (_name, wanted, taken, expected) => {
+    expect(suffixed(wanted, new Set(taken))).toBe(expected);
   });
 });
