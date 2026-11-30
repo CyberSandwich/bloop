@@ -15,6 +15,19 @@ const GUEST_ROW_DAYS = 30;
 const USER_ROW_DAYS = 30;
 const R2_OPS_MONTHS = 13;
 
+/**
+ * The records the privacy notice gives a period (section 5.1), each deleted once its clock passes. The clock of an
+ * invite and a waitlist row starts when it closes; a report held for the National Crime Agency (nca_ref) keeps 5 years.
+ */
+const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
+  ["DELETE FROM report WHERE created_at < ?1 AND nca_ref IS NULL", 365],
+  ["DELETE FROM report WHERE created_at < ?1 AND nca_ref IS NOT NULL", 5 * 365],
+  ["DELETE FROM admin_action WHERE at < ?1", 730],
+  ["DELETE FROM invite WHERE COALESCE(accepted_at, revoked_at, expires_at) < ?1", 90],
+  ["DELETE FROM email_code WHERE expires_at < ?1", 1],
+  ["DELETE FROM waitlist WHERE COALESCE(invited_at, dismissed_at) < ?1", 90],
+];
+
 /** The 'YYYY-MM' that is `n` calendar months before `now` (UTC); r2_ops rows older than it are dropped. */
 const monthsBefore = (now: number, n: number): string => {
   const d = new Date(now);
@@ -28,6 +41,7 @@ export interface RetentionReport {
   guestPasses: number;
   r2OpRows: number;
   userRows: number;
+  records: number;
   auth: MaintenanceReport;
 }
 
@@ -75,6 +89,8 @@ export async function runRetention(
   );
   const guestPasses = await changes(db, "DELETE FROM guest_pass WHERE expires_at < ?", now);
   const r2OpRows = await changes(db, "DELETE FROM r2_ops WHERE month < ?", monthsBefore(now, R2_OPS_MONTHS));
+  let records = 0;
+  for (const [sql, days] of RECORD_SWEEPS) records += await changes(db, sql, now - days * DAY_MS);
   const auth = await authMaintenance(env, config, () => now);
   // After the auth jobs: an Entra user row goes 30 days after its last grant or session is gone. An email member never
   // does: they hold library rows and R2 objects, and leave only through the account purge (ADR 0013).
@@ -85,5 +101,5 @@ export async function runRetention(
        AND NOT EXISTS (SELECT 1 FROM phone_session p WHERE p.user_id = app_user.id)`,
     now - USER_ROW_DAYS * DAY_MS,
   );
-  return { auditRows, metricEvents, guestFileRows, guestPasses, r2OpRows, userRows, auth };
+  return { auditRows, metricEvents, guestFileRows, guestPasses, r2OpRows, userRows, records, auth };
 }

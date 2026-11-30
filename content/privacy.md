@@ -87,6 +87,9 @@ Caption: What bloop collects, where it comes from, and its status
 | Your sign-ins: when, how (email code or passkey) and a label such as "Safari on iPhone" | bloop's own records | Live |
 | The files in your Library (their bytes, name, type and size), and the copies bloop makes to show them: a PDF, slide pictures, a thumbnail and your speaker notes | you | Live |
 | Signals from your browser that tell a person from a bot, when you ask for a sign-in code, accept an invite or send a report | your browser, through Cloudflare Turnstile | Live |
+| Reports you send about content, and what bloop did about them | you, and bloop's own records | Live |
+| Records of what bloop did to an Account or file, and why (for example, a file disabled after a report) | bloop's own records | Live |
+| Emails bloop sends you: invites, sign-in codes and notices about your Account | bloop | Live |
 :::preview
 | A Guest File (its bytes, name, type and size) | the person who sends it | Live |
 | A record of each Session: which Item, on which Screen, when, and how it ended | bloop's own records of what you do | Live |
@@ -112,11 +115,8 @@ In short: to run the Session you start, keep it safe, and answer you.
 | A Guest File (its bytes, name, type and size), and the copies bloop makes to show it | the person who sends it | Live |
 | A record of each Session: which Item, on which Screen, when, and how it ended | bloop's own records of what you do | Live |
 | A keyed hash of your IP address, used to stop abuse (bloop does not store the address itself, except in Cloudflare's request logs if they are turned on: [section 5](#retention)) | your browser's connection | Live |
-| Reports you send about content, and what bloop did about them | you, and bloop's own records | Live |
-| Records of what bloop did to an Account or file, and why (for example, a file disabled after a report) | bloop's own records | Live |
 | Usage counts with no names or file names | bloop's own records | Live |
 | Emails you send to <{{email}}>, and bloop's replies | you | Live |
-| Emails bloop sends you: invites, sign-in codes and notices about your Account | bloop | Live |
 | Waitlist answers: your role, where you would use bloop, your organization, what you would like next, your timing and your email, plus the page you came from | you, through the Tally form, which sends them to bloop | Live |
 | Your work email and Microsoft account ID (tenant and object ID); never your name | Microsoft, when you sign in and allow access | Planned |
 | Your OneDrive access, encrypted, and the ID of the folder bloop reads | Microsoft, when you sign in and allow access | Planned |
@@ -142,6 +142,7 @@ Caption: Each purpose, the data it uses, and its lawful basis
 | Send you sign-in codes and notices about your Account | your email | Contract: providing the service you ask for |
 | Invite you, and keep invites tied to one email | invites, waitlist answers | Legitimate interests: running an invite-only early access |
 | Stop abuse and keep the service safe | IP hash, Turnstile signals, sign-ins, Session records | Legitimate interests: security and fraud prevention |
+| Act on reports of illegal content, suspend Accounts that break the Terms, and keep a record of each decision | reports, the reported file, records of actions, the block list | Legal obligation: the Online Safety Act 2023; and legitimate interests: keeping the service safe and lawful |
 :::preview
 | Put the Items you approve on the Screen you choose | Session records, Guest Files, OneDrive access (Planned) | Contract: providing the service you ask for |
 | Show a Guest File on the Screen its sender chose | the Guest File | Legitimate interests: showing the file the sender picked, for the time they picked |
@@ -152,7 +153,6 @@ Caption: Each purpose, the data it uses, and its lawful basis
 :::open
 | Put the Items you approve on the Screen you choose | Session records, Library files, Guest Files | Contract: providing the service you ask for |
 | Show a Guest File on the Screen its sender chose | the Guest File | Legitimate interests: showing the file the sender picked, for the time they picked |
-| Act on reports of illegal content, suspend Accounts that break the Terms, and keep a record of each decision | reports, the reported file, records of actions, the block list | Legal obligation: the Online Safety Act 2023; and legitimate interests: keeping the service safe and lawful |
 | Report child sexual abuse content to the National Crime Agency, and keep it as the law requires | the reported file, its records, Session records, IP hash | Legal obligation: the Online Safety Act 2023 and the CSEA reporting regulations |
 | Give your organization's IT team a record of what was opened where | Session records | Legitimate interests: accountability on shared machines; under an agreement with your organization, bloop acts on its instructions instead |
 | Count use, with no names, to improve bloop | usage counts | Legitimate interests: improving the service |
@@ -180,6 +180,11 @@ Caption: How long bloop keeps each kind of data
 | A file in your Library, and its converted copies | Until you delete it. A deleted file goes to your Trash for {{retention.trash}}, where you can restore it, and is then deleted for good. You can also delete it from the Trash at once |
 | Your Account (email, passkeys, sign-ins) and everything in your Library | Until you delete your Account, which takes effect {{retention.deleteGrace}} after you ask (you can cancel by signing in before then); or, if you do not use your Account for 12 months, bloop emails you a warning and deletes it {{retention.inactiveGrace}} later unless you sign in |
 | A phone sign-in | 30 days unused, 90 days at most; ends at once when you sign out everywhere or delete your Account |
+| Sign-in codes and passkey steps | A sign-in code works for {{limits.emailCode}}; the record goes 1 day after it expires |
+| Invites | {{retention.invite}} to accept; the record goes 90 days after it is accepted, revoked or expired |
+| Reports about content | 1 year; 5 years for a report sent to the National Crime Agency |
+| Records of what bloop did to an Account or file, and why | 2 years |
+| Waitlist answers | Until you ask bloop to delete them, or the waitlist closes; once you are invited or dismissed, 90 days after that |
 :::preview
 | A Guest File's bytes | Deleted when its Session ends. Backstops: an hourly check, and a storage rule that deletes any guest file after 1 day |
 | A Guest File's record (name, type, size, times) | 30 days after the file is deleted |
@@ -192,7 +197,6 @@ Caption: How long bloop keeps each kind of data
 | Your account record (Planned) | While you have OneDrive access or a phone sign-in, then 30 days |
 | Guest passes (Planned) | 24 hours |
 | Cloudflare's request logs | Off on the live site. If they are turned on, they record each request's details, including your IP address, and keep them at most 7 days |
-| Waitlist answers | Until you ask bloop to delete them, or the waitlist closes |
 | Emails to <{{email}}> | 2 years after the last message in a thread |
 
 ## Who Helps Run bloop {#processors}
@@ -255,10 +259,6 @@ In short: ask to see, fix, move or delete your data; bloop answers within a mont
 | A Guest File's bytes and converted copies | Deleted when its Session ends, and in any case within about 2 days: an hourly check, and a storage rule on the bucket, catch any the first step misses |
 | A Guest File's record (name, type, size, times) | 30 days after the file is deleted |
 | Session and access records | {{retention.audit}}. In the Demo, {{retention.demo}} |
-| Sign-in codes and passkey steps | A sign-in code works for {{limits.emailCode}}; the record goes 1 day after it expires |
-| Invites | {{retention.invite}} to accept; the record goes 90 days after it is accepted, revoked or expired |
-| Reports about content | 1 year |
-| Records of what bloop did to an Account or file, and why | 2 years |
 | The email address of an Account closed for a serious breach of the Terms, or banned for child sexual abuse content | Kept with no end date on a block list, so the address cannot be invited or sign up again. It stays when the Account is deleted |
 | Content held for a report to the National Crime Agency | See [5.3](#5.3) |
 | Usage counts | {{retention.metrics}}, then only daily totals, for 2 years |
@@ -268,7 +268,6 @@ In short: ask to see, fix, move or delete your data; bloop answers within a mont
 | bloop's own logs and error reports (Workers Logs and Workers Issues): errors and events, each line in a fixed shape with no IP address and no URL | On, with Cloudflare's per-request logs off. Cloudflare keeps each log line 7 days, possibly outside the EU ([8.1](#8.1)) |
 | Cloudflare's request logs | Off on the live site. If they are turned on, they record each request's details, including your IP address, and keep them at most 7 days |
 | Cloudflare's record of each email bloop sends (to, from, subject, delivered or not) | 31 days |
-| Waitlist answers | Until you ask bloop to delete them, or the waitlist closes; once you are invited, 90 days after the invite |
 | Emails to <{{email}}> | 2 years after the last message in a thread |
 
 5.2 **Restore history.** bloop's database keeps a history that lets it be restored to any minute in the last 30 days, and the stores behind your Library list and live Screens keep the same. So a record bloop deletes, including one you asked bloop to erase, can still be recovered from that history for up to 30 days, and is then gone for good. bloop uses the history only to recover from a fault, and never to bring back data someone asked bloop to erase. Files themselves are not in that history: once a file is deleted for good, it cannot be recovered.

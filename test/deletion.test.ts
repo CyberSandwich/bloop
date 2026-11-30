@@ -286,6 +286,55 @@ describe("retention", () => {
     expect([again.auditRows, again.guestPasses, again.guestFileRows]).toEqual([0, 0, 0]);
   });
 
+  it.each([
+    [
+      "report",
+      "id",
+      "INSERT INTO report (id, created_at, channel, category, detail) VALUES (?1, ?2, 'site', 'other', 'x')",
+      365,
+    ],
+    [
+      "report",
+      "id",
+      "INSERT INTO report (id, created_at, channel, category, detail, nca_ref) VALUES (?1, ?2, 'site', 'other', 'x', 'N')",
+      5 * 365,
+    ],
+    [
+      "admin_action",
+      "reason",
+      "INSERT INTO admin_action (reason, at, action, target_kind, target_id) VALUES (?1, ?2, 'a', 'user', 'u')",
+      730,
+    ],
+    [
+      "invite",
+      "id",
+      "INSERT INTO invite (id, token_hash, email_norm, email, created_at, expires_at, accepted_at) VALUES (?1, ?1, ?1, ?1, 0, 0, ?2)",
+      90,
+    ],
+    [
+      "email_code",
+      "id",
+      "INSERT INTO email_code (id, email_norm, purpose, code_mac, created_at, expires_at) VALUES (?1, 'c@example.test', 'signin', 'm', 0, ?2)",
+      1,
+    ],
+    [
+      "waitlist",
+      "id",
+      "INSERT INTO waitlist (id, email_norm, email, created_at, invited_at) VALUES (?1, ?1, ?1, 0, ?2)",
+      90,
+    ],
+  ])(
+    "DATA-02 %s: a record is deleted once its stated period has passed, and kept inside it (%#)",
+    async (table, key, insert, days) => {
+      const [past, inside] = [`p-${tag()}`, `i-${tag()}`];
+      await d1(insert, past, NOW - (days + 1) * DAY);
+      await d1(insert, inside, NOW - (days - 1) * DAY);
+      await runRetention(env, config(), NOW);
+      const left = await d1(`SELECT ${key} AS k FROM ${table} WHERE ${key} IN (?, ?)`, past, inside);
+      expect(left).toEqual([{ k: inside }]);
+    },
+  );
+
   it("DATA-02 the periods come from config vars: set one low and see it applied; metrics roll up after 90 days", async () => {
     const t = tag();
     await seed(`old-${t}`, 40);
