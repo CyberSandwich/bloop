@@ -84,6 +84,7 @@ import {
   type PhoneInfo,
   type Result,
   type ScreenCreated,
+  type StageSession,
   type UsedLink,
 } from "../seams/pairing.ts";
 import { auditFor, metricsFor } from "../stores.ts";
@@ -402,7 +403,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     );
   }
 
-  async stageSession(pid: string): Promise<Result<{ sessionId: string; maxBytes: number }>> {
+  async stageSession(pid: string): Promise<Result<StageSession>> {
     const auth = await this.phoneAuth(pid);
     if (!auth.ok) return auth;
     const { m, meta } = this;
@@ -416,7 +417,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const policy = effectivePolicy(null, meta.mode, this.config().guestDrop);
     if (p.kind === "guest" && policy === "off") return fail("drop_disabled");
     if (p.kind === "guest" && policy === "pass" && !p.passHash) return fail("pass_required");
-    return { ok: true, value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes() } };
+    return { ok: true, value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes(), kind: p.kind } };
   }
 
   async stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>> {

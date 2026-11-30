@@ -35,6 +35,13 @@ export interface IdemKey {
  */
 export type Result<T, E = ErrorCode | PairingAccountError> = { ok: true; value: T } | { ok: false; error: E };
 
+/** What Add a File learns of a pairing before it stores a byte. */
+export interface StageSession {
+  sessionId: string;
+  maxBytes: number;
+  kind: "owner" | "guest";
+}
+
 export interface ScreenCreated {
   sid: string;
   room: RoomView;
@@ -102,7 +109,7 @@ export interface PairingStore {
    * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
    * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses.
    */
-  stageSession(pid: string): Promise<Result<{ sessionId: string; maxBytes: number }>>;
+  stageSession(pid: string): Promise<Result<StageSession>>;
   /** A file the phone started adding, ready or not; the object refuses more than MAX_ITEMS (`session_full`). */
   stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>>;
   /** The bytes are whole and checked: the row takes the server's type and size and may be approved. */

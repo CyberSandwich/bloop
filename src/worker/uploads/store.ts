@@ -102,6 +102,10 @@ export const isOpen = (u: Pick<UploadRow, "completedAt" | "abortedAt">): boolean
 export const get = (db: Db, id: string): Promise<UploadRow | null> =>
   db.prepare(`SELECT ${COLUMNS} FROM upload WHERE id = ?`).bind(id).first<UploadRow>();
 
+/** The upload that made this file id: a staged row's id, as the view carries it. */
+export const byFileId = (db: Db, fileId: string): Promise<UploadRow | null> =>
+  db.prepare(`SELECT ${COLUMNS} FROM upload WHERE file_id = ?`).bind(fileId).first<UploadRow>();
+
 /** The owner's open, unexpired upload of this file (the resume key), or null. */
 export const findOpen = (db: Db, owner: Owner, fingerprint: string, now: number): Promise<UploadRow | null> =>
   db

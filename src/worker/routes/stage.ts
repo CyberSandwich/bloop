@@ -7,6 +7,7 @@ import { z } from "zod";
 import { cleanName } from "../../../public/js/shared/file-name.js";
 import { typeOfName } from "../../../public/js/shared/names.js";
 import { dbOf } from "../auth/db.ts";
+import { convertDepsFor } from "../convert/deps.ts";
 import { fail, json, noContent, readJson } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
@@ -25,7 +26,10 @@ const loadGuest: Loader = async (request, env, config, rate) => {
   const session = await screen.stub.stageSession(screen.credential);
   if (!session.ok) return { ok: false, response: fail(session.error) };
   const segments = new URL(request.url).pathname.split("/");
-  const row = await store.get(dbOf(env.DB), segments[3] ?? "");
+  // The phone names a file by the id its view carries (a staged row) or an upload by the id its create answered.
+  const db = dbOf(env.DB);
+  const id = segments[3] ?? "";
+  const row = (await store.get(db, id)) ?? (await store.byFileId(db, id));
   if (!row || row.ownerKind !== "guest" || row.sessionId !== session.value.sessionId) {
     return { ok: false, response: fail("not_found") };
   }
@@ -51,7 +55,13 @@ const create = withConfig(async (request, env, config, ctx) => {
   if (!type) return fail("bad_type");
   const session = await screen.stub.stageSession(screen.credential);
   if (!session.ok) return fail(session.error);
-  const { sessionId, maxBytes } = session.value;
+  const { sessionId, maxBytes, kind } = session.value;
+  // A deck is shown converted: where this phone's conversion is off it is refused here, with its reason, not kept.
+  if (type === "pptx") {
+    const gates = await convertDepsFor(env).gates();
+    const allowed = gates.convert === "on" || (gates.convert === "account_only" && kind === "owner");
+    if (gates.mode === "off" || !allowed) return fail("file_type_refused");
+  }
   const { bytes, fingerprint } = body.value;
   const made = await createGuest(
     d,
