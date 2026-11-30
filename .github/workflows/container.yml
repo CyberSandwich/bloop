@@ -1,0 +1,86 @@
+name: container
+
+# Publishes the converter image when container/ changes on main; the corpus runs in weekly.yml.
+# What it does and what it needs: container/README.md, "CI and publishing".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "container/**"
+      - "!container/digest.txt"
+      - ".github/workflows/container.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Queued, never cancelled: a publish cut off between its push and its prune leaves the registry half pruned.
+concurrency:
+  group: container
+  cancel-in-progress: false
+
+env:
+  IMAGE: bloop-converter:ci
+
+jobs:
+  # The build runs third-party code (base images, apt, Go modules), so it runs in a job with no environment and no token.
+  image:
+    if: github.repository == 'CyberSandwich/bloop' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --target test container
+      - run: docker build --tag "$IMAGE" container
+      - run: docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: converter-image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # pruning reads digest.txt's history on origin/main
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: converter-image
+          path: ${{ runner.temp }}
+      - run: gzip -dc "$RUNNER_TEMP/image.tar.gz" | docker load
+      # The only step with the token: push, then prune, which always keeps the image just pushed.
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing from the production environment"
+            exit 1
+          fi
+          tag="sha-${GITHUB_SHA::12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker tag "$IMAGE" "bloop-converter:${tag}"
+          node tools/pinned-wrangler.mjs containers push "bloop-converter:${tag}"
+          remote="registry.cloudflare.com/${CLOUDFLARE_ACCOUNT_ID}/bloop-converter:${tag}"
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$remote" | grep -o 'sha256:[0-9a-f]\{64\}' | head -n1)"
+          test -n "$digest"
+          {
+            echo "pushed bloop-converter:${tag} as ${digest}"
+            echo "pin it: write the digest to container/digest.txt in a commit whose message starts \"Converter image ${tag}: bump digest to ${digest}\""
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          node container/prune-images.mjs "$GITHUB_WORKSPACE/tools/pinned-wrangler.mjs" "$tag"
