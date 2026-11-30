@@ -13,15 +13,19 @@ export function start(page) {
     return button;
   };
 
-  /** @param {string} id @returns {Row | null} */
+  /** A file's row, or a folder as a row-shaped name (`folder` set): the menu is the same sheet for both. @param {string} id @returns {(Row & {folder?: boolean}) | null} */
   const find = (id) => {
     const list = page.list();
-    return list ? (allRows(list).find((/** @type {Row} */ r) => r.id === id) ?? null) : null;
+    if (!list) return null;
+    const file = allRows(list).find((/** @type {Row} */ r) => r.id === id);
+    const folder = list.folders?.find((/** @type {{id: string}} */ f) => f.id === id);
+    return file ?? (folder ? { ...folder, ext: "", folder: true } : null);
   };
+  const folders = () => page.need("folders");
 
   /** The file's name as the sheet's title, ellipsized in the middle so the extension stays. @param {string} name */
-  const title = (name) => {
-    const [head, tail] = nameParts(name);
+  const title = (name, folder = false) => {
+    const [head, tail] = folder ? [name, ""] : nameParts(name);
     return el("h2", { id: "menu-title", tabindex: "-1", class: "row-name" }, [
       el("span", { class: "head" }, [head]),
       el("span", { class: "tail" }, [tail]),
@@ -35,7 +39,7 @@ export function start(page) {
     const body = el("div", { class: "lib-menu" });
     const dialog = await page.sheet(
       "menu-title",
-      [el("div", { class: "lib-sheet-head" }, [title(row.name), page.closer()]), body],
+      [el("div", { class: "lib-sheet-head" }, [title(row.name, row.folder), page.closer()]), body],
       opener,
     );
     const close = () => dialog.close();
@@ -70,10 +74,17 @@ export function start(page) {
       }
       if (!now.disabled) {
         rows.push(item("pencil", "Rename", () => renaming()));
+        if (!now.folder)
+          rows.push(
+            item("download", "Download", () => {
+              close();
+              void page.download(id);
+            }),
+          );
         rows.push(
-          item("download", "Download", () => {
+          item("folder-input", "Move to Folder", async () => {
             close();
-            void page.download(id);
+            (await folders())?.moveSheet(now.folder ? [] : [id], now.folder ? [id] : [], opener);
           }),
         );
       }
@@ -83,7 +94,8 @@ export function start(page) {
           "Move to Trash",
           () => {
             close();
-            void page.trashFile(id);
+            if (now.folder) void folders().then((/** @type {any} */ f) => f?.trashMany([], [id]));
+            else void page.trashFile(id);
           },
           "lib-danger",
         ),
@@ -106,14 +118,18 @@ export function start(page) {
       const now = find(id);
       if (!now) return close();
       const base = now.ext && now.name.endsWith(`.${now.ext}`) ? now.name.slice(0, -now.ext.length - 1) : now.name;
+      const save = async (/** @type {string} */ name) =>
+        now.folder ? (await folders())?.renameFolder(id, name) : page.rename(id, name);
       const field = /** @type {HTMLInputElement} */ (
         el("input", { class: "field", type: "text", maxlength: "200", "aria-label": "Name", autocomplete: "off" })
       );
       field.value = base;
-      const save = /** @type {HTMLButtonElement} */ (el("button", { class: "btn primary", type: "submit" }, ["Save"]));
-      const form = el("form", { class: "lib-form" }, [field, save]);
+      const saveButton = /** @type {HTMLButtonElement} */ (
+        el("button", { class: "btn primary", type: "submit" }, ["Save"])
+      );
+      const form = el("form", { class: "lib-form" }, [field, saveButton]);
       const sync = () => {
-        save.disabled = field.value.trim() === "";
+        saveButton.disabled = field.value.trim() === "";
       };
       field.addEventListener("input", sync);
       form.addEventListener("submit", async (e) => {
@@ -121,7 +137,7 @@ export function start(page) {
         const name = field.value.trim();
         if (!name) return;
         close();
-        if (name !== base) await page.rename(id, name);
+        if (name !== base) await save(name);
       });
       body.replaceWith(form);
       sync();

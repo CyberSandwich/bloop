@@ -205,6 +205,7 @@ const seconds = (header) => {
  * @property {State} state
  * @property {string} key the Idempotency-Key: one per intent, kept across its retries
  * @property {string} [fp]
+ * @property {string} [folder] the library folder the file is added to; none: the root
  * @property {string} [uploadId]
  * @property {string} [pausedId] the open upload this file was chosen to finish
  * @property {string} [error]
@@ -796,7 +797,12 @@ export function createUploader({ onChange, deps }) {
     const res = await ask(
       r,
       () =>
-        call("POST", "/api/uploads", { name: r.name, bytes: r.size, fingerprint: r.fp }, { "Idempotency-Key": r.key }),
+        call(
+          "POST",
+          "/api/uploads",
+          { name: r.name, bytes: r.size, fingerprint: r.fp, ...(r.folder ? { folderId: r.folder } : {}) },
+          { "Idempotency-Key": r.key },
+        ),
       true,
     );
     const b = res.body;
@@ -938,16 +944,19 @@ export function createUploader({ onChange, deps }) {
     /**
      * Queues files, one upload at a time in the order given; a pick while a batch runs joins it.
      * @param {{name: string, size: number, slice: (s: number, e: number) => Blob}[]} files
+     * @param {string} [folder] the library folder they are added to
      * @returns {number[]} their ids
      */
-    add(files) {
+    add(files, folder) {
       // A batch that has ended is replaced by the new one; paused rows stay.
       if (records.every(ended)) {
         records = records.filter((r) => r.state === "paused" || r.state === "unsettled");
         eta = etaStart();
         shown = 0;
       }
-      const made = files.map((file) => record({ file, name: file.name, size: file.size, state: "queued" }));
+      const made = files.map((file) =>
+        record({ file, name: file.name, size: file.size, state: "queued", ...(folder ? { folder } : {}) }),
+      );
       records.push(...made);
       emit();
       void drain();

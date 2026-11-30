@@ -3,6 +3,7 @@
 import { CODE_TTL_MS } from "../js/core/timing.js";
 import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
+import { folderStates } from "./fixtures-folders.js";
 import { liveStates } from "./fixtures-live.js";
 import { REPORT_STATES } from "./fixtures-report.js";
 import { uploadStates } from "./fixtures-upload.js";
@@ -266,7 +267,7 @@ const list = (/** @type {object} */ o = {}) => ({
   upNext: ["f1", "f2"],
   quota: { used: 230 * MB, reserved: 230 * MB, limit: 5 * GB },
   trash: { count: 0, bytes: 0 },
-  limits: { upNext: 10, trashDays: 30, maxFileBytes: 500 * MB },
+  limits: { upNext: 10, folderDepth: 8, trashDays: 30, maxFileBytes: 500 * MB },
   switches: { uploads: "on", previews: "on", export: "on" },
   account: { state: "active" },
   ...o,
@@ -581,6 +582,7 @@ export const STATES = [
   library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
   library("l-failed", "Couldn't load", OFFLINE),
   ...uploadStates({ library, listed }),
+  ...folderStates({ library, listed, row }),
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
   ...REPORT_STATES,

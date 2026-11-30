@@ -1,7 +1,16 @@
 // The trash view (library.md section 6), in place of the list: each file's countdown, Restore and Delete Now in its
 // menu, Empty Trash by the title. Deleting asks first in a sheet, since nothing undoes it.
-/** @import {List, Row} from "./model.js" */
-import { deletesIn, emptyTrashLine, quotaLine, T, trashEmptyLine, trashRule, trashUses } from "../core/copy-library.js";
+/** @import {Folder, List, Row} from "./model.js" */
+import {
+  deletesIn,
+  emptyTrashLine,
+  itemsWord,
+  quotaLine,
+  T,
+  trashEmptyLine,
+  trashRule,
+  trashUses,
+} from "../core/copy-library.js";
 import { rowBody } from "../core/rows.js";
 import { el, focusTitle, setText, show } from "../core/ui.js";
 import { nameParts } from "./model.js";
@@ -31,32 +40,37 @@ export function start(page) {
     return new Promise((done) => dialog.addEventListener("close", () => done(dialog.returnValue === "yes")));
   }
 
-  /** @param {Row} row */
-  function rowItem(row) {
+  /** @param {Row | Folder} row a file, or with `folder` a trashed folder (one row for it and everything it took) @param {boolean} [folder] */
+  function rowItem(row, folder = false) {
     const left = deletesIn(row.purgeAfter ?? Date.now(), Date.now());
+    /** @type {[Node, [string, string], string]} */
+    const [pic, name, line] = folder
+      ? [
+          el("span", { class: "thumb" }, [page.glyph("folder")]),
+          [row.name, ""],
+          `${itemsWord(/** @type {Folder} */ (row).items)} · ${left.text}`,
+        ]
+      : [page.tile({ .../** @type {Row} */ (row), thumb: undefined }), nameParts(row.name), left.text];
     const more = el(
       "button",
       { class: "lib-more", type: "button", "aria-haspopup": "dialog", "aria-label": `${T.moreFor}${row.name}` },
       [page.glyph("ellipsis")],
     );
-    more.addEventListener("click", () => void menu(row, more));
+    more.addEventListener("click", () => void menu(row, more, folder));
     return el("li", { class: "lib-item", "data-trash": row.id }, [
       el("span", { class: "row" }, [
-        ...rowBody(
-          page.tile({ ...row, thumb: undefined }),
-          nameParts(row.name),
-          el("span", { class: `small${left.soon ? " lib-danger" : ""}` }, [left.text]),
-        ),
+        ...rowBody(pic, name, el("span", { class: `small${left.soon ? " lib-danger" : ""}` }, [line])),
       ]),
       more,
     ]);
   }
 
-  /** Restore and Delete Now for one file. @param {Row} row @param {HTMLElement} opener */
-  async function menu(row, opener) {
+  /** Restore and Delete Now for one file or folder. @param {Row | Folder} row @param {HTMLElement} opener @param {boolean} folder */
+  async function menu(row, opener, folder) {
+    const named = folder ? { folders: [row.id] } : { ids: [row.id] };
     const restore = el("button", { type: "button" }, [page.glyph("rotate-ccw"), "Restore"]);
     const remove = el("button", { type: "button", class: "lib-danger" }, [page.glyph("trash-2"), "Delete Now"]);
-    const [head, tail] = nameParts(row.name);
+    const [head, tail] = folder ? [row.name, ""] : nameParts(row.name);
     const dialog = await page.sheet(
       "trash-menu",
       [
@@ -74,18 +88,20 @@ export function start(page) {
     restore.addEventListener("click", async () => {
       dialog.close();
       if (!page.guard()) return;
-      const answer = await page.send("POST", `${page.path(row.id)}/restore`, {});
+      const answer = folder
+        ? await page.send("POST", "/api/library/restore", { folders: [row.id] })
+        : await page.send("POST", `${page.path(row.id)}/restore`, {});
       if (!answer.ok) return page.refuse(answer);
       page.say({ title: T.restored, body: "" });
       await refresh();
     });
     remove.addEventListener("click", async () => {
       dialog.close();
-      if (await confirm(`Delete ${row.name}?`, "This can't be undone.", "Delete")) await purge({ ids: [row.id] });
+      if (await confirm(`Delete ${row.name}?`, "This can't be undone.", "Delete")) await purge(named);
     });
   }
 
-  /** @param {{ids: string[]} | {all: true}} body */
+  /** @param {{ids: string[]} | {folders: string[]} | {all: true}} body */
   async function purge(body) {
     if (!page.guard()) return;
     const answer = await page.send("POST", "/api/library/trash/delete", body);
@@ -105,21 +121,25 @@ export function start(page) {
     if (!trash) return;
     const days = trash.limits.trashDays;
     const rows = trash.files;
+    const folders = trash.folders ?? [];
     setText(
       els.quota,
       trash.trash.bytes > 0 ? trashUses(trash.trash.bytes, trash.quota.limit) : quotaLine(trash.quota),
     );
-    show(els.emptyTrash, rows.length > 0);
-    const list = el("ul", { class: "list lib-list" }, rows.map(rowItem));
+    show(els.emptyTrash, rows.length + folders.length > 0);
+    const list = el("ul", { class: "list lib-list" }, [
+      ...folders.map((f) => rowItem(f, true)),
+      ...rows.map((r) => rowItem(r)),
+    ]);
     view.replaceChildren(
-      ...(rows.length
+      ...(rows.length + folders.length
         ? [el("p", { class: "lib-first" }, [trashRule(days)]), list]
         : [el("div", { class: "lib-empty" }, [el("h2", {}, [T.trashEmpty]), el("p", {}, [trashEmptyLine(days)])])]),
     );
   }
 
   async function emptyAll() {
-    const n = trash?.files.length ?? 0;
+    const n = (trash?.files.length ?? 0) + (trash?.folders?.length ?? 0);
     if (n && (await confirm("Empty the Trash?", emptyTrashLine(n), "Empty Trash"))) await purge({ all: true });
   }
 
@@ -134,7 +154,8 @@ export function start(page) {
     focusTitle(els.title);
   }
 
-  els.back.addEventListener("click", close);
+  // Back is also the folder's way up: this one only answers while the trash is showing.
+  els.back.addEventListener("click", () => page.view === "trash" && close());
   els.emptyTrash.addEventListener("click", () => void emptyAll());
 
   async function open() {

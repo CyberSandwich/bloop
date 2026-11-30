@@ -79,7 +79,10 @@ export async function childFolders(
 }
 
 /** Every live folder, for the move sheet. */
-export async function folderTree(db: Db, userId: string): Promise<{ id: string; parentId: string | null; name: string }[]> {
+export async function folderTree(
+  db: Db,
+  userId: string,
+): Promise<{ id: string; parentId: string | null; name: string }[]> {
   const { results } = await db
     .prepare(
       "SELECT id, parent_id AS parentId, name FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL ORDER BY name COLLATE NOCASE, id",
@@ -99,7 +102,8 @@ async function siblingNames(db: Db, userId: string, parentId: string | null, exc
   return new Set(results.map((r) => r.name.toLowerCase()));
 }
 
-const PARENT_LIVE = "(?3 IS NULL OR EXISTS (SELECT 1 FROM library_folder WHERE id = ?3 AND user_id = ?1 AND trashed_at IS NULL))";
+const PARENT_LIVE =
+  "(?3 IS NULL OR EXISTS (SELECT 1 FROM library_folder WHERE id = ?3 AND user_id = ?1 AND trashed_at IS NULL))";
 
 /** A new folder, named as `numbered` makes it unique among its siblings; the caps are the owner's depth and count. */
 export async function createFolder(
@@ -271,7 +275,12 @@ export async function trashFolders(
  * Trashed folders back with their subtree, while each is more than the margin from due. A folder whose parent is gone or
  * itself trashed comes back to the root; a name taken meanwhile is numbered.
  */
-export async function restoreFolders(db: BatchDb, userId: string, ids: readonly string[], now: number): Promise<FolderChange> {
+export async function restoreFolders(
+  db: BatchDb,
+  userId: string,
+  ids: readonly string[],
+  now: number,
+): Promise<FolderChange> {
   const unique = [...new Set(ids)];
   const { results } = await db
     .prepare(
@@ -296,7 +305,9 @@ export async function restoreFolders(db: BatchDb, userId: string, ids: readonly 
           "UPDATE library_folder SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND (id = ?2 OR trashed_via = ?2)",
         )
         .bind(userId, f.id),
-      db.prepare("UPDATE library_folder SET parent_id = ?3, name = ?4 WHERE user_id = ?1 AND id = ?2").bind(userId, f.id, parent, name),
+      db
+        .prepare("UPDATE library_folder SET parent_id = ?3, name = ?4 WHERE user_id = ?1 AND id = ?2")
+        .bind(userId, f.id, parent, name),
     );
   }
   await db.batch(statements);
@@ -304,7 +315,12 @@ export async function restoreFolders(db: BatchDb, userId: string, ids: readonly 
 }
 
 /** Delete Now and Empty Trash for folders: the named trashed folders, their subtrees and files become due at once. */
-export async function makeFoldersDue(db: Db, userId: string, ids: readonly string[] | "all", now: number): Promise<number> {
+export async function makeFoldersDue(
+  db: Db,
+  userId: string,
+  ids: readonly string[] | "all",
+  now: number,
+): Promise<number> {
   const gone = now - 1;
   if (ids === "all") {
     return (

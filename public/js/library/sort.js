@@ -1,10 +1,11 @@
-// The sort sheet (library.md section 2): Newest First, Name, Size, remembered on this device.
+// The sort sheet (library.md section 2): Newest First, Name, Size, Kind, remembered on this device; folders always come first.
 import { el } from "../core/ui.js";
 
 const CHOICES = /** @type {const} */ ([
   ["updated", "Newest First"],
   ["name", "Name"],
   ["size", "Size"],
+  ["kind", "Kind"],
 ]);
 
 /** @param {any} page the page object library.js passes */

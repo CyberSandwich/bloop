@@ -10,13 +10,16 @@ import { MIB } from "../shared/units.js";
 
 const IMAGE = /\.(jpe?g|png|gif|webp)$/i;
 
+/** The folders a walked file sat in, outermost first: what `add` recreates under the open folder. @type {WeakMap<File, string[]>} */
+const dirsOf = new WeakMap();
+
 /**
  * Every file under what was dropped, in order. A folder's reader returns at most a batch (about 100) per call, so it is
  * read until it returns nothing. Dot files (.DS_Store) are the system's, not the person's, and are left out.
- * @param {Iterable<Entry | File>} sources
+ * @param {Iterable<Entry | File>} sources @param {string[]} [dirs] the folders already entered
  * @returns {Promise<File[]>}
  */
-export async function walk(sources) {
+export async function walk(sources, dirs = []) {
   /** @type {File[]} */
   const found = [];
   for (const source of sources) {
@@ -24,7 +27,10 @@ export async function walk(sources) {
       found.push(source);
     } else if (source.isFile && source.file) {
       const file = await new Promise((ok, no) => source.file?.(ok, no)).catch(() => null);
-      if (file) found.push(/** @type {File} */ (file));
+      if (file) {
+        dirsOf.set(/** @type {File} */ (file), dirs);
+        found.push(/** @type {File} */ (file));
+      }
     } else if (source.isDirectory && source.createReader) {
       const reader = source.createReader();
       for (;;) {
@@ -32,7 +38,7 @@ export async function walk(sources) {
           await new Promise((ok, no) => reader.readEntries(ok, no)).catch(() => [])
         );
         if (batch.length === 0) break;
-        found.push(...(await walk(batch)));
+        found.push(...(await walk(batch, [...dirs, source.name])));
       }
     }
   }
@@ -171,8 +177,33 @@ export function start(page) {
     if (take.length === 0) return;
     const up = await page.uploads();
     if (!up) return;
-    // The engine reports once while adding, before the ids are known; the report is read again with the files.
-    for (const [i, id] of up.add(take, { tick }).entries()) files.set(id, /** @type {File} */ (take[i]));
+    // A dropped folder keeps its shape under the open one, as deep as the library allows; what is deeper lands in the
+    // deepest folder made.
+    const room = Math.max(0, list.limits.folderDepth - (list.path?.length ?? 0));
+    /** @type {Map<string, File[]>} */
+    const groups = new Map();
+    for (const file of take) {
+      const key = (dirsOf.get(file) ?? []).slice(0, room).join("/");
+      groups.set(key, [...(groups.get(key) ?? []), file]);
+    }
+    /** The folder of each path made so far, so a folder's files share the one. @type {Map<string, string | undefined>} */
+    const made = new Map([["", page.folder ?? undefined]]);
+    for (const [key, group] of groups) {
+      let parent = made.get("");
+      let path = "";
+      for (const name of key ? key.split("/") : []) {
+        path += `/${name}`;
+        if (!made.has(path)) {
+          const answer = await page.send("POST", "/api/library/folders", { name, parentId: parent ?? null });
+          if (!answer.ok) page.refuse(answer);
+          made.set(path, answer.ok ? answer.value.id : parent);
+        }
+        parent = made.get(path);
+      }
+      // The engine reports once while adding, before the ids are known; the report is read again with the files.
+      for (const [i, id] of up.add(group, { tick, ...(parent ? { folder: parent } : {}) }).entries())
+        files.set(id, /** @type {File} */ (group[i]));
+    }
     if (last) onBatch(last);
   }
 

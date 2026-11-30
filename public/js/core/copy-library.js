@@ -205,4 +205,10 @@ export const T = {
   removeUp: "Remove from Up Next",
   previewPreparing: "Preparing slides. You can still present it in PowerPoint.",
   previewSlow: "This one is taking longer than usual.",
+  emptyFolder: "This Folder Is Empty",
+  emptyFolderLine: "Add files here, or move some in from another folder.",
+  folderGone: "That Folder Isn't There",
 };
+
+/** "3 items": line 2 of a folder row. @param {number} n */
+export const itemsWord = (n) => `${n} ${n === 1 ? "item" : "items"}`;

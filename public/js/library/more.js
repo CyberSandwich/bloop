@@ -7,7 +7,10 @@ export function start(page) {
   async function next() {
     const list = page.list();
     if (!list?.next) return;
-    const answer = await page.net.call("GET", `/api/library?sort=${page.sort}&cursor=${encodeURIComponent(list.next)}`);
+    const answer = await page.net.call(
+      "GET",
+      `/api/library?sort=${page.sort}&cursor=${encodeURIComponent(list.next)}${page.folder ? `&folder=${encodeURIComponent(page.folder)}` : ""}`,
+    );
     // Every write and every changed read replaces the list: a page asked for before that belongs to a list now gone,
     // and the next intersection asks again.
     if (!answer.ok || page.list() !== list) return;

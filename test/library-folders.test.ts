@@ -189,6 +189,15 @@ describe("library folders", () => {
     expect(await d1("SELECT id FROM library_folder WHERE id = ?", theirs)).toHaveLength(1);
   });
 
+  it("LIB-14 Sort by Kind groups by type, then name", async () => {
+    const m = await member();
+    const mk = (name: string, ext: string) => libraryFile(m.id, { name, ext });
+    const rows = [await mk("b.pdf", "pdf"), await mk("a.pptx", "pptx"), await mk("a.pdf", "pdf")];
+    const page = await shown(m, "sort=kind");
+    expect(page.files.map((f: { name: string }) => f.name)).toEqual(["a.pdf", "b.pdf", "a.pptx"]);
+    expect(rows).toHaveLength(3);
+  });
+
   it("LIB-02 a file uploaded in a folder settles into it, and into the root once that folder is in the trash", async () => {
     const m = await member();
     const target = await folder(m, "Inbox");

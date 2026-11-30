@@ -2,7 +2,16 @@
 // sessionStorage, then the fetch replaces it in place. Every write is optimistic and reverts in the frame its refusal
 // arrives. The rest loads by intent: each lazy module exports `start(page)` and gets the page object below.
 /** @import {List, Row} from "./library/model.js" */
-import { deletingLine, fullLine, isPaged, positionText, quotaLine, quotaShare, T } from "./core/copy-library.js";
+import {
+  deletingLine,
+  fullLine,
+  isPaged,
+  itemsWord,
+  positionText,
+  quotaLine,
+  quotaShare,
+  T,
+} from "./core/copy-library.js";
 import { ICONS } from "./core/icons.js";
 import { loader } from "./core/loader.js";
 import { rowBody } from "./core/rows.js";
@@ -48,6 +57,9 @@ const els = {
   cardLine: byId("card-line"),
   cardAction: /** @type {HTMLButtonElement} */ (byId("card-action")),
   empty: byId("empty"),
+  emptyTitle: byId("empty-title"),
+  emptyLine: byId("empty-line"),
+  pathButton: byId("path"),
   upList: byId("up-list"),
   first: byId("first"),
   clear: byId("clear"),
@@ -64,16 +76,25 @@ const els = {
   polite: byId("polite"),
   pick: /** @type {HTMLInputElement} */ (byId("pick")),
 };
+/** The root's empty tile as the page ships it: a folder says its own, and the root's comes back. */
+const ROOT_EMPTY = [els.emptyTitle.textContent ?? "", els.emptyLine.textContent ?? ""];
+/** Select mode's hook (library/select.js): runs after every list paint, to draw its checkboxes. @type {(() => void) | null} */
+let after = null;
 // The bottom panel's height, so a toast sits just above it however its buttons stack (library.css --toast-lift).
 new ResizeObserver(() => document.body.style.setProperty("--panel", `${els.panel.offsetHeight}px`)).observe(els.panel);
 
+/** The open folder: `/library?f=<id>`, so Back, reload and a shared link land in it; null is the root. */
+const folderOf = () => new URLSearchParams(location.search).get("f");
+let folderId = folderOf();
 /** @type {List | null} */
-let list = M.cached(store.get(CACHE));
+let list = M.cached(store.get(CACHE), folderId);
 let etag = list ? store.get(CACHE_TAG) : null;
 let offline = false;
 let view = "files";
 let sort = prefs?.getItem(SORT_KEY) ?? "updated";
-if (!["updated", "name", "size"].includes(sort)) sort = "updated";
+if (!["updated", "name", "size", "kind"].includes(sort)) sort = "updated";
+/** The name filter's text (library/folders.js sets it); rows and folders show only the names that hold it. */
+let filterText = "";
 
 // ---- Toasts: core/toast.js draws them; the page times the ones with an action and pauses them under the pointer. ----
 /** @type {HTMLElement | null} */
@@ -203,7 +224,7 @@ function refuse(answer) {
 }
 
 const toSignIn = () => location.assign("/signin?next=/library");
-const fileRow = (/** @type {string} */ id) => list?.files.find((f) => f.id === id) ?? null;
+const fileRow = (/** @type {string} */ id) => (list ? M.findRow(list, id) : null);
 const path = (/** @type {string} */ id) => `/api/library/${encodeURIComponent(id)}`;
 
 /**
@@ -273,7 +294,7 @@ async function trashFile(id) {
   if (!list) return;
   const at = list.upNext.indexOf(id);
   const next = focusAfter(id);
-  const done = await optimistic(M.withoutRow(list, id), "POST", `${path(id)}/trash`, {});
+  const done = await optimistic(M.withoutRows(list, [id]), "POST", `${path(id)}/trash`, {});
   if (!done) return;
   byKey(next)?.focus();
   if (lostFocus()) focusTitle(els.title);
@@ -334,7 +355,7 @@ let slowTimer;
 async function load(quiet = false) {
   const cold = !list;
   if (cold && !quiet) slowTimer ??= setTimeout(() => setText(els.note, T.slow), SLOW_MS);
-  const query = `/api/library?sort=${sort}`;
+  const query = `/api/library?sort=${sort}${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`;
   const mine = ++generation;
   const answer = await net.call("GET", query, undefined, etag && list ? { "If-None-Match": etag } : {});
   if (mine !== generation) return;
@@ -356,6 +377,11 @@ async function load(quiet = false) {
   }
   if (answer.code === "auth_required") return toSignIn();
   if (answer.code === "account_deleting") return deleting(Number(answer.body?.deleteAfter));
+  // The folder was trashed or never existed: the root, with a line saying so.
+  if (answer.code === "not_found" && folderId) {
+    say({ title: T.folderGone, body: "" });
+    return go(null, "replace");
+  }
   if (answer.code === "offline") {
     const was = offline;
     offline = true;
@@ -494,6 +520,61 @@ function rowItem(row, where, n) {
   return item;
 }
 
+/**
+ * A folder row: it opens in place (a tap goes in), More beside it holds Rename, Move and Trash. No tick: Up Next is files.
+ * @param {M.Folder} f
+ */
+function folderItem(f) {
+  const key = `folder:${f.id}`;
+  const open = el("button", { class: "row lib-open", type: "button", "data-key": `${key}:open` }, [
+    ...rowBody(
+      el("span", { class: "thumb" }, [glyph("folder")]),
+      [f.name, ""],
+      el("span", { class: "small lib-line" }, [el("span", { class: "lib-text" }, [itemsWord(f.items)])]),
+    ),
+  ]);
+  const more = el(
+    "button",
+    {
+      class: "lib-more",
+      type: "button",
+      "data-key": `${key}:more`,
+      "aria-haspopup": "dialog",
+      "aria-label": `${T.moreFor}${f.name}`,
+    },
+    [glyph("ellipsis")],
+  );
+  return el("li", { class: "lib-item", "data-id": f.id, "data-folder": "" }, [
+    open,
+    el("span", { class: "lib-tick" }),
+    more,
+  ]);
+}
+
+/**
+ * Opens a folder (null: the root) in place. `how`: push adds a history entry, pop follows the browser's own step, replace
+ * swaps the entry.
+ * @param {string | null} id @param {"push" | "pop" | "replace"} [how]
+ */
+function go(id, how = "push") {
+  if (id === folderId && how !== "replace") return;
+  folderId = id;
+  filterText = "";
+  for (const name of ["select", "folders"]) void loaded[name]?.then((m) => m?.reset());
+  if (how !== "pop")
+    history[how === "push" ? "pushState" : "replaceState"](
+      null,
+      "",
+      id ? `/library?f=${encodeURIComponent(id)}` : "/library",
+    );
+  list = M.cached(store.get(CACHE), id);
+  etag = null;
+  setText(els.title, T.title);
+  render();
+  focusTitle(els.title);
+  void load();
+}
+
 /** Focus survives a repaint: the control with the same key gets it back. */
 function keep(/** @type {() => void} */ paintFn) {
   const key = document.activeElement?.getAttribute("data-key");
@@ -519,10 +600,23 @@ function paint(shown, at) {
   if (!shown) return;
   // Open uploads need intake to say which are paused and to offer Choose File.
   if (shown.uploads.length) void need("intake");
-  const rows = rowsOf(M.allRows(shown));
+  const everything = rowsOf(M.allRows(shown));
   const upRows = M.upNextRows(shown);
-  const empty = rows.length === 0;
+  const folder = shown.folder ?? null;
+  const name = (/** @type {{name: string}} */ n) => n.name.toLowerCase().includes(filterText);
+  const rows = filterText ? everything.filter(name) : everything;
+  const folders = (filterText ? shown.folders?.filter(name) : shown.folders) ?? [];
+  // The library is empty only at the root with nothing in it; an empty folder keeps its place, and Up Next with it.
+  const bare = everything.length + (shown.folders?.length ?? 0) === 0;
+  const empty = bare && !folder;
   els.body.classList.toggle("is-empty", empty);
+  if (at === "files") {
+    setText(els.title, folder?.name ?? T.title);
+    show(els.back, !!folder);
+    show(els.pathButton, !!folder);
+  }
+  setText(els.emptyTitle, folder ? T.emptyFolder : (ROOT_EMPTY[0] ?? ""));
+  setText(els.emptyLine, folder ? T.emptyFolderLine : (ROOT_EMPTY[1] ?? ""));
   els.body.classList.toggle("has-up", upRows.length > 0);
 
   const share = quotaShare(shown.quota);
@@ -534,9 +628,9 @@ function paint(shown, at) {
   els.used.style.setProperty("--w", String(Math.min(1, shown.quota.used / limit)));
   els.reserved.style.setProperty("--w", String(Math.min(1, share)));
 
-  show(els.empty, empty);
+  show(els.empty, bare);
   show(els.sample, empty);
-  els.add.className = `btn ${empty ? "primary" : "secondary"}`;
+  els.add.className = `btn ${bare ? "primary" : "secondary"}`;
   show(els.present, !empty);
   els.present.disabled = false;
   els.presentCard.disabled = false;
@@ -547,7 +641,8 @@ function paint(shown, at) {
   show(els.clear, upRows.length > 0);
   const first = upRows[0];
   els.first.replaceChildren(...(first ? [T.opensFirst, el("strong", {}, [first.name])] : []));
-  els.fileList.replaceChildren(...rows.map((r) => rowItem(r, "all")));
+  els.fileList.replaceChildren(...folders.map(folderItem), ...rows.map((r) => rowItem(r, "all")));
+  after?.();
 
   const trash = shown.trash.count;
   show(els.trashLink, trash > 0);
@@ -601,6 +696,8 @@ const modules = {
   sample: () => import("./library/sample.js"),
   more: () => import("./library/more.js"),
   intake: () => import("./library/intake.js"),
+  folders: () => import("./library/folders.js"),
+  select: () => import("./library/select.js"),
 };
 /** @type {Record<string, Promise<any> | undefined>} */
 const loaded = {};
@@ -741,7 +838,14 @@ function partOf(target) {
       : node?.closest(".lib-grip")
         ? "grip"
         : "";
-  return { id, part, item, up: !!item.closest("#up-list"), upload: item.getAttribute("data-upload") };
+  return {
+    id,
+    part,
+    item,
+    up: !!item.closest("#up-list"),
+    upload: item.getAttribute("data-upload"),
+    folder: item.hasAttribute("data-folder"),
+  };
 }
 
 /** The intent that fetches a module: pointerdown, or focus for the buttons that name one. @param {Event} e */
@@ -754,6 +858,8 @@ function intent(e) {
   if (at?.part === "grip" && e.type === "pointerdown")
     void need("reorder").then((r) => r?.grab(/** @type {PointerEvent} */ (e), at.id));
   if (t.closest("#sort")) void need("sort");
+  if (t.closest("#new-folder, #filter-open, #path")) void need("folders");
+  if (t.closest("#select")) void need("select");
   if (t.closest("#present, #present-card")) void need("present");
   if (t.closest("#add, #sample")) void need("intake");
   if (t.closest("#sample")) void need("sample");
@@ -773,7 +879,8 @@ main.addEventListener("click", async (e) => {
   if (!at) return;
   const opener = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest("button"));
   if (at.part === "more") await openMenu(at.id, opener);
-  if (at.part === "open" && !at.upload) {
+  if (at.part === "open" && at.folder) go(at.id);
+  else if (at.part === "open" && !at.upload) {
     const row = fileRow(at.id);
     if (!row || M.pending(row)) return;
     const preview = await need("preview");
@@ -834,6 +941,23 @@ for (const button of [els.present, els.presentCard]) {
 const sortButton = byId("sort");
 sortButton.addEventListener("click", async () => (await ready("sort"))?.open(sortButton));
 els.trashLink.addEventListener("click", async () => (await ready("trash"))?.open());
+// The folder tools: each is its own lazy module, fetched on the first press; Back and the title's path go up and out.
+els.back.addEventListener("click", () => {
+  if (view === "files") go(list?.path?.at(-2)?.id ?? null);
+});
+els.pathButton.addEventListener("click", async () => (await ready("folders"))?.pathMenu(els.pathButton));
+for (const [id, module, run] of /** @type {const} */ ([
+  ["new-folder", "folders", "create"],
+  ["filter-open", "folders", "filter"],
+  ["select", "select", "start"],
+])) {
+  const button = byId(id);
+  button.addEventListener("click", async () => {
+    if (id === "new-folder" && !guard()) return;
+    (await ready(module))?.[run](button);
+  });
+}
+addEventListener("popstate", () => go(folderOf(), "pop"));
 
 // Files dropped anywhere on the page, or pasted outside a text field, join the uploads; a drop onto Up Next also
 // ticks them. Only a drag that carries files counts: a row dragged inside the page never shows the target.
@@ -896,6 +1020,22 @@ const PAGE = {
   },
   load,
   render,
+  need,
+  go,
+  undoToast,
+  get folder() {
+    return folderId;
+  },
+  get filter() {
+    return filterText;
+  },
+  set filter(text) {
+    filterText = text;
+    render();
+  },
+  set after(/** @type {typeof after} */ fn) {
+    after = fn;
+  },
   polling,
   say,
   refuse,

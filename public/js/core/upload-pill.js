@@ -397,11 +397,11 @@ export async function mountUploads({
   return {
     /**
      * @param {Iterable<File>} files
-     * @param {{tick?: boolean}} [how] tick: each file goes to Up Next once saved
+     * @param {{tick?: boolean, folder?: string}} [how] tick: each file goes to Up Next once saved; folder: the library folder it lands in
      * @returns {number[]} the files' ids, in order
      */
-    add(files, { tick = false } = {}) {
-      const ids = uploader.add(Array.from(files));
+    add(files, { tick = false, folder } = {}) {
+      const ids = uploader.add(Array.from(files), folder);
       if (tick) for (const id of ids) ticks.set(id, false);
       return ids;
     },

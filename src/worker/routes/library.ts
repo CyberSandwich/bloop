@@ -65,7 +65,7 @@ const ID = z.string().min(1).max(ID_MAX_CHARS);
 const empty = z.strictObject({});
 const query = z.strictObject({
   view: z.enum(["files", "trash"]).default("files"),
-  sort: z.enum(["updated", "name", "size"]).default("updated"),
+  sort: z.enum(["updated", "name", "size", "kind"]).default("updated"),
   cursor: z.string().min(1).max(CURSOR_MAX_CHARS).optional(),
   folder: ID.optional(),
 });
@@ -310,7 +310,8 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     return json({ due }, 202);
   };
 
-  const folderList: Handler = async (ctx) => json({ folders: await folderTree(libDbOf(ctx.env.DB), ctx.member.userId) });
+  const folderList: Handler = async (ctx) =>
+    json({ folders: await folderTree(libDbOf(ctx.env.DB), ctx.member.userId) });
 
   const newFolder: Handler = async (ctx) => {
     const parsed = await readJson(ctx.request, folderBody);

@@ -116,7 +116,7 @@ export async function servable(
 }
 
 export type View = "files" | "trash";
-export type Sort = "updated" | "name" | "size";
+export type Sort = "updated" | "name" | "size" | "kind";
 
 interface DerivedState {
   state: "none" | "preparing" | "ready" | "failed";
@@ -223,6 +223,7 @@ const orders: Record<Sort, (a: FileRow, b: FileRow) => number> = {
   updated: (a, b) => b.updatedAt - a.updatedAt || byId(b.id, a.id),
   name: (a, b) => collator.compare(a.name, b.name) || byId(a.id, b.id),
   size: (a, b) => b.bytes - a.bytes || byId(a.id, b.id),
+  kind: (a, b) => collator.compare(a.ext, b.ext) || collator.compare(a.name, b.name) || byId(a.id, b.id),
 };
 const trashOrder = (a: FileRow, b: FileRow): number => (a.purgeAfter ?? 0) - (b.purgeAfter ?? 0) || byId(a.id, b.id);
 
@@ -230,23 +231,31 @@ const trashOrder = (a: FileRow, b: FileRow): number => (a.purgeAfter ?? 0) - (b.
  * A cursor is the sort it was made for, the last row's id and the one value its view sorts by, as UTF-8 JSON in
  * base64url (`btoa` alone takes Latin-1 only): it still works after that row is deleted.
  */
-const KEY_FIELDS = ["updatedAt", "name", "bytes", "purgeAfter"] as const;
+const KEY_FIELDS = ["updatedAt", "name", "bytes", "purgeAfter", "kind"] as const;
 type KeyField = (typeof KEY_FIELDS)[number];
 /** The longest id a route accepts. */
 export const ID_MAX_CHARS = 64;
 /** The base64 length of the largest cursor: the longest field tag, the longest id and a name at 4 UTF-8 bytes a character. */
 export const CURSOR_MAX_CHARS = Math.ceil(
-  ((2 + Math.max(...KEY_FIELDS.map((f) => f.length)) + 2 + 1 + ID_MAX_CHARS + 2 + 1 + NAME_MAX * 4 + 2) * 4) / 3,
+  ((2 + Math.max(...KEY_FIELDS.map((f) => f.length)) + 2 + 1 + ID_MAX_CHARS + 2 + 1 + NAME_MAX * 4 + 12) * 4) / 3,
 );
 const keyField = (view: View, sort: Sort): KeyField =>
-  view === "trash" ? "purgeAfter" : sort === "updated" ? "updatedAt" : sort === "name" ? "name" : "bytes";
+  view === "trash"
+    ? "purgeAfter"
+    : sort === "updated"
+      ? "updatedAt"
+      : sort === "name"
+        ? "name"
+        : sort === "kind"
+          ? "kind"
+          : "bytes";
 
 interface Cursor {
   id: string;
   key: string | number;
 }
 const cursorOf = (r: FileRow, field: KeyField): string => {
-  const key = field === "purgeAfter" ? (r.purgeAfter ?? 0) : r[field];
+  const key = field === "purgeAfter" ? (r.purgeAfter ?? 0) : field === "kind" ? `${r.ext}\0${r.name}` : r[field];
   return base64url(new TextEncoder().encode(JSON.stringify([field, r.id, key])));
 };
 
@@ -258,7 +267,7 @@ function readCursor(text: string, field: KeyField): Cursor | null {
     if (!Array.isArray(c) || c.length !== 3) return null;
     const [tag, id, key] = c as [unknown, unknown, unknown];
     if (tag !== field) return null;
-    const keyOk = field === "name" ? typeof key === "string" : Number.isSafeInteger(key);
+    const keyOk = field === "name" || field === "kind" ? typeof key === "string" : Number.isSafeInteger(key);
     return typeof id === "string" && keyOk ? { id, key: key as string | number } : null;
   } catch {
     return null;
@@ -266,7 +275,10 @@ function readCursor(text: string, field: KeyField): Cursor | null {
 }
 
 /** A cursor's row stands in for the real one in the comparator: only the field that orders the view is read. */
-const asRow = (c: Cursor, field: KeyField): FileRow => ({ id: c.id, [field]: c.key }) as unknown as FileRow;
+const asRow = (c: Cursor, field: KeyField): FileRow => {
+  const [ext = "", name = ""] = field === "kind" ? String(c.key).split("\0") : [];
+  return (field === "kind" ? { id: c.id, ext, name } : { id: c.id, [field]: c.key }) as unknown as FileRow;
+};
 
 export type Page = { ok: true; files: FileRow[]; next: string | null } | { ok: false };
 

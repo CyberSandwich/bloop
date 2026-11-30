@@ -23,6 +23,7 @@
         <button class="btn text lib-back" id="back" type="button" hidden><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>Back</button>
         <div class="lib-titles">
           <h1 class="title" id="title" tabindex="-1">Library</h1>
+          <button class="btn text" id="path" type="button" aria-haspopup="dialog" data-feature="folder-path" hidden>Path</button>
           <button class="btn text lib-danger" id="empty-trash" type="button" hidden>Empty Trash</button>
         </div>
         <p class="lib-quota" id="quota"></p>
@@ -38,7 +39,7 @@
       <section class="lib-empty" id="empty" aria-labelledby="empty-title" hidden>
         <span class="lib-tile glass"><svg class="icon" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></span>
         <h2 id="empty-title">Add Your First File</h2>
-        <p>Decks, PDFs, documents, spreadsheets, photos and videos. Files stay yours: stored in the EU, deleted when you say.</p>
+        <p id="empty-line">Decks, PDFs, documents, spreadsheets, photos and videos. Files stay yours: stored in the EU, deleted when you say.</p>
       </section>
       <section class="lib-up" id="up" aria-labelledby="up-title">
         <div class="lib-group">
@@ -53,6 +54,11 @@
         <div class="lib-group">
           <h2 id="files-title">All Files</h2>
           <button class="btn text" id="sort" type="button" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>Sort</button>
+        </div>
+        <div class="lib-tools">
+          <button class="btn text" id="new-folder" type="button" data-feature="folder-new"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>New Folder</button>
+          <button class="btn text" id="filter-open" type="button" data-feature="folder-filter">Filter</button>
+          <button class="btn text" id="select" type="button" data-feature="folder-select">Select</button>
         </div>
         <ul class="list lib-list row-cols" id="file-list"><li class="skel"></li><li class="skel"></li><li class="skel"></li><li class="skel"></li></ul>
         <button class="btn text lib-trash-link" id="trash-link" type="button" hidden></button>

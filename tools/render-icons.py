@@ -40,6 +40,9 @@ LIBRARY_USED = {
     'grip-vertical': 'grip-vertical',
     'monitor': 'monitor',
     'rotate-ccw': 'rotate-ccw',
+    'folder': 'folder',
+    'folder-plus': 'folder-plus',
+    'folder-input': 'folder-input',
 }
 
 

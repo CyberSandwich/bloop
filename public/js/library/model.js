@@ -22,9 +22,11 @@ import { splitName } from "../core/format.js";
  * has none, and the extension stands in.
  * @typedef {{uploadId: string, fileId: string, name: string, bytes: number, createdAt: number}} OpenUpload
  * @typedef {"on" | "readonly" | "off"} Switch
+ * @typedef {{id: string, name: string, items: number, purgeAfter?: number}} Folder
  * @typedef {{view: string, sort: string, files: Row[], next: string | null, uploads: OpenUpload[], upNext: string[],
+ *   folder?: {id: string, name: string} | null, path?: {id: string, name: string}[], folders?: Folder[], others?: Row[],
  *   quota: {used: number, reserved: number, limit: number}, trash: {count: number, bytes: number},
- *   limits: {upNext: number, trashDays: number, maxFileBytes: number, largeFileChoiceBytes?: number},
+ *   limits: {upNext: number, folderDepth: number, trashDays: number, maxFileBytes: number, largeFileChoiceBytes?: number},
  *   switches: {uploads: Switch, previews: Switch, export: Switch}, account: {state: string}}} List
  */
 
@@ -98,7 +100,7 @@ export function allRows(list) {
 
 /** Up Next's rows in Up Next order; an id the page has no row for is left out. @param {List} list */
 export function upNextRows(list) {
-  const byId = new Map(list.files.map((f) => [f.id, f]));
+  const byId = new Map([...(list.others ?? []), ...list.files].map((f) => [f.id, f]));
   return list.upNext.flatMap((id) => {
     const row = byId.get(id);
     return row && !row.trashedAt ? [row] : [];
@@ -150,6 +152,7 @@ export const reinsert = (order, id, at) =>
 /** The list with every copy of `row` replaced, the selection mirrored into Up Next. @param {List} list @param {Row} row */
 export function withRow(list, row) {
   const files = list.files.map((f) => (f.id === row.id ? { ...f, ...row } : f));
+  const others = list.others?.map((f) => (f.id === row.id ? { ...f, ...row } : f));
   const inOrder = list.upNext.includes(row.id);
   const upNext =
     row.selected && !inOrder
@@ -157,22 +160,32 @@ export function withRow(list, row) {
       : !row.selected && inOrder
         ? list.upNext.filter((x) => x !== row.id)
         : list.upNext;
-  return { ...list, files, upNext };
+  return { ...list, files, ...(others ? { others } : {}), upNext };
 }
 
-/** The list without the row (moved to the trash). @param {List} list @param {string} id */
-export const withoutRow = (list, id) => ({
+/** The list without the files and folders named (moved to the trash or to another folder). @param {List} list @param {string[]} ids */
+export const withoutRows = (list, ids) => ({
   ...list,
-  files: list.files.filter((f) => f.id !== id),
-  upNext: list.upNext.filter((x) => x !== id),
+  files: list.files.filter((f) => !ids.includes(f.id)),
+  ...(list.others ? { others: list.others.filter((f) => !ids.includes(f.id)) } : {}),
+  ...(list.folders ? { folders: list.folders.filter((f) => !ids.includes(f.id)) } : {}),
+  upNext: list.upNext.filter((x) => !ids.includes(x)),
 });
 
 /** The list with Up Next set to `order`, each file's tick following it. @param {List} list @param {string[]} order */
-export const withOrder = (list, order) => ({
-  ...list,
-  upNext: order,
-  files: list.files.map((f) => (f.selected === order.includes(f.id) ? f : { ...f, selected: order.includes(f.id) })),
-});
+export const withOrder = (list, order) => {
+  const ticked = (/** @type {Row} */ f) => (f.selected === order.includes(f.id) ? f : { ...f, selected: !f.selected });
+  return {
+    ...list,
+    upNext: order,
+    files: list.files.map(ticked),
+    ...(list.others ? { others: list.others.map(ticked) } : {}),
+  };
+};
+
+/** A row of this list wherever it sits: the folder's own files, or Up Next's from other folders. @param {List} list @param {string} id */
+export const findRow = (list, id) =>
+  list.files.find((f) => f.id === id) ?? list.others?.find((f) => f.id === id) ?? null;
 
 /**
  * What line 2 says after the kind and size: a chip ("Preparing Slides" amber, "Can't Show Slides" or "Unavailable"
@@ -204,12 +217,16 @@ export function rowLine(row, now, timeZone) {
   return parts.join(" · ");
 }
 
-/** The answer a page paints from: a stored copy that does not parse as a list is no copy. @param {string | null} text @returns {List | null} */
-export function cached(text) {
+/**
+ * The answer a page paints from: a stored copy that does not parse as a list, or is another folder's, is no copy.
+ * @param {string | null} text @param {string | null} folder the folder the page is opening @returns {List | null}
+ */
+export function cached(text, folder) {
   if (!text) return null;
   try {
     const list = JSON.parse(text);
-    return Array.isArray(list?.files) && Array.isArray(list?.upNext) && list?.quota ? list : null;
+    const same = (list?.folder?.id ?? null) === folder;
+    return same && Array.isArray(list?.files) && Array.isArray(list?.upNext) && list?.quota ? list : null;
   } catch {
     return null;
   }

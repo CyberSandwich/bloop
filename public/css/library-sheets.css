@@ -74,6 +74,13 @@
 :is(.lib-menu > button, .lib-x):active {
   background: var(--wash);
 }
+.lib-menu > button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.lib-menu [aria-current] {
+  font-weight: 600;
+}
 .lib-menu .lib-danger {
   color: var(--rose-ink);
 }
