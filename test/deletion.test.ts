@@ -336,6 +336,23 @@ describe("retention", () => {
     },
   );
 
+  it("DATA-02 a report held for the NCA loses its text and reporter after a year and keeps its row and reference", async () => {
+    const [past, inside] = [`p-${tag()}`, `i-${tag()}`];
+    const insert =
+      "INSERT INTO report (id, created_at, channel, category, detail, reporter_email, nca_ref) VALUES (?1, ?2, 'site', 'other', 'words', 'r@example.test', 'N')";
+    await d1(insert, past, NOW - 366 * DAY);
+    await d1(insert, inside, NOW - 364 * DAY);
+    await runRetention(env, config(), NOW);
+    expect(
+      await d1("SELECT id, detail, reporter_email, nca_ref FROM report WHERE id IN (?, ?) ORDER BY id", past, inside),
+    ).toEqual(
+      [
+        { id: inside, detail: "words", reporter_email: "r@example.test", nca_ref: "N" },
+        { id: past, detail: "", reporter_email: null, nca_ref: "N" },
+      ].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+  });
+
   it("DATA-02 the periods come from config vars: set one low and see it applied; metrics roll up after 90 days", async () => {
     const t = tag();
     await seed(`old-${t}`, 40);
