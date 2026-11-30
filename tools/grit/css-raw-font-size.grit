@@ -1,0 +1,8 @@
+language css
+
+// A bare px font-size outside base.css :root: use an --fs-* token. clamp(), min() and calc() stay allowed.
+// A Grit regex must match the whole node text.
+`font-size: $value` where {
+  $value <: r"[0-9.]+px",
+  register_diagnostic(span=$value, message="Raw px font-size: use an --fs-* token from base.css :root.")
+}

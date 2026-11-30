@@ -3,10 +3,10 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
 .nojs {
   padding: var(--pad);
-  font-size: 21px;
+  font-size: var(--fs-21);
 }
 .small {
-  font-size: 14px;
+  font-size: var(--fs-14);
   line-height: 1.45;
   color: var(--muted);
 }
@@ -65,7 +65,7 @@
   border-radius: var(--r-card);
   background: var(--surface);
   color: var(--ink);
-  font-size: 17px;
+  font-size: var(--fs-17);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -122,7 +122,7 @@
   box-shadow: var(--sh-pill);
 }
 .leave h2 {
-  font-size: 22px;
+  font-size: var(--fs-22);
   line-height: 1.2;
 }
 .leave p {
@@ -130,7 +130,7 @@
   color: var(--muted);
 }
 .leave::backdrop {
-  background: #0000002e;
+  background: var(--scrim);
 }
 /* Stacked (the .buttons default, the rose primary on top) until two columns hold "End Session" with its 16 padding. */
 .leave .buttons {
@@ -182,7 +182,7 @@
   text-align: center;
 }
 .pane h1 {
-  font-size: 28px;
+  font-size: var(--fs-28);
   line-height: 1.2;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
@@ -191,13 +191,13 @@
 .is-ended .title,
 .narrow-title,
 .title {
-  font-size: 44px;
+  font-size: var(--fs-44);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
 .line {
   margin-top: 8px;
-  font-size: 19px;
+  font-size: var(--fs-19);
   color: var(--muted);
 }
 [data-mode="ended"] .line {
@@ -230,6 +230,12 @@ main:has(> .side:not([hidden])) #stage {
   display: block;
   border-radius: inherit;
   transition: opacity 150ms linear;
+}
+#qr rect {
+  fill: var(--surface);
+}
+#qr-path {
+  fill: var(--ink);
 }
 .is-swapping #qr {
   opacity: 0;
@@ -281,7 +287,7 @@ main:has(> .side:not([hidden])) #stage {
 /* New Code comes first, so the card's own width never moves it. */
 #b-copy {
   padding: 0 16px;
-  font-size: 22px;
+  font-size: var(--fs-22);
   font-variant-numeric: tabular-nums;
 }
 .code {
@@ -449,7 +455,7 @@ main:has(> .side:not([hidden])) #stage {
 }
 [data-mode="viewer"] .pane h1 {
   max-width: 100%;
-  font-size: 22px;
+  font-size: var(--fs-22);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -556,10 +562,10 @@ main:has(> .side:not([hidden])) #stage {
   display: none;
 }
 .is-presenting {
-  background: #000;
+  background: var(--black);
 }
 .is-presenting .view {
-  background: #000;
+  background: var(--black);
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -630,7 +636,7 @@ main:has(> .side:not([hidden])) #stage {
 }
 .parked {
   place-self: center;
-  font-size: 22px;
+  font-size: var(--fs-22);
   font-weight: 600;
   color: var(--surface);
 }
@@ -651,7 +657,7 @@ main:has(> .side:not([hidden])) #stage {
 }
 .item-title {
   margin-top: 12px;
-  font-size: 22px;
+  font-size: var(--fs-22);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -689,7 +695,7 @@ main:has(> .side:not([hidden])) #stage {
   overflow: hidden;
   text-align: center;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -699,7 +705,7 @@ main:has(> .side:not([hidden])) #stage {
    the fill and the sheen's band (--tint, --band) turn ink. */
 .loader {
   --tint: var(--glass);
-  --band: rgba(255, 255, 255, 0.7);
+  --band: var(--sheen);
   position: relative;
   display: block;
   overflow: hidden;
@@ -708,8 +714,8 @@ main:has(> .side:not([hidden])) #stage {
 }
 @media (prefers-reduced-transparency: reduce) {
   .loader {
-    --tint: rgba(30, 30, 28, 0.1);
-    --band: rgba(30, 30, 28, 0.08);
+    --tint: var(--ink-a10);
+    --band: var(--ink-a08);
   }
 }
 .loader > *,
@@ -809,7 +815,7 @@ a.row:focus-visible {
   border-radius: inherit;
 }
 .row-text .small {
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
 }
 .row-text {
@@ -824,7 +830,7 @@ a.row:focus-visible {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -922,11 +928,11 @@ a.row:focus-visible {
     left: calc(50% - 18px);
     width: 36px;
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--r-2xs);
     background: var(--g1);
   }
   .side::backdrop {
-    background: #0000002e;
+    background: var(--scrim);
   }
   .handle:not([hidden]) {
     display: flex;
@@ -964,7 +970,7 @@ a.row:focus-visible {
   gap: 16px;
 }
 .title {
-  font-size: 34px;
+  font-size: var(--fs-34);
 }
 .flow > .title + :is(.body, .sub) {
   margin-top: -8px;
@@ -999,7 +1005,7 @@ a.row:focus-visible {
 }
 .scope {
   margin-top: 12px;
-  font-size: 14px;
+  font-size: var(--fs-14);
 }
 /* Approved: "Ends in" leads Revoke's row at its height (phone.js fits its words); a primary after them (the way back
    to the screen) wraps above, so stacked it is on top. */
@@ -1034,7 +1040,7 @@ a.row:focus-visible {
 }
 .toast span {
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--fs-15);
 }
 .toast .btn {
   margin-top: 8px;
@@ -1163,7 +1169,7 @@ a.row:focus-visible {
   gap: 8px;
   margin-bottom: 8px;
   padding: 0 12px;
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
 }
 /* The legend's track is a share of the row, never its words' width: "Approving..." is narrower than the legend it
@@ -1192,7 +1198,7 @@ a.row:focus-visible {
     border: 2px dashed var(--ink);
     border-radius: var(--r-sheet);
     background: var(--glass-firm);
-    font-size: 22px;
+    font-size: var(--fs-22);
     font-weight: 600;
     pointer-events: none;
   }
@@ -1245,7 +1251,7 @@ a.row:focus-visible {
     column-gap: 64px;
   }
   .column:has(> .list:not([hidden])) .title {
-    font-size: 48px;
+    font-size: var(--fs-48);
   }
   .column > .flow {
     grid-area: flow;
@@ -1301,7 +1307,7 @@ a.row:focus-visible {
   width: 100%;
   min-width: 0;
   padding: 0 16px;
-  font-size: 22px;
+  font-size: var(--fs-22);
   font-weight: 600;
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;

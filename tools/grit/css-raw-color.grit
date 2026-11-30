@@ -1,0 +1,8 @@
+language css
+
+// A raw rgb(), rgba(), hsl() or hsla() outside base.css :root: use a color token. Hex is Biome's style/noHexColors.
+// A Grit regex must match the whole node text.
+`$fn` where {
+  $fn <: r"(?:rgba?|hsla?)\(.*",
+  register_diagnostic(span=$fn, message="Raw color function: use a color token from base.css :root.")
+}

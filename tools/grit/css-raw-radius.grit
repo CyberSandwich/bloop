@@ -1,0 +1,9 @@
+language css
+
+// A px border-radius outside base.css :root: use an --r-* token. calc() of a token stays allowed.
+// A Grit regex must match the whole node text.
+`border-radius: $value` where {
+  $value <: r"(?:[0-9.]+px|.*\s[0-9.]+px)(?:\s.*)?",
+  $value <: not r"calc\(.*",
+  register_diagnostic(span=$value, message="Raw px border-radius: use an --r-* token from base.css :root.")
+}

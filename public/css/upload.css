@@ -43,7 +43,7 @@
   content: none;
 }
 .up-tile {
-  border-radius: 20px;
+  border-radius: var(--r-card);
 }
 .up-text {
   display: flex;
@@ -53,7 +53,7 @@
 }
 .up-title {
   display: flex;
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -96,7 +96,7 @@
 }
 .up-line {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
 }
 .up-pill:not(:has(.up-close)) .up-line {
@@ -152,7 +152,7 @@
   color: var(--ink);
 }
 .up-sheet::backdrop {
-  background: #1e1e1c3d;
+  background: var(--scrim);
 }
 .up-list {
   display: grid;
@@ -171,5 +171,5 @@
   gap: 12px;
   min-height: var(--row);
   padding: 6px 6px 6px 12px;
-  border-radius: 26px;
+  border-radius: var(--r-menu);
 }

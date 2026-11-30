@@ -20,8 +20,23 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
-      "a11y": { "preset": "recommended" }
+      "a11y": { "preset": "recommended" },
+      "style": { "noHexColors": "error" }
     }
   },
+  "overrides": [
+    {
+      "includes": ["public/css/base.css"],
+      "linter": { "rules": { "style": { "noHexColors": "off" } } }
+    },
+    {
+      "includes": ["public/css/**", "!public/css/base.css"],
+      "plugins": [
+        "./tools/grit/css-raw-color.grit",
+        "./tools/grit/css-raw-radius.grit",
+        "./tools/grit/css-raw-font-size.grit"
+      ]
+    }
+  ],
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
 }

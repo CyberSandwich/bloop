@@ -15,7 +15,7 @@
   animation: toast-in 250ms var(--ease-out) backwards;
 }
 .lib-sheet::backdrop {
-  background: rgba(30, 30, 28, 0.24);
+  background: var(--scrim);
 }
 :root:not(.keyed) .lib-sheet :focus-visible,
 .lib-sheet h2:focus-visible {
@@ -30,7 +30,7 @@
 .lib-sheet-head h2 {
   flex: 1;
   min-width: 0;
-  font-size: 17px;
+  font-size: var(--fs-17);
 }
 .lib-x {
   flex: none;
@@ -47,7 +47,7 @@
 .lib-menu {
   display: grid;
   margin-top: 4px;
-  border-radius: 26px;
+  border-radius: var(--r-menu);
   background: var(--surface);
   overflow: hidden;
 }
@@ -85,7 +85,7 @@
 .lib-form .field {
   height: 52px;
   border-radius: var(--r-pill);
-  font-size: 17px;
+  font-size: var(--fs-17);
   letter-spacing: 0;
   text-transform: none;
 }

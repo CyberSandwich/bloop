@@ -11,7 +11,7 @@
   color: var(--ink);
 }
 .sheet::backdrop {
-  background: #1e1e1c3d;
+  background: var(--scrim);
 }
 /* As app.css's .leave: focus the opening moved rings only after a key. */
 .sheet h2:focus-visible,
@@ -35,7 +35,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 26px;
+  border-radius: var(--r-menu);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--hairline);
   overflow: hidden;
@@ -50,7 +50,7 @@
 }
 .sheet h2 {
   padding: 8px 16px;
-  font-size: 17px;
+  font-size: var(--fs-17);
   text-align: center;
 }
 #length-shown {
@@ -68,7 +68,7 @@
   -webkit-appearance: none;
   opacity: 0;
   /* At least 16: iOS zooms the page into a smaller field on focus. */
-  font-size: 17px;
+  font-size: var(--fs-17);
   cursor: pointer;
 }
 /* Why Set is off: a short line under the time. */
@@ -78,7 +78,7 @@
   padding: 10px 16px;
   border-top: 1px solid var(--hairline);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .keyed .sheet-card:has(.field:focus) {
   box-shadow: 0 0 0 2px var(--ink);
@@ -95,7 +95,7 @@
   padding: 0;
   border: 0;
   background: none;
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   cursor: pointer;
 }

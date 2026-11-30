@@ -43,7 +43,7 @@
     border-radius: var(--r-panel);
     background: var(--surface);
     box-shadow: var(--sh-frame);
-    font-size: 17px;
+    font-size: var(--fs-17);
     animation: notes-in 240ms var(--ease-out);
   }
   /* The box rises and fades in where it is placed; a new note fades in over the box, which never resizes. Transform and

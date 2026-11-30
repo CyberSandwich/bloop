@@ -51,7 +51,41 @@
   --r-stage: 28px;
   --r-content: 24px;
   --r-pill: 9999px;
+  --r-menu: 26px;
+  --r-nav: 22px;
+  --r-tile: 16px;
+  --r-xs: 4px;
+  --r-2xs: 2px;
   --choice-h: 64px;
+
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-16: 16px;
+  --fs-17: 17px;
+  --fs-19: 19px;
+  --fs-20: 20px;
+  --fs-21: 21px;
+  --fs-22: 22px;
+  --fs-24: 24px;
+  --fs-26: 26px;
+  --fs-28: 28px;
+  --fs-30: 30px;
+  --fs-34: 34px;
+  --fs-38: 38px;
+  --fs-40: 40px;
+  --fs-44: 44px;
+  --fs-48: 48px;
+  --fs-54: 54px;
+
+  --black: #000000;
+  --scrim: rgba(30, 30, 28, 0.24);
+  --ink-a10: rgba(30, 30, 28, 0.1);
+  --ink-a08: rgba(30, 30, 28, 0.08);
+  --sheen: rgba(255, 255, 255, 0.7);
+  --rim: rgba(255, 255, 255, 0.95);
+  --rim-fade: rgba(255, 255, 255, 0.2);
+  --edge-shade: rgba(0, 0, 0, 0.06);
 
   --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
   --sh-nav: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 18px rgba(0, 0, 0, 0.05);
