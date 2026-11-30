@@ -6,6 +6,7 @@
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 let sha = process.argv[2] ?? "";
 if (!/^[0-9a-f]{7,40}$/.test(sha)) {
@@ -13,7 +14,11 @@ if (!/^[0-9a-f]{7,40}$/.test(sha)) {
   process.exit(64);
 }
 // The API's head_sha filter matches only a full sha: a short one silently lists no runs.
-if (sha.length < 40) sha = execFileSync("git", ["rev-parse", `${sha}^{commit}`], { encoding: "utf8" }).trim();
+if (sha.length < 40)
+  sha = execFileSync("git", ["rev-parse", `${sha}^{commit}`], {
+    encoding: "utf8",
+    cwd: fileURLToPath(new URL("../", import.meta.url)),
+  }).trim();
 const API = "https://api.github.com/repos/CyberSandwich/bloop/actions";
 const POLL_MS = 120_000;
 const NO_RUN_MS = 360_000;

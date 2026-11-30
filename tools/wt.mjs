@@ -62,6 +62,12 @@ if (done) {
 if (existsSync(path)) fail(`${path} exists; run: node tools/wt.mjs done ${slug}`);
 const fetched = git(["fetch", "--quiet", "origin", "main"], MAIN);
 if (!fetched.ok) console.warn(`wt: fetch failed, branching off the local origin/main\n${fetched.out}`);
+// node_modules is linked from the main checkout, so a lockfile change on origin/main it lacks gives the lane stale tools.
+const lock = git(["diff", "--quiet", "origin/main", "--", "package-lock.json"], MAIN);
+if (!lock.ok) {
+  fail(`the main checkout's dependencies are behind origin/main; first run:
+  git -C "${MAIN}" merge --ff-only origin/main && npm --prefix "${MAIN}" ci --cache "$TMPDIR/npm"`);
+}
 // --no-track: setting an upstream writes .git/config, which the agent sandbox refuses.
 const added = git(["worktree", "add", "--quiet", "--no-track", "-b", branch, path, "origin/main"], MAIN);
 if (!added.ok) fail(added.out);
