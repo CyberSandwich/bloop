@@ -3,7 +3,7 @@
 import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
 import type { MetricName } from "./machine.ts";
 
-export type FailureCause = ErrorCode | "screen_offline" | "phone_offline";
+type FailureCause = ErrorCode | "screen_offline" | "phone_offline";
 export interface MetricEvent {
   at: number;
   mode: Mode;
@@ -38,7 +38,7 @@ export interface Metrics {
 const DAY_MS = 86_400_000;
 
 /** Nearest-rank percentile of an ascending list. Null when empty. */
-export function percentile(sorted: readonly number[], p: number): number | null {
+function percentile(sorted: readonly number[], p: number): number | null {
   if (sorted.length === 0) return null;
   const rank = Math.ceil((p / 100) * sorted.length);
   return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1] ?? null;

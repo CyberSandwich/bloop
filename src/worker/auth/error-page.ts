@@ -19,7 +19,7 @@ const DEFAULT: Words = {
   retry: true,
 };
 
-export const WORDS: Readonly<Record<SignInError, Words>> = {
+const WORDS: Readonly<Record<SignInError, Words>> = {
   state: DEFAULT,
   issuer: DEFAULT,
   exchange: DEFAULT,

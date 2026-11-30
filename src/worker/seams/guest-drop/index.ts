@@ -38,7 +38,7 @@ export interface Upload {
   body: ReadableStream<Uint8Array>;
 }
 
-export interface GuestFile {
+interface GuestFile {
   r2Key: string;
   name: string;
   type: FileType;

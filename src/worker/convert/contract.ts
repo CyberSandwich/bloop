@@ -2,7 +2,7 @@
 // both together. Pure: no Workers types.
 import { z } from "zod";
 
-export const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
+const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
 export type Kind = (typeof KINDS)[number];
 
 export const KIND_BY_EXT = {
@@ -34,7 +34,7 @@ export const isDocument = (kind: Kind): boolean => kind !== "video" && kind !== 
 /** Legacy formats the container converts twice (office to PDF, then to pptx for notes and fonts). */
 export const SECOND_CONVERT_EXTS: readonly string[] = ["ppt", "pps", "odp"];
 
-export const STAGES = ["inspect", "convert", "rasterize", "video", "heic", "done"] as const;
+const STAGES = ["inspect", "convert", "rasterize", "video", "heic", "done"] as const;
 
 /** Seconds, the container's per-stage defaults; video is the ceiling its own budget stays under. */
 export const STAGE_TIMEOUT_S = { inspect: 30, convert: 180, rasterize: 500, video: 1440, heic: 60 } as const;
@@ -103,7 +103,7 @@ export const slidesInSchema = z.strictObject({
 });
 export type SlidesIn = z.infer<typeof slidesInSchema>;
 
-export const NOTE_CHARS = 4000;
+const NOTE_CHARS = 4000;
 /** C0 controls and DEL, except a newline. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: this is the check
 const CONTROLS = /[\u0000-\u0009\u000b-\u001f\u007f]/;

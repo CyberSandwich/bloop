@@ -3,7 +3,7 @@ const KIB = 1024;
 const MIB = KIB * KIB;
 
 /** @param {number} ms @returns {string} whole minutes rounded up, so it never counts by seconds */
-export const etaLabel = (ms) => (ms < 60_000 ? "Under a minute left" : `${Math.ceil(ms / 60_000)} min left`);
+const etaLabel = (ms) => (ms < 60_000 ? "Under a minute left" : `${Math.ceil(ms / 60_000)} min left`);
 
 /**
  * "34 of 88 MB": both numbers in the total's unit, one decimal under 10, whole above. The sent share rounds down, so

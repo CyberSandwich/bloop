@@ -10,7 +10,7 @@ import { servicesFor } from "./services.ts";
 import type { Sessions, SessionView } from "./sessions.ts";
 
 /** A+R: the proving passkey must be this old, so one added from a hijacked session cannot unlock admin for a day. */
-export const STEP_UP_PASSKEY_AGE_MS = 86_400_000;
+const STEP_UP_PASSKEY_AGE_MS = 86_400_000;
 
 export interface Member {
   userId: string;
@@ -85,7 +85,7 @@ export function requireFresh(member: Member, config: Config, now: number = Date.
 }
 
 /** A: anyone else gets `not_found`, so the admin surface looks like a missing path. */
-export const requireAdmin = (member: Member): Response | null => (member.admin ? null : fail("not_found"));
+const requireAdmin = (member: Member): Response | null => (member.admin ? null : fail("not_found"));
 
 /**
  * A+R in one call: admin, a fresh proof, and that proof a passkey assertion (`passkey:<credentialId>`, written only

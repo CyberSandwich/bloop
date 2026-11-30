@@ -93,7 +93,7 @@ export async function recordBestEffort(env: Env, event: AuditEvent): Promise<voi
 }
 
 /** The routes, with the live-screen calls injected so a test can watch the disconnect's cleanup. */
-export const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
+const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
   route(["GET"], "/auth/start", "api", start),
   route(["GET"], "/auth/callback", "api", callback),
 

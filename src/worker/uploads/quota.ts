@@ -69,7 +69,7 @@ export async function reserveLibrary(db: BatchDb, n: NewUpload, limits: Limits):
  * The cheap read of reserve's guards: the refusal a reserve would meet at `now`, or null. It is a courtesy, never the
  * guard: reserve re-checks everything in its own batch.
  */
-export async function precheckLibrary(
+async function precheckLibrary(
   db: Db,
   userId: string,
   bytes: number,

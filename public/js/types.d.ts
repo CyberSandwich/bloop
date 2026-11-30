@@ -301,7 +301,7 @@ export interface ScreenCtx {
 }
 
 /** What the claim or a resumed view says about the room. */
-export interface PhoneInfo {
+interface PhoneInfo {
   roomName: string | null;
   registered: boolean;
   /** The 2 digits; a live claim has none until the pick, and its buttons never carry them (core/copy-phone.js). */

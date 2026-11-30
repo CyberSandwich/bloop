@@ -8,7 +8,7 @@ import { FILE_TYPES } from "./copy-phone.js";
  * keeps the number on its unit's line.
  * @param {number} maxMB
  */
-export function videoTime(maxMB) {
+function videoTime(maxMB) {
   if (maxMB >= 120) return `${Math.floor(maxMB / 60)}\u00a0minutes`;
   const s = maxMB < 10 ? maxMB : Math.floor(maxMB / 10) * 10;
   return `${s}\u00a0second${s === 1 ? "" : "s"}`;

@@ -75,7 +75,7 @@ export interface CreateAnswer {
   ttlMs: number;
 }
 
-export interface FileState {
+interface FileState {
   id: string;
   status: "checking" | "ready" | "refused";
   refusal?: string;
@@ -89,7 +89,7 @@ const modeOf = (d: Deps): "direct" | "proxy" => (d.presigner ? d.config.library.
 const ttlMs = (d: Deps): number => d.config.library.urlTtlSeconds * 1000;
 
 /** The size of part `n`: every part is `partBytes` but the last, which holds the remainder. */
-export const partSize = (u: Pick<store.UploadRow, "bytes" | "partBytes" | "parts">, n: number): number =>
+const partSize = (u: Pick<store.UploadRow, "bytes" | "partBytes" | "parts">, n: number): number =>
   n < u.parts ? u.partBytes : u.bytes - u.partBytes * (u.parts - 1);
 
 const validPart = (u: Pick<store.UploadRow, "parts">, n: number): boolean =>
@@ -265,7 +265,7 @@ async function resume(d: Deps, owner: store.Owner, req: CreateRequest): Promise<
 // ---- parts ----
 
 /** URLs for the given pending parts: the Worker's own path in proxy mode, presigned R2 URLs in direct mode. */
-export async function mint(d: Deps, row: store.UploadRow, parts: number[]): Promise<Out<PartUrl[]>> {
+async function mint(d: Deps, row: store.UploadRow, parts: number[]): Promise<Out<PartUrl[]>> {
   if (parts.length === 0) return yes([]);
   if (!d.presigner || d.config.library.uploadMode === "proxy") {
     return yes(parts.map((n) => ({ n, url: `/api/uploads/${row.id}/parts/${n}` })));

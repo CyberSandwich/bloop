@@ -20,11 +20,11 @@ import type { History, Snapshot, TripRow } from "./meters.ts";
 import { buildReport, digestText, isMonday, REPORT_DAYS, type SpendReport, weekKey } from "./report.ts";
 import { effectiveSwitch, restrictiveness, type SettingsSnapshot, SWITCHES, type SwitchName } from "./switches.ts";
 
-export const BREAKER_ACTOR = "breaker";
+const BREAKER_ACTOR = "breaker";
 /** Stored as a trip's prior when the row could not be read at latch; no switch has this value. */
-export const PRIOR_UNKNOWN = "?";
+const PRIOR_UNKNOWN = "?";
 
-export interface Flip {
+interface Flip {
   switch: SwitchName;
   value: string;
 }
@@ -110,7 +110,7 @@ export function settingsOf(read: () => Promise<Settings>): () => Promise<Setting
   };
 }
 
-export interface Finding {
+interface Finding {
   rule: string;
   level: "warn" | "trip";
   flips?: Flip[];
@@ -132,14 +132,14 @@ const CAPPED: Capped[] = [
 
 const pct = (used: number, of: number) => (of > 0 ? (used / of) * 100 : 0);
 
-export interface EvalContext {
+interface EvalContext {
   vars: Readonly<Record<string, unknown>>;
   /** Meters whose counters could not be read this run: their rules are skipped, never evaluated as zero. */
   unread?: readonly MeterName[];
 }
 
 /** The pure decision: which warnings and trips this reading calls for. */
-export function evaluate(
+function evaluate(
   snap: Snapshot,
   readings: Readings | undefined,
   t: Trips,
@@ -492,7 +492,7 @@ export async function runBreaker(d: BreakerDeps): Promise<BreakerReport> {
 
 const trippedKey = (name: SwitchName, value: string) => `trip:${name}:${value}`;
 /** Mail tries per alert key per UTC day; past them the alert stays a log line until tomorrow. */
-export const ALERT_MAIL_TRIES = 6;
+const ALERT_MAIL_TRIES = 6;
 /** The claims a notify holds for one alert key besides the key itself: its log line and its mail tries. */
 export const deliveryClaims = (key: string): { log: string; mail: string[] } => ({
   log: `log:${key}`,
@@ -570,7 +570,7 @@ function parseReading(text: string): Record<string, number> {
  * make. The row goes first, so a failure leaves the latch. Checks no auth: the caller must verify an admin session
  * (and CSRF for a POST).
  */
-export async function resetBreaker(
+async function resetBreaker(
   d: Pick<BreakerDeps, "guard" | "store" | "notify">,
   name: SwitchName,
   actor: string,

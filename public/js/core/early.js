@@ -22,7 +22,7 @@ const EARLY = [
 let signedIn = false;
 
 /** The words for the keys this module owns, in the expired state's shape (no list, no room); null for the rest. @type {Words} */
-export function words(key) {
+function words(key) {
   const expired = phoneCopy("expired", { room: "", file: null });
   if (key === "early")
     return {
@@ -43,7 +43,7 @@ export function words(key) {
 }
 
 /** Before /auth/start. */
-export const keepClaim = (/** @type {ReturnType<typeof createStore>} */ store, /** @type {Kept} */ kept) =>
+const keepClaim = (/** @type {ReturnType<typeof createStore>} */ store, /** @type {Kept} */ kept) =>
   store.set(KEPT, JSON.stringify(kept));
 
 /** The refused claim the actions act on, while its state shows. @type {EarlyIo | null} */

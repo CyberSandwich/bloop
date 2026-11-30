@@ -1,7 +1,7 @@
 // Exact guess limits for typed codes (threat model PAIR-07). Pure, so the window logic is unit-tested.
 import type { ClaimWho, Lookup } from "../seams/pairing.ts";
 
-export const MISS_LIMIT = 10;
+const MISS_LIMIT = 10;
 export const MISS_WINDOW_MS = 10 * 60 * 1000;
 
 export interface MissRow {
@@ -18,7 +18,7 @@ export function isBlocked(row: MissRow | null, now: number): boolean {
 }
 
 /** Misses across all IP hashes in one window that raise the alarm (a botnet, not a person). It never blocks anyone. */
-export const GLOBAL_ALARM_MISSES = 1000;
+const GLOBAL_ALARM_MISSES = 1000;
 
 /** The global row after one more miss, and whether this miss is the one that crosses the alarm level. */
 export function recordGlobalMiss(row: MissRow | null, now: number): { row: MissRow; alarm: boolean } {

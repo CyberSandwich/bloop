@@ -4,11 +4,11 @@
 // TEST_TIMING, which config.ts refuses on a deployed origin.
 import { configFor } from "./config.ts";
 
-export const FAULT_HEADER = "X-Bloop-Fault";
-export const FAULT_COOKIE = "bloop_fault";
+const FAULT_HEADER = "X-Bloop-Fault";
+const FAULT_COOKIE = "bloop_fault";
 
 /** What each fault name takes down. */
-export const FAULT_BINDINGS = {
+const FAULT_BINDINGS = {
   d1: ["DB"],
   r2: ["GUEST_FILES", "LIBRARY"],
   screen: ["SCREEN"],

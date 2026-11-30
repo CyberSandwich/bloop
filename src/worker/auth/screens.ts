@@ -12,7 +12,7 @@ export interface ScreenScope {
 }
 
 /** Ends the member's live screens: all of them, or the scope named. */
-export async function endScreens(env: Env, userId: string, scope: ScreenScope = {}): Promise<void> {
+async function endScreens(env: Env, userId: string, scope: ScreenScope = {}): Promise<void> {
   await endLiveScreens(env, userId, scope);
 }
 
@@ -24,13 +24,13 @@ interface LibrarySessions {
 type LibraryEnv = Pick<Env, "USER_LIBRARY" | "PUBLIC_ORIGIN">;
 
 /** False would leave every object asleep (each wake is billed) and log nothing; it is on now that closeSessions exists. */
-export const LIBRARY_CLOSES_SESSIONS = true;
+const LIBRARY_CLOSES_SESSIONS = true;
 
 /**
  * Closes the library sockets of ended sessions in one call on the member's UserLibrary (idFromName(userId), eu).
  * Best effort: the D1 rows are already gone, so a socket left open fails its next cookie check.
  */
-export const librarySessions =
+const librarySessions =
   (enabled: boolean) =>
   async (env: LibraryEnv, userId: string, publicIds: readonly string[]): Promise<void> => {
     if (!enabled || publicIds.length === 0) return;
@@ -43,7 +43,7 @@ export const librarySessions =
     }
   };
 
-export const closeSessions = librarySessions(LIBRARY_CLOSES_SESSIONS);
+const closeSessions = librarySessions(LIBRARY_CLOSES_SESSIONS);
 
 /** The live-layer calls a route makes, injected so a test can watch them. */
 export interface ScreenDeps {

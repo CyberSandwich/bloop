@@ -22,7 +22,7 @@ const CLOSED_KEEP_MS = 86_400_000;
 /** A file still `checking` this long after it settled is refused (`service_busy`): its check can no longer be trusted to finish. */
 const CHECK_GIVE_UP_MS = 86_400_000;
 /** The wall time one hourly run may spend before it leaves the rest to the next (a check alone may take 90 s). */
-export const SWEEP_WALL_MS = 240_000;
+const SWEEP_WALL_MS = 240_000;
 const PAGE = 100;
 
 export interface SweepReport {

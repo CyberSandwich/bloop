@@ -52,7 +52,7 @@ const MAX_SELECTS = 5;
 const MAX_SKIPPED = 90;
 
 /** A live hold whose copy is not yet made: the bytes must stay until `copied_at` is set (OSA-02). */
-export const PENDING_HOLD_SQL = "release_after > ?2 AND copied_at IS NULL";
+const PENDING_HOLD_SQL = "release_after > ?2 AND copied_at IS NULL";
 
 /** Whether this file, or any file of this owner, has a pending hold. */
 export async function holdPending(env: { DB: unknown }, where: "file" | "owner", id: string, now: number) {

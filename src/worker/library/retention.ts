@@ -92,7 +92,7 @@ export async function runLibraryRetention(
  * mark and the deletion time, so a sign-in in between wins. In the preview lockout only the members who could have
  * signed in are considered, chosen in the query so the rest can never fill the page.
  */
-export async function warnInactive(
+async function warnInactive(
   env: { DB: unknown },
   config: { inactiveDays: number; inactiveGraceDays: number },
   deps: Pick<RetentionDeps, "warn" | "lockoutMembers">,

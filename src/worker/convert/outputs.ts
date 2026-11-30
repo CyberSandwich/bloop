@@ -25,7 +25,7 @@ export class OutputError extends Error {
 }
 
 export type Group = "slides" | "pdf" | "notes" | "media" | "image";
-export const GROUPS_BY_KIND = (kind: Kind): readonly Group[] =>
+const GROUPS_BY_KIND = (kind: Kind): readonly Group[] =>
   kind === "video" ? ["media"] : kind === "image" ? ["image"] : ["slides", "pdf", "notes"];
 
 // ---------------------------------------------------------------- the path grammar (anchored, ASCII only)
@@ -72,7 +72,7 @@ const capOf = (info: PathInfo): number =>
           : OUTPUT_CAPS.webp;
 
 /** The exact set of paths a manifest may list, given the groups it says passed. */
-export function expectedPaths(
+function expectedPaths(
   rendered: number,
   widths: readonly number[],
   passed: ReadonlySet<Group>,
@@ -213,7 +213,7 @@ const u16be = (b: Uint8Array, at: number): number => ((b[at] ?? 0) << 8) | (b[at
 const tag = (b: Uint8Array, at: number): string => latin1.decode(b.subarray(at, at + 4));
 
 /** Width and height of a WebP from its first chunk (VP8, VP8L or VP8X), or null. */
-export function webpSize(b: Uint8Array): { w: number; h: number } | null {
+function webpSize(b: Uint8Array): { w: number; h: number } | null {
   if (b.length < 30 || tag(b, 0) !== "RIFF" || tag(b, 8) !== "WEBP") return null;
   switch (tag(b, 12)) {
     case "VP8X":
@@ -412,7 +412,7 @@ export async function collect(stream: ReadableStream<Uint8Array>, limit: number)
 
 // ---------------------------------------------------------------- slide packs (F7)
 
-export interface PackPiece {
+interface PackPiece {
   n: number;
   path: string;
   start: number;

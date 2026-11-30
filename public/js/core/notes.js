@@ -16,13 +16,13 @@ await styled("/css/notes.css");
 const NARROW = "(max-width: 639.98px)";
 
 /** One page's note, "" when it has none: a note of only blanks is none. @param {string[]} notes @param {number} page 1-based */
-export function noteFor(notes, page) {
+function noteFor(notes, page) {
   const note = notes[page - 1] ?? "";
   return note.trim() === "" ? "" : note;
 }
 
 /** Whether any page has a note: a file with none keeps the plain layout. @param {string[]} notes */
-export const hasNotes = (notes) => notes.some((note) => note.trim() !== "");
+const hasNotes = (notes) => notes.some((note) => note.trim() !== "");
 
 /**
  * The item's notes, or null when there are none to be had: a failed call, or an answer that is not a list, is no notes.
@@ -31,14 +31,14 @@ export const hasNotes = (notes) => notes.some((note) => note.trim() !== "");
  * @param {string} item the phone's own item id
  * @returns {Promise<string[] | null>}
  */
-export async function loadNotes(api, pid, item) {
+async function loadNotes(api, pid, item) {
   const res = await api.get(`/api/notes?item=${encodeURIComponent(item)}`, pid);
   const notes = res.ok ? res.value?.notes : null;
   return Array.isArray(notes) ? notes.map((note) => (typeof note === "string" ? note : "")) : null;
 }
 
 /** The notes box: it scrolls inside itself and keeps its size whatever it holds; a page with no note shows a glass pill. */
-export function createBox() {
+function createBox() {
   const text = el("p", { class: "notes-text" });
   const none = el("p", { class: "notes-none glass" }, ["No Notes for This Slide"]);
   const box = el("div", { class: "notes", role: "region", "aria-label": "Notes", tabindex: "0" }, [text, none]);

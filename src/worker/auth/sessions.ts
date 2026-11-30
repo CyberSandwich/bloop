@@ -6,7 +6,7 @@ import type { BatchDb } from "./db.ts";
 
 const DAY_MS = 86_400_000;
 export const IDLE_DAYS = 30;
-export const ABSOLUTE_DAYS = 90;
+const ABSOLUTE_DAYS = 90;
 export const SESSION_MAX_AGE_SECONDS = ABSOLUTE_DAYS * 86_400;
 /** phone_session.last_seen_at is rewritten at most this often. */
 const TOUCH_MS = 3_600_000;
@@ -28,7 +28,7 @@ export interface Identity {
  * How the session's latest proof was made: `code`, `entra`, or `passkey:<credentialId>`. The passkey form is written
  * only after an assertion whose UV flag the server checked, so it is what the admin step-up reads (member.ts).
  */
-export type SessionMethod = "code" | "entra" | `passkey:${string}`;
+type SessionMethod = "code" | "entra" | `passkey:${string}`;
 
 export interface SessionOptions {
   method: SessionMethod;

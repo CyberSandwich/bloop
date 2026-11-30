@@ -142,14 +142,14 @@ const HYPERLINK_TYPES: ReadonlySet<string> = new Set([
   "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink",
 ]);
 
-export interface Relationship {
+interface Relationship {
   type: string;
   target: string;
   external: boolean;
 }
 
 /** Every relationship in one `.rels` part, or null when the part is not plain XML or hides a value behind an entity. */
-export function relationships(relsXml: string): Relationship[] | null {
+function relationships(relsXml: string): Relationship[] | null {
   const found = elements(relsXml, "Relationship");
   if (!found) return null;
   const out: Relationship[] = [];

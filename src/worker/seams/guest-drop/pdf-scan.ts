@@ -54,7 +54,7 @@ const DICT_LOOKBACK = 4096;
  */
 const HOLD_BACK = 2 * DICT_LOOKBACK;
 /** A real file has a handful of object streams; each one costs an inflate. */
-export const MAX_OBJECT_STREAMS = 4096;
+const MAX_OBJECT_STREAMS = 4096;
 // PDF white space includes NUL; delimiters end a name.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
 const NAME = /\/[^\x00\t\n\f\r /<>[\](){}%]+/g;

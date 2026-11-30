@@ -60,7 +60,7 @@ export interface RunnerDeps {
   log(line: string): void;
 }
 
-export const LEASE_WAIT_LIMIT_MS = 30 * 60_000;
+const LEASE_WAIT_LIMIT_MS = 30 * 60_000;
 const BOOT_LIMIT_MS = 90_000;
 const HEALTH_WINDOW_MS = 10_000;
 const POLL_WINDOW_MS = 25_000;

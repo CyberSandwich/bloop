@@ -2,18 +2,7 @@
 // row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema).
 import { z } from "zod";
 
-export const PHASES = [
-  "admit",
-  "lease",
-  "start",
-  "health",
-  "input",
-  "run",
-  "store",
-  "publish",
-  "finish",
-  "done",
-] as const;
+const PHASES = ["admit", "lease", "start", "health", "input", "run", "store", "publish", "finish", "done"] as const;
 
 const int = z.number().int().nonnegative();
 const ticket = z.strictObject({
@@ -23,7 +12,7 @@ const ticket = z.strictObject({
 });
 const groups = z.array(z.enum(["slides", "pdf", "notes", "media", "image"]));
 
-export const TERMINAL_STATES = ["done", "failed", "skipped", "cancelled"] as const;
+const TERMINAL_STATES = ["done", "failed", "skipped", "cancelled"] as const;
 
 /** Who hears about progress: a user's library, or the guest's screen. */
 const target = z.discriminatedUnion("kind", [
@@ -49,7 +38,7 @@ const plan = z.strictObject({
   preview: z.boolean().default(false),
 });
 
-export const jobRecordSchema = z.strictObject({
+const jobRecordSchema = z.strictObject({
   v: z.literal(1),
   runId: z.string(),
   attempt: z.number().int().min(1),

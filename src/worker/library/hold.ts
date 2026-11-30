@@ -8,7 +8,7 @@ import { libDbOf } from "./store.ts";
 
 const YEAR_MS = 365 * 86_400_000;
 /** One call copies at most this many; the caller loops while `more`. */
-export const HOLD_BATCH = 10;
+const HOLD_BATCH = 10;
 const RELEASE_BATCH = 50;
 
 export type HoldTarget =

@@ -4,7 +4,7 @@ import type { EnqueueSpec } from "../do/converter-schema.ts";
 import type { Spend } from "../spend/client.ts";
 import type { CheckResult, EnqueueResult } from "./runner.ts";
 
-export interface ConverterHandle {
+interface ConverterHandle {
   enqueue(spec: EnqueueSpec): Promise<EnqueueResult>;
   cancel(runId: string): Promise<"wrong_run" | "cancelled" | "done">;
   check(runId: string): Promise<CheckResult>;

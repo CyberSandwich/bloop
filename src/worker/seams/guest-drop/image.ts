@@ -9,7 +9,7 @@ import { readExact } from "./index.ts";
 import { type PlannedReader, READ_PLAN } from "./read-plan.ts";
 
 /** A 48 MP phone photo passes; the decoded size of one frame stays near 400 MB at most. */
-export const MAX_PIXELS = 100_000_000;
+const MAX_PIXELS = 100_000_000;
 
 interface Limits {
   /** Bytes per read; a read lands on the header the walk needs next. */
@@ -26,7 +26,7 @@ interface Limits {
  * extended XMP packet a few of them). A GIF is walked to its trailer, frame data included, in 8 MiB windows, as many
  * as the plan has left, and a sub-block per 255 bytes of what the plan could read; these caps bound its CPU.
  */
-export const WALK_LIMITS = {
+const WALK_LIMITS = {
   jpeg: { blockBytes: 256 * 1024, maxReads: 4, maxSegments: 256, maxSteps: 8192 },
   gif: {
     blockBytes: READ_PLAN.maxReadBytes,
@@ -35,7 +35,7 @@ export const WALK_LIMITS = {
   },
 } as const satisfies Record<string, Limits>;
 
-export interface Dimensions {
+interface Dimensions {
   width: number;
   height: number;
 }

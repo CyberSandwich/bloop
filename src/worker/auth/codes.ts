@@ -6,7 +6,7 @@ import type { BatchDb, Db } from "./db.ts";
 export type CodePurpose = "signin" | "invite" | "reauth" | "email_change";
 
 /** Guesses per code; the increment runs before the compare, so parallel guesses cannot pass it. */
-export const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS = 5;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -29,9 +29,9 @@ const LIMITS: Record<CodePurpose, readonly { ms: number; max: number }[]> = {
 };
 
 /** Six digits, each drawn without modulo bias; leading zeros are kept. */
-export const drawEmailCode = (): string => Array.from({ length: 6 }, () => String(randomInt(10))).join("");
+const drawEmailCode = (): string => Array.from({ length: 6 }, () => String(randomInt(10))).join("");
 
-export interface MacInput {
+interface MacInput {
   id: string;
   purpose: string;
   emailNorm: string;
@@ -40,7 +40,7 @@ export interface MacInput {
 }
 
 /** Each field is length-prefixed, so no two field splits encode to the same input, whatever the fields contain. */
-export const codeMac = (pepper: string, m: MacInput): Promise<string> =>
+const codeMac = (pepper: string, m: MacInput): Promise<string> =>
   hmacHex(
     pepper,
     [m.id, m.purpose, m.emailNorm, m.newEmailNorm ?? "", m.code].map((f) => `${f.length}:${f}`).join("|"),

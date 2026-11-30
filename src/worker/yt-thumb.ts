@@ -3,7 +3,7 @@
 
 /** A link item's `preview`: a same-origin path of this one shape, never an absolute or third-party URL. */
 const ID = "[A-Za-z0-9_-]{11}";
-export const PREVIEW_PATH = new RegExp(`^/yt/(${ID})\\.jpg$`);
+const PREVIEW_PATH = new RegExp(`^/yt/(${ID})\\.jpg$`);
 
 /** The video id inside a preview path, or null for anything else. */
 export const previewId = (path: string): string | null => PREVIEW_PATH.exec(path)?.[1] ?? null;
@@ -14,11 +14,11 @@ export const previewPath = (id: string): string => `/yt/${id}.jpg`;
 /** The only host a thumbnail comes from, over https. */
 export const THUMB_ORIGIN = "https://i.ytimg.com";
 /** A larger picture is refused, never buffered past it. */
-export const MAX_THUMB_BYTES = 200_000;
-export const THUMB_TIMEOUT_MS = 5000;
+const MAX_THUMB_BYTES = 200_000;
+const THUMB_TIMEOUT_MS = 5000;
 
 /** The upstream URL of an id that passed `previewId`, built from the id alone; null for any other string. */
-export function upstreamUrl(id: string, origin: string = THUMB_ORIGIN): string | null {
+function upstreamUrl(id: string, origin: string = THUMB_ORIGIN): string | null {
   return new RegExp(`^${ID}$`).test(id) ? `${origin}/vi/${id}/hqdefault.jpg` : null;
 }
 

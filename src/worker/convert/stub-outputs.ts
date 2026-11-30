@@ -63,7 +63,7 @@ export function stubWebp(w: number, h: number, salt = 0): Uint8Array {
   return out;
 }
 
-export function stubJpeg(w: number, h: number): Uint8Array {
+function stubJpeg(w: number, h: number): Uint8Array {
   const out = new Uint8Array([
     0xff,
     0xd8,
@@ -86,9 +86,9 @@ export function stubJpeg(w: number, h: number): Uint8Array {
   return out;
 }
 
-export const stubPdf = (pages: number): Uint8Array => enc.encode(`%PDF-1.7\n% stub, ${pages} pages\n%%EOF\n`);
+const stubPdf = (pages: number): Uint8Array => enc.encode(`%PDF-1.7\n% stub, ${pages} pages\n%%EOF\n`);
 
-export function stubMp4(): Uint8Array {
+function stubMp4(): Uint8Array {
   return new Uint8Array([
     ...[
       0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73,

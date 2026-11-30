@@ -19,13 +19,13 @@ const EXTRA_ZIP64 = 0x0001;
 const STORE = 0;
 
 /** Where a segment's bytes come from: memory, or an object of the user's library. */
-export type Source = { bytes: Uint8Array } | { key: string };
+type Source = { bytes: Uint8Array } | { key: string };
 
 export type EntryInput =
   | { name: string; modified: Date; bytes: Uint8Array }
   | { name: string; modified: Date; key: string; size: number; crc: number };
 
-export interface Segment {
+interface Segment {
   start: number;
   length: number;
   source: Source;

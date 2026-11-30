@@ -7,9 +7,9 @@ import { configFor } from "./config.ts";
 export type Settings = Readonly<Record<string, string>>;
 
 /** How long an isolate trusts a read. A switch reaches every isolate within this. */
-export const CACHE_MS = 30_000;
+const CACHE_MS = 30_000;
 /** After a failed read the last good snapshot is served this long, then every key falls back to RESTRICTIVE. */
-export const STALE_MS = 300_000;
+const STALE_MS = 300_000;
 
 /** Each key's most restrictive value: what a consumer sees when it cannot know the real one. */
 export const RESTRICTIVE: Settings = {
@@ -27,7 +27,7 @@ async function readAll(db: Db): Promise<Settings> {
  * `fresh` skips the cache for the steps that create state (invite create and accept, code verify, passkey session
  * creation, /admin), so no one slips through the window after a switch back to preview.
  */
-export function settingsReader(now: () => number = Date.now) {
+function settingsReader(now: () => number = Date.now) {
   let good: { settings: Settings; at: number } | null = null;
   return async (db: Db, options: { fresh?: boolean; ttlMs?: number } = {}): Promise<Settings> => {
     const ttl = options.ttlMs ?? CACHE_MS;

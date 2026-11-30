@@ -8,7 +8,7 @@ export const CRON = { fiveMinutes: "*/5 * * * *", hourly: "0 * * * *", daily: "3
 export type CronTrigger = (typeof CRON)[keyof typeof CRON];
 
 /** Rows or objects one job may touch in one tick. */
-export const ALLOTMENT = 500;
+const ALLOTMENT = 500;
 
 export interface CronJob<Env, Config> {
   name: string;
@@ -19,7 +19,7 @@ export interface CronJob<Env, Config> {
 export type CronJobs<Env, Config> = Readonly<Record<string, readonly CronJob<Env, Config>[]>>;
 
 /** Runs every job of a trigger in order. An unknown trigger runs nothing. */
-export async function runCron<Env, Config>(
+async function runCron<Env, Config>(
   cron: string,
   env: Env,
   config: Config,

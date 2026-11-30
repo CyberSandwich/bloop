@@ -7,7 +7,7 @@
 // does not promise that no name can look like a link.
 import { z } from "zod";
 
-export const NAME_MAX_CHARS = 40;
+const NAME_MAX_CHARS = 40;
 
 /**
  * Trap: each piece below can match a character in one way only. FE0F is a mark, so the top-level mark excludes it and
@@ -22,7 +22,7 @@ const EMOJI = `(?:${SUBFLAG}|${PICTO})`;
 const KEYCAP = String.raw`[0-9#*]\uFE0F\u20E3`;
 const WORD = String.raw`(?!\p{Extended_Pictographic})[\p{L}\p{N}]|[ '’-]`;
 /** The top-level alternatives, exported so a test can prove no code point alone matches two of them. */
-export const NAME_PIECES = [
+const NAME_PIECES = [
   KEYCAP,
   WORD,
   MARK,
@@ -41,7 +41,7 @@ const REFUSED = /[\u115F\u1160\u3164\uFFA0\uA4F8-\uA4FD\u141F\u1420\u1427\u02D0\
 const VISIBLE = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 
 /** True when the NFC-normalized, trimmed value is a valid display name. A lone surrogate matches no class above. */
-export function isDisplayName(value: string): boolean {
+function isDisplayName(value: string): boolean {
   const name = value.normalize("NFC").trim();
   return [...name].length <= NAME_MAX_CHARS && ALLOWED.test(name) && !REFUSED.test(name) && VISIBLE.test(name);
 }

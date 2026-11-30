@@ -28,7 +28,7 @@ import { checkSizes, hasEndRecord, readCentralDirectory, type ZipEntry } from ".
  * The largest object validated, above the library's 500 MiB file cap; past it `too_large`. A PDF this size fits the
  * read plan: its head, two tails and 64 windows.
  */
-export const MAX_OBJECT_BYTES = 512 * 1024 * 1024;
+const MAX_OBJECT_BYTES = 512 * 1024 * 1024;
 const HEAD_BYTES = 1024;
 /** Where a PDF's `%%EOF` must sit, and the window searched for `%%EOF` in an image or video. */
 const TAIL_BYTES = 1024;

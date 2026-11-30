@@ -25,7 +25,7 @@ const SERIES_OF: Partial<Record<PricedMeter, SeriesName>> = {
 /** Days of history the report asks the guard for: the longest month plus today. */
 export const REPORT_DAYS = 32;
 
-export interface MeterRow {
+interface MeterRow {
   meter: PricedMeter;
   label: string;
   unit: string;
@@ -92,7 +92,7 @@ function firstMonday(year: number, month: number): number {
 }
 
 /** The next monthly review: the first Monday of this month if it is today or later, else of next month. */
-export function nextReviewDate(now: number): string {
+function nextReviewDate(now: number): string {
   const d = new Date(now);
   const today = now - (now % DAY_MS);
   let when = firstMonday(d.getUTCFullYear(), d.getUTCMonth());

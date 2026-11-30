@@ -53,7 +53,7 @@ export interface PhoneItemExtra {
   fontsMissing: string[];
 }
 /** One approved web link: https on an allowed host only (LINK-01). The screen shows a card, never a frame. */
-export interface LinkItem {
+interface LinkItem {
   kind: "link";
   id: string; // as on FileItem
   url: string;
@@ -77,7 +77,7 @@ export interface Shown {
   via?: "viewer" | "app" | undefined;
 }
 /** A library upload in progress, as the screen shows it (`upload.progress`; wave 2 fills it). */
-export interface UploadView {
+interface UploadView {
   bytes: number;
   total: number;
 }

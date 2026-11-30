@@ -88,7 +88,7 @@ export interface AuditLog {
 }
 
 /** The detail keys a row may hold. Anything else is dropped before the write, so a caller cannot leak by mistake. */
-export const DETAIL_KEYS = [
+const DETAIL_KEYS = [
   "fileName",
   "source",
   "purpose",

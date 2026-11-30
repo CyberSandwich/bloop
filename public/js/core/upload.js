@@ -104,7 +104,7 @@ function browserDeps() {
  * @param {Deps["subtle"]} [subtle]
  * @returns {Promise<string>} 64 lowercase hex characters
  */
-export async function fingerprint(file, subtle = globalThis.crypto.subtle) {
+async function fingerprint(file, subtle = globalThis.crypto.subtle) {
   const { cleanName } = await loadNameRule();
   const len = Math.min(SAMPLE_BYTES, file.size);
   /** @type {(string | Blob)[]} */
@@ -123,7 +123,7 @@ export async function fingerprint(file, subtle = globalThis.crypto.subtle) {
  * @param {number} partBytes
  * @returns {[number, number][]}
  */
-export function planParts(bytes, partBytes) {
+function planParts(bytes, partBytes) {
   /** @type {[number, number][]} */
   const plan = [];
   for (let start = 0; start < bytes; start += partBytes) plan.push([start, Math.min(bytes, start + partBytes)]);
@@ -131,24 +131,24 @@ export function planParts(bytes, partBytes) {
 }
 
 /** Concurrency starts at 2, gains one (to 4) after 2 parts in a row finish under 10 s, and drops to 1 on a failure. @type {Pace} */
-export const PACE = { limit: 2, fast: 0 };
+const PACE = { limit: 2, fast: 0 };
 
 /**
  * @param {Pace} pace
  * @param {{ok: boolean, ms: number}} part the part that just ended
  * @returns {Pace}
  */
-export function nextConcurrency(pace, part) {
+function nextConcurrency(pace, part) {
   if (!part.ok) return { limit: 1, fast: 0 };
   const fast = part.ms < FAST_MS ? pace.fast + 1 : 0;
   return fast >= 2 && pace.limit < MAX_CONCURRENT ? { limit: pace.limit + 1, fast: 0 } : { limit: pace.limit, fast };
 }
 
 /** @returns {Eta} */
-export const etaStart = () => ({ at: -1, bytes: 0, rate: 0, secs: 0, est: null, estAt: 0 });
+const etaStart = () => ({ at: -1, bytes: 0, rate: 0, secs: 0, est: null, estAt: 0 });
 
 /** @param {Eta} s @param {number} now @returns {number | null} the time left as shown, counting down between changes */
-export const etaLeft = (s, now) => (s.est === null ? null : Math.max(0, s.est - (now - s.estAt)));
+const etaLeft = (s, now) => (s.est === null ? null : Math.max(0, s.est - (now - s.estAt)));
 
 /**
  * The time left (UP-10). Throughput is an EWMA of the bytes moved per second, 0.2 for the newest second; the estimate
@@ -160,7 +160,7 @@ export const etaLeft = (s, now) => (s.est === null ? null : Math.max(0, s.est - 
  * @param {number} now ms
  * @returns {Eta}
  */
-export function etaOf(s, loaded, total, now) {
+function etaOf(s, loaded, total, now) {
   if (s.at < 0) return { ...s, at: now, bytes: loaded };
   const dt = now - s.at;
   if (dt < 1000) return s;

@@ -77,7 +77,7 @@ export const isPaged = (ext) =>
 const DAY_MS = 86_400_000;
 
 /** "3 Nov", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
-export const dayMonth = (ms, timeZone) =>
+const dayMonth = (ms, timeZone) =>
   new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...(timeZone ? { timeZone } : {}) }).format(ms);
 
 /** @param {number} ms @param {string} [timeZone] */
@@ -134,7 +134,7 @@ export function deletesIn(purgeAfter, now) {
 }
 
 /** @param {number} n */
-export const filesWord = (n) => `${n} ${n === 1 ? "file" : "files"}`;
+const filesWord = (n) => `${n} ${n === 1 ? "file" : "files"}`;
 
 /** "Files here are deleted for good after 30 days." @param {number} days */
 export const trashRule = (days) => `Files here are deleted for good after ${days} days.`;

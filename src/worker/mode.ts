@@ -13,7 +13,7 @@ export interface LaunchState {
 }
 
 /** Anything but the exact open value is preview, and the lockout counts only in preview. */
-export function launchOf(settings: Settings): LaunchState {
+function launchOf(settings: Settings): LaunchState {
   if (settings.launch_mode === "open") return { mode: "open", lockout: false };
   return { mode: "preview", lockout: settings.preview_lockout === "1" };
 }

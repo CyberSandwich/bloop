@@ -5,7 +5,7 @@ import type { SqlLike } from "./demo-slots.ts";
 import type { Kv } from "./ledger.ts";
 import { applySteps } from "./schema.ts";
 
-export const USER_LIBRARY_SCHEMA_VERSION = 1;
+const USER_LIBRARY_SCHEMA_VERSION = 1;
 
 interface Table {
   name: string;

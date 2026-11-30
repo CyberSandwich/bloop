@@ -103,7 +103,7 @@ const CONTENT_TYPES =
   '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>';
 
 /** A minimal structurally valid OOXML package whose main part is `main` (the part that makes it a deck, document or sheet). */
-export const validPackage = (main: string, extra: BuiltEntry[] = [], contentTypes = CONTENT_TYPES): Uint8Array =>
+const validPackage = (main: string, extra: BuiltEntry[] = [], contentTypes = CONTENT_TYPES): Uint8Array =>
   buildZip([
     { name: "[Content_Types].xml", data: contentTypes, method: 8 },
     { name: main, data: "<root/>", method: 8 },

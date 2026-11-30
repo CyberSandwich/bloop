@@ -12,7 +12,7 @@ import { GraphFileSource } from "./seams/file-source/graph.ts";
 import type { FileSource, SourceContext } from "./seams/file-source/index.ts";
 
 /** The phone lists, and may approve, at most this many recent files, plus the account's links. */
-export const LIST_LIMIT = 5;
+const LIST_LIMIT = 5;
 
 /** `links`: the account's web links. Only the demo account has any; Graph offers none. */
 export type Access =

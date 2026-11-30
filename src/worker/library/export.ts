@@ -7,8 +7,8 @@ import { exportPath } from "./names.ts";
 import type { LibDb } from "./store.ts";
 import { type Archive, type EntryInput, layoutArchive, type Piece, piecesOf } from "./zip.ts";
 
-export const EXPORT_FORMAT = "bloop-export";
-export const EXPORT_VERSION = 1;
+const EXPORT_FORMAT = "bloop-export";
+const EXPORT_VERSION = 1;
 
 interface AccountRow {
   email: string | null;
@@ -257,7 +257,7 @@ export function leaseTakenAt(answer: string | null | undefined, now: number): nu
 export const exportFilename = (now: number): string => `bloop-export-${new Date(now).toISOString().slice(0, 10)}.zip`;
 
 /** While bytes flow, `beat` runs at most this often; the export lease is a few multiples of it. */
-export const BEAT_MS = 60_000;
+const BEAT_MS = 60_000;
 
 /**
  * Bytes `start` to `end` inclusive, in order. `done` runs once, on the end, a cancel or an error. `beat` renews the

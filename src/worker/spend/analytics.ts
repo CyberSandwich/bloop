@@ -12,8 +12,8 @@ const DO_GB_PER_SECOND = 0.125;
 
 export type SeriesName = "workersRequests" | "doRequests" | "doGbSeconds" | "r2ClassA" | "r2ClassB" | "d1RowsWritten";
 /** UTC date (`2026-11-25`) to that day's total. */
-export type DailySeries = Record<string, number>;
-export type Daily = Partial<Record<SeriesName, DailySeries>>;
+type DailySeries = Record<string, number>;
+type Daily = Partial<Record<SeriesName, DailySeries>>;
 
 export interface AnalyticsResult {
   daily: Daily;
@@ -218,7 +218,7 @@ export async function readAnalytics(deps: AnalyticsDeps): Promise<AnalyticsResul
 }
 
 /** The value of a series on `at`'s UTC day; undefined when the series was not read. */
-export function dayValue(result: AnalyticsResult, name: SeriesName, at: number): number | undefined {
+function dayValue(result: AnalyticsResult, name: SeriesName, at: number): number | undefined {
   const series = result.daily[name];
   return series === undefined ? undefined : (series[dateKey(at)] ?? 0);
 }

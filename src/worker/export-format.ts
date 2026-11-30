@@ -6,14 +6,14 @@ import type { MetricSummary } from "./metrics.ts";
 const FORMULA_START = /^[=+\-@\t\r]/;
 
 /** One CSV cell: formula starters get a leading apostrophe, then RFC 4180 quoting. */
-export function csvCell(value: string | number | boolean | null | undefined): string {
+function csvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) return "";
   let text = String(value);
   if (FORMULA_START.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-export const csvLine = (cells: readonly (string | number | boolean | null | undefined)[]): string =>
+const csvLine = (cells: readonly (string | number | boolean | null | undefined)[]): string =>
   `${cells.map(csvCell).join(",")}\r\n`;
 
 export const AUDIT_COLUMNS = [
@@ -75,7 +75,7 @@ export function auditRecord(r: AuditRow): Record<(typeof AUDIT_COLUMNS)[number],
 export const auditCsvHeader = (): string => csvLine(AUDIT_COLUMNS);
 export const auditCsvLine = (r: AuditRow): string => csvLine(Object.values(auditRecord(r)));
 
-export const METRIC_COLUMNS = ["mode", "name", "cause", "n", "p50_ms", "p90_ms"] as const;
+const METRIC_COLUMNS = ["mode", "name", "cause", "n", "p50_ms", "p90_ms"] as const;
 export const metricRecord = (s: MetricSummary) => ({
   mode: s.mode,
   name: s.name,
@@ -88,15 +88,15 @@ export const metricsCsv = (rows: readonly MetricSummary[]): string =>
   csvLine(METRIC_COLUMNS) + rows.map((s) => csvLine(Object.values(metricRecord(s)))).join("");
 
 /** A `YYYY-MM-DD` UTC date as the start of that day in ms, or null when it is not a real date. */
-export function parseDay(text: string | null): number | null {
+function parseDay(text: string | null): number | null {
   if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
   const ms = Date.parse(`${text}T00:00:00Z`);
   return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== text ? null : ms;
 }
 
 const DAY_MS = 86_400_000;
-export const MAX_RANGE_DAYS = 366;
-export const DEFAULT_RANGE_DAYS = 30;
+const MAX_RANGE_DAYS = 366;
+const DEFAULT_RANGE_DAYS = 30;
 
 /**
  * `from` and `to` are inclusive days; the result is the half-open `[from, to)` in ms. Null when invalid.

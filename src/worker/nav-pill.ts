@@ -5,7 +5,7 @@
 import { ACCOUNT_PILL_IN, ACCOUNT_PILL_OUT } from "../shared/account-pill.ts";
 import { readCookie } from "./auth/cookies.ts";
 
-export const HINT_COOKIE = "__Host-bloop_in";
+const HINT_COOKIE = "__Host-bloop_in";
 // The signed-in copy of a page is a different body under the same file, so it gets its own ETag. Without this a
 // browser holding the signed-out copy would send that ETag after signing in, the asset layer would answer 304, and
 // the visitor would keep seeing Sign In.

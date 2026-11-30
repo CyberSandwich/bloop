@@ -28,7 +28,7 @@ export interface GrantInput {
   folderId?: string | null;
 }
 
-export type RefreshResult =
+type RefreshResult =
   | { ok: true; accessToken: string; refreshToken: string | null; expiresAt: number; scope?: string }
   /** `revoked`: the token is dead for good (invalid_grant), so the grant is deleted. */
   | { ok: false; error: SourceError; revoked: boolean };

@@ -52,7 +52,7 @@ export const refusalSession = (record: LinkRecord, current: string): string | nu
 export const MAX_AUDITED_IPS = 16;
 
 /** The longest name segment that keeps the whole link inside MAX_LINK_CHARS for this origin. */
-export function nameBudget(origin: string, extLength: number): number {
+function nameBudget(origin: string, extLength: number): number {
   const fixed = `${origin}/f//`.length + SECRET_CHARS + 22 + 1 + extLength;
   return Math.max(1, Math.min(MAX_BASE, MAX_LINK_CHARS - fixed));
 }

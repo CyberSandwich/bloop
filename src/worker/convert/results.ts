@@ -7,7 +7,7 @@ import { GUEST_SERVABLE, LIBRARY_FROM, LIBRARY_SERVABLE, type OwnerKind } from "
 
 /** `ready720`: a video's 720p mp4 is stored and playable; the full encode is still running (the row has a stage) or has
  * ended without one (no stage), in which case the 720p is the final output. */
-export const DERIVED_STATUS = ["queued", "running", "ready720", "done", "failed", "skipped", "cancelled"] as const;
+const DERIVED_STATUS = ["queued", "running", "ready720", "done", "failed", "skipped", "cancelled"] as const;
 
 /** A row whose run is still going: queued, running, or a ready720 whose full encode has not ended (it keeps a stage). */
 export const liveWhere = (col = ""): string =>
@@ -44,7 +44,7 @@ export const outputsSchema = z.strictObject({
 });
 export type Outputs = z.infer<typeof outputsSchema>;
 
-export const derivedRowSchema = z.object({
+const derivedRowSchema = z.object({
   file_id: z.string(),
   version: int,
   owner_kind: z.string(),

@@ -37,7 +37,7 @@ export interface StoreEnv {
 }
 
 /** The unit names in the order they run: page 1 first, then the packs, then everything a reader needs last. */
-export const unitOrder = (widths: readonly number[]): string[] => [
+const unitOrder = (widths: readonly number[]): string[] => [
   "first",
   ...widths.map((w) => `pack:${w}`),
   "media",

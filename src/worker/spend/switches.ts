@@ -35,7 +35,7 @@ export const SWITCHES = {
   breaker: spec(["auto", "alert_only"], "auto", "breaker"),
 } as const satisfies Record<string, SwitchSpec>;
 
-export const SWITCH_NAMES = Object.keys(SWITCHES) as SwitchName[];
+const SWITCH_NAMES = Object.keys(SWITCHES) as SwitchName[];
 
 export const isSwitchName = (name: string): name is SwitchName => Object.hasOwn(SWITCHES, name);
 
@@ -45,7 +45,7 @@ const specOf = (name: SwitchName): SwitchSpec => SWITCHES[name];
 export const restrictiveness = (name: SwitchName, value: string | undefined): number =>
   value === undefined ? -1 : specOf(name).values.indexOf(value);
 
-export const mostRestrictiveValue = (name: SwitchName): string => specOf(name).values.at(-1) as string;
+const mostRestrictiveValue = (name: SwitchName): string => specOf(name).values.at(-1) as string;
 
 const unset = (v: string | undefined) => v === undefined || v === "";
 

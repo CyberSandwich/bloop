@@ -1,9 +1,9 @@
 import { SILENCE_MS } from "../../../public/js/core/timing.js";
 
 /** Sockets waiting for their `hello`, per role: a full role evicts one for the next upgrade (admit). */
-export const MAX_PENDING_SOCKETS = 4;
+const MAX_PENDING_SOCKETS = 4;
 /** Of those, one network may hold this many per role; past it the network's own oldest goes, never another's. */
-export const MAX_PENDING_PER_NET = 2;
+const MAX_PENDING_PER_NET = 2;
 
 interface Held {
   authed: boolean;
@@ -41,7 +41,7 @@ export function admit<T extends Entry>(entries: readonly T[], role: string, net:
 }
 
 /** A socket is live while it said something (its `hello`, or a ping the runtime answered) within `silenceMs`. */
-export const isLive = (heardAt: number, now: number, silenceMs = SILENCE_MS): boolean => now - heardAt < silenceMs;
+const isLive = (heardAt: number, now: number, silenceMs = SILENCE_MS): boolean => now - heardAt < silenceMs;
 
 interface Screen {
   /** The upgrade's address hash. */
@@ -79,7 +79,7 @@ export function screensOf(entries: readonly { att: Authed | null; pong: number }
  * socket that verified first takes it (a leaked sid's later socket cannot take it from a screen still talking).
  * With none live, `stored`: the last verified proof, by `hello` or by poll.
  */
-export function bindingIp(
+function bindingIp(
   screens: readonly Screen[],
   now: number,
   stored: string | undefined,
@@ -165,7 +165,7 @@ export function safeSend(ws: { send(text: string): void }, text: string): void {
 }
 
 /** State frames to one socket closer together than this coalesce, the latest winning (O10). */
-export const COALESCE_MS = 150;
+const COALESCE_MS = 150;
 
 interface Timers {
   now(): number;

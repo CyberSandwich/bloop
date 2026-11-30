@@ -29,7 +29,7 @@ export const LIBRARY_FROM = "library_file f JOIN app_user u ON u.id = f.user_id"
 export const GUEST_SERVABLE = "g.deleted_at IS NULL";
 
 /** The original's key without its `/orig` leaf; a guest object has no leaf and is its own prefix. */
-export const prefixOf = (originalKey: string): string =>
+const prefixOf = (originalKey: string): string =>
   originalKey.endsWith("/orig") ? originalKey.slice(0, -"/orig".length) : originalKey;
 
 const extOf = (name: string): string => (name.includes(".") ? (name.split(".").pop() ?? "") : "").toLowerCase();
@@ -80,7 +80,7 @@ export function outputKey(prefix: string, rel: string): string {
   return rel === "notes.json" ? notesKey(prefix) : `${prefix}/d/${rel}`;
 }
 
-export const notesKey = (prefix: string): string => `${prefix}/n/notes.json`;
+const notesKey = (prefix: string): string => `${prefix}/n/notes.json`;
 
 /** Every key the bundle may serve for a published version: its stored names, minus the phone-only notes. */
 export const bundleAllowlist = (outputs: { files: readonly { path: string }[] }): string[] =>

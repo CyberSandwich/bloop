@@ -4,8 +4,8 @@ import type { SqlLike } from "./demo-slots.ts";
 
 const DAY_MS = 86_400_000;
 /** A file's progress frame goes out at most this often (1.11). */
-export const PROGRESS_FRAME_MS = 1000;
-export const MAX_SCREEN_ROWS = 20;
+const PROGRESS_FRAME_MS = 1000;
+const MAX_SCREEN_ROWS = 20;
 export const EXPORT_LEASE = "export";
 /** Short, and renewed while bytes flow: a client that vanished mid-download is not always noticed, so the lease must lapse by itself. */
 export const EXPORT_LEASE_MS = 900_000;

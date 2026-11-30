@@ -28,7 +28,7 @@ export type StartResult =
   | { state: "skipped"; code: string; retryAfterSeconds?: number };
 
 /** Queue caps: queued plus running rows, overall, per user and for public (guest and demo) files. */
-export const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
+const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
 
 const meterFor = (req: StartRequest) =>
   req.ownerKind === "library" ? "convert_user" : req.profile === "demo" ? "convert_demo" : "convert_guest";

@@ -10,9 +10,9 @@ export interface StreamObj {
   /** Deflate the data and add `/Filter /FlateDecode`. */
   flate?: boolean;
 }
-export type PdfObj = string | StreamObj;
+type PdfObj = string | StreamObj;
 
-export interface PdfSpec {
+interface PdfSpec {
   version: string;
   /** Object number to body. */
   objects: Record<number, PdfObj>;
@@ -36,7 +36,7 @@ export interface PdfSpec {
 
 const latin1 = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 
-export function concat(parts: Uint8Array[]): Uint8Array {
+function concat(parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -69,7 +69,7 @@ const row = (type: number, field2: number, field3: number) =>
     field3 & 255,
   ]);
 
-export function writePdf(spec: PdfSpec): Uint8Array {
+function writePdf(spec: PdfSpec): Uint8Array {
   const packed = new Set(spec.packed ?? []);
   const parts: Uint8Array[] = [latin1(`%PDF-${spec.version}\n%\xe2\xe3\xcf\xd3\n`)];
   let at = parts[0]?.length ?? 0;
@@ -149,7 +149,7 @@ const XMP =
 const FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
 
 /** pdfTeX with hyperref and `\pdfobjcompresslevel=2`: dictionaries in an object stream, an xref stream. */
-export const latexHyperref = (): Uint8Array =>
+const latexHyperref = (): Uint8Array =>
   writePdf({
     version: "1.5",
     objects: {
@@ -198,7 +198,7 @@ export const powerpoint = (): Uint8Array =>
   });
 
 /** Microsoft Word's Save as PDF: an outline, TOC links by /GoTo, structure in an object stream, a hybrid xref. */
-export const word = (): Uint8Array =>
+const word = (): Uint8Array =>
   writePdf({
     version: "1.7",
     objects: {
@@ -224,7 +224,7 @@ export const word = (): Uint8Array =>
   });
 
 /** Keynote through macOS Quartz: PDF 1.3, a classic table, an ICC color space, URI links only. */
-export const keynote = (): Uint8Array =>
+const keynote = (): Uint8Array =>
   writePdf({
     version: "1.3",
     objects: {
@@ -244,7 +244,7 @@ export const keynote = (): Uint8Array =>
   });
 
 /** Google Slides through Skia/PDF: a ViewerPreferences dictionary in the catalog, slide links by /Dest. */
-export const googleSlides = (): Uint8Array =>
+const googleSlides = (): Uint8Array =>
   writePdf({
     version: "1.4",
     objects: {
@@ -265,7 +265,7 @@ export const googleSlides = (): Uint8Array =>
 
 /** Adobe Acrobat: a linearization dictionary, an open action to page one, a page action that goes to a page, a form
  * with no script, object streams and an xref stream. */
-export const acrobat = (): Uint8Array =>
+const acrobat = (): Uint8Array =>
   writePdf({
     version: "1.6",
     objects: {
@@ -319,7 +319,7 @@ export const CLEAN: [string, () => Uint8Array][] = [
  * An object stream whose script is reachable only through its `/First` reference, with `hide` inside its dictionary:
  * keywords in a string or comment there would steer a scan that read them as marks.
  */
-export const forgedMarks = (hide: string): Uint8Array => {
+const forgedMarks = (hide: string): Uint8Array => {
   const inner = deflateSync(new TextEncoder().encode("<</S/JavaScript>>"));
   const text = (s: string) => new TextEncoder().encode(s);
   return concat([

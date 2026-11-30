@@ -25,11 +25,11 @@ const MAX_VALUE_CHARS = 120;
 export const stripControls = (value: string): string => value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "");
 
 /** One line of at most 120 code points (`stripControls`), cut between code points so no surrogate pair splits. */
-export function oneLine(value: string): string {
+function oneLine(value: string): string {
   return [...stripControls(value)].slice(0, MAX_VALUE_CHARS).join("");
 }
 
-export function escapeHtml(value: string): string {
+function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -47,7 +47,7 @@ const TIME = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   timeZone: "Europe/London",
 });
-export const formatDay = (ms: number): string => DAY.format(ms);
+const formatDay = (ms: number): string => DAY.format(ms);
 const formatTime = (ms: number): string => TIME.format(ms);
 
 /** A paragraph: plain text, or a code line whose code is its own node in the HTML. */

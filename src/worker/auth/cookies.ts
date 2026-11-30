@@ -8,9 +8,9 @@ import { fromBase64 } from "./vault.ts";
 export const SESSION_COOKIE = "__Host-bloop_sid";
 export const OAUTH_COOKIE = "__Host-bloop_oauth";
 /** `1` beside a member session, read only by the server to pick the landing's Library link; it grants nothing. */
-export const HINT_COOKIE = "__Host-bloop_in";
+const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
-export const DEVICE_COOKIE = "__Host-bloop_dev";
+const DEVICE_COOKIE = "__Host-bloop_dev";
 /**
  * The WebAuthn ceremony binder (ADR 0014), SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
  * @public
@@ -25,7 +25,7 @@ export const VIEW_COOKIE = "__Host-bloop_view";
  */
 export const BIND_MAX_AGE_SECONDS = 600;
 /** The longest Max-Age a browser keeps (Chrome caps a cookie at 400 days). */
-export const DEVICE_MAX_AGE_SECONDS = 400 * 86_400;
+const DEVICE_MAX_AGE_SECONDS = 400 * 86_400;
 /** One working session: a forgotten preview ends by itself the same day. */
 export const VIEW_MAX_AGE_SECONDS = 8 * 3_600;
 

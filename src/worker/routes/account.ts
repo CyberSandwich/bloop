@@ -44,7 +44,7 @@ const pageQuery = z.object({
  */
 const MOCK_ME = { source: "mock", signedIn: true, email: null } as const;
 
-export interface AccountDeps extends ScreenDeps {
+interface AccountDeps extends ScreenDeps {
   /** The block list seam. TRANSITIONAL(a-4): until a-4 fills it with moderation's `isBlocked`, no address is blocked. */
   isBlocked(env: Env, emailNorm: string): Promise<boolean>;
 }
@@ -136,7 +136,7 @@ const param = (match: URLPatternResult, pattern: RegExp): string | null => {
 };
 
 /** The routes, with the live-layer calls and the block list injected so a test can watch them. */
-export function accountRoutesWith(deps: AccountDeps): readonly Route[] {
+function accountRoutesWith(deps: AccountDeps): readonly Route[] {
   /**
    * Sign out (this session) or sign out everywhere. Any live session may end itself, so an Entra user, a deleting
    * member and one the lockout refuses can all sign out. A dead or missing session still gets the cookies cleared,

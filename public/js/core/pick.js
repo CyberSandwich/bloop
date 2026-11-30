@@ -4,13 +4,13 @@
 /** @import {Toast} from "./toast.js" */
 
 /** From here a line under the choices says the approve is still on its way; no stop, since it may have landed. */
-export const SLOW_MS = 4000;
+const SLOW_MS = 4000;
 /** a.html's legend holds the same words before this loads (pinned in client-match.test.ts). */
 export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
 export const SLOW = "Still approving. Keep this page open.";
 /** Not lazy.js's refused(): that toast says "try again", and here the retry is a tap on the number. @type {Toast} */
-export const OFFLINE = {
+const OFFLINE = {
   title: "You're Offline",
   body: "Check your connection, then tap the number again.",
   error: true,

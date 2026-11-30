@@ -29,7 +29,7 @@ export type OpenMode = (typeof OPEN_MODES)[number];
 export type EndReason = "phone" | "screen" | "auto" | "canceled" | "claim_timeout" | "error" | "account";
 export type Actor = "screen" | "phone" | "system" | "host" | "it";
 
-export type PairError =
+type PairError =
   | "code_malformed"
   | "code_unknown"
   | "code_expired"
@@ -69,7 +69,7 @@ export type DropError =
   | "storage_full"
   | "upload_aborted"
   | "already_uploaded";
-export type HttpError =
+type HttpError =
   | "bad_request"
   | "unsupported_media_type"
   | "forbidden_origin"
@@ -77,7 +77,7 @@ export type HttpError =
   | "not_found"
   | "method_not_allowed"
   | "internal";
-export type ClientError = "offline" | "service_down" | "network_blocked";
+type ClientError = "offline" | "service_down" | "network_blocked";
 /** The codes the phone and screen pages know (public/js/shared/errors.js). */
 export type ErrorCode = PairError | SourceError | OpenError | DropError | HttpError | ClientError;
 

@@ -4,7 +4,7 @@ import type { ConvertDeps } from "./deps-types.ts";
 import { markFailed, settlePreview, staleRuns } from "./results.ts";
 
 /** A live row is touched at least every minute (heartbeat) or every wait cycle (lease), so this is generous. */
-export const STALE_AFTER_MS = 10 * 60_000;
+const STALE_AFTER_MS = 10 * 60_000;
 
 export interface SweepResult {
   checked: number;

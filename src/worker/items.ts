@@ -18,7 +18,7 @@ import type { FileRef } from "./machine.ts";
 import { previewId } from "./yt-thumb.ts";
 
 /** A web link the source offered. `url` is what `allowedLink` answered, never the raw input (LINK-01). */
-export interface LinkRef {
+interface LinkRef {
   kind: "link";
   id: string;
   ref: string;
@@ -36,7 +36,7 @@ export type ItemDraft = Omit<FileItemRef, "id"> | Omit<LinkRef, "id">;
 export const MAX_ITEMS = 12;
 
 /** Hosts a link item may point at. A link is a card the presenter clicks, never a frame (LINK-01). */
-export const LINK_HOSTS: readonly string[] = ["www.vevox.com", "www.youtube.com"];
+const LINK_HOSTS: readonly string[] = ["www.vevox.com", "www.youtube.com"];
 const MAX_URL_CHARS = 2048;
 
 /**
@@ -81,7 +81,7 @@ export function listedLink<L extends { url: string; preview?: string }>(l: L): L
 }
 
 /** A link's preview path when it is a same-origin `/yt/<id>.jpg` (PREVIEW-01), else null: never an absolute URL. */
-export const allowedPreview = (raw: string): string | null => (previewId(raw) ? raw : null);
+const allowedPreview = (raw: string): string | null => (previewId(raw) ? raw : null);
 
 /** What a file of this type is shown as: derived on the server, never taken from a client. */
 // Own keys only: a stored type such as "constructor" must not read Object.prototype.
@@ -130,7 +130,7 @@ export function orderItems<T extends ItemDraft>(items: readonly T[]): T[] {
 }
 
 /** The id an item holds from approval on: its place in the approved list, written once and never recomputed. */
-export const itemId = (index: number): string => `i${index + 1}`;
+const itemId = (index: number): string => `i${index + 1}`;
 
 const hasId = (item: ItemDraft | ItemRef): item is ItemRef => "id" in item && typeof item.id === "string";
 
@@ -149,7 +149,7 @@ export const fileById = (items: readonly ItemRef[], id: string): FileItemRef | n
 };
 
 /** How many pages a file shows: its converted pages, the demo account's pre-rendered ones for the deck, else one. */
-export const pageCount = (file: FileItemRef, view: { mode: Mode; kind: Kind | null }): number =>
+const pageCount = (file: FileItemRef, view: { mode: Mode; kind: Kind | null }): number =>
   file.derived?.pages ?? pagesOf(itemView(file), view)?.length ?? 1;
 
 /** A bound, not a page count: `shownFault` checks the item's real pages. */

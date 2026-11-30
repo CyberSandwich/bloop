@@ -16,9 +16,9 @@ export interface LibDb extends Db {
 export const libDbOf = (binding: unknown): LibDb => binding as LibDb;
 
 export const UP_NEXT_MAX = 12;
-export const PAGE_SIZE = 200;
+const PAGE_SIZE = 200;
 /** A restore closes this long before a file is due, so clock skew cannot bring back a row whose bytes are going. */
-export const RESTORE_MARGIN_MS = 300_000;
+const RESTORE_MARGIN_MS = 300_000;
 /** D1 binds at most 100 parameters a statement; an id list stays under it with room for the fixed ones. */
 const IDS_PER_STATEMENT = 90;
 
@@ -32,14 +32,14 @@ const chunks = <T>(list: readonly T[]): T[][] =>
  * The serving predicate, written once (ADR 0015): ?1 is the owner; the aliases are f for the file row and u for the owner.
  * V2's publish reuses it, so what a presenter may fetch and what a conversion may publish never drift (LIB-14).
  */
-export const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
-export const SERVABLE_SQL =
+const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
+const SERVABLE_SQL =
   "f.user_id = ?1 AND f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL";
 /**
  * A fetch on behalf of a screen also needs the pairing's session to be alive, neither expired nor idle as `lookup` reads
  * it: ?2 is its public id, ?3 the time.
  */
-export const PINNED_SQL = `EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = f.user_id AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * 86_400_000} > ?3)`;
+const PINNED_SQL = `EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = f.user_id AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * 86_400_000} > ?3)`;
 
 /** `null` leaves the session out: only a `/p/` fetch, which carries no session and whose token lives 300 s. */
 export interface Pinned {
@@ -118,7 +118,7 @@ export async function servable(
 export type View = "files" | "trash";
 export type Sort = "updated" | "name" | "size";
 
-export interface DerivedState {
+interface DerivedState {
   state: "none" | "preparing" | "ready" | "failed";
   stage: string | null;
   pages: number | null;
@@ -296,7 +296,7 @@ export async function listFiles(db: Db, userId: string, view: View, sort: Sort, 
 }
 
 /** Up Next as ids, in tick order, trashed rows left out. */
-export const SELECTED_SQL = "user_id = ?1 AND selected_at IS NOT NULL AND trashed_at IS NULL AND status != 'purged'";
+const SELECTED_SQL = "user_id = ?1 AND selected_at IS NOT NULL AND trashed_at IS NULL AND status != 'purged'";
 const SELECTED_COUNT = `(SELECT count(*) FROM library_file WHERE ${SELECTED_SQL})`;
 
 export async function upNext(db: Db, userId: string): Promise<string[]> {

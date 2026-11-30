@@ -13,10 +13,10 @@ export interface ContainerPort {
   fetch(path: string, init: RequestInit): Promise<Response>;
 }
 
-export const JOB_PORT = 8080;
+const JOB_PORT = 8080;
 
 /** Raised when the platform offers no container (a local `wrangler dev` without Docker). */
-export class NoContainer extends Error {}
+class NoContainer extends Error {}
 
 /** The slice of the platform's `ctx.container` used here, so Node-side tests and tsc need no Workers types. */
 export interface ContainerApi {

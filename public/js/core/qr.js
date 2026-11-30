@@ -2,7 +2,7 @@
 // so the code is always 41 modules across and never changes size between refreshes.
 import { encode } from "../vendor/uqr-1289037a/uqr.js";
 
-export const QR_MODULES = 41;
+const QR_MODULES = 41;
 
 /** @param {string} text @returns {boolean[][]} */
 export function qrMatrix(text) {

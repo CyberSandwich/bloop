@@ -40,7 +40,7 @@ async function pageMember(request: Request, env: PageEnv, config: Config, option
  * 404) when it still holds `%` or `\`, when it is not valid UTF-8 escapes, or when its first segment is `open` in any
  * letter case: no request string reaches the open subtree except through a listed variant in open mode.
  */
-export function normalizePath(pathname: string): string | null {
+function normalizePath(pathname: string): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);

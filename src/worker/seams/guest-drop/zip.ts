@@ -25,13 +25,13 @@ const u32 = (v: DataView, at: number) => v.getUint32(at, true);
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
 /** How many trailing bytes can hold an end record. */
-export const TAIL_BYTES = EOCD_SIZE + MAX_COMMENT;
+const TAIL_BYTES = EOCD_SIZE + MAX_COMMENT;
 
 /**
  * Index of a plausible end record in `tail`: the signature, with a comment length that reaches exactly the end
  * of the file. A signature that merely appears in the data does not qualify. -1 when there is none.
  */
-export function findEndRecord(tail: Uint8Array): number {
+function findEndRecord(tail: Uint8Array): number {
   const v = view(tail);
   for (let i = tail.length - EOCD_SIZE; i >= 0; i--) {
     if (u32(v, i) === EOCD_SIG && i + EOCD_SIZE + u16(v, i + 20) === tail.length) return i;

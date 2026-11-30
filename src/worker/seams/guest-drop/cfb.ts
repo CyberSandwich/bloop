@@ -15,7 +15,7 @@ const DIR_ENTRY_BYTES = 128;
 const HEADER_DIFAT_ENTRIES = 109;
 
 /** Bounds: a real Office file stays far below each; a crafted one stops at them. */
-export const CFB_LIMITS = { maxSectorReads: 64, maxDifatSectors: 64, maxFatSectors: 4096 } as const;
+const CFB_LIMITS = { maxSectorReads: 64, maxDifatSectors: 64, maxFatSectors: 4096 } as const;
 
 const UNALLOCATED = 0;
 const STREAM = 2;

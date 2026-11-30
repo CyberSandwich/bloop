@@ -6,7 +6,7 @@ import type { Kv } from "./ledger.ts";
 import { applySteps } from "./schema.ts";
 
 /** Version 1 had no key and no index on any sweep column. */
-export const DIRECTORY_SCHEMA_VERSION = 2;
+const DIRECTORY_SCHEMA_VERSION = 2;
 
 const steps = (sql: SqlLike): Record<number, (kv: Kv) => void> => ({
   // 1 to 2: `code` gets an index on its sweep column, since `put` and the alarm both delete by it. `miss` and `demo`

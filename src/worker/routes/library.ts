@@ -36,8 +36,8 @@ import { limited, withConfig } from "./common.ts";
 import { makeExportRoute } from "./library-export.ts";
 
 /** A switch's value in force: `on`, `readonly` (reads work, writes stop) or `off`. G's registry decides it. */
-export type SwitchValue = "on" | "readonly" | "off";
-export interface Switches {
+type SwitchValue = "on" | "readonly" | "off";
+interface Switches {
   uploads: SwitchValue;
   previews: SwitchValue;
   export: SwitchValue;
@@ -82,7 +82,7 @@ const allOn = async (): Promise<Switches> => ({
   export: "on",
 });
 
-export const defaultDeps: LibraryDeps = {
+const defaultDeps: LibraryDeps = {
   resolve: (request, env, config) => resolveMember(request, env, config),
   switches: allOn,
   now: Date.now,
@@ -100,7 +100,7 @@ type Handler = (ctx: Ctx, match: URLPatternResult) => Response | Promise<Respons
 /** `write` adds the Origin and JSON checks; `upgrade` checks the Origin alone, before any session work. */
 type Kind = "read" | "write" | "upgrade";
 
-export function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
+function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   /** The front of every route: config, the request checks, the member, then the platform limit. */
   const member =
     (handler: Handler, kind: Kind) =>

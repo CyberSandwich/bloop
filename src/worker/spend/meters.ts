@@ -65,12 +65,12 @@ export type AcquireResult =
   | { ok: true; leaseId: string; deadline: number }
   | { ok: false; reason: "busy"; retryAfterSeconds: number };
 
-export interface PeriodCounts {
+interface PeriodCounts {
   hour: number;
   day: number;
   month: number;
 }
-export interface PoolGauge {
+interface PoolGauge {
   live: number;
 }
 export interface TripRow {

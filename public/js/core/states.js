@@ -6,7 +6,7 @@ import { IN_SESSION, LIVE_CLAIM, PAIRING_OVER } from "../shared/session.js";
 import { refusal } from "./channel.js";
 
 /** @type {PhoneStateKey[]} */
-export const RESULTS = ["ended", "canceled"];
+const RESULTS = ["ended", "canceled"];
 
 /**
  * The pid first: a view that is over drops the pid it was read with. An owner whose first byte made it a guest

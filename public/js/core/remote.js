@@ -6,7 +6,7 @@ import { nextSeq, pagesOf, stepPage } from "./demo.js";
 import { firstFile, onStage } from "./states.js";
 
 /** The stored `shown`, else the first file's first page, as the screen starts. */
-export function current(/** @type {PhoneView} */ view) {
+function current(/** @type {PhoneView} */ view) {
   const first = firstFile(view.items);
   return view.shown ?? (first ? { item: first.id, page: 1, present: false } : null);
 }
@@ -23,7 +23,7 @@ export const canPresent = (/** @type {Item} */ item, /** @type {PhoneView} */ vi
  * @param {{item: string} | {step: number} | {present: true} | {play: true} | {sound: true}} tap
  * @returns {Shown | null}
  */
-export function command(view, at, tap) {
+function command(view, at, tap) {
   if ("item" in tap) {
     const item = view.items.find((x) => x.id === tap.item);
     if (item?.kind !== "file") return null;

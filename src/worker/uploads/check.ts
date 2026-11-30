@@ -37,7 +37,7 @@ const FIXED_READS = 4;
  * The most reads a large object's validation can spend, all charged up front: the one stream for the digests, then the
  * ranged reads (`capReads` holds the validators to them): the fixed ones plus a read plan or a PDF's windows.
  */
-export const readBudget = (size: number): number =>
+const readBudget = (size: number): number =>
   size <= READ_PLAN.smallObjectBytes
     ? 1
     : 1 + FIXED_READS + Math.max(READ_PLAN.maxReads, Math.ceil(size / PDF_WINDOW_BYTES));
@@ -46,7 +46,7 @@ export const readBudget = (size: number): number =>
  * A reader that passes at most `max` reads through. Past that it reads nothing (an empty answer) and `over()` turns
  * true; the check then refuses the file as `bad_structure` whatever the validator said, since it was not read whole.
  */
-export function capReads(inner: RangeReader, max: number): { reader: RangeReader; over: () => boolean } {
+function capReads(inner: RangeReader, max: number): { reader: RangeReader; over: () => boolean } {
   let reads = 0;
   return {
     reader: {

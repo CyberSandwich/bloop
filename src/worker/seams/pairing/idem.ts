@@ -8,7 +8,7 @@ import { base64url } from "../../ids.ts";
 
 const KEY = "idem";
 /** A screen sees a claim per pairing and a few link requests; past this the oldest row goes. */
-export const MAX_IDEM_ROWS = 32;
+const MAX_IDEM_ROWS = 32;
 
 interface Row {
   owner: string;
@@ -143,7 +143,7 @@ export const claimSecret = async (pepper: string, nonce: string): Promise<string
   base64url(await subKeyMac(pepper, "bloop pid", `pid:${nonce}`));
 
 /** `X-Bloop-Nonce`: 32 random bytes as unpadded base64url, kept by the phone per tab (sessionStorage). */
-export const DEVICE_NONCE = /^[A-Za-z0-9_-]{43}$/;
+const DEVICE_NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * Whose Idempotency-Key a claim is (REL-14): the account when signed in, else the tab's nonce under the "bloop device"

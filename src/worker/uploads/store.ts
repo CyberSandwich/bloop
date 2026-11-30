@@ -4,7 +4,7 @@ import type { Db } from "../auth/db.ts";
 
 export const CLAIM_MS = 120_000;
 /** The share of one upload's part URLs that may be minted: three per part (cost-plan W7). */
-export const MINTS_PER_PART = 3;
+const MINTS_PER_PART = 3;
 
 export type Owner = { kind: "library"; userId: string } | { kind: "guest"; sessionId: string; screenRef: string };
 /** The id that scopes an Idempotency-Key and ties an upload to who may touch it. */
@@ -35,7 +35,7 @@ export interface UploadRow {
   abortedAt: number | null;
 }
 
-export const COLUMNS = `id, owner_kind AS ownerKind, user_id AS userId, screen_ref AS screenRef, session_id AS sessionId,
+const COLUMNS = `id, owner_kind AS ownerKind, user_id AS userId, screen_ref AS screenRef, session_id AS sessionId,
   file_id AS fileId, bucket, r2_key AS r2Key, r2_upload_id AS r2UploadId, name, ext, bytes, part_bytes AS partBytes, parts,
   fingerprint, created_at AS createdAt, expires_at AS expiresAt, mints, idem_key AS idemKey,
   completing_at AS completingAt, completed_at AS completedAt, aborted_at AS abortedAt`;

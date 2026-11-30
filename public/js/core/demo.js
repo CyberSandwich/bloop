@@ -10,7 +10,7 @@ export const DECK_PAGES = 5;
 export const demoId = (/** @type {string} */ name) => `demo-${name.split(".")[0]?.toLowerCase()}`;
 
 /** The demo deck's pages, one AVIF and one WebP each (tools/render-slides.py). */
-export const SLIDES = Array.from({ length: DECK_PAGES }, (_, i) => `/img/demo-slide-${i + 1}`);
+const SLIDES = Array.from({ length: DECK_PAGES }, (_, i) => `/img/demo-slide-${i + 1}`);
 
 /** The https link inside a pushed link (protocol or plain), when it is on this origin; null otherwise. */
 export function openTarget(/** @type {string} */ link, /** @type {string} */ origin) {

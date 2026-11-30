@@ -12,7 +12,7 @@ import { FETCH_TIMEOUT_MS } from "./timing.js";
  */
 
 /** @param {unknown} code @returns {code is ErrorCode} */
-export const isErrorCode = (code) => typeof code === "string" && Object.hasOwn(ERRORS, code);
+const isErrorCode = (code) => typeof code === "string" && Object.hasOwn(ERRORS, code);
 
 /**
  * @param {{fetch?: typeof fetch}} [deps]

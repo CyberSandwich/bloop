@@ -7,7 +7,7 @@ import { DECK_PAGES, demoId } from "../../public/js/core/demo.js";
  * In list order, the order a phone is given slots i1.. in: files A to Z, then links by title. The server sorts the
  * approved list the same way (`orderItems`), so a link goes in its title's place here or its slot would shift.
  */
-export const DEMO_NAMES = [
+const DEMO_NAMES = [
   "Deck.pptx",
   "Horizontal.jpg",
   "Vertical.jpg",

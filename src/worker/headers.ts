@@ -52,7 +52,7 @@ const PAGE_FEATURES = {
 };
 type PermissionPage = keyof typeof PAGE_FEATURES;
 
-export function permissionsPolicy(page: PermissionPage = "none"): string {
+function permissionsPolicy(page: PermissionPage = "none"): string {
   return PERMISSION_FEATURES.map((f) => `${f}=${PAGE_FEATURES[page].has(f) ? "(self)" : "()"}`).join(", ");
 }
 
@@ -151,7 +151,7 @@ export function headersFor(policy: Policy): Record<string, string> {
  * `csp` with `sources` appended to `directive`, which is added when absent. How the file origin and the R2 EU
  * endpoint reach the policies: both come from configuration, so the static `_headers` cannot carry them.
  */
-export function withSources(csp: string, directive: string, sources: readonly string[]): string {
+function withSources(csp: string, directive: string, sources: readonly string[]): string {
   if (sources.length === 0) return csp;
   const parts = csp.split("; ");
   const at = parts.findIndex((p) => p === directive || p.startsWith(`${directive} `));

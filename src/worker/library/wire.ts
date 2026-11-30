@@ -3,7 +3,7 @@
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 
 /** What the row's glyph and label say it is (ux/library.md, Row): one word per glyph the page draws. */
-export type FileKind = "deck" | "document" | "sheet" | "image" | "video";
+type FileKind = "deck" | "document" | "sheet" | "image" | "video";
 
 // transitional: U: the extension-to-kind table moves into formats.ts (FORMATS), the one list of types
 const KINDS: Readonly<Record<string, FileKind>> = {
@@ -28,7 +28,7 @@ const KINDS: Readonly<Record<string, FileKind>> = {
 };
 
 /** A type the table does not name reads as a document, so a new format shows a sensible row before its entry lands. */
-export const kindOf = (ext: string): FileKind => KINDS[ext] ?? "document";
+const kindOf = (ext: string): FileKind => KINDS[ext] ?? "document";
 
 export interface WireRow {
   id: string;

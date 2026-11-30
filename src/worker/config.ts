@@ -158,7 +158,7 @@ const MAX_CODES_PER_MINUTE = 6;
 const ENDED_MIN_SECONDS = 3;
 const CLOSE_AFTER_SECONDS = 600;
 /** Short enough for a test to watch a binding hand over, long enough for one test's steps after a hello. */
-export const TEST_SILENCE_MS = 4000;
+const TEST_SILENCE_MS = 4000;
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
 

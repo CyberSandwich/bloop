@@ -7,16 +7,7 @@ import type { ContainerPort } from "./port.ts";
 import type { Profile } from "./profile.ts";
 import { buildStubOutputs, stubWebp } from "./stub-outputs.ts";
 
-export const STUB_MODES = [
-  "timeout",
-  "bomb",
-  "bad_webp",
-  "extra_file",
-  "slow",
-  "crash_once",
-  "pages60",
-  "pages301",
-] as const;
+const STUB_MODES = ["timeout", "bomb", "bad_webp", "extra_file", "slow", "crash_once", "pages60", "pages301"] as const;
 type Mode = (typeof STUB_MODES)[number] | null;
 
 interface JobState {

@@ -23,14 +23,14 @@ export const PROFILES: Record<ProfileName, Profile> = {
 };
 
 /** Cloudflare's instance types a job may run on, with the resources each bills (Containers pricing). */
-export const INSTANCES = {
+const INSTANCES = {
   "standard-2": { vcpu: 1, memoryGiB: 6, diskGB: 12 },
   "standard-4": { vcpu: 4, memoryGiB: 12, diskGB: 20 },
 } as const;
 export type InstanceName = keyof typeof INSTANCES;
 
 /** Micro-dollars per second at full CPU use: $0.000020 per vCPU-second, $0.0000025 per GiB-second, $0.00000007 per GB-second. */
-export const instanceMicroUsdPerSecond = (name: InstanceName): number => {
+const instanceMicroUsdPerSecond = (name: InstanceName): number => {
   const i = INSTANCES[name];
   return i.vcpu * 20 + i.memoryGiB * 2.5 + i.diskGB * 0.07;
 };
@@ -47,7 +47,7 @@ export const instanceFor = (kind: Kind): InstanceName => (kind === "video" ? "st
  * wide (container/README.md), lowered by the 16 percent a CI runner's speed varied between two runs. It prices the 1080p
  * encode and bounds the 720p one, which is faster than its 1080p figure at every CPU count measured.
  */
-export const VIDEO_RATE_STANDARD_4 = 1;
+const VIDEO_RATE_STANDARD_4 = 1;
 
 /** The container's environment for one job: the caps, with the input cap equal to the stored size. */
 export function containerEnv(profile: Profile, bytes: number, kind?: Kind): Record<string, string> {

@@ -19,7 +19,7 @@ const WINDOWS_NAME_CHARS = new Set([":", "<", ">", '"', "|", "?", "*"]);
 /** Windows reads the part before the first dot as the device name, so `CON.tar.gz` is one too. */
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
 const isReservedStem = (stem: string): boolean => WINDOWS_RESERVED.test((stem.split(".", 1)[0] ?? "").trim());
-export const EXPORT_NAME_BYTES = 200;
+const EXPORT_NAME_BYTES = 200;
 const MAX_EXPORT_EXT = 10;
 const utf8 = new TextEncoder();
 

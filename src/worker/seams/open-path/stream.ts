@@ -8,7 +8,7 @@ import { type ByteRange, parseRange } from "./range.ts";
 const RANGED: ReadonlySet<FileType> = new Set(["mp4", "mov"]);
 
 /** Fixed per type, never from the bytes or the name: with `nosniff`, an image cannot run as anything else (IMG-01). */
-export const CONTENT_TYPES: Record<FileType, string> = {
+const CONTENT_TYPES: Record<FileType, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf",
   jpg: "image/jpeg",
@@ -19,7 +19,7 @@ export const CONTENT_TYPES: Record<FileType, string> = {
 };
 
 /** Only the PDF view and the image view are inline; every other purpose is an attachment, whatever the type. */
-export const policyFor = (purpose: OpenMode): Policy =>
+const policyFor = (purpose: OpenMode): Policy =>
   purpose === "pdf" ? "file-pdf" : purpose === "view" ? "file-image" : "file-pptx";
 
 // Declared here because the Node tsconfig (tests) has no Workers types; undefined outside the Workers runtime.

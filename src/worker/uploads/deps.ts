@@ -11,7 +11,7 @@ import { multipartOver, type UploadBucket } from "./multipart.ts";
 import type { Deps } from "./pipeline.ts";
 
 /** The one cast from a bucket binding to the slice uploads use. */
-export const bucketFor = (env: Pick<Env, "LIBRARY" | "GUEST_FILES">, which: "library" | "guest"): UploadBucket =>
+const bucketFor = (env: Pick<Env, "LIBRARY" | "GUEST_FILES">, which: "library" | "guest"): UploadBucket =>
   (which === "library" ? env.LIBRARY : env.GUEST_FILES) as unknown as UploadBucket;
 
 /**

@@ -46,13 +46,13 @@ export function splitName(name) {
 }
 
 /** A file size as "79 KB" or "2.5 MB" (1024 steps, as the drop cap counts). @param {number} bytes */
-export function sizeLabel(bytes) {
+function sizeLabel(bytes) {
   const kb = bytes / 1024;
   return kb < 1024 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1024).toFixed(1)} MB`;
 }
 
 /** Spoken form for the QR label: "K 7 M, Q 9 X". @param {string} code */
-export function spelled(code) {
+function spelled(code) {
   const chars = [...code];
   return `${chars.slice(0, 3).join(" ")}, ${chars.slice(3).join(" ")}`;
 }

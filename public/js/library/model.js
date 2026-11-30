@@ -44,7 +44,7 @@ export const glyphOf = (row) => (row.kind ? GLYPH_OF_KIND[row.kind] : kindOf(row
  * largeFileChoiceBytes, viewers.md section 4), else null; null too while the list does not carry the number.
  * @param {Row} row @param {List} list
  */
-export function choiceSize(row, list) {
+function choiceSize(row, list) {
   const over = list.limits.largeFileChoiceBytes;
   return over !== undefined && glyphOf(row) === "presentation" && row.bytes > over ? sizeText(row.bytes) : null;
 }
@@ -68,7 +68,7 @@ export const canTick = (row) =>
   !pending(row) && row.status === "ready" && !row.disabled && row.derived.state !== "failed";
 
 /** Refused files never reach the list (upload.md section 4); a stale answer may still name one. @param {Row} row */
-export const listed = (row) => row.status !== "refused";
+const listed = (row) => row.status !== "refused";
 
 /**
  * The rows All Files shows: open uploads first (the newest on top), then the files in the server's order. An upload

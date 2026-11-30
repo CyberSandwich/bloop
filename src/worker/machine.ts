@@ -48,7 +48,7 @@ export interface FileRef {
 export type StartCause = "launch_no_fetch" | "fetch_refused" | "fo_fallback" | "timeout";
 
 /** Who sent a `control`: the phone's remote (pid) or the screen's own tap (sid). */
-export type Sender = "phone" | "screen";
+type Sender = "phone" | "screen";
 
 export interface Machine {
   state: SessionState;

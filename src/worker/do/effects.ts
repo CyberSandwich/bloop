@@ -74,7 +74,7 @@ export async function bestEffort(write: Promise<void>): Promise<void> {
 }
 
 /** Runs each effect on its own, in order: one that throws never skips those after it. */
-export async function runEach(effects: readonly Effect[], run: (fx: Effect) => Promise<unknown>): Promise<void> {
+async function runEach(effects: readonly Effect[], run: (fx: Effect) => Promise<unknown>): Promise<void> {
   for (const fx of effects) {
     try {
       await run(fx);

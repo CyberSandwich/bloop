@@ -4,20 +4,18 @@
 /** @import {ChannelOptions, SocketLike} from "../types.js" */
 
 /** Errors after which the credential is dead and retrying is pointless. */
-export const FATAL = /** @type {ReadonlySet<ErrorCode>} */ (
-  new Set(["unauthorized", "pairing_invalid", "screen_gone"])
-);
+const FATAL = /** @type {ReadonlySet<ErrorCode>} */ (new Set(["unauthorized", "pairing_invalid", "screen_gone"]));
 
 /** A refused read: dead drops the credential; the rest retry. @param {ErrorCode} code */
 export const refusal = (code) =>
   code === "offline" || code === "service_down" ? "offline" : FATAL.has(code) ? "dead" : "retry";
 
 /** Reconnect delays after the 1st, 2nd, ... failure; the last repeats. */
-export const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000, 30_000];
+const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000, 30_000];
 /** A socket with no first frame by now is abandoned and polling starts at once (a proxy that holds the upgrade). */
-export const CONNECT_TIMEOUT_MS = 4000;
+const CONNECT_TIMEOUT_MS = 4000;
 /** Once the socket is found blocked, it is tried again this often while polling carries the page. */
-export const BLOCKED_PROBE_MS = 60_000;
+const BLOCKED_PROBE_MS = 60_000;
 
 /**
  * Half to all of a step, so screens that lost their sockets together (a deploy) do not return in the same second.
@@ -29,7 +27,7 @@ const jitter = (ms, random = Math.random) => (0.5 + random() / 2) * ms;
  * @param {number} failures consecutive failures, 1 for the first
  * @param {() => number} [random] in [0, 1)
  */
-export const reconnectDelay = (failures, random = Math.random) =>
+const reconnectDelay = (failures, random = Math.random) =>
   jitter(RECONNECT_DELAYS[Math.min(Math.max(failures, 1), RECONNECT_DELAYS.length) - 1] ?? 30_000, random);
 
 /** The tab's memory that its network swallows the socket; not a `bloop.` key, so a session's end keeps it. */

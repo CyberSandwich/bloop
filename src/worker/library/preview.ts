@@ -3,9 +3,9 @@
 // only that bloop minted it for this file lately, never that the file is still servable.
 import { base64url, hmacHex, safeEqual, sha256Hex } from "../ids.ts";
 
-export const PREVIEW_TTL_MS = 300_000;
+const PREVIEW_TTL_MS = 300_000;
 
-export type Asset = "bundle" | "original";
+type Asset = "bundle" | "original";
 
 export interface Claims {
   /** File id. */
@@ -20,7 +20,7 @@ export interface Claims {
 const encoder = new TextEncoder();
 
 /** A key's public name: the token says which key signed it, so a rotation needs no guessing. */
-export const keyId = async (key: string): Promise<string> => (await sha256Hex(key)).slice(0, 8);
+const keyId = async (key: string): Promise<string> => (await sha256Hex(key)).slice(0, 8);
 
 const fromBase64url = (text: string): string => {
   const bin = atob(text.replaceAll("-", "+").replaceAll("_", "/"));

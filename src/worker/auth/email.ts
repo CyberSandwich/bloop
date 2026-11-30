@@ -11,24 +11,24 @@ import { emailSet, normalizeEmail } from "./email-norm.ts";
 import { type Email, spendAlert, spendDigest, type TemplateConfig } from "./templates.ts";
 
 /** A rendered email and its one recipient. `codeScope` (the IP hash) marks a code request, which also takes `email_code`. */
-export interface Message extends Email {
+interface Message extends Email {
   to: string;
   codeScope?: string;
 }
 
 /** The `email` switch (seam: spend): admin_only mails ADMIN_EMAILS recipients only. */
-export type EmailSwitch = "on" | "admin_only" | "off";
+type EmailSwitch = "on" | "admin_only" | "off";
 
 /** The Email Service binding (env.EMAIL) as mail calls it. */
 export interface Sender {
   send(message: { to: string; from: string; subject: string; text: string; html: string }): Promise<unknown>;
 }
 
-export interface WaitUntil {
+interface WaitUntil {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-export interface MailDeps {
+interface MailDeps {
   account: Pick<AccountConfig, "emailFrom" | "adminEmails" | "devMailbox">;
   sender: Sender | undefined;
   /** The email meters fail open, within a per-isolate cap, while their guard is unreachable (spend/client.ts). */
@@ -117,7 +117,7 @@ export function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: numb
  * alert key once a UTC day (`alertOnce`); throwing when no address took the message releases that claim, so the next
  * run tries again. Nothing to send (the switch, no admin address) is not a failure.
  */
-export const breakerNotify =
+const breakerNotify =
   (
     deps: Pick<MailDeps, "account" | "sender" | "emailSwitch">,
     config: Pick<TemplateConfig, "origin">,

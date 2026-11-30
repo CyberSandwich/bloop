@@ -41,7 +41,7 @@ export interface Env {
 }
 
 /** The platform rate-limit bindings of wrangler.jsonc (a test pins the list to it); `limited` refuses a route lacking one. */
-export const RATE_LIMIT_BINDINGS = [
+const RATE_LIMIT_BINDINGS = [
   ...["RL_CREATE", "RL_CLAIM", "RL_FETCH", "RL_UPLOAD", "RL_AUTH"],
   ...["RL_EXPORT", "RL_DEMO_CREATE", "RL_DEMO_CLAIM", "RL_FILES", "RL_CONTROL", "RL_UPGRADE"],
   ...["RL_CODE", "RL_INVITE", "RL_PASSKEY", "RL_UPLOAD_PART", "RL_LIBRARY", "RL_ADMIN", "RL_REPORT"],

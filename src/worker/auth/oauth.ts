@@ -27,7 +27,7 @@ export interface Pending {
 }
 export const PENDING_SECONDS = 600;
 
-export interface Tokens {
+interface Tokens {
   accessToken: string;
   refreshToken: string | null;
   expiresAt: number;
@@ -40,7 +40,7 @@ const authorityBase = (authority: string) => authority.replace(/\/v2\.0\/?$/, ""
 const tenantSegment = (authority: string) => authorityBase(authority).split("/").pop() ?? "";
 
 /** The issuer Entra puts in a token for `tid`. Throws unless `tid` is a GUID and fits a fixed tenant. */
-export function issuerFor(authority: string, tid: string): string {
+function issuerFor(authority: string, tid: string): string {
   const segment = tenantSegment(authority);
   if (!GUID.test(tid)) throw new Error("tid is not a GUID");
   if (!MULTI_TENANT.has(segment) && segment.toLowerCase() !== tid.toLowerCase())
@@ -93,7 +93,7 @@ async function withIssuer(graph: GraphConfig, response: Response): Promise<oauth
 }
 
 /** Scopes for the authorize request: `offline_access` only when a refresh token is wanted. */
-export const scopesFor = (graph: GraphConfig, mode: "refresh" | "session"): string =>
+const scopesFor = (graph: GraphConfig, mode: "refresh" | "session"): string =>
   graph.scopes.filter((s) => mode === "refresh" || s !== "offline_access").join(" ");
 
 export async function beginSignIn(
