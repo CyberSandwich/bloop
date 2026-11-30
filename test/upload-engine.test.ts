@@ -317,6 +317,23 @@ describe("the upload engine", () => {
     },
   );
 
+  it("UP-10 a file's time left is its own: the file near its end reads seconds while the batch behind it reads hours", async () => {
+    const world = makeWorld({ mode: "proxy" });
+    world.onPut = () => {};
+    const up = world.start();
+    up.add([new File([new Uint8Array(200)], "Near.pptx"), new File([new Uint8Array(600_000)], "Far.pptx")]);
+    await world.flush();
+    for (let i = 0; i < 8; i++) {
+      world.puts.find((p) => !p.finished)?.ok();
+      await world.advance(1000);
+    }
+    const batch = world.snaps.at(-1);
+    const [near] = batch.files;
+    expect(near.state).toBe("uploading");
+    expect(near.etaMs).toBeLessThan(5000);
+    expect(batch.etaMs).toBeGreaterThan(3_600_000);
+  });
+
   describe("a create answer the engine does not trust", () => {
     const answer = (world: World, body: Json) =>
       world.intercept.push((c) => {

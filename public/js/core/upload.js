@@ -66,8 +66,9 @@ const END = { end: true };
  * @typedef {"queued" | "fingerprinting" | "starting" | "uploading" | "waiting" | "checking" | "unsettled" | "saved"
  *   | "refused" | "paused" | "canceled"} State
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
- *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean}} FileSnap
- * `retry` is set on a refused file that asking again can save.
+ *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number}} FileSnap
+ * `retry` is set on a refused file that asking again can save; `etaMs` is this file's own time left, once it is known
+ * (the batch's is `Batch.etaMs`). `fileId` is the server's staged or library file, from the create's answer on.
  * @typedef {{files: FileSnap[], active: boolean, total: number, loaded: number, fraction: number,
  *   etaMs: number | null}} Batch
  * @typedef {{limit: number, fast: number}} Pace
@@ -230,6 +231,7 @@ const seconds = (header) => {
  * @property {number} rejected 4xx answers to direct PUTs since one succeeded
  * @property {Promise<void> | null} minting
  * @property {number} lost ms spent waiting for the connection
+ * @property {Eta} eta this file's own time left, the same rules as the batch's
  */
 
 /**
@@ -298,6 +300,8 @@ export function createUploader({ onChange, deps, guest = null }) {
     if (r.fileId !== undefined) out.fileId = r.fileId;
     if (r.fileStatus !== undefined) out.fileStatus = r.fileStatus;
     if (r.uploadId !== undefined) out.uploadId = r.uploadId;
+    const left = r.state === "uploading" ? etaLeft(r.eta, d.now()) : null;
+    if (left !== null) out.etaMs = left;
     if (r.state === "refused" && r.file && !NOT_AGAIN.has(r.error ?? "")) out.retry = true;
     return out;
   };
@@ -313,6 +317,7 @@ export function createUploader({ onChange, deps, guest = null }) {
     const active = !records.every(ended);
     const nowMoving = records.some((r) => r.state === "uploading");
     if (nowMoving) eta = etaOf(eta, loaded, total, d.now());
+    for (const r of records) if (r.state === "uploading") r.eta = etaOf(r.eta, r.shown, r.size, d.now());
     if (nowMoving !== moving) {
       moving = nowMoving;
       effects();
@@ -493,7 +498,7 @@ export function createUploader({ onChange, deps, guest = null }) {
       if (r.state !== "checking") set(r, "waiting");
     }
     // The time left counted down while it was out; it is estimated afresh from the next samples.
-    eta = etaStart();
+    eta = r.eta = etaStart();
     const out = d.now();
     try {
       do {
@@ -904,6 +909,7 @@ export function createUploader({ onChange, deps, guest = null }) {
       rejected: 0,
       minting: null,
       lost: 0,
+      eta: etaStart(),
       ...fields,
     };
   }

@@ -181,16 +181,16 @@ export async function mountUploads({
   /** @param {FileSnap} f no byte has moved yet */
   const starting = (f) => f.state === "queued" || f.state === "fingerprinting" || f.state === "starting";
 
-  /** @param {FileSnap} f @param {Batch} batch the line under a file's title, by its state */
-  function lineOf(f, batch) {
-    if (f.state === "uploading") return progressLine(f.loaded, f.size, batch.etaMs);
+  /** @param {FileSnap} f the line under a file's title, by its state: its own time left, never the batch's */
+  function lineOf(f) {
+    if (f.state === "uploading") return progressLine(f.loaded, f.size, f.etaMs ?? null);
     if (f.state === "waiting")
       return waitingLong ? "Keep this page open. It finishes when you're back online." : "Waiting for Network";
     return starting(f) ? "Starting" : f.name;
   }
 
-  /** @param {FileSnap} f @param {Batch} batch */
-  function single(f, batch) {
+  /** @param {FileSnap} f */
+  function single(f) {
     const done = f.state === "saved";
     const settling = f.state === "checking" || f.state === "unsettled";
     const fileId = f.fileId;
@@ -213,7 +213,7 @@ export async function mountUploads({
             }),
           )
         : null;
-    const text = lineOf(f, batch);
+    const text = lineOf(f);
     const title =
       f.state === "checking"
         ? "Checking Your File"
@@ -387,7 +387,7 @@ export async function mountUploads({
     }
     const [one] = live;
     const rest = batch.files.find((f) => f.state === "paused");
-    if (live.length === 1 && one) single(one, batch);
+    if (live.length === 1 && one) single(one);
     else if (live.length) several(live, batch);
     else if (rest) paused(rest);
     else hide();
