@@ -3,8 +3,9 @@
 // Polls the public API every 30 s (unauthenticated, so no token and no `gh`). Exit 0 when every run succeeded or was
 // skipped, 1 on a failure (failed jobs and steps are named; read the log with the GitHub MCP get_job_logs), 2 when no
 // run appeared in 3 minutes (a docs-only push is filtered out by ci.yml's paths).
+// A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
-const sha = process.argv[2];
+let sha = process.argv[2];
 if (!/^[0-9a-f]{7,40}$/.test(sha ?? "")) {
   console.error("usage: node tools/ci-wait.mjs <sha>");
   process.exit(64);
@@ -23,12 +24,13 @@ const get = async (url) => {
 };
 const secs = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(b) - Date.parse(a)) / 1000);
 
-const started = Date.now();
+let started = Date.now();
 for (;;) {
   /** @type {any[]} */
   let runs = [];
   try {
-    runs = (await get(`${API}/runs?head_sha=${sha}`)).workflow_runs;
+    // Push runs only: a dependabot run on the same sha starts later and would stretch the timing.
+    runs = (await get(`${API}/runs?head_sha=${sha}&event=push`)).workflow_runs;
   } catch (e) {
     console.error(`ci-wait: ${/** @type {Error} */ (e).message}; retrying`);
   }
@@ -37,6 +39,16 @@ for (;;) {
     process.exit(2);
   }
   if (runs.length > 0 && runs.every((r) => r.status === "completed")) {
+    const bad = runs.filter((r) => !["success", "skipped", "neutral"].includes(r.conclusion));
+    if (bad.length > 0 && bad.every((r) => r.conclusion === "cancelled")) {
+      const tip = (await get(`${API}/runs?branch=main&event=push&per_page=1`)).workflow_runs[0]?.head_sha;
+      if (tip && !tip.startsWith(sha)) {
+        console.log(`ci-wait: ${sha} superseded by ${tip}; waiting on that`);
+        sha = tip;
+        started = Date.now();
+        continue;
+      }
+    }
     let failed = false;
     for (const r of runs) {
       console.log(`${r.name}: ${r.conclusion} in ${secs(r.run_started_at, r.updated_at)}s ${r.html_url}`);
