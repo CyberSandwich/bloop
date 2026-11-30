@@ -181,7 +181,7 @@ function refs() {
         // leaves out `application/json`, a route or a runtime output name such as slides.json.
         const looksLikePath = rest.length ? top.has(first) || /\.\w+$/.test(path) : SOURCE_EXT.test(path);
         if (first === ".." || !looksLikePath) continue;
-        const stands = new RegExp(`/${path.replace(/[.+]/g, "\\$&").replace(/\*/g, "[^/\\n]*")}[/\\n]`);
+        const stands = new RegExp(`/${path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/\\n]*")}[/\\n]`);
         const onDisk = existsSync(`${ROOT}${path}`);
         if (!onDisk && !stands.test(tails)) bad.push(`${at}: no such path ${span}`);
         else if (onDisk && lineNo && Number(lineNo) > lines(readFileSync(`${ROOT}${path}`, "utf8")).length)
