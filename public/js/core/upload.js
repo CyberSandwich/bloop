@@ -3,9 +3,10 @@
 // through `deps`, so the unit tests drive it with fakes. XMLHttpRequest sends the parts because only it reports upload
 // progress in every phone browser.
 /** @import {Xhr} from "../types.js" */
+import { toHex } from "../shared/hex.js";
+import { KIB, MINUTE_MS } from "../shared/units.js";
 import { createApi } from "./api.js";
 
-const KIB = 1024;
 const SAMPLE_BYTES = 64 * KIB;
 const MAX_PARTS = 10_000;
 
@@ -23,7 +24,7 @@ const FAST_MS = 10_000;
 const STALL_MS = 30_000;
 const PROBE_MS = 15_000;
 // A direct URL is minted again this long before it ends, but never sooner than half its life.
-const REMINT_MS = 60_000;
+const REMINT_MS = MINUTE_MS;
 // Direct URLs are the R2 EU endpoint's, nobody else's.
 const DIRECT_HOST = /\.eu\.r2\.cloudflarestorage\.com$/;
 const DEFAULT_TTL_MS = 300_000;
@@ -114,7 +115,7 @@ async function fingerprint(file, subtle = globalThis.crypto.subtle) {
     file.slice(file.size - len, file.size),
   ];
   const digest = await subtle.digest("SHA-256", await new Blob(parts).arrayBuffer());
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return toHex(digest);
 }
 
 /**

@@ -3,6 +3,7 @@
 // None of these vars is in wrangler.jsonc: the default below is the value until a deploy sets the var. config/spend.ts
 // declares one optional var per entry, generated from these registries.
 
+import { GIB } from "../../../public/js/shared/units.js";
 import type { SettingsSnapshot, SwitchName } from "./switches.ts";
 
 export type Period = "hour" | "day" | "month";
@@ -17,8 +18,6 @@ export interface NumberSpec {
    * job whose deadline then exceeds it is refused at admission as too_large, so only the deploy is guarded. */
   readonly min?: number;
 }
-
-const GIB = 1024 ** 3;
 
 /** The longest job's stage timeouts plus transfers (container/README.md "Stages and timeouts"); a shorter lease would
  * expire under a job that is still inside its own limits. */

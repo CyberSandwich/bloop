@@ -1,6 +1,7 @@
 // Client timings. The code values mirror the config defaults and only drive visuals and the rotation
 // request; the server decides what is valid.
-export const CODE_TTL_MS = 60_000;
+import { MINUTE_MS } from "../shared/units.js";
+export const CODE_TTL_MS = MINUTE_MS;
 /** The last stretch of a shown code, and how long before it hard-expires the screen asks for the next one. */
 export const CODE_GRACE_MS = 10_000;
 export const ENDED_QR_RETURN_MS = 3000;
@@ -14,7 +15,7 @@ export const ERROR_RECOVER_MS = 5000;
  * against that item's LINK_MINTS_PER_ITEM. Both stay well inside the server's LINK_FETCH_WINDOW_SECONDS and LINK_MAX_FETCHES,
  * which a browser may spend more than once per start.
  */
-export const DOWNLOAD_REUSE_MS = 60_000;
+export const DOWNLOAD_REUSE_MS = MINUTE_MS;
 export const DOWNLOAD_STARTS_PER_LINK = 3;
 /** An approved screen that has received no link by now asks for one. */
 export const RELINK_WAIT_MS = 1500;

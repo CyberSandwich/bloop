@@ -1,5 +1,7 @@
 // Metrics over D1: `metric_event` rows hold no user and no file name; the weekly-active table holds only an
 // HMAC pseudonym (architecture 8.1).
+
+import { DAY_MS } from "../../public/js/shared/units.js";
 import type { Db } from "./auth/db.ts";
 import { hmacHex } from "./ids.ts";
 import {
@@ -13,7 +15,6 @@ import {
   summarize,
 } from "./metrics.ts";
 
-const DAY_MS = 86_400_000;
 /** Fixed by the retention table (threat-model section 10). */
 const DAILY_KEEP_DAYS = 730;
 const WEEK_KEEP_DAYS = 120;

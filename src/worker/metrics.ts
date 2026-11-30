@@ -1,5 +1,7 @@
 // Metrics seam. The Screen object calls `record` at the transitions
 // that carry a measurement; the D1 implementation is metrics-d1.ts, picked in stores.ts.
+
+import { DAY_MS } from "../../public/js/shared/units.js";
 import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
 import type { MetricName } from "./machine.ts";
 
@@ -34,8 +36,6 @@ export interface Metrics {
   /** Rolls every event day older than `days` into metric_daily, then deletes those events; drops expired rollups and weeks. */
   purge(now: number, days: number): Promise<number>;
 }
-
-const DAY_MS = 86_400_000;
 
 /** Nearest-rank percentile of an ascending list. Null when empty. */
 function percentile(sorted: readonly number[], p: number): number | null {

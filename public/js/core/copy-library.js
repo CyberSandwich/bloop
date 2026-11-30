@@ -1,8 +1,5 @@
 // The library's strings (the rules: copy.js). Numbers come from the list answer, never from a constant here.
-
-const KB = 1024;
-const MB = KB * 1024;
-const GB = MB * 1024;
+import { DAY_MS, GIB as GB, KIB as KB, MIB as MB } from "../shared/units.js";
 
 /** One decimal under 10, whole above, never a trailing ".0" (upload.md, Units). @param {number} n */
 const short = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
@@ -73,8 +70,6 @@ export function kindOf(ext) {
 /** A deck, document or PDF: shown as slides or pages, so its tile is contained. @param {string} ext */
 export const isPaged = (ext) =>
   ["presentation", "file-text"].includes(kindOf(ext).glyph) && !["txt", "md"].includes(ext);
-
-const DAY_MS = 86_400_000;
 
 /** "3 Nov", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
 const dayMonth = (ms, timeZone) =>

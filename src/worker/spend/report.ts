@@ -1,6 +1,9 @@
 // The numbers the owner reads: per meter today, 7 and 30 days, month to date, the adaptive trip line and its ceiling,
 // and the month-to-date cost against the budget. One pure builder feeds the breaker's rules, the /admin panel, the
 // admin JSON route and the weekly digest, so they cannot disagree. Pure: no Workers module, no clock but `now`.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
+import { isoWeek } from "../metrics.ts";
 import { ANALYTICS_DAYS, type AnalyticsResult, dateKey, type SeriesName } from "./analytics.ts";
 import {
   type Line,
@@ -16,7 +19,6 @@ import {
 } from "./caps.ts";
 import type { History, Snapshot, TripRow } from "./meters.ts";
 
-const DAY_MS = 86_400_000;
 const SERIES_OF: Partial<Record<PricedMeter, SeriesName>> = {
   r2_class_a: "r2ClassA",
   r2_class_b: "r2ClassB",
@@ -101,14 +103,6 @@ function nextReviewDate(now: number): string {
 }
 
 export const isMonday = (now: number): boolean => new Date(now).getUTCDay() === 1;
-
-/** ISO week key such as 2026-W48, so a digest is claimed once per week. */
-export function weekKey(now: number): string {
-  const d = new Date(now - (now % DAY_MS));
-  const thursday = new Date(d.getTime() + (3 - ((d.getUTCDay() + 6) % 7)) * DAY_MS);
-  const week = Math.floor((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / (7 * DAY_MS)) + 1;
-  return `${thursday.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
-}
 
 export function buildReport(input: ReportInput): SpendReport {
   const { now, vars, history, analytics } = input;
@@ -262,5 +256,5 @@ export function digestText(r: SpendReport): { subject: string; text: string } {
       `Latched trips: ${r.trips.map((t) => `${t.switch}=${t.value}`).join(", ")}. Reset in /admin when ready.`,
     );
   lines.push("", `Next monthly review: ${r.nextReview} (first Monday).`, `Admin: ${r.adminUrl}`);
-  return { subject: `bloop spend digest ${weekKey(r.at)}`, text: lines.join("\n") };
+  return { subject: `bloop spend digest ${isoWeek(r.at)}`, text: lines.join("\n") };
 }

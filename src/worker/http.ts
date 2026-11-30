@@ -2,6 +2,10 @@ import type { ZodType } from "zod";
 import { ERRORS } from "../../public/js/shared/errors.js";
 import { APP_ERRORS } from "../../public/js/shared/errors-app.js";
 import type { AppError, ErrorCode } from "../shared/protocol.ts";
+import { sha256Hex } from "./ids.ts";
+
+/** The client's address as the edge reports it; null when absent (local dev, tests). */
+export const clientIp = (request: Request): string | null => request.headers.get("CF-Connecting-IP");
 
 /** The marker on every ok API answer: a client that gets a 200 without it is behind a filter's block page (REL-03). */
 const API_MARKER = { "X-Bloop": "1" };
@@ -19,8 +23,7 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
  */
 export async function revalidated(request: Request, body: unknown): Promise<Response> {
   const text = JSON.stringify(body);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  const etag = `"${[...digest.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("")}"`;
+  const etag = `"${(await sha256Hex(text)).slice(0, 32)}"`;
   const listed = (request.headers.get("If-None-Match") ?? "").split(",").map((tag) => tag.trim().replace(/^W\//, ""));
   if (listed.includes(etag) || listed.includes("*"))
     return new Response(null, { status: 304, headers: { ETag: etag } });
@@ -34,7 +37,7 @@ const DEFAULT_RETRY_AFTER_SECONDS = 10;
  * Every error response is application/problem+json with an ErrorCode or AppError and nothing else. A 429 or 503 always
  * carries `Retry-After` in whole seconds, at least 1.
  */
-export function problem(
+function problem(
   status: number,
   code: ErrorCode | AppError,
   headers?: Record<string, string>,

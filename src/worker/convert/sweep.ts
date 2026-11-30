@@ -1,10 +1,12 @@
 // The */5 sweep: for each live row nobody has touched, ask its Converter what is going on. It re-arms a stopped alarm
 // or ends an overdue run, and fails a row whose Converter has no record; it never queues anything.
+
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { ConvertDeps } from "./deps-types.ts";
 import { markFailed, settlePreview, staleRuns } from "./results.ts";
 
 /** A live row is touched at least every minute (heartbeat) or every wait cycle (lease), so this is generous. */
-const STALE_AFTER_MS = 10 * 60_000;
+const STALE_AFTER_MS = 10 * MINUTE_MS;
 
 export interface SweepResult {
   checked: number;

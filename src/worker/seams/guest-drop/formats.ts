@@ -1,6 +1,8 @@
 // The one formats list (DROP-14, DROP-15): per type, the container family its first bytes must show and the part or
 // stream that makes it that type, plus the pure checks over what a validator already holds: OOXML relationships and
 // content types, magic bytes and brands, plain text. Nothing here reads storage.
+
+import { MIB } from "../../../../public/js/shared/units.js";
 import type { DropError, FileType, PlannedFileType } from "../../../shared/protocol.ts";
 import { ascii, majorBrand, startsWith } from "./bytes.ts";
 import { ZIP_LIMITS } from "./index.ts";
@@ -257,7 +259,7 @@ export function detect(head: Uint8Array): Family | null {
   return null;
 }
 
-export const MAX_TEXT_BYTES = 5 * 1024 * 1024;
+export const MAX_TEXT_BYTES = 5 * MIB;
 
 /** Plain text: at most 5 MB, valid UTF-8 (a leading byte order mark is allowed) and no NUL. */
 export function checkText(bytes: Uint8Array): Check {

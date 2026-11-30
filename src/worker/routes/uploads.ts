@@ -13,6 +13,7 @@ import { checkOrigin, checkWrite, fail, json, readJson } from "../http.ts";
 import { bodyDigest, type IdemStore, idempotency } from "../idem.ts";
 import type { Route } from "../router.ts";
 import { route } from "../router.ts";
+import { sha } from "../shapes.ts";
 import { uploadContext } from "../uploads/deps.ts";
 import * as pipeline from "../uploads/pipeline.ts";
 import * as store from "../uploads/store.ts";
@@ -23,7 +24,7 @@ const ETAG = /^"?[A-Za-z0-9_=+/-]{16,200}"?$/;
 const createBody = z.strictObject({
   name: z.string().min(1),
   bytes: z.number().int().min(1),
-  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  fingerprint: sha,
 });
 const urlsBody = z.strictObject({
   parts: z.array(z.number().int().min(1)).min(1).max(pipeline.MINT_BATCH),

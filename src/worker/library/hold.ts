@@ -2,11 +2,13 @@
 // prefix and every purge. The `hold` row is written once the source is known to exist and is pending (`copied_at` NULL)
 // until the copy is made, so a copy is never untracked and the purge claim refuses a file whose copy is pending. Never
 // the guest bucket: its one-day expiry is bucket-wide.
+
+import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { newRef } from "../ids.ts";
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { libDbOf } from "./store.ts";
 
-const YEAR_MS = 365 * 86_400_000;
+const YEAR_MS = 365 * DAY_MS;
 /** One call copies at most this many; the caller loops while `more`. */
 const HOLD_BATCH = 10;
 const RELEASE_BATCH = 50;
@@ -204,7 +206,7 @@ export async function holdFiles(
 
 const SETTLE_BATCH = 20;
 /** A pending row younger than this may be a copy still in flight; an older one with no copy was left by a crash. */
-const IN_FLIGHT_MS = 15 * 60_000;
+const IN_FLIGHT_MS = 15 * MINUTE_MS;
 
 /**
  * Settles pending rows nobody retried (a crash, or a row from before `copied_at`): a copy that exists is marked, a

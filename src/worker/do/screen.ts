@@ -4,6 +4,7 @@
 // `apply` commits before its first await, so a credential cannot go stale between check and commit.
 import { DurableObject } from "cloudflare:workers";
 import { ERRORS } from "../../../public/js/shared/errors.js";
+import { encodeFrame, MAX_FRAME_BYTES } from "../../../public/js/shared/frame.js";
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import type {
   ClaimResponse,
@@ -25,7 +26,7 @@ import { type Config, configFor } from "../config.ts";
 import { cancelConversion } from "../convert/cancel.ts";
 import { convertDepsFor } from "../convert/deps.ts";
 import type { Env } from "../env.ts";
-import { MAX_FRAME_BYTES, phoneFrame, screenFrame } from "../frames.ts";
+import { phoneFrame, screenFrame } from "../frames.ts";
 import { drawCode, drawMatch, newRef, newSecret, parseCredential, randomInt, safeEqual, sha256Hex } from "../ids.ts";
 import { type FileItemRef, fileAt, type ItemDraft } from "../items.ts";
 import {
@@ -621,7 +622,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         : msg.t === "open.click"
           ? await this.apply({ e: "open.click", now, minutes: this.sessionMinutes() })
           : await this.apply({ e: "launched", now, mode: msg.mode });
-    if (!result.ok) this.out.other(ws, JSON.stringify({ v: 1, t: "error", code: result.error, now: Date.now() }));
+    if (!result.ok) this.out.other(ws, encodeFrame({ t: "error", code: result.error, now: Date.now() }));
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {
@@ -860,7 +861,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       auth = phone.ok && !this.phoneMatches(phone.hash) ? fail("pairing_invalid") : phone;
     }
     if (!auth.ok) {
-      safeSend(ws, JSON.stringify({ v: 1, t: "error", code: auth.error, now: Date.now() }));
+      safeSend(ws, encodeFrame({ t: "error", code: auth.error, now: Date.now() }));
       return this.drop(ws, 1008, "auth");
     }
     ws.serializeAttachment({ ...att, authed: true, helloAt: Date.now() } satisfies SocketAttachment);
@@ -890,8 +891,8 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!meta || !m) return;
     const now = Date.now();
     const view = role === "screen" ? screenView(meta, m, this.config(), now) : this.phoneViewOf(m);
-    if (view) this.out.state(ws, JSON.stringify({ v: 1, t: "state", view }));
-    else this.out.other(ws, JSON.stringify({ v: 1, t: "error", code: "pairing_invalid" satisfies ErrorCode, now }));
+    if (view) this.out.state(ws, encodeFrame({ t: "state", view }));
+    else this.out.other(ws, encodeFrame({ t: "error", code: "pairing_invalid" satisfies ErrorCode, now }));
   }
 
   private push(to: Role | "both"): void {
@@ -1023,7 +1024,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
 
   /** The `open` frame: sent once per mint to the screen sockets, never repeated in `state`. */
   private sendOpen(item: number, links: LinkSet): void {
-    const frame = JSON.stringify({ v: 1, t: "open", item, links, now: Date.now() });
+    const frame = encodeFrame({ t: "open", item, links, now: Date.now() });
     for (const ws of this.ctx.getWebSockets("screen")) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       // A lost one is asked for again on the screen's next view.

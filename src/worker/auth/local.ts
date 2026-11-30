@@ -1,6 +1,7 @@
 // Whether a request was made on this machine. Every TEST_TIMING, DEV_MAILBOX or DEV_LOCAL relaxation needs this as well
 // as its flag, and config refuses each flag unless PUBLIC_ORIGIN is a local address, so a deployed Worker never relaxes.
 import { isLocalOrigin } from "../config/core.ts";
+import { clientIp } from "../http.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
@@ -11,7 +12,7 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
  * bind (`npm run dev`), never by this check.
  */
 export function isLocalRequest(request: Request): boolean {
-  const ip = request.headers.get("CF-Connecting-IP");
+  const ip = clientIp(request);
   return isLocalOrigin(request.url) && (ip === null || LOOPBACK.has(ip));
 }
 

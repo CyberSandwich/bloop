@@ -1,6 +1,7 @@
 // The store: what the Converter does with a finished job's outputs, one bounded unit per alarm. Every claim the
 // container makes is checked again here (outputs.ts); a bad file drops its group, never the others'.
 import type { JobRecord, Plan } from "../do/converter-schema.ts";
+import { sha256Hex } from "../ids.ts";
 import { ContainerFault, type Courier } from "./courier.ts";
 import { type Located, outputKey } from "./keys.ts";
 import {
@@ -14,7 +15,6 @@ import {
   type Piece,
   type PieceCtx,
   packPlan,
-  sha256Hex,
   storedPaths,
 } from "./outputs.ts";
 import type { Profile } from "./profile.ts";

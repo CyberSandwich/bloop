@@ -2,6 +2,7 @@
 // guarded by (file_id, version, run_id) and the prior status, so a stale writer changes nothing and is told so.
 import { z } from "zod";
 import type { Db } from "../auth/db.ts";
+import { int, outputFile, sha } from "../shapes.ts";
 import { MAX_ATTEMPTS, RETRYABLE } from "./codes.ts";
 import { GUEST_SERVABLE, LIBRARY_FROM, LIBRARY_SERVABLE, type OwnerKind } from "./keys.ts";
 
@@ -19,8 +20,6 @@ export interface RunKey {
   runId: string;
 }
 
-const int = z.number().int().nonnegative();
-
 /** `derived.outputs`: what was stored and which groups passed. `files` holds the stored relative names. */
 export const outputsSchema = z.strictObject({
   v: z.literal(1),
@@ -33,14 +32,9 @@ export const outputsSchema = z.strictObject({
   }),
   total: int,
   rendered: int,
-  files: z
-    .array(z.strictObject({ path: z.string().max(64), size: int, sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
-    .max(20),
+  files: z.array(outputFile).max(20),
   packs: z.record(z.string(), z.strictObject({ size: int })),
-  originalSha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
+  originalSha256: sha.optional(),
 });
 export type Outputs = z.infer<typeof outputsSchema>;
 

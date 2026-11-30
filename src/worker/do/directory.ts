@@ -1,6 +1,7 @@
 // The one Directory object (ADR 0002): typed code to screen routing, and exact per-IP-hash miss counts.
 // Single-threaded, so a count and the refusal that follows it cannot race.
 import { DurableObject } from "cloudflare:workers";
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { Env } from "../env.ts";
 import type { ClaimWho, CodeDirectory, DemoCap, Lookup } from "../seams/pairing.ts";
 import type { DemoSlots } from "./demo-slots.ts";
@@ -18,7 +19,7 @@ import { initDirectoryStorage, ROWS_LEFT } from "./directory-schema.ts";
  * An expired code keeps routing to its screen for this long, so the Screen answers `code_expired`
  * (not `code_unknown`, which would count as a guess against the phone's IP hash).
  */
-const GRAVE_MS = 5 * 60 * 1000;
+const GRAVE_MS = 5 * MINUTE_MS;
 const SWEEP_MS = 80_000;
 /** The global miss counter shares the `miss` table; an IP hash is hex, so this key cannot collide with one. */
 const GLOBAL_KEY = "global";

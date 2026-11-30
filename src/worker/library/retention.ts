@@ -1,13 +1,14 @@
 // The library's clocks, run from the cron (seam: library): due trash, account deletion, the second prefix
 // delete, the inactivity warning, orphaned prefixes and released holds. Each job has its own allotment of R2 rounds
 // and rows, so one backlog never starves the rest; a job that finds more says so and the next tick continues.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import { dbOf, type Statement } from "../auth/db.ts";
 import { type AccountPurgeDeps, dueUsers, purgeUser, resweepTombstones, sweepOrphans } from "./account-purge.ts";
 import { releaseHolds, settleHolds } from "./hold.ts";
 import { purgeDueFiles } from "./purge.ts";
 import type { LibDb } from "./store.ts";
 
-const DAY_MS = 86_400_000;
 const ROUNDS_PER_JOB = 20;
 const USERS_PER_RUN = 5;
 const WARNINGS_PER_RUN = 50;

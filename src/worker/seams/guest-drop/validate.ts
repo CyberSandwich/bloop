@@ -3,6 +3,8 @@
 // blocks. The one inflate in a package is its content types and relationships parts, capped at a few hundred KB; a
 // PDF is scanned in windows. Every validator reads through the one plan `validate` makes, so a
 // small object is one read and a large one at most `READ_PLAN.maxReads`.
+
+import { MIB } from "../../../../public/js/shared/units.js";
 import { inflate, latin1 } from "./bytes.ts";
 import { scanCfb } from "./cfb.ts";
 import {
@@ -28,7 +30,7 @@ import { checkSizes, hasEndRecord, readCentralDirectory, type ZipEntry } from ".
  * The largest object validated, above the library's 500 MiB file cap; past it `too_large`. A PDF this size fits the
  * read plan: its head, two tails and 64 windows.
  */
-const MAX_OBJECT_BYTES = 512 * 1024 * 1024;
+const MAX_OBJECT_BYTES = 512 * MIB;
 const HEAD_BYTES = 1024;
 /** Where a PDF's `%%EOF` must sit, and the window searched for `%%EOF` in an image or video. */
 const TAIL_BYTES = 1024;
@@ -59,9 +61,9 @@ async function carriesAnother(r: RangeReader, head: Uint8Array, tail: Uint8Array
 
 /** The relationships parts of a deck: how many, and how many inflated bytes in all. A real deck has one per slide. */
 const MAX_RELS_PARTS = 1024;
-const MAX_RELS_BYTES = 4 * 1024 * 1024;
+const MAX_RELS_BYTES = 4 * MIB;
 /** The most stored bytes one XML part, and all of them together, may ask the read plan for. */
-const PART_LIMITS = { maxEach: ZIP_LIMITS.maxContentTypesBytes, maxTotal: 8 * 1024 * 1024 } as const;
+const PART_LIMITS = { maxEach: ZIP_LIMITS.maxContentTypesBytes, maxTotal: 8 * MIB } as const;
 const CONTENT_TYPES_PART = "[Content_Types].xml";
 
 /** The bytes of one stored part, inflated to at most `cap` when it is deflated; null when they cannot be read so. */

@@ -1,5 +1,6 @@
 // Choosing and approving items, the guest's Open, and the links a screen asks for after approval.
 import { IN_SESSION } from "../../../public/js/shared/session.js";
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import {
   effectivePurpose,
   fileAt,
@@ -15,7 +16,7 @@ import {
   withIds,
 } from "../items.ts";
 import type { EventOf, Machine, Step } from "../machine.ts";
-import { type Actor, fail, MINUTE, newSession, ok, SECOND, START_SECONDS, unconfirmed } from "./step.ts";
+import { type Actor, fail, newSession, ok, SECOND, START_SECONDS, unconfirmed } from "./step.ts";
 
 const sameRefs = (a: readonly ItemRef[], b: readonly ItemDraft[]): boolean =>
   a.length === b.length && a.every((item, i) => item.ref === b[i]?.ref);
@@ -33,7 +34,7 @@ function approveItems(m: Machine, now: number, items: readonly ItemDraft[], minu
         ordered.map((_, i) => (i === launch ? 1 : 0)),
       ),
       approvedAt: now,
-      endsAt: now + minutes * MINUTE,
+      endsAt: now + minutes * MINUTE_MS,
       startedAt: null,
       startBy: now + START_SECONDS * SECOND,
       startCause: null,

@@ -1,4 +1,6 @@
 // The default source: a demo account with sample files. No sign-in, no network.
+
+import { MINUTE_MS } from "../../../../public/js/shared/units.js";
 import type { FileEntry, FileType } from "../../../shared/protocol.ts";
 import type { FileSource, Resolved, SourceContext } from "./index.ts";
 
@@ -42,7 +44,7 @@ export class MockFileSource implements FileSource {
         id: f.id,
         name: f.name,
         type: f.type,
-        modifiedAt: now - f.editedMinutesAgo * 60_000,
+        modifiedAt: now - f.editedMinutesAgo * MINUTE_MS,
         size: f.bytes.length,
       }))
       .sort((a, b) => b.modifiedAt - a.modifiedAt)

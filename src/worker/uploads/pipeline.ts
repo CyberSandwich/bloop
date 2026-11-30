@@ -6,6 +6,8 @@
 // one), then the spend takes, then R2; a failure after the reserve releases it and refunds the takes, so a refused
 // request leaves no reservation, no take and no R2 upload (W10). A library upload and (with the guest owner) a guest's
 // differ only in what reserve and settle do. Every R2 delete and abort goes through reclaim.ts (the ordering rule).
+
+import { HOUR_MS } from "../../../public/js/shared/units.js";
 import type { AppError, ErrorCode } from "../../shared/protocol.ts";
 import type { BatchDb } from "../auth/db.ts";
 import type { Config } from "../config.ts";
@@ -26,7 +28,7 @@ export const MINT_BATCH = 8;
 /** The database wall: R2's own limit on parts in one multipart upload. */
 const MAX_PARTS = 10_000;
 /** A library upload expires under the bucket lifecycle's one-day abort (R4). */
-const LIBRARY_EXPIRY_MS = 20 * 3_600_000;
+const LIBRARY_EXPIRY_MS = 20 * HOUR_MS;
 /** The check ends this long after complete's claim, before the claim goes stale. */
 const CHECK_WALL_MS = 90_000;
 

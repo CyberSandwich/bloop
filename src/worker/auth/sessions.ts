@@ -1,15 +1,16 @@
 // Phone sessions: an opaque random cookie value, stored only as its SHA-256 (AUTH-05). Valid for 30 days
 // idle and 90 days absolute. Every authentication issues a new value and deletes the one it replaces (AUTH-08).
+
+import { DAY_MS, HOUR_MS } from "../../../public/js/shared/units.js";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
 import { BUMP_DEVICE_EPOCH, bumpDeviceEpochIf } from "./codes.ts";
 import type { BatchDb } from "./db.ts";
 
-const DAY_MS = 86_400_000;
 export const IDLE_DAYS = 30;
 const ABSOLUTE_DAYS = 90;
 export const SESSION_MAX_AGE_SECONDS = ABSOLUTE_DAYS * 86_400;
 /** phone_session.last_seen_at is rewritten at most this often. */
-const TOUCH_MS = 3_600_000;
+const TOUCH_MS = HOUR_MS;
 /** app_user.last_seen_at, a member's inactivity clock, at most this often. */
 const USER_TOUCH_MS = DAY_MS;
 /** The epoch bump while the user still has the session the change removes. Binds: user, user, public id. */

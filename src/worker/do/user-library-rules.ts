@@ -1,8 +1,9 @@
 // The UserLibrary object's row logic over `ctx.storage.sql`: progress with its throttle, the live-screen rows, the
 // leases and the stored idempotency answers. Plain functions over a SqlLike and a clock, so a test moves time.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "./demo-slots.ts";
 
-const DAY_MS = 86_400_000;
 /** A file's progress frame goes out at most this often (1.11). */
 const PROGRESS_FRAME_MS = 1000;
 const MAX_SCREEN_ROWS = 20;

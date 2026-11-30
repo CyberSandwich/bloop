@@ -5,6 +5,7 @@ import type { ClaimResponse } from "../../../shared/protocol.ts";
 import type { Kv } from "../../do/ledger.ts";
 import { IDEM_WINDOW_MS, type IdemStore } from "../../idem.ts";
 import { base64url } from "../../ids.ts";
+import { SHA256_HEX } from "../../shapes.ts";
 
 const KEY = "idem";
 /** A screen sees a claim per pairing and a few link requests; past this the oldest row goes. */
@@ -18,7 +19,6 @@ interface Row {
   stored: unknown;
 }
 
-const HASH = /^[0-9a-f]{64}$/;
 const validRow = (r: unknown): r is Row => {
   const row = r as Partial<Row> | null;
   return (
@@ -26,9 +26,9 @@ const validRow = (r: unknown): r is Row => {
     row !== null &&
     typeof row.owner === "string" &&
     typeof row.keyHash === "string" &&
-    HASH.test(row.keyHash) &&
+    SHA256_HEX.test(row.keyHash) &&
     typeof row.bodyHash === "string" &&
-    HASH.test(row.bodyHash) &&
+    SHA256_HEX.test(row.bodyHash) &&
     Number.isSafeInteger(row.at) &&
     "stored" in row
   );

@@ -1,5 +1,7 @@
 // Calls to the container's job server: a timeout on every request, one retry for a GET (workerd#7597), and a body
 // that is always consumed or handed on. Faults here are the attempt's, not the file's.
+
+import { MIB, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { OUTPUT_CAPS } from "./contract.ts";
 import { collect, type Piece, type PieceCtx, pieceGuard } from "./outputs.ts";
 import type { ContainerPort } from "./port.ts";
@@ -15,7 +17,7 @@ export class ContainerFault extends Error {
 }
 
 const SHORT_CALL_MS = 10_000;
-export const FILE_CALL_MS = 60_000;
+export const FILE_CALL_MS = MINUTE_MS;
 
 export interface CallInit {
   body?: RequestInit["body"];
@@ -24,7 +26,7 @@ export interface CallInit {
 }
 
 /** A status, manifest or error body is small; a container that sends more is not trusted to stop. */
-const BODY_CAP = 2 * 1024 * 1024;
+const BODY_CAP = 2 * MIB;
 
 export class Courier {
   /** The run's deadline (ms): no call, however slow its container, outlives it. Null before the lease is taken. */

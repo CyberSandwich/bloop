@@ -1,8 +1,10 @@
 // Exact guess limits for typed codes (threat model PAIR-07). Pure, so the window logic is unit-tested.
+
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { ClaimWho, Lookup } from "../seams/pairing.ts";
 
 const MISS_LIMIT = 10;
-export const MISS_WINDOW_MS = 10 * 60 * 1000;
+export const MISS_WINDOW_MS = 10 * MINUTE_MS;
 
 export interface MissRow {
   count: number;

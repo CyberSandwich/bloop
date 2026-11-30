@@ -1,6 +1,8 @@
 // The conversion container's job contract as the Worker reads it. container/README.md owns it; change
 // both together. Pure: no Workers types.
 import { z } from "zod";
+import { GIB, MIB } from "../../../public/js/shared/units.js";
+import { int, outputFile, sha } from "../shapes.ts";
 
 const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -53,8 +55,6 @@ export const CONTAINER_ERRORS = [
   "internal",
 ] as const;
 
-const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
 export const OUTPUT_CAPS = {
   webp: 40 * MIB,
   jpeg: 40 * MIB,
@@ -67,9 +67,6 @@ export const CHUNK_BYTES = 64 * MIB;
 
 /** The widths the container renders by default; `BLOOP_WIDTHS` overrides them. */
 export const FULL_WIDTHS: readonly number[] = [3840, 1920, 480];
-
-const sha = z.string().regex(/^[0-9a-f]{64}$/);
-const int = z.number().int().nonnegative();
 
 export const statusSchema = z.looseObject({
   state: z.enum(["idle", "running", "done", "failed"]),
@@ -86,9 +83,7 @@ export const manifestSchema = z.strictObject({
   kind: z.enum(KINDS),
   pages: z.strictObject({ total: int, rendered: int }).nullable(),
   groups: z.record(z.string(), z.strictObject({ ok: z.boolean(), error: z.string().max(64).optional() })),
-  files: z
-    .array(z.strictObject({ path: z.string().max(64), size: int, sha256: sha, type: z.string().max(100) }))
-    .max(2000),
+  files: z.array(outputFile.extend({ type: z.string().max(100) })).max(2000),
 });
 export type Manifest = z.infer<typeof manifestSchema>;
 

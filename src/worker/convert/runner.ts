@@ -1,6 +1,8 @@
 // The Converter's alarm machine, over injected dependencies so it runs under Node against fakes (the Durable Object
 // in do/converter.ts only wires them). One alarm does one bounded unit of work and names the next phase; a throw is
 // reserved for infrastructure faults, which the record counts (seam: convert).
+
+import { HOUR_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { Db } from "../auth/db.ts";
 import {
   type EnqueueSpec,
@@ -60,13 +62,13 @@ export interface RunnerDeps {
   log(line: string): void;
 }
 
-const LEASE_WAIT_LIMIT_MS = 30 * 60_000;
+const LEASE_WAIT_LIMIT_MS = 30 * MINUTE_MS;
 const BOOT_LIMIT_MS = 90_000;
 const HEALTH_WINDOW_MS = 10_000;
 const POLL_WINDOW_MS = 25_000;
 const MAX_INFRA_ERRORS = 6;
-const HEARTBEAT_EVERY_MS = 60_000;
-const CLEANUP_AFTER_MS = 3_600_000;
+const HEARTBEAT_EVERY_MS = MINUTE_MS;
+const CLEANUP_AFTER_MS = HOUR_MS;
 const INPUT_CHUNKS_PER_ALARM = 4;
 
 /**

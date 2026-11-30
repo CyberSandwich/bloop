@@ -2,6 +2,7 @@
 // like any upload's. The quota and the file cap are checked in the same statement that
 // inserts the row, so two taps at once cannot overfill either.
 import { crc32 } from "../crc32.ts";
+import { sha256Hex } from "../ids.ts";
 import { bucketOf } from "./bucket.ts";
 import { filePrefix } from "./purge.ts";
 import { libDbOf } from "./store.ts";
@@ -9,9 +10,6 @@ import { libDbOf } from "./store.ts";
 const SAMPLE_NAME = "Deck.pptx";
 
 export type SampleOutcome = { ok: true; id: string } | { ok: false; error: "quota_exceeded" | "library_full" };
-
-const hex = (bytes: ArrayBuffer): string =>
-  Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
 // transitional: U: U's settle builders (the quota check and the library_file and derived inserts) replace this
 export async function addSample(
@@ -26,7 +24,7 @@ export async function addSample(
   const bucket = bucketOf(env.LIBRARY);
   const key = `${filePrefix(userId, id)}v1/orig`;
   await bucket.put(key, deck);
-  const sha256 = hex(await crypto.subtle.digest("SHA-256", deck));
+  const sha256 = await sha256Hex(deck);
   const [inserted] = await db.batch([
     db
       .prepare(

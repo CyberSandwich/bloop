@@ -1,5 +1,7 @@
 // GuestDrop seam. No R2 type crosses it: `r2.ts` adapts the bucket, so
 // a Node or Screen-object chunk store, a fallback, replaces one file.
+
+import { GIB, MIB, MINUTE_MS } from "../../../../public/js/shared/units.js";
 import type { DropError, FileType, Mode } from "../../../shared/protocol.ts";
 import type { Config } from "../../config.ts";
 import type { ByteRange } from "../open-path/range.ts";
@@ -7,7 +9,7 @@ import type { ByteRange } from "../open-path/range.ts";
 export type GuestPolicy = "off" | "pass" | "open";
 
 /** Clock skew and the hourly schedule's own lag. */
-const SWEEP_SLACK_MS = 10 * 60 * 1000;
+const SWEEP_SLACK_MS = 10 * MINUTE_MS;
 
 /**
  * An object is deleted at its session's end; one older than the longest session (an upload, the offer, the cap) is a
@@ -84,8 +86,8 @@ export async function readExact(r: RangeReader, offset: number, length: number):
 
 export const ZIP_LIMITS = {
   maxEntries: 5000,
-  maxCentralDirectoryBytes: 2 * 1024 * 1024,
-  maxTotalUncompressed: 1024 * 1024 * 1024,
+  maxCentralDirectoryBytes: 2 * MIB,
+  maxTotalUncompressed: GIB,
   maxEntryRatio: 200,
   /** The ratio rule applies from this size: tiny, repetitive parts legitimately pass 200:1. */
   ratioFloorBytes: 64 * 1024,

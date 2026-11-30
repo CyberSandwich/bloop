@@ -8,7 +8,6 @@ export type Session = NonNullable<Machine["session"]>;
 
 export const PRE_APPROVAL: readonly SessionState[] = ["claimed", "choosing", "uploading", "offered"];
 export const SECOND = 1000;
-export const MINUTE = 60 * SECOND;
 /** An approved session that shows or fetches nothing in this long is a failed start (REL-16). */
 export const START_SECONDS = 15;
 

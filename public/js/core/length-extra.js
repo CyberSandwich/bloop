@@ -1,6 +1,7 @@
 // The Session Expiry sheet's time rules and words, loaded with the sheet (Set stays off until they are in); the sheet's
 // parts that a preset needs are in shared/length.js.
 import { MIN_LENGTH_SECONDS } from "../shared/length.js";
+import { HOUR_MS, MINUTE_MS } from "../shared/units.js";
 import { toast } from "./toast.js";
 
 /**
@@ -15,7 +16,7 @@ export function secondsUntil(value, now = new Date()) {
   const target = new Date(now);
   target.setHours(h, m, 0, 0);
   if (target.getTime() <= now.getTime()) {
-    const again = new Date(target.getTime() + 3_600_000);
+    const again = new Date(target.getTime() + HOUR_MS);
     if (again.getTime() > now.getTime() && again.getHours() === h && again.getMinutes() === m)
       target.setTime(again.getTime());
     else target.setDate(target.getDate() + 1);
@@ -58,7 +59,7 @@ export function refresh(el, room, latest) {
  * Whether the server stopped the end more than a minute short of what was asked (approval plus the cap): the phone says
  * so rather than let a long ask look accepted. @param {number} endsAt @param {number} now @param {number} seconds
  */
-export const cutShort = (endsAt, now, seconds) => endsAt < now + seconds * 1000 - 60_000;
+export const cutShort = (endsAt, now, seconds) => endsAt < now + seconds * 1000 - MINUTE_MS;
 
 /** @param {{endsAt: number | null, now: number}} next the answer @param {number} seconds what was asked @param {string} at the end's time */
 export function capped(next, seconds, at) {

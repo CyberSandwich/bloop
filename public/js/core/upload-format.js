@@ -1,9 +1,8 @@
 // What the pill says about progress: the share sent, and the time left.
-const KIB = 1024;
-const MIB = KIB * KIB;
+import { KIB, MIB, MINUTE_MS } from "../shared/units.js";
 
 /** @param {number} ms @returns {string} whole minutes rounded up, so it never counts by seconds */
-const etaLabel = (ms) => (ms < 60_000 ? "Under a minute left" : `${Math.ceil(ms / 60_000)} min left`);
+const etaLabel = (ms) => (ms < MINUTE_MS ? "Under a minute left" : `${Math.ceil(ms / MINUTE_MS)} min left`);
 
 /**
  * "34 of 88 MB": both numbers in the total's unit, one decimal under 10, whole above. The sent share rounds down, so

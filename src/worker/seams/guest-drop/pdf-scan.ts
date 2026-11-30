@@ -26,6 +26,8 @@
 // that stream's dictionary being read, and any `/Encrypt` (its streams are ciphertext). After the first object stream it
 // cannot read the scan inflates no more, but reads every name to the end. Names built at run time by a script are the
 // script's own business: `/JS` and `/JavaScript` already refuse the script.
+
+import { MIB } from "../../../../public/js/shared/units.js";
 import { inflate, latin1 } from "./bytes.ts";
 import { type Check, fail, OK } from "./formats.ts";
 
@@ -33,7 +35,7 @@ import { type Check, fail, OK } from "./formats.ts";
 export type ChunkSource = () => Promise<Uint8Array | null>;
 
 /** The chunk size a caller reading a stored object should ask for. */
-export const PDF_WINDOW_BYTES = 8 * 1024 * 1024;
+export const PDF_WINDOW_BYTES = 8 * MIB;
 
 /** Action types that run code, start a program, send data, play rich media or leave the file; and what hides content. */
 const REFUSED: ReadonlySet<string> = new Set([
@@ -46,7 +48,7 @@ const OBJSTM_KEYS: ReadonlySet<string> = new Set([
 ]);
 /** One object stream's stored and inflated size: a real one holds a few hundred small dictionaries. */
 const MAX_STREAM_BYTES = PDF_WINDOW_BYTES;
-const MAX_TOTAL_INFLATED = 32 * 1024 * 1024;
+const MAX_TOTAL_INFLATED = 32 * MIB;
 const DICT_LOOKBACK = 4096;
 /**
  * Bytes kept unscanned at the end of the buffer: a token longer than this cannot decode to a refused name (the

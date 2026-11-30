@@ -1,5 +1,7 @@
 // Pure formatting shared by the pages.
 /** @import {Item} from "../../../src/shared/protocol.ts" */
+
+import { MINUTE_MS } from "../shared/units.js";
 import { ICONS } from "./icons.js";
 
 /**
@@ -26,7 +28,7 @@ export const codeFromSearch = (search) => new URLSearchParams(search).get("c");
  * @param {number} then
  */
 export function ago(now, then) {
-  const min = Math.max(0, Math.floor((now - then) / 60_000));
+  const min = Math.max(0, Math.floor((now - then) / MINUTE_MS));
   if (min < 1) return "just now";
   if (min < 60) return `${min} min ago`;
   const hours = Math.floor(min / 60);

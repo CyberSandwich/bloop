@@ -15,6 +15,7 @@ import type {
   Shown,
 } from "../shared/protocol.ts";
 import type { FileRef } from "./machine.ts";
+import { itemIdSchema } from "./shapes.ts";
 import { previewId } from "./yt-thumb.ts";
 
 /** A web link the source offered. `url` is what `allowedLink` answered, never the raw input (LINK-01). */
@@ -158,7 +159,7 @@ const MAX_PAGE = 1000;
 /** `Shown`'s one shape check: the remote's body extends it, and the schema step repairs stored data with it. */
 export const shownSchema = z
   .object({
-    item: z.string().min(1).max(32),
+    item: itemIdSchema,
     page: z.number().int().min(1).max(MAX_PAGE),
     present: z.boolean(),
     play: z.boolean().optional(),

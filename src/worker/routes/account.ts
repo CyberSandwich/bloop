@@ -1,6 +1,7 @@
 // The account routes, /api/me*, for email members and Entra users alike. The Entra sign-in and the
 // grant's disconnect stay in auth.ts, behind the Graph configuration.
 import { type ZodType, z } from "zod";
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import { accountEvent } from "../audit.ts";
 import { readCookie, SESSION_COOKIE, signedOutCookies, withCookies } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
@@ -303,7 +304,7 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
           // C+R: a stolen or shared session alone cannot start the deletion.
           const stale = requireFresh(who.member, config);
           if (stale) return stale;
-          const deleteAfter = Date.now() + config.account.deleteGraceDays * 86_400_000;
+          const deleteAfter = Date.now() + config.account.deleteGraceDays * DAY_MS;
           const ended = await sessions.requestDeletion(userId, deleteAfter, view.hash);
           await endSessions(deps, env, userId, ended);
           return json({ signedIn: true, deleting: true });

@@ -1,7 +1,10 @@
 // The SpendGuard's logic over a SqlLike, so unit tests run it on node:sqlite (like demo-slots.ts) and the Durable
 // Object only adds the clock. Every method is synchronous: a check and the write it allows run with no await
 // between them, which is what makes a cap exact under concurrent callers.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "../do/demo-slots.ts";
+import { base64url, randomBytes } from "../ids.ts";
 import {
   type Caps,
   isMeter,
@@ -23,7 +26,6 @@ import {
 import { migrate, type Transaction } from "./schema.ts";
 import { isStricter, type SwitchName } from "./switches.ts";
 
-const DAY_MS = 86_400_000;
 const dayStart = (at: number) => at - (at % DAY_MS);
 
 export interface History {
@@ -53,10 +55,7 @@ export type TakeRefusal = {
 export type TakeResult = { ok: true; id?: string } | TakeRefusal;
 
 /** 12 random bytes as base64url (no padding at this length). */
-const mintId = (): string =>
-  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(12))))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_");
+const mintId = (): string => base64url(randomBytes(12));
 
 /** How long after a take a refund is still honored: the longest lease plus its grace. */
 const refundWindowMs = (caps: Caps): number =>
@@ -320,9 +319,9 @@ export class Ledger {
    */
   prune(now: number, caps: Caps): void {
     const keep: [Period, number][] = [
-      ["hour", 2 * 86_400_000],
-      ["day", 40 * 86_400_000],
-      ["month", 430 * 86_400_000],
+      ["hour", 2 * DAY_MS],
+      ["day", 40 * DAY_MS],
+      ["month", 430 * DAY_MS],
     ];
     for (const [p, age] of keep)
       this.sql.exec(
@@ -330,7 +329,7 @@ export class Ledger {
         p[0] as string,
         periodKey(p, now - age),
       );
-    this.sql.exec("DELETE FROM alert WHERE day < ?", periodKey("day", now - 2 * 86_400_000));
+    this.sql.exec("DELETE FROM alert WHERE day < ?", periodKey("day", now - 2 * DAY_MS));
     this.sql.exec("DELETE FROM taken WHERE at < ?", now - refundWindowMs(caps) - DAY_MS);
   }
 

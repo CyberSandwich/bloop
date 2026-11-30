@@ -1,8 +1,10 @@
 // VID-04: moov location (`©xyz`, `loci`, location mdta keys) is blanked in place; `gps `, `XMP_`, text and timed-metadata
 // tracks are refused (a `mebx` with no location key stays). Not covered: XMP in `uuid`, location in mdat samples.
 
+import { MIB } from "../shared/units.js";
+
 const KEY_PREFIX = "com.apple.quicktime.location.";
-const MAX_MOOV = 32 * 1024 * 1024;
+const MAX_MOOV = 32 * MIB;
 const MAX_TOP_BOXES = 1000;
 
 const u32 = (/** @type {Uint8Array} */ b, /** @type {number} */ o) =>

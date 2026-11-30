@@ -2,8 +2,9 @@
 // Cloudflare's GraphQL Analytics API as daily totals. One query per dataset, so one wrong field name costs one
 // series, not all of them. The dataset and field names below are unverified against a live token.
 
+import { DAY_MS } from "../../../public/js/shared/units.js";
+
 const ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
-const DAY_MS = 86_400_000;
 const TIMEOUT_MS = 10_000;
 /** Days read: the longest month plus a day, which also covers the 14-day p95 window. */
 export const ANALYTICS_DAYS = 32;

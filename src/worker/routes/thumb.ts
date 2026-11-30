@@ -4,7 +4,7 @@
 // then shows its link glyph.
 
 import { withPolicy } from "../headers.ts";
-import { problem } from "../http.ts";
+import { fail } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { DEMO_THUMB_IDS } from "../seams/file-source/demo.ts";
 import { fetchThumb, previewId, previewPath, throughCache } from "../yt-thumb.ts";
@@ -26,7 +26,7 @@ const image = (bytes: BodyInit): Response =>
   );
 
 /** A failure under the `api` policy, whose `no-store` keeps it out of every cache. */
-const notFound = (): Response => withPolicy(problem(404, "not_found"), "api");
+const notFound = (): Response => withPolicy(fail("not_found"), "api");
 
 export const thumbRoutes: readonly Route[] = [
   route(

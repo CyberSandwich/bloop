@@ -1,6 +1,8 @@
 // The account export (seam: library): a snapshot of the user's account and library, laid out as a zip whose every
 // byte is known before the first is sent. Nothing here hashes a stored file (its CRC is the row's) and every object key is
 // asserted under the user's own prefix before it is read (LIB-07, LIB-01).
+
+import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { hmacHex } from "../ids.ts";
 import type { LibraryBucket } from "./bucket.ts";
 import { exportPath } from "./names.ts";
@@ -241,7 +243,7 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
   return { archive, etag: await etagFor(tokenKey, s.userId, archive.entries), snapshotAt };
 }
 
-const LEASE_MS = 86_400_000;
+const LEASE_MS = DAY_MS;
 
 /**
  * The snapshot moment a stored resume lease names, or null when it does not name a usable one: nothing stored, not
@@ -257,7 +259,7 @@ export function leaseTakenAt(answer: string | null | undefined, now: number): nu
 export const exportFilename = (now: number): string => `bloop-export-${new Date(now).toISOString().slice(0, 10)}.zip`;
 
 /** While bytes flow, `beat` runs at most this often; the export lease is a few multiples of it. */
-const BEAT_MS = 60_000;
+const BEAT_MS = MINUTE_MS;
 
 /**
  * Bytes `start` to `end` inclusive, in order. `done` runs once, on the end, a cancel or an error. `beat` renews the

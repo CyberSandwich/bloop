@@ -2,7 +2,7 @@
 // `g/<128-bit random>`: the key is the capability, and it is only ever handed to /f/ through the session.
 import type { FileType } from "../../../shared/protocol.ts";
 import type { Db } from "../../auth/db.ts";
-import { newRef } from "../../ids.ts";
+import { newRef, toHex } from "../../ids.ts";
 import type { ByteRange } from "../open-path/range.ts";
 import { dropError } from "./formats.ts";
 import {
@@ -46,7 +46,6 @@ declare const crypto: Crypto & {
 
 const PREFIX = "g/";
 const MAX_SWEEP_PAGES = 20;
-const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export class R2GuestDrop implements GuestDrop {
   constructor(
@@ -142,7 +141,7 @@ export class R2GuestDrop implements GuestDrop {
     const put = this.bucket.put(u.r2Key, fixed.readable, { customMetadata: { session: u.sessionKey } });
     const [pipe, object] = await Promise.allSettled([piped, put]);
     if (pipe.status === "rejected" || object.status === "rejected") return null;
-    return { size: object.value.size, sha256: hex(await digest.digest) };
+    return { size: object.value.size, sha256: toHex(await digest.digest) };
   }
 
   private ranges(key: string, size: number): RangeReader {

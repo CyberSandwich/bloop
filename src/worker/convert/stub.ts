@@ -2,7 +2,8 @@
 // cancel) runs under `wrangler dev` and in tests with no Docker. config.ts refuses the mode on a non-local origin.
 // A failure is chosen by the original's first bytes: `BLOOP-STUB:<mode>`, honored only here.
 import type { Store } from "../do/converter-schema.ts";
-import { sha256Hex } from "./outputs.ts";
+import { json } from "../http.ts";
+import { sha256Hex } from "../ids.ts";
 import type { ContainerPort } from "./port.ts";
 import type { Profile } from "./profile.ts";
 import { buildStubOutputs, stubWebp } from "./stub-outputs.ts";
@@ -26,8 +27,6 @@ const MARKER = "BLOOP-STUB:";
 const SLOW_MS = 180_000;
 const STEP_MS = 1_000;
 const enc = new TextEncoder();
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const err = (code: string, status: number): Response => json({ error: code }, status);
 
 function modeOf(head: Uint8Array): Mode {

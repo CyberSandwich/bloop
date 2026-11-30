@@ -1,14 +1,12 @@
 // Speaker notes for the phone: `GET /api/notes?item=<id>`, Bearer pid only (ADR 0015, NOTES-01). The item id is looked up
 // in the Screen object's own session list and the source is asked for that file's notes; the answer is JSON under the
 // `api` policy (`no-store`). Never a link, never in a view or a frame.
-import { z } from "zod";
 import { fail, json } from "../http.ts";
 import { sha256Hex } from "../ids.ts";
 import { type Route, route } from "../router.ts";
+import { itemIdSchema } from "../shapes.ts";
 import { accessForUser } from "../source-access.ts";
 import { limited, screenFor, withConfig } from "./common.ts";
-
-const itemId = z.string().min(1).max(32);
 
 export const noteRoutes: readonly Route[] = [
   route(
@@ -20,7 +18,7 @@ export const noteRoutes: readonly Route[] = [
       if (tooMany) return tooMany;
       const screen = screenFor(request, env);
       if (!screen) return fail("unauthorized");
-      const id = itemId.safeParse(new URL(request.url).searchParams.get("item"));
+      const id = itemIdSchema.safeParse(new URL(request.url).searchParams.get("item"));
       if (!id.success) return fail("bad_request");
       if (await limited(env, "RL_CONTROL", request, config, await sha256Hex(screen.credential))) {
         return fail("rate_limited");

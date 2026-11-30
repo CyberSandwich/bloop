@@ -1,12 +1,12 @@
 // What the phone tells of a guest's file before sending it, by its name and size; the send is core/send.js's.
 import { typeOfName } from "../shared/names.js";
+import { MIB } from "../shared/units.js";
 
-const MB = 1024 * 1024;
 /** Not a type bloop stores: a HEIC is sent only as the JPEG this browser can make of it (design.md, Upload). */
 export const HEIC = /\.(heic|heif)$/i;
 
 /** @param {number} bytes @returns {number} whole megabytes, rounded down, at least 1 */
-export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MB));
+export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MIB));
 
 /**
  * What the phone does with a file before sending it, by its name; null for a type bloop refuses.

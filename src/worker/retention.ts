@@ -1,14 +1,14 @@
 // The cron jobs (threat-model section 10, DATA-02). Plain functions over a D1 slice and a clock, so a test
 // moves time instead of waiting. Every statement is a bounded delete or a conditional update: a second run
 // at the same instant changes nothing.
+
+import { DAY_MS, MINUTE_MS } from "../../public/js/shared/units.js";
 import { D1AuditLog } from "./audit-d1.ts";
 import { type Db, dbOf } from "./auth/db.ts";
 import { authMaintenance, type MaintenanceReport } from "./auth/services.ts";
 import type { Config } from "./config.ts";
 import { D1Metrics } from "./metrics-d1.ts";
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
 /** Past the longest a session can last, the hourly job's own lag. */
 const STALE_SLACK_MS = 5 * MINUTE_MS;
 const GUEST_ROW_DAYS = 30;

@@ -1,10 +1,11 @@
 // Randomness and hashing for handles, codes and match codes. Web Crypto only, so it runs in the
 // Worker and in Node tests alike.
 import { ALPHABET } from "../../public/js/shared/codes.js";
+import { toHex } from "../../public/js/shared/hex.js";
 
 const encoder = new TextEncoder();
 
-const toHex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+export { toHex };
 
 export function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
@@ -42,8 +43,10 @@ export const newSecret = (): string => base64url(randomBytes(32));
 /** The shape `newSecret` makes: a value of any other shape was never issued. */
 export const SECRET_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 
-export async function sha256Hex(text: string): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text))));
+/** SHA-256 of text (as UTF-8) or bytes, as lowercase hex. */
+export async function sha256Hex(data: string | Uint8Array): Promise<string> {
+  const bytes = typeof data === "string" ? encoder.encode(data) : data;
+  return toHex(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
 }
 
 /** HMAC-SHA-256 hex, used to pseudonymize an IP with HASH_PEPPER. IPs are never stored raw. */
@@ -51,7 +54,7 @@ export async function hmacHex(key: string, text: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
   ]);
-  return toHex(new Uint8Array(await crypto.subtle.sign("HMAC", k, encoder.encode(text))));
+  return toHex(await crypto.subtle.sign("HMAC", k, encoder.encode(text)));
 }
 
 /** Compares two strings without an early exit on the first differing character. */

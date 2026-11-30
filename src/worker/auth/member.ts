@@ -1,5 +1,7 @@
 // Who a request is, for every member route (the labels): C, C(d), C+R, A and A+R. One JOIN read of session and
 // user, then the gates; a refused session is treated exactly as signed out.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { Config } from "../config.ts";
 import { fail } from "../http.ts";
 import { admitted, launchState } from "../mode.ts";
@@ -10,7 +12,7 @@ import { servicesFor } from "./services.ts";
 import type { Sessions, SessionView } from "./sessions.ts";
 
 /** A+R: the proving passkey must be this old, so one added from a hijacked session cannot unlock admin for a day. */
-const STEP_UP_PASSKEY_AGE_MS = 86_400_000;
+const STEP_UP_PASSKEY_AGE_MS = DAY_MS;
 
 export interface Member {
   userId: string;

@@ -3,6 +3,7 @@
 // It never sets a timer and never leaves a promise un-awaited, so it hibernates between frames (LIB-11 hibernate).
 // A socket's close needs no handler work: the runtime answers a Close itself.
 import { DurableObject } from "cloudflare:workers";
+import { HOUR_MS } from "../../../public/js/shared/units.js";
 import type { Env } from "../env.ts";
 import { purgeDueFiles } from "../library/purge.ts";
 import { purgeDepsFor } from "../library/wiring.ts";
@@ -42,8 +43,8 @@ const READY_OPEN = 1;
 /** Closed by a newer socket, or at its age limit: the client reconnects and the route checks the cookie again. */
 const CLOSE_REPLACED = 4000;
 const CLOSE_SESSION_ENDED = 4001;
-const SOCKET_MAX_AGE_MS = 12 * 3_600_000;
-const SWEEP_MS = 3_600_000;
+const SOCKET_MAX_AGE_MS = 12 * HOUR_MS;
+const SWEEP_MS = HOUR_MS;
 /** While due files remain, the next purge round runs this soon. */
 const PURGE_ROUND_MS = 30_000;
 const PURGE_ROUNDS_PER_ALARM = 5;

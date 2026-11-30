@@ -6,7 +6,7 @@ import type { Env, RateLimitName } from "../env.ts";
 import { bearer, checkWrite, fail, json, readJson } from "../http.ts";
 import { hmacHex, parseCredential } from "../ids.ts";
 import { network } from "../net.ts";
-import { clientIp, ipHash, spendLimit } from "../rate-limit.ts";
+import { clientIpOrLocal, ipHash, spendLimit } from "../rate-limit.ts";
 import type { Handler } from "../router.ts";
 import type { Result } from "../seams/pairing.ts";
 import { screenStub } from "../stubs.ts";
@@ -40,7 +40,7 @@ export { ipHash };
 
 /** The same, of the client's network (an IPv6 /64), for caps one host could dodge by rotating addresses. */
 export const netHash = (request: Request, config: Config): Promise<string> =>
-  hmacHex(config.hashPepper, network(clientIp(request)));
+  hmacHex(config.hashPepper, network(clientIpOrLocal(request)));
 
 /** The platform limit `name` for this request (`spendLimit`): null to go on, else the answer. */
 export const limited = (

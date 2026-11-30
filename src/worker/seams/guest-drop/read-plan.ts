@@ -8,6 +8,8 @@
 //
 // The sizes a zip declares are claims (zip.ts): here `compressed` only sizes the bytes a read asks for, which are
 // bounded by `maxEach` and `maxTotal` and by the real object size, and are measured once they arrive.
+
+import { MIB } from "../../../../public/js/shared/units.js";
 import { type RangeReader, readExact } from "./index.ts";
 import { dataStart, LOCAL_HEADER_BYTES, type ZipEntry } from "./zip.ts";
 
@@ -16,16 +18,16 @@ export const READ_PLAN = {
    * Up to this size the object is read whole in one operation. 16 MiB is an eighth of the 128 MB isolate, leaving
    * room for the inflate buffers, and covers nearly every deck; a larger one pays for ranges.
    */
-  smallObjectBytes: 16 * 1024 * 1024,
+  smallObjectBytes: 16 * MIB,
   /**
    * Reads one validation may spend on a large object: a deck's head, end record, directory and coalesced parts, or a
    * PDF at `MAX_OBJECT_BYTES` (validate.ts): its head, two tails and 64 windows of 8 MiB.
    */
   maxReads: 72,
   /** Wanted entries closer than this share a read, so a deck's slide and rels parts (small, adjacent) cost one. */
-  coalesceGapBytes: 1024 * 1024,
+  coalesceGapBytes: MIB,
   /** A shared read never grows past this (one entry larger than it still gets its own). */
-  maxReadBytes: 8 * 1024 * 1024,
+  maxReadBytes: 8 * MIB,
   /** Room after the name for the local header's extra field; a longer one costs one more read. */
   headerSlackBytes: 1024,
 } as const;

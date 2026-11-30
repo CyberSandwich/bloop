@@ -2,6 +2,7 @@
 // oauth4webapi. Pure of storage: callers persist the result (routes/auth.ts, auth/vault.ts).
 import * as oauth from "oauth4webapi";
 import type { GraphConfig } from "../config.ts";
+import { fromBase64url } from "../ids.ts";
 import type { Identity } from "./sessions.ts";
 import type { Refresh } from "./vault.ts";
 
@@ -75,7 +76,7 @@ async function peekTid(response: Response): Promise<string | null> {
     const body = (await response.clone().json()) as { id_token?: unknown };
     if (typeof body.id_token !== "string") return null;
     const payload = body.id_token.split(".")[1] ?? "";
-    const claims = JSON.parse(atob(payload.replaceAll("-", "+").replaceAll("_", "/"))) as { tid?: unknown };
+    const claims = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as { tid?: unknown };
     return typeof claims.tid === "string" ? claims.tid : null;
   } catch {
     return null;

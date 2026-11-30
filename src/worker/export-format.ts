@@ -1,4 +1,6 @@
 // Pure formatting for the IT export (SITE-06): CSV with formula-injection protection, and the column sets.
+
+import { DAY_MS } from "../../public/js/shared/units.js";
 import type { AuditRow } from "./audit.ts";
 import type { MetricSummary } from "./metrics.ts";
 
@@ -94,7 +96,6 @@ function parseDay(text: string | null): number | null {
   return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== text ? null : ms;
 }
 
-const DAY_MS = 86_400_000;
 const MAX_RANGE_DAYS = 366;
 const DEFAULT_RANGE_DAYS = 30;
 

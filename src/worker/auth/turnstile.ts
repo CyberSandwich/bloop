@@ -1,5 +1,6 @@
 // Turnstile siteverify (ADR 0022). Friction against scripted requests, never the only limit: RL bindings stay, since
 // Cloudflare's duplicate-token detection is eventually consistent. Every failure, including a timeout, fails closed.
+import { clientIp } from "../http.ts";
 import { testRelaxed } from "./local.ts";
 
 export const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -48,7 +49,7 @@ export async function verifyTurnstile(
   form.set("secret", secret);
   form.set("response", token);
   form.set("idempotency_key", key);
-  const ip = check.request.headers.get("CF-Connecting-IP");
+  const ip = clientIp(check.request);
   if (ip) form.set("remoteip", ip);
   let body: { success?: unknown; action?: unknown; hostname?: unknown };
   try {

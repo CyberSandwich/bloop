@@ -1,15 +1,15 @@
 // One-time email codes and the known-device value. A code lives only in the mail: the row holds an HMAC
 // bound to its id, purpose and both addresses, so neither a leaked row nor a moved MAC verifies anything.
+
+import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { base64url, hmacHex, newRef, randomBytes, randomInt, safeEqual } from "../ids.ts";
+import { HEX64 } from "../shapes.ts";
 import type { BatchDb, Db } from "./db.ts";
 
 export type CodePurpose = "signin" | "invite" | "reauth" | "email_change";
 
 /** Guesses per code; the increment runs before the compare, so parallel guesses cannot pass it. */
 const MAX_ATTEMPTS = 5;
-
-const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
 
 /** Codes per bucket per window: with MAX_ATTEMPTS that caps a bucket at 50 guesses a day. */
 const LIMITS: Record<CodePurpose, readonly { ms: number; max: number }[]> = {
@@ -269,7 +269,7 @@ export async function newDeviceValue(pepper: string, userId: string, epoch: numb
   return `${nonce}.${await deviceMac(pepper, userId, epoch, nonce)}`;
 }
 
-const DEVICE = /^([A-Za-z0-9_-]{22})\.([0-9a-f]{64})$/;
+const DEVICE = new RegExp(`^([A-Za-z0-9_-]{22})\\.(${HEX64})$`);
 
 /**
  * TRANSITIONAL(a-4): the code request reads it.

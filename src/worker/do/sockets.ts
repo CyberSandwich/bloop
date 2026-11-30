@@ -1,4 +1,5 @@
 import { SILENCE_MS } from "../../../public/js/core/timing.js";
+import { encodeFrame } from "../../../public/js/shared/frame.js";
 
 /** Sockets waiting for their `hello`, per role: a full role evicts one for the next upgrade (admit). */
 const MAX_PENDING_SOCKETS = 4;
@@ -143,7 +144,7 @@ export function closeLateHellos(
   entries: readonly { ws: Closable; att: { authed: boolean; helloBy: number } | null }[],
   now: number,
 ): void {
-  const frame = JSON.stringify({ v: 1, t: "error", code: "unauthorized", now });
+  const frame = encodeFrame({ t: "error", code: "unauthorized", now });
   for (const { ws, att } of entries) {
     if (ws.readyState !== OPEN || !att || att.authed || att.helloBy > now) continue;
     try {

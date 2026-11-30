@@ -2,7 +2,7 @@
 // spends it the way every route does (`limited` in routes/common.ts).
 import { testRelaxed } from "./auth/local.ts";
 import type { Config } from "./config.ts";
-import { fail } from "./http.ts";
+import { clientIp, fail } from "./http.ts";
 import { hmacHex } from "./ids.ts";
 
 /** The slice of a rate-limit binding this calls. */
@@ -10,11 +10,11 @@ export interface Limiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export const clientIp = (request: Request): string => request.headers.get("CF-Connecting-IP") ?? "local";
+export const clientIpOrLocal = (request: Request): string => clientIp(request) ?? "local";
 
 /** Never stored raw: HMAC with the pepper. Local dev has no CF-Connecting-IP and shares one key. */
 export const ipHash = (request: Request, config: Config): Promise<string> =>
-  hmacHex(config.hashPepper, clientIp(request));
+  hmacHex(config.hashPepper, clientIpOrLocal(request));
 
 const reported = new Set<string>();
 

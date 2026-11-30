@@ -1,7 +1,7 @@
 // Preview tokens (LIB-04): `p1.<kid>.<claims>.<mac>`, a bearer for one file version and one asset kind, good for at most
 // 300 s. The /p/ handler verifies it, then runs the serving predicate with the owner from the row, so a token proves
 // only that bloop minted it for this file lately, never that the file is still servable.
-import { base64url, hmacHex, safeEqual, sha256Hex } from "../ids.ts";
+import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex } from "../ids.ts";
 
 const PREVIEW_TTL_MS = 300_000;
 
@@ -22,10 +22,7 @@ const encoder = new TextEncoder();
 /** A key's public name: the token says which key signed it, so a rotation needs no guessing. */
 const keyId = async (key: string): Promise<string> => (await sha256Hex(key)).slice(0, 8);
 
-const fromBase64url = (text: string): string => {
-  const bin = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-};
+const fromBase64urlText = (text: string): string => new TextDecoder().decode(fromBase64url(text));
 
 /** `ttlMs` is clamped to the 300 s ceiling. */
 export async function mintPreview(key: string, claims: Omit<Claims, "exp">, now: number, ttlMs = PREVIEW_TTL_MS) {
@@ -56,7 +53,7 @@ export async function verifyPreview(keys: readonly string[], token: string, now:
     if (kid !== (await keyId(key))) continue;
     if (!safeEqual(mac, await hmacHex(key, `p1.${kid}.${body}`))) return null;
     try {
-      const claims: unknown = JSON.parse(fromBase64url(body));
+      const claims: unknown = JSON.parse(fromBase64urlText(body));
       return isClaims(claims) && claims.exp > now && claims.exp <= now + PREVIEW_TTL_MS ? claims : null;
     } catch {
       return null;

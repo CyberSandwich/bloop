@@ -1,13 +1,14 @@
 // Token vault. Per-user AES-256-GCM data key (DEK), wrapped by a key-encryption key (KEK) chosen
 // by `kid`. The refresh token and the cached access token are sealed under the DEK with AAD
 // `user_id|version|field`, so a row moved to another user or version fails to open.
+
+import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { SourceError } from "../../shared/protocol.ts";
 import { randomBytes } from "../ids.ts";
 import { blob, bytes, type Db } from "./db.ts";
 
-const DAY_MS = 86_400_000;
 /** An access token this close to expiry is refreshed instead of handed out. */
-const SKEW_MS = 60_000;
+const SKEW_MS = MINUTE_MS;
 /** A cache hit refreshes the grant's last-used time at most this often, to bound writes. */
 const TOUCH_MS = DAY_MS;
 /** Sign-in and refresh retry a lost compare-and-swap this many times. */

@@ -36,6 +36,30 @@ const COPY = [
   "src/worker/auth/error-page.ts",
 ];
 
+// Literals with one owner: a copy elsewhere in these paths fails the `literals` step. Each rule's owner is the only file
+// that may hold it (an owner holds none of the others' literals). Comment text is not tested.
+const LITERAL_SCOPE = [
+  "src",
+  "public/js/core",
+  "public/js/shared",
+  "public/js/library.js",
+  "public/js/library/preview.js",
+];
+const LITERAL_RULES = [
+  { re: /\b86_?400_?000\b|24 \* 3_600_000|24 \* 60 \* 60 \* 1000/, owner: "public/js/shared/units.js", use: "DAY_MS" },
+  { re: /\b60_000\b/, owner: "public/js/shared/units.js", use: "MINUTE_MS" },
+  { re: /\b3_600_000\b/, owner: "public/js/shared/units.js", use: "HOUR_MS" },
+  { re: /1024 \* 1024|1024 \*\* [23]|\b1_048_576\b/, owner: "public/js/shared/units.js", use: "MIB or GIB" },
+  { re: /\[(?:0-9a-f|a-f0-9)\]\{64\}/, owner: "src/worker/shapes.ts", use: "SHA256_HEX, HEX64 or sha" },
+  { re: /\{ v: 1, (?:t:|\.\.\.)/, owner: "public/js/shared/frame.js", use: "encodeFrame" },
+  { re: /MAX_FRAME_BYTES\s*=\s*\d/, owner: "public/js/shared/frame.js", use: "MAX_FRAME_BYTES" },
+];
+// TRANSITIONAL: the library page's own copy, until its lane imports the owners.
+const LITERAL_ALLOWED = new Set(["public/js/library.js", "public/js/library/preview.js"]);
+/** @param {string} line @returns {string} the line without comment text */
+const code = (line) =>
+  /^\s*(?:\/\*|\*)/.test(line) ? "" : line.replace(/\/\*.*?\*\//g, "").replace(/(?<!:)\/\/.*$/, "");
+
 /** @param {string[]} args @returns {string} */
 const git = (args) => gitIn(args).out;
 // The venture folder sits beside the main checkout.
@@ -290,6 +314,23 @@ function trackedPaths() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
+/** A repeated literal has one owner: a copy elsewhere names the owner to import. */
+function literals() {
+  /** @type {string[]} */
+  const bad = [];
+  const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
+    (f) => /\.(?:js|ts)$/.test(f) && !LITERAL_ALLOWED.has(f) && existsSync(`${ROOT}${f}`),
+  );
+  for (const f of files) {
+    const rules = LITERAL_RULES.filter((r) => r.owner !== f);
+    lines(readFileSync(`${ROOT}${f}`, "utf8")).forEach((line, i) => {
+      const text = code(line);
+      for (const r of rules) if (r.re.test(text)) bad.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);
+    });
+  }
+  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
+}
+
 /** Shipped copy holds no en or em dash and no phrase from tools/never-say.txt (`#` lines are comments). */
 function copy() {
   const phrases = lines(readFileSync(`${ROOT}tools/never-say.txt`, "utf8"))
@@ -323,6 +364,7 @@ const STAGES = [
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
     { name: "copy", fn: copy },
+    { name: "literals", fn: literals },
     { name: "leak-check", fn: leak },
   ],
 ];

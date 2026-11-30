@@ -1,5 +1,6 @@
 // The output validator and pack builder (CONV-04, CONV-10): everything the container claims is checked again here,
 // because a declared size or hash is a claim and never a measure. No Workers types: node-testable.
+import { toHex } from "../ids.ts";
 import { majorBrand } from "../seams/guest-drop/bytes.ts";
 import {
   isDocument,
@@ -301,12 +302,6 @@ export interface Hasher {
   write(chunk: Uint8Array): Promise<void>;
   hex(): Promise<string>;
 }
-
-const toHex = (buf: ArrayBuffer): string =>
-  [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
-
-export const sha256Hex = async (bytes: Uint8Array): Promise<string> =>
-  toHex(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
 
 /** SHA-256 over a stream: the platform's `DigestStream` in a Worker, a buffered digest elsewhere (tests). */
 export function sha256Hasher(): Hasher {

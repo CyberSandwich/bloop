@@ -1,6 +1,8 @@
 // The upload sweeps: hourly, finish or release what a crash left, settle a check left `checking`, and start
 // the conversion of ready files that have none (never while CONVERT_MODE is off); nightly, heal the quota counters. Each row is taken under the claim rule of store.ts, so a sweep never races a live
 // complete or abort, and each row's failure is logged and skipped, so one bad row never stops the run.
+
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb } from "../auth/db.ts";
 import { checkFile, type Deps, settleAndCheck } from "./pipeline.ts";
 import {
@@ -18,9 +20,9 @@ import { reclaim } from "./reclaim.ts";
 import * as store from "./store.ts";
 
 /** Closed upload rows are kept this long (the idempotent replay and the status read), then deleted. */
-const CLOSED_KEEP_MS = 86_400_000;
+const CLOSED_KEEP_MS = DAY_MS;
 /** A file still `checking` this long after it settled is refused (`service_busy`): its check can no longer be trusted to finish. */
-const CHECK_GIVE_UP_MS = 86_400_000;
+const CHECK_GIVE_UP_MS = DAY_MS;
 /** The wall time one hourly run may spend before it leaves the rest to the next (a check alone may take 90 s). */
 const SWEEP_WALL_MS = 240_000;
 const PAGE = 100;

@@ -1,8 +1,8 @@
 // A complete set of container outputs, tiny and structurally valid, for CONVERT_MODE=stub and for tests: the bytes
 // satisfy the Worker's checks (types, sizes, hashes, widths) and the WebPs decode; the JPEG, PDF and MP4 do not play.
 // Pure: no Workers types.
+import { sha256Hex } from "../ids.ts";
 import { isDocument, KIND_BY_EXT, type Manifest } from "./contract.ts";
-import { sha256Hex } from "./outputs.ts";
 import type { Profile } from "./profile.ts";
 
 export interface StubOptions {

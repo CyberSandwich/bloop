@@ -1,5 +1,7 @@
 // AuditLog over D1: one `audit_event` row per event, and a `session` row the events update. File contents,
 // tokens, codes and IPs have no column; `detail` keeps only the allowed keys (sanitizeDetail).
+
+import { DAY_MS } from "../../public/js/shared/units.js";
 import {
   type AuditEvent,
   type AuditLog,
@@ -12,7 +14,6 @@ import {
 import type { Db } from "./auth/db.ts";
 import { auditCsvHeader, auditCsvLine, auditRecord } from "./export-format.ts";
 
-const DAY_MS = 86_400_000;
 const PAGE = 500;
 
 interface RawRow {

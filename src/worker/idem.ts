@@ -1,10 +1,12 @@
 // The Idempotency-Key contract every creating route shares (ADR 0017): a client key (a UUID) makes a retry of the same
 // request answer the first request's result instead of doing the work again. A route supplies only a storage adapter;
 // this module owns the key check, the hashing, the window and the verdict.
+
+import { DAY_MS } from "../../public/js/shared/units.js";
 import { sha256Hex } from "./ids.ts";
 
 /** A key is honored this long after the request it first came with. */
-export const IDEM_WINDOW_MS = 86_400_000;
+export const IDEM_WINDOW_MS = DAY_MS;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

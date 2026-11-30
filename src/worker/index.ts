@@ -8,7 +8,7 @@ import { UserLibrary } from "./do/user-library.ts";
 import type { Env } from "./env.ts";
 import { withFaults } from "./fault.ts";
 import { type Policy, policyOf, withHeaders } from "./headers.ts";
-import { fail, json, problem } from "./http.ts";
+import { fail, json } from "./http.ts";
 import { offOrigin } from "./origin.ts";
 import { servePage } from "./pages.ts";
 import { type Route, route } from "./router.ts";
@@ -102,11 +102,11 @@ async function matchRoute(
   // The admin surface never confirms a path exists: a wrong method there gets the 404 an unknown path gets (ADR 0014).
   if (refused && !url.pathname.startsWith("/api/admin/")) {
     return {
-      response: problem(405, "method_not_allowed", { Allow: [...refused.allow].join(", ") }),
+      response: fail("method_not_allowed", { Allow: [...refused.allow].join(", ") }),
       policy: refused.policy,
     };
   }
-  return { response: problem(404, "not_found"), policy: "api" };
+  return { response: fail("not_found"), policy: "api" };
 }
 
 export default {
@@ -122,7 +122,7 @@ export default {
     } catch (error) {
       // A binding that throws is a 500 the client can read, never the platform's error page (section 13.7).
       logUnhandled(error);
-      return withHeaders(problem(500, "internal"), "api");
+      return withHeaders(fail("internal"), "api");
     }
   },
 

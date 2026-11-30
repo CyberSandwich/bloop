@@ -1,4 +1,6 @@
 // The two conversion profiles (seam: convert) and the deadline a job gets. Pure.
+
+import { GIB, MIB } from "../../../public/js/shared/units.js";
 import { FULL_WIDTHS, isDocument, type Kind, SECOND_CONVERT_EXTS, STAGE_TIMEOUT_S } from "./contract.ts";
 
 export type ProfileName = "full" | "demo";
@@ -13,9 +15,6 @@ export interface Profile {
   /** Everything a job may store. */
   totalBytes: number;
 }
-
-const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
 
 export const PROFILES: Record<ProfileName, Profile> = {
   full: { name: "full", widths: FULL_WIDTHS, maxPages: 300, maxUnpacked: 2 * GIB, totalBytes: 4 * GIB },

@@ -1,10 +1,11 @@
 // Shared helpers and the variables every stream reads: pairing, sessions, sources, retention and the test switch.
 import { z } from "zod";
+import { MIB } from "../../../public/js/shared/units.js";
 
 export const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export const MAX_ORIGIN_CHARS = 120;
-const PLATFORM_BODY_CAP = 100 * 1024 * 1024;
+const PLATFORM_BODY_CAP = 100 * MIB;
 
 /** True for an origin on this machine. Test timing and the missing local jurisdiction hang off it. */
 export const isLocalOrigin = (origin: string): boolean => LOCAL_HOSTS.has(new URL(origin).hostname);

@@ -3,6 +3,7 @@
 // crossed; latches the flip until the owner resets it; sends one alert per trip and a digest on Mondays. Imports no
 // Workers module, so the unit tests run it as is.
 import type { Db } from "../auth/db.ts";
+import { isoWeek } from "../metrics.ts";
 import { RESTRICTIVE, type Settings } from "../settings.ts";
 import { type AnalyticsResult, type Readings, readingsOf } from "./analytics.ts";
 import {
@@ -17,7 +18,7 @@ import {
 } from "./caps.ts";
 import { PUBLIC_METERS, type SpendRpc } from "./client.ts";
 import type { History, Snapshot, TripRow } from "./meters.ts";
-import { buildReport, digestText, isMonday, REPORT_DAYS, type SpendReport, weekKey } from "./report.ts";
+import { buildReport, digestText, isMonday, REPORT_DAYS, type SpendReport } from "./report.ts";
 import { effectiveSwitch, restrictiveness, type SettingsSnapshot, SWITCHES, type SwitchName } from "./switches.ts";
 
 const BREAKER_ACTOR = "breaker";
@@ -479,7 +480,7 @@ export async function runBreaker(d: BreakerDeps): Promise<BreakerReport> {
   let digestSent = false;
   if (isMonday(now)) {
     const { subject, text } = digestText(report);
-    digestSent = await announce(`digest:${weekKey(now)}`, { kind: "digest", subject, text, report });
+    digestSent = await announce(`digest:${isoWeek(now)}`, { kind: "digest", subject, text, report });
   }
   return {
     findings: findings.length,

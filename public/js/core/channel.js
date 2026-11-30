@@ -3,6 +3,9 @@
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
 /** @import {ChannelOptions, SocketLike} from "../types.js" */
 
+import { encodeFrame } from "../shared/frame.js";
+import { MINUTE_MS } from "../shared/units.js";
+
 /** Errors after which the credential is dead and retrying is pointless. */
 const FATAL = /** @type {ReadonlySet<ErrorCode>} */ (new Set(["unauthorized", "pairing_invalid", "screen_gone"]));
 
@@ -15,7 +18,7 @@ const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000, 30_000];
 /** A socket with no first frame by now is abandoned and polling starts at once (a proxy that holds the upgrade). */
 const CONNECT_TIMEOUT_MS = 4000;
 /** Once the socket is found blocked, it is tried again this often while polling carries the page. */
-const BLOCKED_PROBE_MS = 60_000;
+const BLOCKED_PROBE_MS = MINUTE_MS;
 
 /**
  * Half to all of a step, so screens that lost their sockets together (a deploy) do not return in the same second.
@@ -118,7 +121,7 @@ export function openChannel(o) {
     ws.onopen = () => {
       opened = true;
       lastHeard = Date.now();
-      ws.send(JSON.stringify({ v: 1, t: "hello", [o.helloKey]: o.credential }));
+      ws.send(encodeFrame({ t: "hello", [o.helloKey]: o.credential }));
       void import("./health.js").then((m) => {
         if (socket !== ws) return;
         health = m.watch({
@@ -204,7 +207,7 @@ export function openChannel(o) {
   return {
     /** @param {Frame} frame */
     send(frame) {
-      if (live && socket) socket.send(JSON.stringify({ v: 1, ...frame }));
+      if (live && socket) socket.send(encodeFrame(frame));
       return live;
     },
     nudge,

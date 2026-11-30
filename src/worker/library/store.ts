@@ -3,6 +3,7 @@
 // rename, trash, restore and purge can resurrect a row or leave a ghost (LIB-12). Bytes move only through U's quota
 // builders, never here.
 
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
@@ -39,7 +40,7 @@ const SERVABLE_SQL =
  * A fetch on behalf of a screen also needs the pairing's session to be alive, neither expired nor idle as `lookup` reads
  * it: ?2 is its public id, ?3 the time.
  */
-const PINNED_SQL = `EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = f.user_id AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * 86_400_000} > ?3)`;
+const PINNED_SQL = `EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = f.user_id AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * DAY_MS} > ?3)`;
 
 /** `null` leaves the session out: only a `/p/` fetch, which carries no session and whose token lives 300 s. */
 export interface Pinned {
@@ -454,7 +455,7 @@ export async function setUpNext(db: LibDb, userId: string, ids: readonly string[
 export async function trash(db: Db, userId: string, id: string, now: number, trashDays: number): Promise<Change> {
   const done = await db
     .prepare(`UPDATE library_file SET trashed_at = ?3, purge_after = ?4 WHERE ${OWNED} AND trashed_at IS NULL`)
-    .bind(userId, id, now, now + trashDays * 86_400_000)
+    .bind(userId, id, now, now + trashDays * DAY_MS)
     .run();
   return done.meta.changes === 1 ? "ok" : "not_found";
 }

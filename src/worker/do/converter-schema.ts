@@ -1,10 +1,10 @@
 // The Converter's one stored record (`v: 1`), parsed on every wake: a record that does not parse is destroyed and the
 // row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema).
 import { z } from "zod";
+import { int, sha } from "../shapes.ts";
 
 const PHASES = ["admit", "lease", "start", "health", "input", "run", "store", "publish", "finish", "done"] as const;
 
-const int = z.number().int().nonnegative();
 const ticket = z.strictObject({
   id: z.string(),
   meter: z.enum(["container_seconds", "upload_user", "upload_user_bytes"]),
@@ -59,10 +59,7 @@ const jobRecordSchema = z.strictObject({
   startedAt: int,
   inputDone: int,
   /** The original's SHA-256, from the file row or computed once. */
-  sha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .nullable(),
+  sha256: sha.nullable(),
   unit: int,
   plan: plan.nullable(),
   /** The stage and percent last pushed, so frames only rise. */

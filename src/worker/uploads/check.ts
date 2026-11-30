@@ -2,6 +2,7 @@
 // library and guest alike. A small object is read once and everything runs over that one buffer; a large one is
 // streamed once for its digests and the validators range-read the few parts they need, never more than were charged.
 import { crc32 } from "../crc32.ts";
+import { sha256Hex, toHex } from "../ids.ts";
 import type { FormatType, Refusal } from "../seams/guest-drop/formats.ts";
 import type { RangeReader } from "../seams/guest-drop/index.ts";
 import { PDF_WINDOW_BYTES } from "../seams/guest-drop/pdf-scan.ts";
@@ -27,8 +28,6 @@ export interface CheckOptions {
   /** Charges `n` class B reads; false when the cap or the guard refuses them. */
   charge: (n: number) => Promise<boolean>;
 }
-
-const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** Range reads a validator makes outside its own cap: the head, the tail, a header and a directory. */
 const FIXED_READS = 4;
@@ -71,7 +70,7 @@ export async function checkStored(
     const bytes = new Uint8Array(await object.arrayBuffer());
     const verdict = await validate(over(bytes), declared);
     if (!verdict.ok) return verdict;
-    const sha256 = hex(await crypto.subtle.digest("SHA-256", bytes));
+    const sha256 = await sha256Hex(bytes);
     return { ok: true, type: verdict.type, sha256, crc32: crc32(bytes) };
   }
   const digests = await streamDigests(m, key, options);
@@ -121,5 +120,5 @@ async function streamDigests(
     await writer.write(value);
   }
   await writer.close();
-  return { sha256: hex(await digest.digest), crc32: crc };
+  return { sha256: toHex(await digest.digest), crc32: crc };
 }
