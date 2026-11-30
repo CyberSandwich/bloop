@@ -29,6 +29,7 @@
     "prepare": "git config core.hooksPath tools/hooks || true"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.1.0",
     "oauth4webapi": "3.8.9",
     "zod": "4.6.7"
   },
