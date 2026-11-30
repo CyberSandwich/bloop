@@ -100,10 +100,10 @@ describe("headers on real responses", () => {
       expect(res.headers.get("Permissions-Policy"), path).toContain("publickey-credentials-get=(self)");
       const html = res.body as unknown as string;
       // Every script is an external module file; no attribute carries code or style.
-      expect(html.match(/<script\b[^>]*>/g)).toEqual([
+      expect(html.match(/<script\b[^>]*>/gi)).toEqual([
         expect.stringMatching(/^<script type="module" src="\/js\/\w+\.js">$/),
       ]);
-      expect(html).not.toMatch(/<script\b[^>]*>\s*[^<\s]/);
+      expect(html).not.toMatch(/<script\b[^>]*>\s*[^<\s]/i);
       expect(html).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|javascript:/i);
     },
   );
