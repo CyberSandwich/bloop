@@ -131,7 +131,7 @@ const walk = (dir: string): string[] =>
   );
 const files = walk("");
 const read = (f: string) => readFileSync(`${PUBLIC}${f}`, "utf8");
-/** The site menu: the landing's JS has no bytes left for the import (tools/size/core.json, landing JS). */
+/** The site menu: the landing's JS has no bytes left for the import (.size-limit.mjs, landing). */
 const PENDING = new Set(["nav-links"]);
 const LOAD = 'import("./core/dismiss.js")';
 /** The ids of a page's light-dismiss popovers: any `popover` value but manual, attributes in any order. */

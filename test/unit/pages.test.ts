@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { EXTENSION_TYPES } from "../../public/js/shared/names.js";
-import { sizeEntries } from "../size-entries.ts";
 import { contrast, luminance, type Rgb, token } from "./contrast.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../public/${rel}`, import.meta.url)), "utf8");
@@ -241,14 +240,16 @@ describe("the lazy stylesheets", () => {
     );
   const classes = (css: string) => new Set([...css.matchAll(/\.([a-z][\w-]*)/gi)].map((m) => m[1]));
   const page = classes(read("css/app.css") + read("css/base.css"));
-  // Every lazy stylesheet the size budgets list: a new one is checked without touching this test.
-  const sheets = sizeEntries()
-    .filter((e) => e.name.endsWith(", lazy"))
-    .flatMap((e) => [e.path].flat())
-    .filter((p) => p.endsWith(".css"))
-    .map((p) => p.replace(/^dist\//, ""));
+  // Every stylesheet no page links is a lazy one: a new one is checked without touching this test.
+  const linked = readdirSync(fileURLToPath(new URL("../../public/", import.meta.url)))
+    .filter((f) => f.endsWith(".html"))
+    .map((f) => read(f))
+    .join("\n");
+  const sheets = readdirSync(fileURLToPath(new URL("../../public/css/", import.meta.url)))
+    .filter((f) => f.endsWith(".css") && !linked.includes(`/css/${f}"`))
+    .map((f) => `css/${f}`);
 
-  it("the budgets list the lazy sheets", () => {
+  it("the lazy sheets are found", () => {
     expect(sheets).toEqual(expect.arrayContaining(["css/length.css", "css/remote.css"]));
   });
 

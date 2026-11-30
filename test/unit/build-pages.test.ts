@@ -20,6 +20,7 @@ import {
   staleFiles,
   usDate,
 } from "../../tools/build-pages.mjs";
+import { staticHeadersFile } from "../../tools/static-headers.mjs";
 import { NEVER_SAY } from "./never-say.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -37,11 +38,7 @@ const region = (html: string, name: string) =>
   new RegExp(`<!-- build:${name} -->\\n([\\s\\S]*?)\\n\\s*<!-- /build:${name} -->`).exec(html)?.[1] ?? "";
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? "");
 
-describe("the generated pages are what the build produces (the drift gate)", () => {
-  it.each([...every.keys()])("%s on disk equals the build's output", (rel) => {
-    expect(read(rel)).toBe(every.get(rel));
-  });
-
+describe("the generated pages", () => {
   it("no generated page is left behind by a deleted content file", () => {
     expect(staleFiles(every)).toEqual([]);
   });
@@ -311,7 +308,7 @@ describe("sitemap.xml and robots.txt", () => {
 });
 
 describe("routes and headers", () => {
-  const headers = read("public/_headers");
+  const headers = staticHeadersFile();
   const routes = [...headers.matchAll(/^(\/\S*)$/gm)].map((m) => m[1] ?? "");
   const matches = (pattern: string, path: string) =>
     new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(path);

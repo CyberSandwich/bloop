@@ -8,11 +8,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DECK_PAGES, demoId, SLIDES } from "../../public/js/core/demo.js";
 import { DEMO_ITEMS } from "../../src/shared/demo-catalog.ts";
-import { staticHeaders as resolve } from "../../tools/static-headers.mjs";
+import { staticHeaders as resolve, staticHeadersFile } from "../../tools/static-headers.mjs";
 import { wranglerConfig } from "../../tools/wrangler-config.mjs";
 
 const IMG_DIR = "public/img";
-const HEADERS_FILE = readFileSync("public/_headers", "utf8");
+const HEADERS_FILE = staticHeadersFile();
 const SITE_HOST = new URL(wranglerConfig(readFileSync("wrangler.jsonc", "utf8")).vars.PUBLIC_ORIGIN).host;
 const headersOf = (file: string) => resolve(HEADERS_FILE, `/img/${file}`, SITE_HOST);
 const hashOf = (file: string) =>
@@ -50,13 +50,10 @@ describe("/img: a changed picture is never served stale", () => {
     }
   });
 
-  it("every literal /img path in the pages, scripts, styles and size budgets names a file that exists", () => {
-    const sources = [
-      ...(readdirSync("public", { recursive: true }) as string[])
-        .filter((f) => /\.(html|js|css)$/.test(f))
-        .map((f) => join("public", f)),
-      "tools/size/core.json",
-    ];
+  it("every literal /img path in the pages, scripts and styles names a file that exists", () => {
+    const sources = (readdirSync("public", { recursive: true }) as string[])
+      .filter((f) => /\.(html|js|css)$/.test(f))
+      .map((f) => join("public", f));
     let seen = 0;
     for (const path of sources) {
       for (const [ref] of readFileSync(path, "utf8").matchAll(/\/img\/[A-Za-z0-9._-]+\.(?:webp|avif|png|jpe?g|svg)/g)) {

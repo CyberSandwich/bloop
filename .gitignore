@@ -368,3 +368,17 @@ archive/
 !docs/
 # the served build of public/ (tools/build-assets.mjs)
 /dist/
+# written by tools/build-pages.mjs from content/ (a hand page keeps its own file; only its regions are written)
+/public/open/
+/public/articles/
+/public/articles.html
+/public/privacy.html
+/public/terms.html
+/public/security.html
+/public/accessibility.html
+/public/sitemap.xml
+/public/robots.txt
+/public/llms.txt
+/public/_launch.json
+# per-worktree facts for agents (tools/facts.mjs)
+/.facts/

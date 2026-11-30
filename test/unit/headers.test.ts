@@ -13,10 +13,10 @@ import {
   withSources,
 } from "../../src/worker/headers.ts";
 import { VARIANTS } from "../../src/worker/page-registry.ts";
-import { staticHeaders as resolve } from "../../tools/static-headers.mjs";
+import { staticHeaders as resolve, staticHeadersFile } from "../../tools/static-headers.mjs";
 import { wranglerConfig } from "../../tools/wrangler-config.mjs";
 
-const HEADERS_FILE = readFileSync(new URL("../../public/_headers", import.meta.url), "utf8");
+const HEADERS_FILE = staticHeadersFile();
 const VARS = wranglerConfig(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8")).vars;
 const SITE_HOST = new URL(VARS.PUBLIC_ORIGIN).host;
 const staticHeaders = (path: string, host = SITE_HOST): Record<string, string> => resolve(HEADERS_FILE, path, host);
@@ -42,7 +42,7 @@ const pages: [string, Policy][] = [
   ["/anything-else", "landing"],
 ];
 
-describe("public/_headers matches headers.ts", () => {
+describe("the generated _headers gives every page its policy", () => {
   for (const [path, policy] of pages) {
     it(`${path} gets the ${policy} policy`, () => {
       expect(staticHeaders(path)).toEqual(lower(headersFor(policy)));

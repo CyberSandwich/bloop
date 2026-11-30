@@ -1,14 +1,11 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SPAWN_TIMEOUT } from "./spawn.ts";
 
 const TOOLS = fileURLToPath(new URL("../../tools/", import.meta.url));
 
-describe("tool CLIs run when reached through a symlink", { timeout: SPAWN_TIMEOUT }, () => {
+describe("tool CLIs run when reached through a symlink", () => {
   it("every tools/*.mjs that checks it runs as main compares real paths on both sides", () => {
     const plain = readdirSync(TOOLS)
       .filter((f) => f.endsWith(".mjs"))
@@ -21,21 +18,5 @@ describe("tool CLIs run when reached through a symlink", { timeout: SPAWN_TIMEOU
         );
       });
     expect(plain).toEqual([]);
-  });
-
-  it("size-ratchet.mjs acts when run through a symlinked tools/ folder", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tools-link-"));
-    const link = join(dir, "tools");
-    symlinkSync(TOOLS, link);
-    try {
-      const ratchet = spawnSync(process.execPath, [join(link, "size-ratchet.mjs")], {
-        encoding: "utf8",
-        cwd: join(TOOLS, ".."),
-        env: { ...process.env, GITHUB_REF_NAME: "main", BEFORE: "" },
-      });
-      expect(`${ratchet.stdout}${ratchet.stderr}`).toMatch(/size ratchet/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

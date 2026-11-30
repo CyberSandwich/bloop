@@ -1,6 +1,7 @@
 // Builds dist/, the directory wrangler serves: public/ copied byte for byte, except each JS module minified on its
 // own (no bundle), so the module graph, lazy import() specifiers and export names stay as written, and each
-// stylesheet stripped of comments and whitespace, and each page of its comments. ADR 0011.
+// stylesheet stripped of comments and whitespace, and each page of its comments. ADR 0011. `_headers` is not in
+// public/: the CLI adds it, written from src/worker/headers.ts (tools/static-headers.mjs).
 // The CLI is tools/build-assets-cli.mjs; wrangler.jsonc `build` runs it before a local `wrangler dev` and `wrangler deploy`
 // (the CI deploy job sets PREBUILT_DIST and ships the check job's dist/).
 import { spawnSync } from "node:child_process";
@@ -34,8 +35,9 @@ function walk(dir) {
  * The files of `<root>/public` that git does not ignore: a `.DS_Store` inside an immutable unit must not change its hash,
  * and the build and `tools/rehash-immutable.mjs` must list the same files. Outside a git work tree, every file.
  * @param {string} root
+ * @param {string[]} generated paths under public/ the page build wrote: git ignores them, dist/ serves them
  */
-function publicFiles(root) {
+function publicFiles(root, generated) {
   const all = walk(join(root, "public"));
   const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "public"], {
     cwd: root,
@@ -48,7 +50,7 @@ function publicFiles(root) {
       .filter(Boolean)
       .map((file) => file.slice("public/".length)),
   );
-  return all.filter((rel) => keep.has(rel));
+  return all.filter((rel) => keep.has(rel) || generated.includes(rel));
 }
 
 /**
@@ -274,12 +276,13 @@ export function staleUnits(rels, read) {
 /**
  * The built bytes of every file of `<root>/public`, by path under dist/.
  * @param {string} root
+ * @param {string[]} [generated] paths under public/ the page build wrote
  */
-export function builtFiles(root = REPO) {
+export function builtFiles(root = REPO, generated = []) {
   const src = join(root, "public");
   /** @type {Map<string, Buffer | string>} */
   const files = new Map();
-  for (const rel of publicFiles(root)) {
+  for (const rel of publicFiles(root, generated)) {
     const bytes = readFileSync(join(src, rel));
     if (rel.endsWith(".css")) {
       files.set(rel, minifyCss(bytes.toString("utf8"), rel));
@@ -318,11 +321,13 @@ export function staleBuilt(files) {
  * over its target, so a server reading dist/ never sees half a file and two builds never share a temp file; an
  * unchanged file is left alone.
  * @param {string} root
+ * @param {string[]} [generated] see `builtFiles`
+ * @param {Map<string, string>} [extra] files that exist only in dist/, by path (the generated `_headers`)
  * @returns {{ written: string[], deleted: string[] }}
  */
-export function build(root = REPO) {
+export function build(root = REPO, generated = [], extra = new Map()) {
   const out = join(root, "dist");
-  const files = builtFiles(root);
+  const files = new Map([...builtFiles(root, generated), ...extra]);
   const stale = staleBuilt(files);
   if (stale.length > 0) {
     const list = stale.map((s) => (s.expected ? `${s.unit} should be ${s.expected}` : `${s.unit} has no hash`));

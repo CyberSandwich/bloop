@@ -15,6 +15,7 @@ import { ERRORS } from "../../public/js/shared/errors.js";
 import { IN_SESSION, PAIRING_OVER } from "../../public/js/shared/session.js";
 import type { PhoneCtx, ScreenCtx } from "../../public/js/types.js";
 import type { ErrorCode, FileEntry, PhoneView, ScreenView, SessionState } from "../../src/shared/protocol.ts";
+import { importClosure } from "../../tools/build-assets.mjs";
 
 const screenView = (state: SessionState, over: Partial<ScreenView> = {}): ScreenView => ({
   state,
@@ -441,13 +442,11 @@ describe("the room screen's first load carries none of the pick", () => {
     for (const word of ['"pick"', "choices", "confirmed", "withPick"]) expect(states, word).not.toContain(word);
     const copy = readFileSync(new URL("../../public/js/core/copy-phone.js", import.meta.url), "utf8");
     for (const word of ["withPick", "CHOOSER", "confirmed"]) expect(copy, word).not.toContain(word);
-    const budgets = JSON.parse(readFileSync(new URL("../../tools/size/core.json", import.meta.url), "utf8")) as {
-      name: string;
-      path: string | string[];
-    }[];
-    const screen = budgets.find((b) => b.name === "room screen JS")?.path ?? [];
-    expect(screen).toContain("dist/js/core/states.js");
-    expect(screen).not.toContain("dist/js/phone.js");
+    const screen = importClosure("js/screen.js", (rel) =>
+      readFileSync(new URL(`../../public/${rel}`, import.meta.url), "utf8"),
+    );
+    expect(screen).toContain("js/core/states.js");
+    expect(screen).not.toContain("js/phone.js");
   });
 });
 
