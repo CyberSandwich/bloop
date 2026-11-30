@@ -1,4 +1,4 @@
-// FileSource seam. The route layer talks to this interface only.
+// FileSource seam (seam: file source). The route layer talks to this interface only.
 import type { FileEntry, FileType, Mode, SourceError } from "../../../shared/protocol.ts";
 import type { Pinned } from "../../library/store.ts";
 import type { ByteRange } from "../open-path/range.ts";
