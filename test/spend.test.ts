@@ -281,7 +281,7 @@ describe("conversion starts", () => {
     const results = await Promise.all(Array.from({ length: 8 }, (_, i) => claim(`r${i}`)));
     expect(results.filter(Boolean)).toHaveLength(1);
     const runId = `r${results.indexOf(true)}`;
-    expect(await readRun(db, fileId, 1)).toMatchObject({ status: "queued", run_id: runId, attempts: 0 });
+    expect(await readRun(db, fileId, 1, "library")).toMatchObject({ status: "queued", run_id: runId, attempts: 0 });
     expect(await startAttempt(db, { fileId, version: 1, runId }, 11)).toBe(true);
     expect(await claim("again")).toBe(false);
   });
@@ -302,13 +302,17 @@ describe("conversion starts", () => {
         target: { kind: "library", userId: "u" },
       });
       expect(result).toEqual({ state: "queued" });
-      const stub = converterStub(env, fileId, 1);
-      const row = () => readRun(dbOf(env.DB), fileId, 1);
+      const stub = converterStub(env, fileId, 1, "library");
+      const row = () => readRun(dbOf(env.DB), fileId, 1, "library");
       for (let i = 0; i < 5 && (await row())?.stage !== "waiting"; i++) await runDurableObjectAlarm(stub);
       expect(await row()).toMatchObject({ status: "queued", stage: "waiting" });
       at(Date.now() + 31 * 60_000);
       for (let i = 0; i < 5 && (await row())?.status === "queued"; i++) await runDurableObjectAlarm(stub);
-      expect(await readRun(dbOf(env.DB), fileId, 1)).toMatchObject({ status: "skipped", error: "busy", attempts: 0 });
+      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({
+        status: "skipped",
+        error: "busy",
+        attempts: 0,
+      });
     } finally {
       for (const l of leases) if (l.ok) await guard.release(l.leaseId);
     }

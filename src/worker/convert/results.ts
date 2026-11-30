@@ -214,8 +214,16 @@ export async function markCancelled(
   return row?.run_id ?? null;
 }
 
-export async function readRun(db: Db, fileId: string, version: number): Promise<DerivedRow | null> {
-  const row = await db.prepare("SELECT * FROM derived WHERE file_id = ? AND version = ?").bind(fileId, version).first();
+export async function readRun(
+  db: Db,
+  fileId: string,
+  version: number,
+  ownerKind: OwnerKind,
+): Promise<DerivedRow | null> {
+  const row = await db
+    .prepare("SELECT * FROM derived WHERE file_id = ? AND version = ? AND owner_kind = ?")
+    .bind(fileId, version, ownerKind)
+    .first();
   return row ? derivedRowSchema.parse(row) : null;
 }
 

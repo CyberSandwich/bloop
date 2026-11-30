@@ -761,7 +761,7 @@ describe("the converter", () => {
     const stub = converterStub(env, fileId, 1);
     expect(await stub.cancel("other")).toBe("wrong_run");
     for (let i = 0; i < 60 && (await runDurableObjectAlarm(stub)); i++);
-    expect(await readRun(dbOf(env.DB), fileId, 1)).toMatchObject({ status: "done", attempts: 2 });
+    expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", attempts: 2 });
   });
 
   it("CONV-04 a manifest that is not ours, has an extra, missing or duplicate file, or too much is refused", async () => {

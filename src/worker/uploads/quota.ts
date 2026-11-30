@@ -6,7 +6,7 @@
 // Invariant: for each user, `reserved_bytes` is the sum of their open library uploads' bytes and `used_bytes` the sum of
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
 import type { BatchDb, Db } from "../auth/db.ts";
-import { SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { freeName, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import {
   CLAIM_MS,
   claimFree,
@@ -111,16 +111,19 @@ export async function settleLibrary(
   now: number,
 ): Promise<boolean> {
   const held = `EXISTS (SELECT 1 FROM upload WHERE id = ?1 AND completing_at = ?2 AND ${OPEN})`;
+  // D20: a name the owner already has keeps both files, with a suffix. Read before the batch; a race can leave a twin.
+  const upload = await db.prepare("SELECT name FROM upload WHERE id = ?1").bind(u.id).first<{ name: string }>();
+  const name = upload ? await freeName(db, u.userId, upload.name, null) : null;
   const [, , closed] = await db.batch([
     db
       .prepare(
         `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at)
-         SELECT u.file_id, u.user_id, u.name, u.ext, u.bytes, 1, u.r2_key, 'checking', ?3, ?3
+         SELECT u.file_id, u.user_id, COALESCE(?4, u.name), u.ext, u.bytes, 1, u.r2_key, 'checking', ?3, ?3
          FROM upload u JOIN app_user a ON a.id = u.user_id
          WHERE u.id = ?1 AND u.completing_at = ?2 AND u.completed_at IS NULL AND u.aborted_at IS NULL
            AND a.status = 'active' AND a.suspended_at IS NULL`,
       )
-      .bind(u.id, claimToken, now),
+      .bind(u.id, claimToken, now, name),
     db
       .prepare(
         `UPDATE app_user SET reserved_bytes = reserved_bytes - ?3, used_bytes = used_bytes + ?3

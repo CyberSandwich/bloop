@@ -400,17 +400,15 @@ export async function rename(db: Db, userId: string, id: string, base: string): 
  * is not in the trash already has it, compared without case. `exceptId` is the file being renamed. A race between two
  * writers can still leave a twin; both files are kept either way.
  */
-async function freeName(db: Db, userId: string, wanted: string, exceptId: string | null): Promise<string> {
-  const dot = wanted.lastIndexOf(".");
-  const stem = (dot > 0 ? wanted.slice(0, dot) : wanted).toLowerCase().replace(/[\\%_]/g, "\\$&");
+export async function freeName(db: Db, userId: string, wanted: string, exceptId: string | null): Promise<string> {
+  // Folded in JS, not SQL: SQLite's lower() is ASCII-only, so "Été" and "été" would not collide.
   const { results } = await db
     .prepare(
-      `SELECT lower(name) AS name FROM library_file
-       WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2 AND lower(name) LIKE ?3 ESCAPE '\\'`,
+      "SELECT name FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2",
     )
-    .bind(userId, exceptId ?? "", `${stem}%`)
+    .bind(userId, exceptId ?? "")
     .all<{ name: string }>();
-  return suffixed(wanted, new Set(results.map((r) => r.name)));
+  return suffixed(wanted, new Set(results.map((r) => r.name.toLowerCase())));
 }
 
 /** Absolute state: ticking a ticked row, or unticking an unticked one, is a success that changes nothing. */

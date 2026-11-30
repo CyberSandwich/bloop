@@ -25,6 +25,7 @@ import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../
 import { runRetention } from "../src/worker/retention.ts";
 import { purgeGuest } from "../src/worker/seams/guest-drop/purge.ts";
 import { bucketOf, R2GuestDrop } from "../src/worker/seams/guest-drop/r2.ts";
+import { settleLibrary } from "../src/worker/uploads/quota.ts";
 import {
   api,
   approveDemo,
@@ -628,6 +629,32 @@ describe("presenting from the library", () => {
     expect(await rename(db, u.id, b.id, "Trashed")).toBe("ok");
     expect(await nameOf(b.id)).toBe("Trashed.pptx");
     expect(gone.id).toBeTruthy();
+  });
+
+  it("LIB-15 two uploads with the same name settle as Deck.pptx and Deck (2).pptx; a non-ASCII name folds the same way", async () => {
+    const u = await member();
+    const settle = async (name: string) => {
+      const [id, fileId] = [`up-${tag()}`, `f${tag()}`];
+      await d1(
+        `INSERT INTO upload (id, owner_kind, user_id, file_id, bucket, r2_key, r2_upload_id, name, ext, bytes, part_bytes, parts,
+           fingerprint, created_at, expires_at, completing_at) VALUES (?, 'library', ?, ?, 'LIBRARY', ?, 'x', ?, 'pptx', 5, 5, 1, ?, 1, ?, 7)`,
+        id,
+        u.id,
+        fileId,
+        `u/${u.id}/${fileId}/v1/orig`,
+        name,
+        id,
+        Date.now() + DAY,
+      );
+      expect(await settleLibrary(dbOf(env.DB), { id, userId: u.id, fileId, bytes: 5 }, 7, Date.now())).toBe(true);
+      return (await one("SELECT name FROM library_file WHERE id = ?", fileId))?.name;
+    };
+    expect([await settle("Deck.pptx"), await settle("Deck.pptx"), await settle("deck.pptx")]).toEqual([
+      "Deck.pptx",
+      "Deck (2).pptx",
+      "deck (3).pptx",
+    ]);
+    expect([await settle("Été.pptx"), await settle("été.pptx")]).toEqual(["Été.pptx", "été (2).pptx"]);
   });
 
   it.each([

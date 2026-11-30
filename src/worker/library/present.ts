@@ -56,7 +56,7 @@ export async function prepareItems(env: Env, items: readonly ItemDraft[]) {
       continue;
     }
     const v = versionOf(item.ref);
-    const row = await readRun(db, v.fileId, v.version).catch(() => null);
+    const row = await readRun(db, v.fileId, v.version, "library").catch(() => null);
     const done = row ? convertedOf(row) : null;
     if (!row) missing.push(v);
     if (done) extra[item.ref] = done.extra;

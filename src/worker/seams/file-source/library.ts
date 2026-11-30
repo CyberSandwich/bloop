@@ -76,6 +76,7 @@ export class LibraryFileSource implements FileSource {
     const parsed = notesSchema.safeParse(await object.text().then(JSON.parse, () => null));
     if (!parsed.success) return none;
     const notes: string[] = [];
+    // The schema caps `n`, so this array stays small whatever the stored file says.
     for (const { n, text } of parsed.data.notes) notes[n - 1] = text;
     return { ok: true as const, notes: Array.from(notes, (t) => t ?? "") };
   }

@@ -106,7 +106,7 @@ export const notesSchema = z.strictObject({
   v: z.literal(1),
   notes: z.array(
     z.strictObject({
-      n: z.number().int().positive(),
+      n: z.number().int().positive().max(2000),
       text: z
         .string()
         .max(NOTE_CHARS)

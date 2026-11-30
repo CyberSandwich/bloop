@@ -881,6 +881,11 @@ describe("the library source", () => {
     const ok = await notes();
     expect(ok.body).toEqual({ notes: ["", "Say hello"] });
     expect(ok.headers.get("cache-control")).toBe("no-store");
+    // A note on page 1e9 would make the answer's array that long: a notes file past the cap is read as none.
+    const notesKey = `u/${m.id}/${file.id}/v1/n/notes.json`;
+    await env.LIBRARY.put(notesKey, JSON.stringify({ v: 1, notes: [{ n: 1_000_000_000, text: "x" }] }));
+    expect((await notes()).body).toEqual({ notes: [] });
+    await env.LIBRARY.put(notesKey, JSON.stringify({ v: 1, notes: [{ n: 2, text: "Say hello" }] }));
     await d1("UPDATE library_file SET trashed_at = 1 WHERE id = ?", file.id);
     expect(codeOf(await notes())).toBe("file_not_found");
     await d1("UPDATE library_file SET trashed_at = NULL WHERE id = ?", file.id);

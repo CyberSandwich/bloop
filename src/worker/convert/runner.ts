@@ -334,20 +334,20 @@ export class JobRunner {
   /** True when the row is this run's and published: settled now, by an earlier try of this step, or done. */
   private async settled(j: JobRecord, now: number): Promise<boolean> {
     if (await settlePreview(this.d.db, this.key(j), now)) return true;
-    const row = await readRun(this.d.db, j.fileId, j.version);
+    const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
     return row?.run_id === j.runId && (row.status === "done" || (row.status === "ready720" && row.stage === null));
   }
 
   /** True when the early publish of this run's 720p is in the row. */
   private async previewCommitted(j: JobRecord): Promise<boolean> {
-    const row = await readRun(this.d.db, j.fileId, j.version);
+    const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
     return row?.run_id === j.runId && row.status === "ready720";
   }
 
   /** Deletes what this run put that the row does not list: a full encode's partial files when only the 720p stands. */
   private async dropUnpublished(j: JobRecord): Promise<void> {
     const loc = await this.located(j);
-    const row = await readRun(this.d.db, j.fileId, j.version);
+    const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
     if (!loc || !row?.outputs) return;
     let listed: Set<string>;
     try {
@@ -407,7 +407,7 @@ export class JobRunner {
   };
 
   private async admit(j: JobRecord): Promise<Next> {
-    const row = await readRun(this.d.db, j.fileId, j.version);
+    const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
     if (!row || row.run_id !== j.runId || row.status !== "queued") return { cancelled: true };
     const loc = await this.located(j);
     if (!loc) return { cancelled: true };
@@ -477,7 +477,7 @@ export class JobRunner {
     if (!loc) return { cancelled: true };
     if (this.d.port.running()) await this.d.port.destroy();
     if (!(await startAttempt(this.d.db, this.key(j), this.d.now()))) {
-      const row = await readRun(this.d.db, j.fileId, j.version);
+      const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
       if (row?.run_id !== j.runId || row.attempts < MAX_ATTEMPTS) return { cancelled: true };
       // The version used its starts in earlier runs: end this one for good.
       j.attempt = MAX_ATTEMPTS;
@@ -714,7 +714,7 @@ export class JobRunner {
     let earlyDone = published && early;
     if (!published && early) {
       // A publish that committed before its caller saw it answers false on the retry.
-      const seen = await readRun(this.d.db, j.fileId, j.version);
+      const seen = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
       earlyDone = seen?.status === "ready720" && seen.run_id === j.runId;
     }
     if (earlyDone) {
@@ -731,7 +731,7 @@ export class JobRunner {
       return { done: true };
     }
     // A publish that committed before its caller saw it answers false on the retry: that is done, not cancelled.
-    const row = await readRun(this.d.db, j.fileId, j.version);
+    const row = await readRun(this.d.db, j.fileId, j.version, j.ownerKind as OwnerKind);
     const committed = row?.status === "done" || (plan.preview && row?.status === "ready720" && row.stage === null);
     return committed && row?.run_id === j.runId ? { done: true } : { cancelled: true };
   }

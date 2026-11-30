@@ -83,7 +83,8 @@ export function approve(m: Machine, ev: EventOf<"approve">): Step {
   if (unconfirmed(m)) return fail("match_required");
   if (ev.extra && !Object.values(ev.extra).every(validExtra)) return fail("bad_request");
   // A live list is files the phone was just shown: the route checked each against the source's serving predicate, and
-  // the machine, which holds no library, checks they are the ones it was told.
+  // the machine, which holds no library, checks they are the ones it was told. This lifts the one-item rule for mock
+  // too: harmless, since every item still has to be one the source just listed.
   if (m.mode === "live") {
     const { listed } = m.pairing;
     if (ev.items.some((i) => i.kind !== "file")) return fail("bad_request");
