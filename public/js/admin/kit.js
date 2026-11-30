@@ -1,5 +1,4 @@
-// What the admin tabs share: reads and writes through the step-up, the reason every write asks for, and the table that
-// stacks on a narrow screen. A tab module exports `mount(host)`, which draws the tab from the server's answer.
+// What the admin tabs share: reads and writes through the step-up, and the reason every write asks for. A tab module exports `mount(host)`, which draws the tab from the server's answer.
 import { api, withProof } from "../auth/net.js";
 import { failed } from "../auth/notify.js";
 import { ask } from "../core/ask.js";
@@ -35,39 +34,3 @@ export async function change({ title, line, action, rose = false, method = "POST
 /** "guest_files" as "Guest Files". @param {string} name */
 export const titleOf = (name) =>
   name.replace(/(^|_)([a-z])/g, (_, gap, letter) => `${gap ? " " : ""}${letter.toUpperCase()}`);
-
-/** @param {number} ms */
-export const when = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
-/**
- * A `.legal` table that stacks below 640: each cell carries its column's name above it. The first column heads its row.
- * @param {string[]} heads @param {(Node | string)[][][]} rows rows of cells, each cell its children
- */
-export function table(heads, rows) {
-  const cell = (/** @type {number} */ i, /** @type {(Node | string)[]} */ kids) =>
-    i === 0
-      ? el("th", { scope: "row" }, kids)
-      : el("td", {}, [el("span", { class: "label" }, [heads[i] ?? ""]), ...kids]);
-  return el("div", { class: "legal" }, [
-    el("table", {}, [
-      el("thead", {}, [
-        el(
-          "tr",
-          {},
-          heads.map((h) => el("th", { scope: "col" }, [h])),
-        ),
-      ]),
-      el(
-        "tbody",
-        {},
-        rows.map((cells) =>
-          el(
-            "tr",
-            {},
-            cells.map((kids, i) => cell(i, kids)),
-          ),
-        ),
-      ),
-    ]),
-  ]);
-}

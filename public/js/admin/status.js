@@ -1,8 +1,8 @@
 // The Status tab: the launch state, every switch's value in force, and the tripped breakers with their one reset.
-import { action, card, chip, row } from "../auth/cards.js";
+import { action, card, chip, row, table, when } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
 import { toast } from "../core/toast.js";
-import { change, fault, read, table, titleOf, when } from "./kit.js";
+import { change, fault, read, titleOf } from "./kit.js";
 
 /** @param {HTMLElement} host */
 export async function mount(host) {

@@ -1,7 +1,7 @@
 // The Spend tab: the month's spend against its budget, and each priced meter, from the breaker's latest report.
-import { card, row } from "../auth/cards.js";
+import { card, row, table } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
-import { fault, read, table } from "./kit.js";
+import { fault, read } from "./kit.js";
 
 const usd = (/** @type {number} */ n) => `$${n.toFixed(2)}`;
 const count = (/** @type {number} */ n) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });

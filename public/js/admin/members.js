@@ -1,11 +1,11 @@
 // The Members tab: who has an account, and suspend or unsuspend. Suspending signs them out of every screen; unsuspending
 // gives the paused time back to their clocks (the server does both).
-import { action, chip } from "../auth/cards.js";
+import { action, chip, table } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
 import { ago } from "../core/format.js";
 import { el } from "../core/ui.js";
 import { MIB } from "../shared/units.js";
-import { change, fault, read, table } from "./kit.js";
+import { change, fault, read } from "./kit.js";
 
 /** @param {HTMLElement} host */
 export async function mount(host) {

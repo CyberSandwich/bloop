@@ -1,5 +1,5 @@
 // The parts of the account page and the admin tabs: a white card with a heading, two-line rows with a text action at
-// the end, and the status chip (design-surfaces.md "Account and admin"). Needs /css/auth.css on the page.
+// the end, the status chip and the stacking table (design-surfaces.md "Account and admin"). Needs /css/auth.css on the page.
 import { el } from "../core/ui.js";
 
 /** @param {string} id @param {string} title @param {Node[]} kids */
@@ -29,3 +29,39 @@ export function action(label, feature, run, kind = "secondary text") {
 
 /** @param {string} text @param {"on" | "off" | ""} [tone] on is mint, off is rose, none is amber */
 export const chip = (text, tone = "") => el("span", { class: `status ${tone}`.trim() }, [text]);
+
+/** @param {number} ms */
+export const when = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/**
+ * A `.legal` table that stacks below 640: each cell carries its column's name above it. The first column heads its row.
+ * @param {string[]} heads @param {(Node | string)[][][]} rows rows of cells, each cell its children
+ */
+export function table(heads, rows) {
+  const cell = (/** @type {number} */ i, /** @type {(Node | string)[]} */ kids) =>
+    i === 0
+      ? el("th", { scope: "row" }, kids)
+      : el("td", {}, [el("span", { class: "label" }, [heads[i] ?? ""]), ...kids]);
+  return el("div", { class: "legal" }, [
+    el("table", {}, [
+      el("thead", {}, [
+        el(
+          "tr",
+          {},
+          heads.map((h) => el("th", { scope: "col" }, [h])),
+        ),
+      ]),
+      el(
+        "tbody",
+        {},
+        rows.map((cells) =>
+          el(
+            "tr",
+            {},
+            cells.map((kids, i) => cell(i, kids)),
+          ),
+        ),
+      ),
+    ]),
+  ]);
+}

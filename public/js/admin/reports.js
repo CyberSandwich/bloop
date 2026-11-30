@@ -1,9 +1,9 @@
 // The Reports tab: triage of what visitors reported (OSA-01). A reported file is never opened here: the panel can only
 // disable it (the server keeps an evidence copy first) or dismiss the report, and it is shown no file name.
-import { action, chip } from "../auth/cards.js";
+import { action, chip, table, when } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
 import { el } from "../core/ui.js";
-import { change, fault, read, table, titleOf, when } from "./kit.js";
+import { change, fault, read, titleOf } from "./kit.js";
 
 /** @param {HTMLElement} host */
 export async function mount(host) {
