@@ -9,8 +9,8 @@ Chrome on a Retina Mac at 1440 CSS px wide, at least 2000 px wide; PHONE from an
 above its source's is refused, never upscaled.
 Needs ImageMagick, avifenc and cwebp. Metadata stripped; the qualities, the widths and why: design.md, Hero stage.
 HASH is the first 8 hex digits of the file's sha256: /img is cached for days, so a changed picture needs a new name.
-Old files of each stem and width are deleted and the references in public/index.html and tools/size/core.json are
-rewritten; run `node tools/build-pages-cli.mjs` and the golden update after.
+Old files of each stem and width are deleted and the references in public/index.html are rewritten; run
+`node tools/build-pages-cli.mjs` and the golden update after.
 """
 import hashlib
 import re
@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'public' / 'img'
-REFERENCES = (ROOT / 'public' / 'index.html', ROOT / 'tools' / 'size' / 'core.json')
+REFERENCES = (ROOT / 'public' / 'index.html',)
 # (output stem, AVIF widths, WebP widths)
 SETS = (
     ('hero-viewer', (750, 1100, 1600, 2000), (750, 1100, 1600)),

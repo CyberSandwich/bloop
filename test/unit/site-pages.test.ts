@@ -7,17 +7,18 @@ import { contrast, type Rgb, token } from "./contrast.ts";
 import { NEVER_SAY } from "./never-say.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
-// The articles are built from content/articles/ (design.md section 6, Site build): the index and one page each.
+// The articles are built from content/articles/ (design.md section 6, Site build): the index and one page each. Features
+// is wholly an open block, so it has no preview page.
 const ARTICLES = [
   "articles.html",
   ...readdirSync(fileURLToPath(new URL("../../content/articles", import.meta.url)))
-    .filter((f) => f.endsWith(".md") && f !== "index.md")
+    .filter((f) => f.endsWith(".md") && f !== "index.md" && f !== "features.md")
     .map((f) => `articles/${f.replace(/\.md$/, ".html")}`),
 ];
 // The contracts (design.md section 6, Legal pages).
 const LEGAL = ["privacy.html", "terms.html", "security.html", "accessibility.html"] as const;
 const SITE = ["index.html", ...LEGAL, "404.html", ...ARTICLES];
-// The open site (content/open/, tools/pages/open/) is the same set of pages under public/open/, plus the Features
+// The open site (the :::open blocks of content/, tools/pages/open/) is the same set of pages under public/open/, plus the Features
 // article; Security is an article there, which changes its layout and nothing else a generic rule reads.
 const OPEN = [
   "open/index.html",

@@ -16,7 +16,12 @@ const read = (rel) => readFileSync(`${ROOT}${rel}`, "utf8");
 const deployed = wranglerConfig(read("wrangler.jsonc")).vars;
 const config = Object.entries(CONFIG_VARS).map(([name, type]) => {
   const parsed = type.safeParse(undefined);
-  const value = name in deployed ? `${deployed[name]}` : parsed.success && parsed.data !== undefined ? `${parsed.data} (default)` : "(unset)";
+  const value =
+    name in deployed
+      ? `${deployed[name]}`
+      : parsed.success && parsed.data !== undefined
+        ? `${parsed.data} (default)`
+        : "(unset)";
   return `${name} = ${value}  # ${type.description ?? ""}`;
 });
 
@@ -26,14 +31,18 @@ const routes = [
   ...VARIANTS.map((v) => `${v.path} variant:${v.kind}${v.to ? ` -> ${v.to}` : ""}`),
   ...AUTH_SHELLS.map((p) => `${p} auth shell`),
   ...MEMBER_PAGES.map((p) => `${p} member page`),
-  ...Object.entries(DYNAMIC_PAGES).map(([p, s]) => `${p} csp:${s.policy}${s.file ? " +file origin" : ""}${s.r2 ? " +r2" : ""}`),
+  ...Object.entries(DYNAMIC_PAGES).map(
+    ([p, s]) => `${p} csp:${s.policy}${s.file ? " +file origin" : ""}${s.r2 ? " +r2" : ""}`,
+  ),
 ];
 
 const schema = readdirSync(`${ROOT}migrations`)
   .sort()
-  .flatMap((file) => [...read(`migrations/${file}`).matchAll(/CREATE (?:UNIQUE )?(TABLE|INDEX) (?:IF NOT EXISTS )?(\w+)/g)].map(
-    (m) => `${file} ${m[1]?.toLowerCase()} ${m[2]}`,
-  ));
+  .flatMap((file) =>
+    [...read(`migrations/${file}`).matchAll(/CREATE (?:UNIQUE )?(TABLE|INDEX) (?:IF NOT EXISTS )?(\w+)/g)].map(
+      (m) => `${file} ${m[1]?.toLowerCase()} ${m[2]}`,
+    ),
+  );
 
 const tokens = [...read("public/css/base.css").matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].map((m) => `${m[1]}: ${m[2]}`);
 
@@ -43,4 +52,6 @@ mkdirSync(OUT, { recursive: true });
 for (const [name, lines] of Object.entries({ config, errors, routes, schema, tokens, headers })) {
   writeFileSync(`${OUT}${name}.txt`, `${lines.join("\n")}\n`);
 }
-console.log(`.facts: ${config.length} vars, ${errors.length} errors, ${routes.length} routes, ${schema.length} tables and indexes, ${tokens.length} tokens`);
+console.log(
+  `.facts: ${config.length} vars, ${errors.length} errors, ${routes.length} routes, ${schema.length} tables and indexes, ${tokens.length} tokens`,
+);

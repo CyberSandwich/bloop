@@ -61,19 +61,30 @@ async function format() {
   return { code: result.code, out: note + result.out };
 }
 
-/** The build regenerates committed pages; a diff means the commit is missing them. */
+/** Builds pages and dist/, then .facts/. The build also rewrites a hand page's regions: a diff means the commit is missing them. */
 async function build() {
   const before = git(["status", "--porcelain"]);
   const result = await run("npm", ["run", "--silent", "build"]);
-  if (result.code === 0 && git(["status", "--porcelain"]) !== before)
+  if (result.code !== 0) return result;
+  if (git(["status", "--porcelain"]) !== before)
     return { code: 1, out: `build changed tracked files, commit them:\n${git(["status", "--short"])}\n` };
-  return result;
+  return run("npm", ["run", "--silent", "facts"]);
 }
 
-/** Report only: size-headroom's verdict is printed, never blocking. */
+/** The three first-load budgets, printed on every run; only a size over its limit blocks. */
 async function size() {
-  const result = await run("node", ["tools/size-headroom.mjs"]);
-  return { code: 0, out: result.code === 0 ? result.out : `WARN size: ${result.out}` };
+  const result = await run(bin("size-limit"), ["--json"]);
+  /** @type {{ name: string, size: number, sizeLimit: number, passed: boolean }[]} */
+  let entries;
+  try {
+    entries = JSON.parse(result.out);
+  } catch {
+    return { code: 1, out: `size-limit gave no JSON:\n${result.out}` };
+  }
+  const out = entries
+    .map((e) => `${e.passed ? "ok  " : "OVER"} ${e.name}: ${e.size} of ${e.sizeLimit} bytes gzip\n`)
+    .join("");
+  return { code: entries.every((e) => e.passed) ? 0 : 1, out, show: true };
 }
 
 function budgets() {
@@ -101,7 +112,7 @@ function trackedPaths() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.map((f) => `tracked private path: ${f}`).join("\n") });
 }
 
-/** @type {{ name: string, fn: () => Promise<{ code: number, out: string }> }[][]} */
+/** @type {{ name: string, fn: () => Promise<{ code: number, out: string, show?: boolean }> }[][]} */
 const STAGES = [
   [{ name: "format+lint", fn: format }],
   [{ name: "build", fn: build }],
@@ -131,7 +142,7 @@ for (const stage of STAGES) {
   );
   for (const r of results) {
     console.log(`${r.code === 0 ? "ok  " : "FAIL"} ${r.name.padEnd(14)} ${r.s.toFixed(1)}s`);
-    if (r.out.trim() && (r.code !== 0 || /WARN|rewrote|skipped/i.test(r.out))) console.log(r.out.trimEnd());
+    if (r.out.trim() && (r.code !== 0 || r.show || /WARN|rewrote|skipped/i.test(r.out))) console.log(r.out.trimEnd());
     if (r.code !== 0) failed = true;
   }
 }
