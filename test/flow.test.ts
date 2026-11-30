@@ -362,6 +362,27 @@ describe("present from the library", () => {
     sock.close();
   });
 
+  it("SRC-02 an approve restarts a cancelled conversion, and leaves a done one alone", async () => {
+    const { m, pid } = await pairedMember();
+    const [cancelled, done] = [await libraryFile(m.id), await libraryFile(m.id)];
+    for (const [f, status] of [
+      [cancelled, "cancelled"],
+      [done, "done"],
+    ] as const) {
+      await d1(
+        "INSERT INTO derived (file_id, version, owner_kind, status, attempts, run_id, created_at, updated_at) VALUES (?, 1, 'library', ?, 0, 'old-run', 1, 1)",
+        f.id,
+        status,
+      );
+    }
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [cancelled.ref, done.ref])).status).toBe(200);
+    const run = async (id: string) => (await d1("SELECT status, run_id FROM derived WHERE file_id = ?", id))[0];
+    expect((await run(cancelled.id))?.run_id).not.toBe("old-run");
+    expect((await run(cancelled.id))?.status).not.toBe("cancelled");
+    expect(await run(done.id)).toEqual({ status: "done", run_id: "old-run" });
+  });
+
   it("SRC-02 the list is capped by config, and a session holds twelve items, no more", async () => {
     const { m, pid } = await pairedMember();
     const made = [];

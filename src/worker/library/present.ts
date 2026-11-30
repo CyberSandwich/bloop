@@ -58,14 +58,15 @@ export async function prepareItems(env: Env, items: readonly ItemDraft[]) {
     const v = versionOf(item.ref);
     const row = await readRun(db, v.fileId, v.version, "library").catch(() => null);
     const done = row ? convertedOf(row) : null;
-    if (!row) missing.push(v);
+    // Every version not done goes to the start; claimRun's WHERE is the one rule for which rows may run again.
+    if (!done) missing.push(v);
     if (done) extra[item.ref] = done.extra;
     out.push(done ? { ...item, derived: done.derived } : item);
   }
   return { items: out, extra, missing };
 }
 
-/** After the response: each version with no row starts its conversion (inert while the converter is off). */
+/** After the response: each version not converted asks to start (inert while the converter is off). */
 export function startMissing(
   env: Env,
   ctx: Pick<ExecutionContext, "waitUntil">,
