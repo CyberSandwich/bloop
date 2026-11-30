@@ -1,4 +1,5 @@
 // DOM helpers. Never innerHTML: the CSP's Trusted Types forbid it, so text goes in as text.
+import { isFramed as framed } from "./framing.js";
 
 /** @param {string} id @returns {HTMLElement} */
 export function byId(id) {
@@ -110,14 +111,8 @@ export function frameThrottle(/** @type {() => void} */ fn) {
 /** A page restored from the back-forward cache reloads: its socket and any leave under way are gone. */
 export const reloadOnRestore = () => addEventListener("pageshow", (e) => e.persisted && location.reload());
 
-/** True when a page is framed. The headers forbid it; this is the fallback for a browser that ignores them. */
-export const isFramed = () => {
-  try {
-    return window.top !== window.self;
-  } catch {
-    return true;
-  }
-};
+/** True when this page is framed (core/framing.js). */
+export const isFramed = () => framed(window);
 
 /** "ws" or "wss" URL for a path on this origin. */
 export const wsUrl = (/** @type {string} */ path) =>

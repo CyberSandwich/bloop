@@ -4,9 +4,13 @@ import { STATES } from "./fixtures.js";
 import { walk } from "./steps.js";
 import { installStubs } from "./stubs.js";
 
-const address = location.pathname + location.search;
-const state = STATES.find((s) => s.id === new URLSearchParams(location.search).get("state"));
+const query = new URLSearchParams(location.search);
+const state = STATES.find((s) => s.id === query.get("state"));
 if (state) {
+  // What the page reads from its address (`mode=demo`, the phone's `c`) comes with the state, however the page was opened.
+  for (const [key, value] of new URLSearchParams(state.search)) query.set(key, value);
+  history.replaceState(null, "", `${location.pathname}?${query}`);
+  const address = location.pathname + location.search;
   installStubs(window, state);
   // The phone takes its code out of the address as it boots; once every module has run, the address is put back, so a
   // reload shows the same state.

@@ -71,7 +71,12 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          include: ["test/upload-engine.test.ts", "test/machine.property.test.ts", "test/dev-build.test.ts"],
+          include: [
+            "test/upload-engine.test.ts",
+            "test/machine.property.test.ts",
+            "test/dev-build.test.ts",
+            "test/framed.test.ts",
+          ],
         },
       },
       worker("worker", ["test/{deletion,uploads,spend,edge,migrations}.test.ts"]),
