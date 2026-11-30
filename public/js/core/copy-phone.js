@@ -32,8 +32,8 @@ export function addLine(a) {
   if (state === "paused") return "Paused, Choose the File Again";
   if (state === "failed" || state === "refused") return a.reason;
   if (state === "preparing")
-    return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Sending";
-  if (!fraction) return "Sending";
+    return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Uploading";
+  if (!fraction) return "Uploading";
   return fraction >= 1 ? "Finishing" : `${Math.min(99, Math.round(fraction * 100))}% sent`;
 }
 
