@@ -25,6 +25,9 @@ const pin = {
 const BASE = {
   PUBLIC_ORIGIN: "http://localhost:8787",
   FILE_ORIGIN: "",
+  // wrangler.jsonc ships `library`; the suite's own screens stay on the demo account and a case that presents from the
+  // library pins it per call (test/library-live.ts).
+  FILE_SOURCE: "mock",
   TEST_TIMING: "1",
   HASH_PEPPER: PEPPER,
   DEMO_MAX_PER_IP: "1000",

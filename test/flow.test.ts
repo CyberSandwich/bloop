@@ -352,6 +352,20 @@ describe("REL-14 claim replay", () => {
 });
 
 describe("present from the library", () => {
+  it("SRC-04 a session approved under mock ends cleanly after the flip: its link stops serving and the phone's End still ends it", async () => {
+    const scr = await screen("live");
+    const { pid } = await pair(scr.code);
+    await files(pid);
+    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+    const url = urlOf((await links(scr.sid, "protocol")).body.links);
+    expect((await fetchLink(url)).status).toBe(200);
+    const flipped = await fetchOnLibrary(url);
+    expect(flipped.status).toBe(502);
+    const ended = await api<View>("/api/end", { body: {}, auth: pid, vars: LIBRARY });
+    expect([ended.status, ended.body.state]).toEqual([200, "ended"]);
+    expect((await fetchOnLibrary(url)).status).toBe(410);
+  });
+
   it("SRC-02 a member pairs live, lists Up Next then the newest, approves three in their own order and each link serves its own file; the approved are stamped and queued for conversion", async () => {
     const { m, scr, pid } = await pairedMember();
     const [a, b, c] = [

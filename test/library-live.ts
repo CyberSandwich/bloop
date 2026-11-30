@@ -1,6 +1,6 @@
 // A live screen under FILE_SOURCE=library, for the tests that present from the library. The suite's Worker is
-// FILE_SOURCE=mock (wrangler.jsonc), so every call here pins the source through a per-call var; a Durable Object does
-// not read it.
+// FILE_SOURCE=mock (BASE in vitest.config.ts), so every call here pins the source through a per-call var; a Durable
+// Object does not read it.
 import { env } from "cloudflare:workers";
 import { expect } from "vitest";
 import {

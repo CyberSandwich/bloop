@@ -40,6 +40,9 @@ const schema = z.object({ ...coreVars, ...libraryVars, ...accountVars, ...spendV
   if (v.YT_THUMB_ORIGIN && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
     issue("YT_THUMB_ORIGIN", "refused: PUBLIC_ORIGIN is not a local address");
   }
+  if (v.FILE_SOURCE === "mock" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+    issue("FILE_SOURCE", "mock refused: PUBLIC_ORIGIN is not a local address");
+  }
   if (v.CONVERT_MODE === "stub" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
     issue("CONVERT_MODE", "stub refused: PUBLIC_ORIGIN is not a local address");
   }

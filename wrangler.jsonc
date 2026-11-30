@@ -126,7 +126,7 @@
     "EMAIL_FROM": "hi@bloop.here",
     // Public widget key; the secret half is the Worker secret TURNSTILE_SECRET_KEY.
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGS20bvgkLOdXzU9",
-    "FILE_SOURCE": "mock",
+    "FILE_SOURCE": "library",
     "OPEN_PATH_MODE": "redirect",
     "TOKEN_MODE": "refresh",
     "CODE_LENGTH": "6",

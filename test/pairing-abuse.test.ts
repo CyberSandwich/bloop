@@ -4,6 +4,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DECK_PAGES, DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import { parseConfig, problemVars } from "../src/worker/config.ts";
 import { countAuthed, holdBinding } from "../src/worker/do/sockets.ts";
 import { allowedLink } from "../src/worker/items.ts";
 import { directoryStub } from "../src/worker/stubs.ts";
@@ -833,6 +834,16 @@ describe("the guest drop and notes", () => {
 });
 
 describe("the library source", () => {
+  it.each([
+    ["mock", "https://bloop.here", true],
+    ["mock", "http://localhost:8787", false],
+    ["library", "https://bloop.here", false],
+  ])("SRC-04 FILE_SOURCE=%s on %s is refused: %s", (source, origin, refused) => {
+    const parsed = parseConfig({ ...env, FILE_SOURCE: source, PUBLIC_ORIGIN: origin, TEST_TIMING: "0" });
+    const problems = parsed.ok ? [] : problemVars(parsed.problems);
+    expect(problems.includes("FILE_SOURCE")).toBe(refused);
+  });
+
   it("SRC-04 a live claim on the library source needs the sign-in and spends no code; a forged cookie is signed out; mock still stands in", async () => {
     const scr = await screen("live");
     for (const headers of [undefined, { Cookie: "__Host-bloop_sid=forged" }]) {
