@@ -1,6 +1,7 @@
 // Every state the gallery renders: the data a page would be given for it (views, lists, refusals) and the steps a person
 // would take to reach it. The pages themselves are never copied; states.js loads the real one and stubs.js answers it.
 import { CODE_TTL_MS } from "../js/core/timing.js";
+import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
 
@@ -577,4 +578,5 @@ export const STATES = [
   library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
   library("l-failed", "Couldn't load", OFFLINE),
   ...AUTH_STATES,
+  ...ACCOUNT_STATES,
 ];

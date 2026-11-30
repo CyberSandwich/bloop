@@ -63,4 +63,5 @@ export const COPY = {
   revoke: "Revoke",
   loadFailed: "Couldn't load invites. Try again.",
   actionFailed: "That didn't work. Try again.",
+  failTitle: "Not Done",
 };

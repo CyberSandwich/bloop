@@ -4,7 +4,15 @@ import { STATES } from "./fixtures.js";
 
 const wanted = new URLSearchParams(location.search).get("state");
 const state = STATES.find((s) => s.id === wanted);
-const PATH = { s: "/s", a: "/a", library: "/library", signin: "/signin", invite: "/invite", admin: "/admin" };
+const PATH = {
+  s: "/s",
+  a: "/a",
+  library: "/library",
+  signin: "/signin",
+  invite: "/invite",
+  admin: "/admin",
+  account: "/account",
+};
 
 function list() {
   const main = document.getElementById("index");

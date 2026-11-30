@@ -35,7 +35,7 @@ const INVITES = [
   },
 ];
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
-const admin = (id, title, api, steps = []) => ({
+export const admin = (id, title, api, steps = []) => ({
   id,
   group: "Admin",
   title,

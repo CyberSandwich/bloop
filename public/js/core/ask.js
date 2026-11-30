@@ -1,0 +1,60 @@
+// One question in a dialog: a title, a line, optionally one text field, Cancel and the action (rose when it destroys
+// something). Resolves with the typed text ("" when there is no field), or null when canceled. The same `.leave` card
+// as the screen's End Session question; needs /css/app.css on the page.
+import { COPY } from "./copy-auth.js";
+import { el } from "./ui.js";
+
+/**
+ * @param {object} o
+ * @param {string} o.title
+ * @param {string} [o.line]
+ * @param {string} o.action the button's label, which is also the feature id's tail
+ * @param {boolean} [o.rose]
+ * @param {{label: string, value?: string, max?: number, email?: boolean}} [o.field] required: the action waits for text
+ * @returns {Promise<string | null>}
+ */
+export function ask({ title, line, action, rose = false, field }) {
+  return new Promise((resolve) => {
+    const input = field
+      ? el("input", {
+          class: field.email ? "field email" : "field",
+          type: field.email ? "email" : "text",
+          ...(field.email ? { inputmode: "email", autocomplete: "email" } : { autocomplete: "off" }),
+          maxlength: String(field.max ?? 500),
+          autocorrect: "off",
+          spellcheck: "false",
+          "aria-label": field.label,
+        })
+      : null;
+    if (input) input.value = field?.value ?? "";
+    const go = el("button", { class: `btn ${rose ? "rose" : "primary"}`, type: "submit", "data-feature": "ask-go" }, [
+      action,
+    ]);
+    const stop = el("button", { class: "btn secondary", type: "button", "data-feature": "ask-cancel" }, [COPY.cancel]);
+    const form = el("form", { class: "buttons", method: "dialog" }, [stop, go]);
+    const dialog = el("dialog", { class: "leave glass glass-pane", "aria-labelledby": "ask-title" }, [
+      el("h2", { id: "ask-title" }, [title]),
+      ...(line ? [el("p", {}, [line])] : []),
+      ...(input ? [input] : []),
+      form,
+    ]);
+    const sync = () => {
+      go.disabled = input !== null && input.value.trim() === "";
+    };
+    sync();
+    input?.addEventListener("input", sync);
+    const end = (/** @type {string | null} */ answer) => {
+      dialog.remove();
+      resolve(answer);
+    };
+    stop.addEventListener("click", () => end(null));
+    dialog.addEventListener("cancel", () => end(null));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!go.disabled) end(input ? input.value.trim() : "");
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    (input ?? stop).focus();
+  });
+}

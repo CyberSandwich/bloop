@@ -11,17 +11,22 @@ import { FETCH_TIMEOUT_MS } from "./timing.js";
  *   | {ok: false, error: ErrorCode, status?: number, code?: unknown, retryAfter?: number | undefined}} Reply status: bloop's HTTP answer, if any
  */
 
-/** @param {unknown} code @returns {code is ErrorCode} */
-const isErrorCode = (code) => typeof code === "string" && Object.hasOwn(ERRORS, code);
+/**
+ * @param {unknown} code
+ * @param {object} [extra] another page's own table of codes (the account pages': errors-app.js)
+ * @returns {code is ErrorCode}
+ */
+const isErrorCode = (code, extra) =>
+  typeof code === "string" && (Object.hasOwn(ERRORS, code) || (extra !== undefined && Object.hasOwn(extra, code)));
 
 /**
- * @param {{fetch?: typeof fetch}} [deps]
+ * @param {{fetch?: typeof fetch, extra?: object}} [deps]
  */
 export function createApi(deps = {}) {
   const doFetch = deps.fetch ?? ((/** @type {Parameters<typeof fetch>} */ ...args) => globalThis.fetch(...args));
 
   /**
-   * @param {"GET" | "POST" | "DELETE"} method
+   * @param {"GET" | "POST" | "PUT" | "PATCH" | "DELETE"} method
    * @param {string} path
    * @param {{auth?: string | null | undefined, body?: unknown, headers?: Record<string, string>, keepalive?: boolean,
    *   timeout?: boolean | number}} [options] true for FETCH_TIMEOUT_MS, or the milliseconds (true counts as 1)
@@ -69,7 +74,11 @@ export function createApi(deps = {}) {
     const code = body?.code;
     // Retry-After in whole seconds (an HTTP date is not honored).
     const after = Number(res.headers.get("Retry-After"));
-    const error = isErrorCode(code) ? code : res.status >= 500 || body === null ? "service_down" : "bad_request";
+    const error = isErrorCode(code, deps.extra)
+      ? code
+      : res.status >= 500 || body === null
+        ? "service_down"
+        : "bad_request";
     // The library's own codes are not in ERRORS: their pages read `code`.
     return { ok: false, error, status: res.status, code, retryAfter: after || undefined };
   }

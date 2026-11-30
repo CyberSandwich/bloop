@@ -1,7 +1,7 @@
 // Step-up (loaded on intent): a sensitive action answered `reauth_required` shows one "Confirm It's You" pill. Its one
 // action is Use Passkey (this member has one and the browser can) or Email Me a Code; on success the queued action runs
 // once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
-import { codeStep } from "../auth/code-entry.js";
+import { codeDialog } from "../auth/code-entry.js";
 import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "../auth/net.js";
 import { refusalLine } from "../auth/rules.js";
 import { COPY } from "./copy-auth.js";
@@ -32,28 +32,16 @@ async function codeSheet(proved, say) {
   const sent = await reauthRequest();
   if (!sent.ok) return say(refusalLine(sent.error, COPY.down));
   let id = sent.value.challengeId;
-  const cancel = el("button", { class: "btn secondary", type: "button", "data-feature": "stepup-cancel" }, [
-    COPY.cancel,
-  ]);
-  const dialog = el("dialog", { class: "leave glass glass-pane" }, []);
-  const code = codeStep({
+  codeDialog({
+    title: COPY.stepTitle,
     submit: (digits) => reauthVerify(id, digits),
     resend: async () => {
       const again = await reauthRequest();
       if (again.ok) id = again.value.challengeId;
       return again;
     },
-    done: () => {
-      dialog.remove();
-      proved();
-    },
+    done: proved,
   });
-  dialog.append(el("h2", {}, [COPY.stepTitle]), code.node, cancel);
-  cancel.addEventListener("click", () => dialog.remove());
-  dialog.addEventListener("cancel", () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
-  code.focus();
 }
 
 /** @returns {Promise<boolean>} */

@@ -1,9 +1,11 @@
 // The auth routes the pages call, with their shapes (src/shared/protocol/account.ts): one file, so a change of the
 // server's contract is one edit here.
 import { createApi } from "../core/api.js";
+import { APP_ERRORS } from "../shared/errors-app.js";
 import { withStepUp } from "./rules.js";
 
-export const api = createApi();
+/** The account codes (reauth_required, invite_cap, restore_too_late) reach a page as themselves, not as bad_request. */
+export const api = createApi({ extra: APP_ERRORS });
 
 /**
  * A write that may ask for a fresh proof (rules.js withStepUp); the step-up module loads only then.

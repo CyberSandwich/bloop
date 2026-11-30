@@ -105,3 +105,30 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     },
   };
 }
+
+/**
+ * The code step in a modal over a page: the title, the field and Cancel. A canceled or escaped dialog changes nothing.
+ * @param {object} o
+ * @param {string} o.title
+ * @param {Parameters<typeof codeStep>[0]["submit"]} o.submit
+ * @param {Parameters<typeof codeStep>[0]["resend"]} o.resend
+ * @param {(res: any) => void} o.done runs once, after the dialog is gone
+ */
+export function codeDialog({ title, submit, resend, done }) {
+  const cancel = el("button", { class: "btn secondary", type: "button", "data-feature": "code-cancel" }, [COPY.cancel]);
+  const dialog = el("dialog", { class: "leave glass glass-pane" }, []);
+  const code = codeStep({
+    submit,
+    resend,
+    done: (res) => {
+      dialog.remove();
+      done(res);
+    },
+  });
+  dialog.append(el("h2", {}, [title]), code.node, cancel);
+  cancel.addEventListener("click", () => dialog.remove());
+  dialog.addEventListener("cancel", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  code.focus();
+}

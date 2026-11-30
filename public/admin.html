@@ -22,8 +22,13 @@
     <main id="main" class="column admin">
       <noscript><p class="nojs">Admin needs JavaScript. Turn it on, then try again.</p></noscript>
       <h1 class="title" id="title" tabindex="-1">Admin</h1>
-      <div class="tabs" role="tablist" aria-label="Admin">
+      <div class="tabs" id="tablist" role="tablist" aria-label="Admin">
         <button type="button" class="tab" role="tab" id="tab-invites" aria-selected="true" aria-controls="invites" data-feature="admin-tab-invites">Invites</button>
+        <button type="button" class="tab" role="tab" id="tab-status" aria-selected="false" aria-controls="status" tabindex="-1" data-feature="admin-tab-status">Status</button>
+        <button type="button" class="tab" role="tab" id="tab-spend" aria-selected="false" aria-controls="spend" tabindex="-1" data-feature="admin-tab-spend">Spend</button>
+        <button type="button" class="tab" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" tabindex="-1" data-feature="admin-tab-settings">Settings</button>
+        <button type="button" class="tab" role="tab" id="tab-members" aria-selected="false" aria-controls="members" tabindex="-1" data-feature="admin-tab-members">Members</button>
+        <button type="button" class="tab" role="tab" id="tab-reports" aria-selected="false" aria-controls="reports" tabindex="-1" data-feature="admin-tab-reports">Reports</button>
       </div>
       <section id="invites" role="tabpanel" aria-labelledby="tab-invites">
         <form id="invite-form" novalidate>
@@ -53,6 +58,11 @@
           </table>
         </div>
       </section>
+      <section id="status" role="tabpanel" aria-labelledby="tab-status" hidden></section>
+      <section id="spend" role="tabpanel" aria-labelledby="tab-spend" hidden></section>
+      <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden></section>
+      <section id="members" role="tabpanel" aria-labelledby="tab-members" hidden></section>
+      <section id="reports" role="tabpanel" aria-labelledby="tab-reports" hidden></section>
     </main>
   </body>
 </html>
