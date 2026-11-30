@@ -302,7 +302,7 @@ describe("conversion starts", () => {
         target: { kind: "library", userId: "u" },
       });
       expect(result).toEqual({ state: "queued" });
-      const stub = converterStub(env, fileId, 1, "library");
+      const stub = converterStub(env, fileId, 1);
       const row = () => readRun(dbOf(env.DB), fileId, 1, "library");
       for (let i = 0; i < 5 && (await row())?.stage !== "waiting"; i++) await runDurableObjectAlarm(stub);
       expect(await row()).toMatchObject({ status: "queued", stage: "waiting" });
