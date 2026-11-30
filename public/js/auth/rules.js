@@ -32,9 +32,35 @@ export function clock(ms) {
  * @param {string} error @param {{tries: number, expiresAt: number, now: number}} local
  */
 export function codeFailure(error, { tries, expiresAt, now }) {
+  if (TRANSPORT.has(error)) return refusalLine(error, COPY.down);
+  if (now > expiresAt) return COPY.codeExpired;
+  return tries >= TRIES ? COPY.codeTries : COPY.codeWrong;
+}
+
+const TRANSPORT = new Set(["offline", "rate_limited", "service_down"]);
+
+/**
+ * The sentence for a refused request: the network, the address, the rate limit or the service; any other code reads as
+ * `fallback`.
+ * @param {string} error @param {string} [fallback]
+ */
+export function refusalLine(error, fallback = COPY.blocked) {
+  if (error === "email_invalid") return COPY.emailInvalid;
   if (error === "offline") return COPY.offline;
   if (error === "rate_limited") return COPY.limited;
   if (error === "service_down") return COPY.down;
-  if (now > expiresAt) return COPY.codeExpired;
-  return tries >= TRIES ? COPY.codeTries : COPY.codeWrong;
+  return fallback;
+}
+
+/**
+ * Runs a write; one answered `reauth_required` asks for a fresh proof and runs once more, and never a third time. A
+ * canceled proof returns the first answer, and nothing ran again.
+ * @template {{ok: boolean, error?: string}} R
+ * @param {() => Promise<R>} call @param {() => Promise<boolean>} prove
+ * @returns {Promise<R>}
+ */
+export async function withStepUp(call, prove) {
+  const first = await call();
+  if (first.ok || first.error !== "reauth_required") return first;
+  return (await prove()) ? call() : first;
 }

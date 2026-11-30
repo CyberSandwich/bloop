@@ -18,6 +18,15 @@ const withIds = (list) => list?.map((c) => ({ ...c, id: bytes(c.id) }));
 // Untyped on purpose: the test project checks this file without the DOM types.
 const browser = () => /** @type {any} */ (globalThis);
 
+/** The fields every credential carries, creation or assertion. @param {any} c */
+const common = (c) => ({
+  id: c.id,
+  rawId: text(c.rawId),
+  type: c.type,
+  clientExtensionResults: c.getClientExtensionResults?.() ?? {},
+  ...(c.authenticatorAttachment ? { authenticatorAttachment: c.authenticatorAttachment } : {}),
+});
+
 /** A user-verifying authenticator is on this device and the browser can ask it. */
 export async function available() {
   try {
@@ -40,9 +49,7 @@ export async function create(options) {
     });
     if (!made) return null;
     return {
-      id: made.id,
-      rawId: text(made.rawId),
-      type: made.type,
+      ...common(made),
       response: {
         clientDataJSON: text(made.response.clientDataJSON),
         attestationObject: text(made.response.attestationObject),
@@ -66,9 +73,7 @@ export async function get(options) {
     });
     if (!got) return null;
     return {
-      id: got.id,
-      rawId: text(got.rawId),
-      type: got.type,
+      ...common(got),
       response: {
         clientDataJSON: text(got.response.clientDataJSON),
         authenticatorData: text(got.response.authenticatorData),

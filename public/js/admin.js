@@ -1,7 +1,8 @@
 // Admin (/admin), the Invites tab: create, resend and revoke. The link of a new or resent invite shows once, in a copy
 // frame, and a failed mail never blocks the admin. A write answered `reauth_required` asks for a fresh proof (stepup).
 
-import { api, withStepUp } from "./auth/net.js";
+import { api, withProof } from "./auth/net.js";
+import { refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, setText } from "./core/ui.js";
 
@@ -24,8 +25,12 @@ function showError(text) {
   errorLine.classList.toggle("is-on", text !== "");
   ariaFlag(email, "aria-invalid", text !== "");
 }
-const refusal = (/** @type {string} */ error) =>
-  error === "offline" ? COPY.offline : error === "email_invalid" ? COPY.emailInvalid : COPY.actionFailed;
+const refusal = (/** @type {string} */ error) => refusalLine(error, COPY.actionFailed);
+/** The list and its rows have their own line, apart from the address field's. @param {string} text */
+const listError = (text) => {
+  setText(byId("list-error"), text);
+  byId("list-error").hidden = text === "";
+};
 
 function render() {
   byId("empty").hidden = invites.length > 0;
@@ -69,7 +74,8 @@ function reveal(made) {
 
 async function load() {
   const res = await api.get("/api/admin/invites");
-  if (!res.ok) return showError(COPY.loadFailed);
+  if (!res.ok) return listError(COPY.loadFailed);
+  listError("");
   invites = res.value.invites;
   const cap = res.value.cap;
   byId("cap").hidden = !cap;
@@ -81,15 +87,16 @@ async function load() {
 async function change(id, call, after) {
   working.add(id);
   render();
-  const res = await withStepUp(call);
+  const res = await withProof(call);
   working.delete(id);
   if (res.ok) after?.(res.value);
-  else showError(refusal(res.error));
+  else listError(refusal(res.error));
   await load();
 }
 const resend = (/** @type {string} */ id) =>
-  change(id, () => api.call("POST", `/api/admin/invites/${id}/resend`, { body: {} }), reveal);
-const revoke = (/** @type {string} */ id) => change(id, () => api.call("DELETE", `/api/admin/invites/${id}`));
+  change(id, () => api.call("POST", `/api/admin/invites/${encodeURIComponent(id)}/resend`, { body: {} }), reveal);
+const revoke = (/** @type {string} */ id) =>
+  change(id, () => api.call("DELETE", `/api/admin/invites/${encodeURIComponent(id)}`));
 
 email.addEventListener("input", () => {
   send.disabled = email.value === "" || !email.validity.valid;
@@ -103,7 +110,7 @@ form.addEventListener("submit", async (e) => {
   send.disabled = true;
   key ||= crypto.randomUUID();
   const address = email.value.trim();
-  const res = await withStepUp(() =>
+  const res = await withProof(() =>
     api.call("POST", "/api/admin/invites", { body: { email: address }, headers: { "Idempotency-Key": key } }),
   );
   send.disabled = false;

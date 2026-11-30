@@ -1,10 +1,8 @@
 // Accept an invite (/invite): the token is in the address fragment; it is read once and cleared. Peek writes nothing,
 // and an unknown, used or expired invite reads the same. Accept leads to the code step, then the passkey offer.
 
-import { codeStep } from "./auth/code-entry.js";
 import { acceptInvite, lazyTurnstile, peekInvite, signOut, verifyInvite } from "./auth/net.js";
-import { offerPasskey } from "./auth/offer.js";
-import { landing } from "./auth/rules.js";
+import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { byId, el, focusTitle, setText } from "./core/ui.js";
 
@@ -38,21 +36,25 @@ function button(label, feature, run, primary = true) {
   return b;
 }
 
+/** An accept for this invite; a widget that could not run reads as the network blocking it. @returns {Promise<{ok: boolean, value?: any, error?: string}>} */
+async function accept() {
+  const proof = await challenge.token();
+  return proof ? acceptInvite(token, proof) : { ok: false, error: "network_blocked" };
+}
+
 /** @param {string} address */
 function open(address) {
-  const accept = button(COPY.accept, "invite-accept", async () => {
-    setText(accept, COPY.checking);
-    const proof = await challenge.token();
-    const res = proof ? await acceptInvite(token, proof) : null;
-    if (res?.ok) return enter(res.value.challengeId);
-    accept.disabled = false;
-    setText(accept, COPY.accept);
-    setText(
-      line,
-      proof === null || res === null ? COPY.blocked : res.error === "offline" ? COPY.offline : COPY.inviteDeadLine,
-    );
+  const go = button(COPY.accept, "invite-accept", async () => {
+    setText(go, COPY.checking);
+    const res = await accept();
+    if (res.ok) return enter(res.value.challengeId);
+    // Only a dead invite is dead; the network, the rate limit and the service each say so, and the invite stays open.
+    if (res.error === "invite_dead") return dead();
+    go.disabled = false;
+    setText(go, COPY.accept);
+    setText(line, refusalLine(res.error ?? ""));
   });
-  show(COPY.inviteTitle, COPY.inviteFor(address), [accept]);
+  show(COPY.inviteTitle, COPY.inviteFor(address), [go]);
   // The terms sentence sits under the heading and line, above the button.
   step.prepend(
     el("p", { class: "small" }, [
@@ -65,17 +67,20 @@ function open(address) {
 }
 
 /** @param {string} challengeId */
-function enter(challengeId) {
+async function enter(challengeId) {
   let id = challengeId;
-  show("Check Your Email", COPY.sent);
+  show(COPY.codeTitle, COPY.sent);
+  const [{ codeStep }, { offerPasskey }] = await Promise.all([
+    import("./auth/code-entry.js"),
+    import("./auth/offer.js"),
+  ]);
   const code = codeStep({
     submit: (digits) => verifyInvite(id, digits),
     // A new code is a new accept: the token is spent only when the code verifies.
     resend: async () => {
-      const proof = await challenge.token();
-      const res = proof ? await acceptInvite(token, proof) : null;
-      if (res?.ok) id = res.value.challengeId;
-      return res?.ok === true;
+      const res = await accept();
+      if (res.ok) id = res.value.challengeId;
+      return res;
     },
     done: (res) => {
       code.node.hidden = true;
@@ -91,16 +96,24 @@ const dead = () => show(COPY.inviteDead, COPY.inviteDeadLine);
 async function start() {
   // An empty token is asked too: the server answers it as dead, like any unknown one.
   const res = await peekInvite(token);
-  if (!res.ok) return res.error === "offline" ? show(COPY.inviteDead, COPY.offline) : dead();
+  if (!res.ok) {
+    if (/** @type {string} */ (res.error) === "invite_dead") return dead();
+    return show(COPY.inviteTrouble, refusalLine(res.error), [button(COPY.tryAgain, "invite-retry", start)]);
+  }
   const { email, session } = res.value;
   if (session === "invitee") return location.replace("/library");
-  if (session === "other")
-    return show(COPY.inviteOther, COPY.inviteOtherLine, [
-      button(COPY.inviteSignOut, "invite-signout", async () => {
-        await signOut();
-        open(email);
-      }),
-    ]);
+  if (session === "other") {
+    const out = button(COPY.inviteSignOut, "invite-signout", async () => {
+      const done = await signOut();
+      // Never on to Accept while the other account is still signed in.
+      if (!done.ok) {
+        out.disabled = false;
+        return setText(line, `${COPY.inviteOtherLine} ${refusalLine(done.error)}`);
+      }
+      open(email);
+    });
+    return show(COPY.inviteOther, COPY.inviteOtherLine, [out]);
+  }
   open(email);
 }
 start();

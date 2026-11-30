@@ -1,22 +1,17 @@
 // The auth routes the pages call, with their shapes (src/shared/protocol/account.ts): one file, so a change of the
 // server's contract is one edit here.
 import { createApi } from "../core/api.js";
+import { withStepUp } from "./rules.js";
 
 export const api = createApi();
 
 /**
- * Runs a write; one answered `reauth_required` asks for a fresh proof (the step-up module loads only then) and runs
- * once more. A canceled proof returns the first answer, and nothing ran.
+ * A write that may ask for a fresh proof (rules.js withStepUp); the step-up module loads only then.
  * @template {{ok: boolean, error?: string}} R
  * @param {() => Promise<R>} call
  * @returns {Promise<R>}
  */
-export async function withStepUp(call) {
-  const first = await call();
-  if (first.ok || first.error !== "reauth_required") return first;
-  const { proveFresh } = await import("../core/stepup.js");
-  return (await proveFresh()) ? call() : first;
-}
+export const withProof = (call) => withStepUp(call, async () => (await import("../core/stepup.js")).proveFresh());
 
 export const me = () => api.get("/api/me");
 export const signOut = () => api.post("/api/me/signout", {});
@@ -58,8 +53,9 @@ export const acceptInvite = (token, turnstile) => api.post("/api/invite/accept",
 /** @param {string} challengeId @param {string} code */
 export const verifyInvite = (challengeId, code) => api.post("/api/invite/verify", { challengeId, code });
 export const signInOptions = () => api.post("/api/auth/passkey/options", {});
-/** @param {unknown} credential */
-export const signInPasskey = (credential) => api.post("/api/auth/passkey/verify", { credential });
+/** @param {unknown} credential @param {string | null} next */
+export const signInPasskey = (credential, next) =>
+  api.post("/api/auth/passkey/verify", { credential, ...(next ? { next } : {}) });
 export const registerOptions = () => api.post("/api/me/passkeys/options", {});
 /** @param {unknown} credential */
 export const registerPasskey = (credential) => api.post("/api/me/passkeys", { credential });

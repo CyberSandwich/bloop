@@ -1,9 +1,7 @@
 // Sign in (/signin): an email, a code, then the passkey offer. The code request answers the same for any address.
 
-import { codeStep } from "./auth/code-entry.js";
 import { lazyTurnstile, requestCode, revertEmail, signInOptions, signInPasskey, verifyCode } from "./auth/net.js";
-import { offerPasskey } from "./auth/offer.js";
-import { landing } from "./auth/rules.js";
+import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
 
@@ -37,35 +35,26 @@ function check() {
   go.disabled = busy || cookiesOff || email.value === "" || !email.validity.valid;
 }
 
-/** The sentence for a refused request: the network, the address, the rate limit, or the service. @param {string} error */
-const refusal = (error) =>
-  error === "email_invalid"
-    ? COPY.emailInvalid
-    : error === "offline"
-      ? COPY.offline
-      : error === "rate_limited"
-        ? COPY.limited
-        : error === "service_down"
-          ? COPY.down
-          : COPY.blocked;
-
-/** Asks for a code to the typed address. Null on success, else the line to show. @returns {Promise<string | null>} */
+/** Asks for a code to the typed address; a widget that could not run reads as the network blocking it. */
 async function request() {
   const token = await challenge.token();
-  if (!token) return COPY.blocked;
+  if (!token) return { ok: false, error: "network_blocked" };
   const res = await requestCode(email.value.trim(), token);
-  if (!res.ok) return refusal(res.error);
-  challengeId = res.value.challengeId;
-  return null;
+  if (res.ok) challengeId = res.value.challengeId;
+  return res;
 }
 
-function showCode() {
+async function showCode() {
   form.hidden = true;
   step.hidden = false;
-  say("Check Your Email", COPY.sent);
+  say(COPY.codeTitle, COPY.sent);
+  const [{ codeStep }, { offerPasskey }] = await Promise.all([
+    import("./auth/code-entry.js"),
+    import("./auth/offer.js"),
+  ]);
   const code = codeStep({
     submit: (digits) => verifyCode(challengeId, digits, next),
-    resend: async () => (await request()) === null,
+    resend: request,
     done: (res) => {
       code.node.hidden = true;
       offerPasskey(step, () => location.assign(landing(res.value.next)));
@@ -75,6 +64,11 @@ function showCode() {
   code.focus();
 }
 
+// The passkey options are asked for ahead of the tap, so the sheet opens with no network wait before it (Safari
+// refuses a ceremony whose user activation an awaited fetch has outlived).
+/** @type {ReturnType<typeof signInOptions> | null} */
+let options = null;
+const webauthn = () => import("./core/webauthn.js");
 email.addEventListener("input", () => {
   check();
   showError("");
@@ -84,7 +78,10 @@ email.addEventListener(
   "focus",
   () => {
     challenge.warm();
-    import("./core/webauthn.js").catch(() => {});
+    if (!passkey.hidden) {
+      webauthn().catch(() => {});
+      options ??= signInOptions();
+    }
   },
   { once: true },
 );
@@ -94,22 +91,23 @@ form.addEventListener("submit", async (e) => {
   busy = true;
   go.disabled = true;
   setText(go, COPY.checking);
-  const failed = await request();
+  const res = await request();
   busy = false;
-  setText(go, failed === COPY.blocked ? COPY.tryAgain : "Continue");
+  setText(go, !res.ok && res.error === "network_blocked" ? COPY.tryAgain : COPY.cont);
   check();
-  if (failed === null) return showCode();
-  showError(failed);
+  if (res.ok) return showCode();
+  showError(refusalLine(res.error ?? ""));
 });
 
 // Passkey: the sheet is requested inside the tap. A canceled sheet changes nothing.
 passkey.hidden = !globalThis.PublicKeyCredential;
 passkey.addEventListener("click", async () => {
-  const webauthn = await import("./core/webauthn.js");
-  const options = await signInOptions();
-  const credential = options.ok ? await webauthn.get(options.value.options) : null;
-  if (!credential) return showError(options.ok ? "" : refusal(options.error));
-  const res = await signInPasskey(credential);
+  const asked = options ?? signInOptions();
+  options = null;
+  const [{ get }, got] = await Promise.all([webauthn(), asked]);
+  const credential = got.ok ? await get(got.value.options) : null;
+  if (!credential) return showError(got.ok ? "" : refusalLine(got.error));
+  const res = await signInPasskey(credential, next);
   if (res.ok) return location.assign(landing(res.value.next));
   showError(COPY.passkeyFailed);
 });
@@ -131,7 +129,7 @@ if (reverting) {
   const back = () => {
     step.hidden = true;
     form.hidden = false;
-    setText(title, "Sign In");
+    setText(title, COPY.signInTitle);
   };
   keep.addEventListener("click", () => {
     setText(line, "");

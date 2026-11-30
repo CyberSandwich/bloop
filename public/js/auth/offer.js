@@ -32,6 +32,9 @@ export async function offerPasskey(host, go) {
   const webauthn = await import("../core/webauthn.js").catch(() => null);
   if (!webauthn || !(await webauthn.available())) return go();
 
+  // The options are fetched as the offer shows, so the tap calls create() with no network wait before it: Safari
+  // refuses a ceremony whose user activation an awaited fetch has outlived.
+  const options = registerOptions();
   const save = el("button", { class: "btn primary", type: "button", "data-feature": "passkey-save" }, [COPY.offerSave]);
   const later = el("button", { class: "btn secondary", type: "button", "data-feature": "passkey-skip" }, [COPY.notNow]);
   host.replaceChildren(el("p", { class: "body" }, [COPY.offerLine]), el("div", { class: "actions" }, [save, later]));
@@ -45,8 +48,8 @@ export async function offerPasskey(host, go) {
   });
   save.addEventListener("click", async () => {
     save.disabled = later.disabled = true;
-    const options = await registerOptions();
-    const credential = options.ok ? await webauthn.create(options.value.options) : null;
+    const got = await options;
+    const credential = got.ok ? await webauthn.create(got.value.options) : null;
     if (credential && (await registerPasskey(credential)).ok) device.set(SAVED_KEY, "1");
     go();
   });

@@ -5,6 +5,11 @@ export const COPY = {
   // The one answer for any address: it never says who has an account.
   sent: "If that address can sign in, a code is on its way.",
   checking: "Checking...",
+  cont: "Continue",
+  cancel: "Cancel",
+  signInTitle: "Sign In",
+  codeTitle: "Check Your Email",
+  inviteTrouble: "Can't Check This Invite",
   tryAgain: "Try Again",
   codeLabel: "Code",
   // One server answer for any failed code; local state picks one of these three.

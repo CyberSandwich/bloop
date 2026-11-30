@@ -3,7 +3,7 @@
 
 import { COPY } from "../core/copy-auth.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
-import { clock, codeFailure, digitsOf, grouped, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
+import { clock, codeFailure, digitsOf, grouped, LENGTH, refusalLine, TTL_MS, WAIT_MS } from "./rules.js";
 
 const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
 
@@ -11,7 +11,7 @@ const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 
  * @param {object} o
  * @param {(code: string) => Promise<{ok: boolean, error?: string}>} o.submit the code, answered by the route
  * @param {(res: any) => void} o.done a code was accepted, with the route's answer
- * @param {() => Promise<boolean>} o.resend asks for a new code; false when it could not
+ * @param {() => Promise<{ok: boolean, error?: string}>} o.resend asks for a new code
  * @param {number} [o.expiresAt]
  */
 export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS }) {
@@ -22,7 +22,6 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     autocomplete: "one-time-code",
     autocorrect: "off",
     spellcheck: "false",
-    maxlength: "7",
     "aria-label": COPY.codeLabel,
     "aria-describedby": "code-error",
   });
@@ -66,7 +65,10 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     const res = await submit(code);
     busy = false;
     field.readOnly = false;
-    if (res.ok) return done(res);
+    if (res.ok) {
+      clearTimeout(timer);
+      return done(res);
+    }
     tries += 1;
     showError(codeFailure(res.error ?? "", { tries, expiresAt, now: Date.now() }));
     // A wrong code leaves the digits selected, so the next try types over them.
@@ -84,7 +86,7 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     again.disabled = true;
     const sent = await resend();
     again.disabled = false;
-    if (!sent) return showError(COPY.down);
+    if (!sent.ok) return showError(refusalLine(sent.error ?? "", COPY.down));
     expiresAt = Date.now() + TTL_MS;
     tries = 0;
     readyAt = Date.now() + WAIT_MS;

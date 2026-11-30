@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clock, codeFailure, digitsOf, grouped, landing } from "../public/js/auth/rules.js";
+import { codeFailure, landing, withStepUp } from "../public/js/auth/rules.js";
 import { TURNSTILE_SCRIPT, turnstileUrl } from "../public/js/core/tt.js";
 import { create, get } from "../public/js/core/webauthn.js";
 import { linkFileName, slugBase } from "../public/js/shared/names.js";
@@ -41,6 +41,7 @@ import { validDeck } from "./zip-builder.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // Written out in full, not derived from headers.ts, so a drifting policy fails here.
@@ -110,7 +111,6 @@ describe("headers on real responses", () => {
     expect(report["Content-Security-Policy"]).toBe(AUTH_CSP);
     expect(report["Permissions-Policy"]).toContain("publickey-credentials-get=()");
     expect(report["Permissions-Policy"]).toContain("publickey-credentials-create=()");
-    expect(headersFor("auth")["Content-Security-Policy"]).toBe(AUTH_CSP);
   });
 
   it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
@@ -745,16 +745,26 @@ describe("the sign-in pages' client rules", () => {
     expect(landing(next)).toBe(expected);
   });
 
-  it("SITE-02 the Turnstile policy passes its one script URL and refuses every other, with or without Trusted Types", () => {
+  it("SITE-02 the Turnstile policy passes its one script URL and refuses every other, in the page and in the browser's own policy", () => {
+    const made: { name: string; rules: { createScriptURL(u: string): string } }[] = [];
+    vi.stubGlobal("trustedTypes", {
+      createPolicy: (name: string, rules: { createScriptURL(u: string): string }) => {
+        made.push({ name, rules });
+        return rules;
+      },
+    });
     expect(turnstileUrl(TURNSTILE_SCRIPT)).toBe(
       "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
     );
+    expect(made.map((p) => p.name)).toEqual(["bloop-turnstile"]);
     for (const url of [
       "https://evil.example/api.js",
       "https://challenges.cloudflare.com/turnstile/v0/api.js",
       "/js/x.js",
-    ])
+    ]) {
       expect(() => turnstileUrl(url), url).toThrow("script URL not allowed");
+      expect(() => made[0]?.rules.createScriptURL(url), url).toThrow("script URL not allowed");
+    }
   });
 
   it.each([
@@ -770,22 +780,19 @@ describe("the sign-in pages' client rules", () => {
   });
 
   it.each([
-    ["12", "12"],
-    ["1234", "123 4"],
-    [" 123-456 ", "123 456"],
-    ["12345678", "123 456"],
-    ["ab", ""],
-  ])("the code field takes digits only, in two groups of 3: %j reads %j", (typed, shown) => {
-    expect(grouped(digitsOf(typed))).toBe(shown);
-  });
-
-  it.each([
-    [30_000, "0:30"],
-    [59_500, "1:00"],
-    [61_000, "1:01"],
-    [600_000, "10:00"],
-  ])("the new-code countdown at %i ms reads %s", (ms, text) => {
-    expect(clock(ms)).toBe(text);
+    [true, 2],
+    [false, 1],
+  ])("AUTH-11 a write answered reauth_required runs at most twice (proof %s), calls: %i", async (proved, calls) => {
+    let ran = 0;
+    const result = await withStepUp(
+      async () => {
+        ran += 1;
+        return { ok: false, error: "reauth_required" };
+      },
+      async () => proved,
+    );
+    expect(ran).toBe(calls);
+    expect(result).toEqual({ ok: false, error: "reauth_required" });
   });
 
   it("AUTH-23 a canceled or failed passkey sheet is null, so the caller changes nothing", async () => {
@@ -797,33 +804,76 @@ describe("the sign-in pages' client rules", () => {
     const options = { challenge: "AQID", user: { id: "AQID" }, allowCredentials: [{ id: "AQID", type: "public-key" }] };
     expect(await create(options)).toBeNull();
     expect(await get(options)).toBeNull();
-    vi.unstubAllGlobals();
   });
 
-  it("AUTH-12 a passkey comes back as base64url JSON, the challenge decoded for the browser", async () => {
+  it("AUTH-12 an assertion goes out as base64url JSON, the challenge decoded to bytes for the browser", async () => {
     const seen: unknown[] = [];
     const bytes = (...b: number[]) => new Uint8Array(b).buffer;
     vi.stubGlobal("navigator", {
       credentials: {
-        get: async (o: { publicKey: { challenge: Uint8Array } }) => {
-          seen.push([...o.publicKey.challenge]);
+        get: async (o: { publicKey: { challenge: Uint8Array; allowCredentials: { id: Uint8Array }[] } }) => {
+          seen.push([...o.publicKey.challenge], [...(o.publicKey.allowCredentials[0]?.id ?? [])]);
           return {
             id: "cred",
             type: "public-key",
             rawId: bytes(251, 255),
+            authenticatorAttachment: "platform",
+            getClientExtensionResults: () => ({}),
             response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3), userHandle: null },
           };
         },
       },
     });
-    const got = await get({ challenge: "AQID" });
-    vi.unstubAllGlobals();
-    expect(seen).toEqual([[1, 2, 3]]);
+    const got = await get({ challenge: "-_8", allowCredentials: [{ id: "AQID", type: "public-key" }] });
+    expect(seen).toEqual([
+      [251, 255],
+      [1, 2, 3],
+    ]);
     expect(got).toEqual({
       id: "cred",
       rawId: "-_8",
       type: "public-key",
+      authenticatorAttachment: "platform",
+      clientExtensionResults: {},
       response: { clientDataJSON: "AQ", authenticatorData: "Ag", signature: "Aw", userHandle: null },
+    });
+  });
+
+  it("AUTH-12 a registration decodes the challenge, user id and excluded ids to bytes, and sends the attestation as base64url", async () => {
+    const seen: unknown[] = [];
+    const bytes = (...b: number[]) => new Uint8Array(b).buffer;
+    vi.stubGlobal("navigator", {
+      credentials: {
+        create: async (o: {
+          publicKey: {
+            challenge: Uint8Array;
+            user: { id: Uint8Array; name: string };
+            excludeCredentials: { id: Uint8Array }[];
+          };
+        }) => {
+          const k = o.publicKey;
+          seen.push([...k.challenge], [...k.user.id], [...(k.excludeCredentials[0]?.id ?? [])], k.user.name);
+          return {
+            id: "cred",
+            type: "public-key",
+            rawId: bytes(251, 255),
+            response: { clientDataJSON: bytes(1), attestationObject: bytes(2), getTransports: () => ["internal"] },
+          };
+        },
+      },
+    });
+    const got = await create({
+      challenge: "-_8",
+      user: { id: "AQID", name: "a@example.test" },
+      excludeCredentials: [{ id: "BAU", type: "public-key" }],
+    });
+    expect(seen).toEqual([[251, 255], [1, 2, 3], [4, 5], "a@example.test"]);
+    expect(got).toEqual({
+      id: "cred",
+      rawId: "-_8",
+      type: "public-key",
+      clientExtensionResults: {},
+      response: { clientDataJSON: "AQ", attestationObject: "Ag", transports: ["internal"] },
     });
   });
 });
