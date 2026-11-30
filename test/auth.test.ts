@@ -1237,4 +1237,17 @@ describe("invites", () => {
     const res = await post("/api/admin/invites", { email: addr() }, as(owner));
     expect([res.status, res.body.code]).toEqual([400, "bad_request"]);
   });
+
+  it("INV-02 session: accept refuses a request signed in as another member and creates no code", async () => {
+    const email = addr("sess");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    const res = await post("/api/invite/accept", { token, turnstile: "t" }, as((await member()).sid));
+    expect([res.status, res.body.code]).toEqual([403, "invite_refused"]);
+    expect(await count("SELECT count(*) AS n FROM email_code WHERE email_norm = ?", email)).toBe(0);
+  });
+
+  it("AUTH-10 config: the public Turnstile site key is served, nothing else", async () => {
+    const res = await api<J>("/api/auth/config", { vars: VARS, ip: freshIp() });
+    expect([res.status, res.body]).toEqual([200, { turnstileSiteKey: VARS.TURNSTILE_SITE_KEY }]);
+  });
 });

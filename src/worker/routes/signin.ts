@@ -2,11 +2,12 @@
 // here is public: write checks, the platform limit, Turnstile where mail leaves, then D1.
 import { z } from "zod";
 import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
-import { DEVICE_COOKIE, readCookie, withCookies } from "../auth/cookies.ts";
+import { DEVICE_COOKIE, readCookie, SESSION_COOKIE, withCookies } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
 import { mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
 import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/invites.ts";
+import { servicesFor } from "../auth/services.ts";
 import { PUBLIC_ID } from "../auth/sessions.ts";
 import { safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
 import { signinCode } from "../auth/templates.ts";
@@ -153,6 +154,10 @@ const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
   const db = dbOf(env.DB);
   const invite = await liveInviteByToken(db, body.value.token, Date.now());
   if (!invite) return fail("invite_dead");
+  // The invitee must not be signed in as someone else: verify would replace that session.
+  const cookie = readCookie(request, SESSION_COOKIE);
+  const current = cookie ? await servicesFor(env, config).sessions.lookup(cookie) : null;
+  if (current && current.emailNorm !== invite.emailNorm) return fail("invite_refused");
   if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
   const member = await db.prepare("SELECT 1 AS hit FROM app_user WHERE email_norm = ?").bind(invite.emailNorm).first();
   if (member) return fail("already_member");

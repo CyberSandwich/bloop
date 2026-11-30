@@ -94,6 +94,18 @@ export async function recordBestEffort(env: Env, event: AuditEvent): Promise<voi
 
 /** The routes, with the live-screen calls injected so a test can watch the disconnect's cleanup. */
 const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
+  // The public Turnstile site key the sign-in and invite pages render the widget with; null while unset.
+  route(
+    ["GET"],
+    "/api/auth/config",
+    "api",
+    withConfig(async (request, env, config) => {
+      const tooMany = await limited(env, "RL_AUTH", request, config);
+      return (
+        tooMany ?? json({ turnstileSiteKey: config.account.turnstileSiteKey }, 200, { "Cache-Control": "max-age=60" })
+      );
+    }),
+  ),
   route(["GET"], "/auth/start", "api", start),
   route(["GET"], "/auth/callback", "api", callback),
 
