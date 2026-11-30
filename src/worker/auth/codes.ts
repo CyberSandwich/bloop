@@ -1,4 +1,4 @@
-// One-time email codes and the known-device value (ADR 0014). A code lives only in the mail: the row holds an HMAC
+// One-time email codes and the known-device value. A code lives only in the mail: the row holds an HMAC
 // bound to its id, purpose and both addresses, so neither a leaked row nor a moved MAC verifies anything.
 import { base64url, hmacHex, newRef, randomBytes, randomInt, safeEqual } from "../ids.ts";
 import type { BatchDb, Db } from "./db.ts";
@@ -11,7 +11,7 @@ const MAX_ATTEMPTS = 5;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-/** Codes per bucket per window (ADR 0014): with MAX_ATTEMPTS that caps a bucket at 50 guesses a day. */
+/** Codes per bucket per window: with MAX_ATTEMPTS that caps a bucket at 50 guesses a day. */
 const LIMITS: Record<CodePurpose, readonly { ms: number; max: number }[]> = {
   signin: [
     { ms: 15 * MINUTE_MS, max: 3 },

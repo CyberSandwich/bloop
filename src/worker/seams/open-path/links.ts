@@ -1,5 +1,5 @@
 // The /f/ link: its shape, its life rules and the request classification. Pure apart from the random
-// draw and the hash, so unit tests cover every rule without a Worker (ADR 0003, threat model OPEN-01).
+// draw and the hash, so unit tests cover every rule without a Worker (threat model OPEN-01).
 import { linkFileName, MAX_BASE } from "../../../../public/js/shared/names.js";
 import type { OpenError, OpenMode } from "../../../shared/protocol.ts";
 import type { LinkConfig } from "../../config.ts";

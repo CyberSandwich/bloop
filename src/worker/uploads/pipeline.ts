@@ -1,4 +1,4 @@
-// The upload steps behind /api/uploads (ADR 0017): create, mint part URLs, store a part, confirm it, complete, abort and
+// The upload steps behind /api/uploads: create, mint part URLs, store a part, confirm it, complete, abort and
 // read back. Plain functions over injected deps, so a unit test runs them on node:sqlite and a fake bucket. The
 // routes (routes/uploads.ts) own the guard, the auth and the status codes; nothing here knows a Request.
 //

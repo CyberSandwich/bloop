@@ -1,4 +1,4 @@
-// Every library_file read and write the library routes, the library FileSource and the export make (ADR 0016). Each
+// Every library_file read and write the library routes and the export make. Each
 // statement names the owner in its WHERE (LIB-01) and every write is one guarded UPDATE: none inserts, so no order of
 // rename, trash, restore and purge can resurrect a row or leave a ghost (LIB-12). Bytes move only through U's quota
 // builders, never here.
@@ -29,7 +29,7 @@ const chunks = <T>(list: readonly T[]): T[][] =>
   );
 
 /**
- * The serving predicate, written once (ADR 0015): ?1 is the owner; the aliases are f for the file row and u for the owner.
+ * The serving predicate, written once: ?1 is the owner; the aliases are f for the file row and u for the owner.
  * V2's publish reuses it, so what a presenter may fetch and what a conversion may publish never drift (LIB-14).
  */
 const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";

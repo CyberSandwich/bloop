@@ -1,4 +1,4 @@
-// The one way mail leaves bloop (ADR 0021): the `email` switch, then the spend takes, then the Email Service binding,
+// The one way mail leaves bloop: the `email` switch, then the spend takes, then the Email Service binding,
 // all inside ctx.waitUntil so no response waits on mail or reveals by its timing whether mail was sent (AUTH-10).
 import { z } from "zod";
 import { type AccountConfig, accountVars } from "../config/account.ts";

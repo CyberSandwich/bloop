@@ -43,7 +43,7 @@ const PERMISSION_FEATURES = [
   "xr-spatial-tracking",
 ];
 
-/** Features a page keeps for itself: the screen page `/s`, the phone and library pages (a wake lock keeps a long upload or a talk running), and the sign-in pages (passkeys, ADR 0014). */
+/** Features a page keeps for itself: the screen page `/s`, the phone and library pages (a wake lock keeps a long upload or a talk running), and the sign-in pages (passkeys). */
 const PAGE_FEATURES = {
   none: new Set<string>(),
   screen: new Set(["fullscreen", "screen-wake-lock"]),
@@ -77,7 +77,7 @@ export const BASE_HEADERS: Readonly<Record<string, string>> = {
 
 const PAGE_HEAD = "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script';";
 const PAGE_TAIL = `${PAGE_HEAD} trusted-types 'none'; upgrade-insecure-requests`;
-/** The one Trusted Types policy (public/js/core/tt.js): the viewers' worker URLs, an exact allowlist (ADR 0020). */
+/** The one Trusted Types policy (public/js/core/tt.js): the viewers' worker URLs, an exact allowlist. */
 const WORKER_TAIL = `${PAGE_HEAD} trusted-types bloop-worker; upgrade-insecure-requests`;
 const SELF = "script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'";
 const TURNSTILE = "https://challenges.cloudflare.com";
@@ -95,7 +95,7 @@ export const CSP: Readonly<Record<Policy, string>> = {
   // The library page is the app policy plus what the screen page has, so previews play; the file origin and the R2
   // endpoint are added at serve time.
   library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${WORKER_TAIL}`,
-  // Sign-in, invite, account and admin: the app policy plus the Turnstile widget (ADR 0022); /report is the same
+  // Sign-in, invite, account and admin: the app policy plus the Turnstile widget; /report is the same
   // policy without the passkey permissions.
   auth: TURNSTILE_CSP,
   report: TURNSTILE_CSP,
@@ -106,11 +106,11 @@ export const CSP: Readonly<Record<Policy, string>> = {
   "api-revalidate": API_CSP,
   // A same-origin link preview picture (PREVIEW-01): an image an <img> loads, never a frame.
   thumb: API_CSP,
-  // The workers.dev host answers only what it must (ADR 0018); a document there could run nothing.
+  // The workers.dev host answers only what it must; a document there could run nothing.
   "file-origin": "default-src 'none'; sandbox; frame-ancestors 'none'",
   "file-pptx": "default-src 'none'; sandbox; frame-ancestors 'none'",
   // `object-src 'self'` is the one hole: Chromium's PDF viewer is an embedded plugin, which the
-  // `default-src 'none'` fallback would block (ADR 0003, field check F-PDF). `sandbox` stays out: it stops the viewer.
+  // `default-src 'none'` fallback would block (field check F-PDF). `sandbox` stays out: it stops the viewer.
   "file-pdf": "default-src 'none'; object-src 'self'; frame-ancestors 'none'",
   // A photo or video, read by the screen page (its canvas, its <video>); opened on its own, the document is sandboxed
   // with an opaque origin and plays nothing, so the screen never opens it in a window.
@@ -131,7 +131,7 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   "api-revalidate": { "Cache-Control": "private, no-cache", "X-Bloop": "1" },
   // The handler sets Cache-Control: a good picture is cached, a failure never is (it answers under `api`).
   thumb: {},
-  // A cross-origin probe from the app reads it (ADR 0018); the handler adds Access-Control-Allow-Origin.
+  // A cross-origin probe from the app reads it; the handler adds Access-Control-Allow-Origin.
   "file-origin": { "Cross-Origin-Resource-Policy": "cross-origin", "Cache-Control": "no-store" },
   "file-pptx": { "Content-Disposition": "attachment", "Cache-Control": "no-store" },
   "file-pdf": { "Content-Disposition": "inline", "Cache-Control": "no-store" },

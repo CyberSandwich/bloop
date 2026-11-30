@@ -1,4 +1,4 @@
-// The upload sweeps (ADR 0017): hourly, finish or release what a crash left, settle a check left `checking`, and start
+// The upload sweeps: hourly, finish or release what a crash left, settle a check left `checking`, and start
 // the conversion of ready files that have none (never while CONVERT_MODE is off); nightly, heal the quota counters. Each row is taken under the claim rule of store.ts, so a sweep never races a live
 // complete or abort, and each row's failure is logged and skipped, so one bad row never stops the run.
 import type { BatchDb } from "../auth/db.ts";

@@ -1,5 +1,5 @@
 // GuestDrop seam. No R2 type crosses it: `r2.ts` adapts the bucket, so
-// a Node or Screen-object chunk store (ADR 0005 fallback) replaces one file.
+// a Node or Screen-object chunk store, a fallback, replaces one file.
 import type { DropError, FileType, Mode } from "../../../shared/protocol.ts";
 import type { Config } from "../../config.ts";
 import type { ByteRange } from "../open-path/range.ts";

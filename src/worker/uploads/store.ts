@@ -1,4 +1,4 @@
-// Every statement on `upload` and `upload_part` (migration 0005, ADR 0013). Pure SQL over `Db`, no R2, no policy.
+// Every statement on `upload` and `upload_part` (migration 0005). Pure SQL over `Db`, no R2, no policy.
 // Claim rule: complete's claim (`completing_at`) holds for `CLAIM_MS`; abort and the sweeps skip a younger one.
 import type { Db } from "../auth/db.ts";
 

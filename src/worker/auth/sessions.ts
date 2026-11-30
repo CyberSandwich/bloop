@@ -10,7 +10,7 @@ const ABSOLUTE_DAYS = 90;
 export const SESSION_MAX_AGE_SECONDS = ABSOLUTE_DAYS * 86_400;
 /** phone_session.last_seen_at is rewritten at most this often. */
 const TOUCH_MS = 3_600_000;
-/** app_user.last_seen_at, a member's inactivity clock (ADR 0013), at most this often. */
+/** app_user.last_seen_at, a member's inactivity clock, at most this often. */
 const USER_TOUCH_MS = DAY_MS;
 /** The epoch bump while the user still has the session the change removes. Binds: user, user, public id. */
 const BUMP_IF_SESSION = bumpDeviceEpochIf("SELECT 1 FROM phone_session WHERE user_id = ? AND public_id = ?");
@@ -34,7 +34,7 @@ export interface SessionOptions {
   method: SessionMethod;
   /** `deviceLabel` of the request; never the raw User-Agent. */
   label: string | null;
-  /** A reauth carries the replaced session's id over (ADR 0014 amendment); a sign-in leaves it out and gets a new one. */
+  /** A reauth carries the replaced session's id over; a sign-in leaves it out and gets a new one. */
   publicId?: string;
   reauthAt: number | null;
 }
@@ -172,7 +172,7 @@ export class Sessions {
   }
 
   /**
-   * Moves a member's inactivity clock, at most daily (ADR 0013). Use also clears an inactivity warning and its deletion
+   * Moves a member's inactivity clock, at most daily. Use also clears an inactivity warning and its deletion
    * date, but never a requested deletion: that is only for an active member.
    */
   async touchUser(view: SessionView): Promise<void> {
@@ -278,7 +278,7 @@ export class Sessions {
   /**
    * Erasure of an Entra user: the row goes, and with it the grant, every phone session and any guest pass (ON DELETE
    * CASCADE). An email user is never deleted here, since the cascade would drop their library rows and orphan their R2
-   * objects: only the account purge removes one (ADR 0013), so the statement itself refuses the row.
+   * objects: only the account purge removes one, so the statement itself refuses the row.
    */
   async deleteUser(userId: string): Promise<void> {
     await this.db.prepare("DELETE FROM app_user WHERE id = ? AND tid != 'email'").bind(userId).run();
@@ -286,7 +286,7 @@ export class Sessions {
 
   /**
    * Starts the deletion grace for an email member: the daily purge deletes them after `deleteAfter`, and every other
-   * session ends now; the session `keepHash` asked for the deletion and stays to restore it (ADR 0014). Zero changes on
+   * session ends now; the session `keepHash` asked for the deletion and stays to restore it. Zero changes on
    * the row means the account was not active (already deleting or purging), which is fine to repeat. The status, the
    * device epoch and the session ends are one batch. `BatchDb` declares no rows for a batch (D1 returns them; the test
    * shim does not), so the ended ids are read just before it: a session signed in between the two is ended without its
@@ -309,7 +309,7 @@ export class Sessions {
     return ended;
   }
 
-  /** Cancels a requested deletion inside its grace (ADR 0013); false when it is too late or there was none. */
+  /** Cancels a requested deletion inside its grace; false when it is too late or there was none. */
   async restore(userId: string): Promise<boolean> {
     const res = await this.db
       .prepare(

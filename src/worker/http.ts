@@ -14,7 +14,7 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
 }
 
 /**
- * A GET answer the client revalidates (policy `api-revalidate`, ADR 0023): an ETag of the body, and 304 with no body
+ * A GET answer the client revalidates (policy `api-revalidate`): an ETag of the body, and 304 with no body
  * when If-None-Match lists it, weak or strong (RFC 9110 weak comparison, which a proxy's W/ prefix needs).
  */
 export async function revalidated(request: Request, body: unknown): Promise<Response> {

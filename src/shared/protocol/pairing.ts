@@ -40,7 +40,7 @@ export interface FileItem {
 /** What an item is shown as. */
 export const ITEM_KINDS = ["deck", "pdf", "doc", "sheet", "text", "image", "video"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
-/** The screen-safe derived flags: exactly these keys (ADR 0015, PAIR-16). */
+/** The screen-safe derived flags: exactly these keys (PAIR-16). */
 export interface DerivedFlags {
   slides: boolean;
   pdf: boolean;
@@ -141,7 +141,7 @@ export interface PhoneView {
   mode: Mode;
   kind: Kind;
   room: RoomView;
-  /** Null while a live pick is open: the phone never holds the real match before it is picked (ADR 0015). */
+  /** Null while a live pick is open: the phone never holds the real match before it is picked. */
   match: string | null;
   /** Live and unconfirmed only: the three shuffled two-digit choices. */
   choices: string[] | null;

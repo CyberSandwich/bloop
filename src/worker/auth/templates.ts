@@ -1,4 +1,4 @@
-// Every email bloop sends (ADR 0021): pure functions from values to {subject, text, html}. Subjects are fixed
+// Every email bloop sends: pure functions from values to {subject, text, html}. Subjects are fixed
 // text plus at most a date or a meter kind, never a code or anything a user typed. Each value passes through `oneLine`,
 // and the HTML escapes it, so a file name cannot add a header line or markup. Links point only at the configured origin.
 import type { Alert, DigestMessage } from "../spend/breaker.ts";

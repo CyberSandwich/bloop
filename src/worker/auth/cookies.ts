@@ -12,11 +12,11 @@ const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
 const DEVICE_COOKIE = "__Host-bloop_dev";
 /**
- * The WebAuthn ceremony binder (ADR 0014), SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
+ * The WebAuthn ceremony binder, SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
  * @public
  */
 export const BIND_COOKIE = "__Host-bloop_bind";
-/** `open` while an admin previews the open site (ADR 0026); the page still checks the admin session per request. */
+/** `open` while an admin previews the open site; the page still checks the admin session per request. */
 export const VIEW_COOKIE = "__Host-bloop_view";
 
 /**

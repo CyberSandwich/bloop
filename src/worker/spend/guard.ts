@@ -1,5 +1,5 @@
-// SpendGuard: the one global Durable Object that holds exact counters, pool leases and the breaker's latched state
-// (ADR 0029). The rate-limit bindings are per location and approximate; this is the exact count. Every method is
+// SpendGuard: the one global Durable Object that holds exact counters, pool leases and the breaker's latched state.
+// The rate-limit bindings are per location and approximate; this is the exact count. Every method is
 // synchronous, so the runtime never interleaves two callers inside a check and its write. ledger logic: meters.ts.
 import { DurableObject } from "cloudflare:workers";
 import { dbOf } from "../auth/db.ts";

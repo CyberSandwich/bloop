@@ -1,4 +1,4 @@
-// The library quota moves (ADR 0013, LIB-02): reserve at create, settle at complete, release at abort or expiry,
+// The library quota moves (LIB-02): reserve at create, settle at complete, release at abort or expiry,
 // refuse after a failed check, reconcile nightly. Each move is one D1 batch (one transaction), and each statement is
 // guarded by the row it moves, so a repeat or a race changes nothing twice. Nothing else may write `reserved_bytes`
 // or `used_bytes`.
@@ -280,7 +280,7 @@ export interface Drift {
 }
 
 /**
- * Recomputes both counters from the rows (the formulas of ADR 0013) and reports the drift, if any. Never blocks a
+ * Recomputes both counters from the rows and reports the drift, if any. Never blocks a
  * user. Anything else writing `used_bytes` or `reserved_bytes` is a bug this heals.
  */
 export async function reconcileUser(db: BatchDb, userId: string): Promise<Drift | null> {

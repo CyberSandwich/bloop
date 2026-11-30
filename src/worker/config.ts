@@ -90,7 +90,7 @@ interface V4Secrets {
   tallySecret: string | null;
 }
 
-/** The open path's limits (ADR 0003): how long and how often a /f/ link works. */
+/** The open path's limits: how long and how often a /f/ link works. */
 export interface LinkConfig {
   /** A link never fetched dies this long after minting. */
   firstFetchSeconds: number;

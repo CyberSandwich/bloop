@@ -11,7 +11,7 @@ const DIRECTORY_SCHEMA_VERSION = 2;
 const steps = (sql: SqlLike): Record<number, (kv: Kv) => void> => ({
   // 1 to 2: `code` gets an index on its sweep column, since `put` and the alarm both delete by it. `miss` and `demo`
   // get none: each index is a billed row write on every insert, and `miss` takes one per failed guess, the hottest
-  // path under a flood, to speed a sweep that runs every 80 s at most (ADR 0002).
+  // path under a flood, to speed a sweep that runs every 80 s at most.
   2: () => {
     sql.exec("CREATE INDEX IF NOT EXISTS code_expires ON code (expires_at)");
   },

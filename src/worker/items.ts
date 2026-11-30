@@ -122,7 +122,7 @@ export const isUpNext = (items: readonly ItemDraft[]): boolean =>
 export const validLibraryRef = (ref: string): boolean => /^[A-Za-z0-9_-]{22}:\d{1,6}$/.test(ref);
 
 /**
- * The order a session stores. Up Next's list keeps the caller's order (ADR 0009); any other list, links alone
+ * The order a session stores. Up Next's list keeps the caller's order; any other list, links alone
  * included, is files by name, then links by title.
  */
 export function orderItems<T extends ItemDraft>(items: readonly T[]): T[] {

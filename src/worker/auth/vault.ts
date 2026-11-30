@@ -1,4 +1,4 @@
-// Token vault (ADR 0004). Per-user AES-256-GCM data key (DEK), wrapped by a key-encryption key (KEK) chosen
+// Token vault. Per-user AES-256-GCM data key (DEK), wrapped by a key-encryption key (KEK) chosen
 // by `kid`. The refresh token and the cached access token are sealed under the DEK with AAD
 // `user_id|version|field`, so a row moved to another user or version fails to open.
 import type { SourceError } from "../../shared/protocol.ts";
@@ -222,7 +222,7 @@ export class Vault {
     return this.staleCount();
   }
 
-  /** Rotation step 3 (ADR 0004): when this is 0 the old key can be deleted. */
+  /** Rotation step 3: when this is 0 the old key can be deleted. */
   async staleCount(): Promise<number> {
     const row = await this.db
       .prepare("SELECT count(*) AS n FROM token_grant WHERE kid != ?")

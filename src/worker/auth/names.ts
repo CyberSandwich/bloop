@@ -1,4 +1,4 @@
-// The one rule for a name a member types and others may see (ADR 0014): a passkey's name today. TRANSITIONAL(L): the
+// The one rule for a name a member types and others may see: a passkey's name today. TRANSITIONAL(L): the
 // library's own names take `displayName` too. Letters, marks, digits, space, hyphen, apostrophe and whole emoji (ZWJ
 // sequences, skin tones, keycaps, flags, subdivision flags), at most 40 code points after NFC and trimming. Every
 // other format character is refused, bidi controls and the zero-width space included: ZWJ stands only inside an emoji

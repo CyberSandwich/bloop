@@ -1,4 +1,4 @@
-// The launch mode (ADR 0026): preview shows today's product and open adds the account-era surfaces. The mode and the
+// The launch mode: preview shows today's product and open adds the account-era surfaces. The mode and the
 // optional preview lockout are two settings rows, changed only from /admin. The view fails closed: a missing row or an
 // unknown value is preview, and a failed read is preview with the lockout (settings.ts RESTRICTIVE).
 

@@ -1,5 +1,5 @@
 // The one upstream the Worker fetches for a page: a YouTube video's thumbnail, served from this origin as a link item's
-// preview (ADR 0009, PREVIEW-01). Pure, so the unit tests run it with a fake fetch.
+// preview (PREVIEW-01). Pure, so the unit tests run it with a fake fetch.
 
 /** A link item's `preview`: a same-origin path of this one shape, never an absolute or third-party URL. */
 const ID = "[A-Za-z0-9_-]{11}";

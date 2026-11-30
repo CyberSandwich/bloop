@@ -29,7 +29,7 @@ export const coreVars = {
     .url()
     .max(MAX_ORIGIN_CHARS)
     .describe(
-      "The deployed origin; .dev.vars overrides it locally. Capped so a /f/ link (origin, token, name) always fits the 200-character link budget (ADR 0003).",
+      "The deployed origin; .dev.vars overrides it locally. Capped so a /f/ link (origin, token, name) always fits the 200-character link budget.",
     ),
   HASH_PEPPER: z.string().min(32).describe("Secret. Keyed hash for IP, code and session hashes at rest."),
   FILE_SOURCE: z
@@ -39,9 +39,7 @@ export const coreVars = {
   OPEN_PATH_MODE: z
     .enum(["redirect", "stream"])
     .default("redirect")
-    .describe(
-      "How /f/ serves a file: a 302 to the Graph URL, or streamed through the Worker (ADR 0003, field check T3).",
-    ),
+    .describe("How /f/ serves a file: a 302 to the Graph URL, or streamed through the Worker (field check T3)."),
   LINK_FIRST_FETCH_SECONDS: z.coerce
     .number()
     .min(1)
@@ -63,9 +61,7 @@ export const coreVars = {
   TOKEN_MODE: z
     .enum(["refresh", "session"])
     .default("refresh")
-    .describe(
-      "refresh: keep a refresh token per user. session: none stored, a Microsoft redirect each session (ADR 0004).",
-    ),
+    .describe("refresh: keep a refresh token per user. session: none stored, a Microsoft redirect each session."),
   GRANT_IDLE_DAYS: int(1, 90).default(30).describe("A stored grant unused this long is deleted."),
   AUDIT_RETENTION_DAYS: int(1, 3650).default(180).describe("Session and audit rows are deleted after this many days."),
   METRICS_RETENTION_DAYS: int(1, 3650)
@@ -135,9 +131,7 @@ export const coreVars = {
     .describe(
       "The length every session starts with until the phone changes it (POST /api/session/length), never past the mode's cap; production range 2 to SESSION_MAX_MINUTES.",
     ),
-  DEMO_ENABLED: z
-    .enum(["true", "false"])
-    .describe("false refuses every demo create and every claim of a demo code (ADR 0007)."),
+  DEMO_ENABLED: z.enum(["true", "false"]).describe("false refuses every demo create and every claim of a demo code."),
   GUEST_DROP: z
     .enum(["off", "open", "pass"])
     .describe(

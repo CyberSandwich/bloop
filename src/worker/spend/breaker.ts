@@ -45,7 +45,7 @@ export interface Alert {
   sources: string;
 }
 
-/** The Monday email: logged and mailed to ADMIN_EMAILS like every alert (ADR 0021). */
+/** The Monday email: logged and mailed to ADMIN_EMAILS like every alert. */
 export interface DigestMessage {
   kind: "digest";
   subject: string;

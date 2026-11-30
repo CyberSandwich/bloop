@@ -1,4 +1,4 @@
-// The UserLibrary object's storage, the one owner of its schema (seam: library, ADR 0016). Every table holds
+// The UserLibrary object's storage, the one owner of its schema (seam: library). Every table holds
 // ephemeral state (progress, live screens, leases, idempotency answers): the library itself is D1's. So step 1 is never
 // edited, it is checked on every wake, and a table of any other shape is dropped and recreated rather than migrated.
 import type { SqlLike } from "./demo-slots.ts";

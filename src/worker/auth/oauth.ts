@@ -5,7 +5,7 @@ import type { GraphConfig } from "../config.ts";
 import type { Identity } from "./sessions.ts";
 import type { Refresh } from "./vault.ts";
 
-/** Access tokens are cached for at most this long, whatever Entra says (ADR 0004). */
+/** Access tokens are cached for at most this long, whatever Entra says. */
 const MAX_ACCESS_SECONDS = 3600;
 const GUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Authority path segments that stand for "any tenant": the issuer then names the signed-in user's tenant. */

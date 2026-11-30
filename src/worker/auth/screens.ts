@@ -1,4 +1,4 @@
-// What a session end asks of the live layer, the library's UserLibrary object (ADR 0015). The whole-account screen end
+// What a session end asks of the live layer, the library's UserLibrary object. The whole-account screen end
 // goes through live-screens.ts, the library's seam.
 import { isLocalOrigin } from "../config.ts";
 import type { Env } from "../env.ts";

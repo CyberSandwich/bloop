@@ -1,4 +1,4 @@
-// Due files, purged in two passes (LIB-08, ADR 0016). The R2 prefix is listed and emptied, never read back from D1, so
+// Due files, purged in two passes (LIB-08). The R2 prefix is listed and emptied, never read back from D1, so
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { libDbOf } from "./store.ts";
