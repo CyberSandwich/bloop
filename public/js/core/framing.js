@@ -1,6 +1,7 @@
 // Whether a page is framed (ui.js isFramed): the headers forbid framing, this is the fallback for a browser that ignores
 // them. Apart from the DOM so a test can run it.
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+// URL and location hostnames carry IPv6 in brackets.
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /**
  * A loopback page whose every ancestor is a loopback page: that cannot happen on the deployed origin, so it is no

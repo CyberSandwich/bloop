@@ -19,6 +19,19 @@ describe("SITE-01 isFramed", () => {
   ])("%s", (_name, hostname, framed, ancestors, blocked) => {
     expect(framedIn(hostname, framed, ancestors)).toBe(blocked);
   });
+
+  it("a top window of another origin (reading `top` throws) is framed, on loopback only if every ancestor is too", () => {
+    const crossOrigin = (hostname: string, ancestorOrigins: string[]) => ({
+      self: {},
+      get top(): unknown {
+        throw new DOMException("blocked a frame", "SecurityError");
+      },
+      location: { hostname, ancestorOrigins },
+    });
+    expect(isFramed(crossOrigin("bloop.here", ["https://evil.example"]))).toBe(true);
+    expect(isFramed(crossOrigin("127.0.0.1", ["https://evil.example"]))).toBe(true);
+    expect(isFramed(crossOrigin("127.0.0.1", ["http://localhost:8790"]))).toBe(false);
+  });
 });
 
 describe("SITE-01 a framed page stops, except a loopback page framed only by loopback pages", () => {
@@ -45,6 +58,8 @@ describe("SITE-01 a framed page stops, except a loopback page framed only by loo
     ["127.0.0.1 framed by 127.0.0.1", "127.0.0.1", ["http://127.0.0.1:8790"], true],
     ["localhost framed by 127.0.0.1", "localhost", ["http://127.0.0.1:8790"], true],
     ["[::1] framed by localhost twice", "[::1]", ["http://localhost:8790", "http://localhost:8791"], true],
+    ["[::1] framed by [::1]", "[::1]", ["http://[::1]:8787"], true],
+    ["[::1] framed by a foreign page", "[::1]", ["http://[::1]:8787", "https://evil.example"], false],
   ])("%s", (_name, hostname, ancestors, allowed) => {
     expect(framedByLoopbackOnly(hostname, ancestors)).toBe(allowed);
   });
