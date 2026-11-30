@@ -3,7 +3,7 @@
 // resolves when the frame it names arrives.
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import worker from "../src/worker/index.ts";
 import { screenStub } from "../src/worker/stubs.ts";
@@ -242,6 +242,59 @@ export const urlOf = (links: Partial<Links>): string =>
 export const links = (sid: string, purpose: string, item?: number) =>
   api<{ links: Links }>("/api/screen/link", { body: { purpose, ...(item === undefined ? {} : { item }) }, auth: sid });
 
+/** A demo screen and phone paired and `ids` approved over the poll path: no socket anywhere. */
+export async function approvePolled(ids = [DEMO_ITEMS.deck.id]) {
+  const scr = await screen("demo");
+  const { pid } = await pair(scr.code);
+  await files(pid);
+  const approved = await approve(pid, ids);
+  expect(approved.status).toBe(200);
+  return { scr, pid, approved };
+}
+
+/** A screen with `bytes` dropped and opened: the drop, the screen's Open click and the first `open` frame. A live screen takes a guest, a demo one the owner. */
+export async function opened(
+  bytes: Uint8Array,
+  name: string,
+  o: { mode?: "demo" | "live"; contentType?: string } = {},
+) {
+  const scr = await screen(o.mode ?? "live");
+  const sock = await screenSocket(scr.sid);
+  const { pid } = await pair(scr.code, o.mode === "demo" ? "owner" : "guest");
+  const res = await putDrop(pid, bytes, { name, ...(o.contentType ? { contentType: o.contentType } : {}) });
+  expect(res.status, await res.clone().text()).toBe(200);
+  await res.text();
+  sock.send({ t: "open.click" });
+  const open = await sock.waitFor((f) => f.t === "open");
+  const got = open.links as Links;
+  return { scr, sock, pid, links: got, url: got.view ?? urlOf(got) };
+}
+
+/** Moves `Date` (the Worker and its Durable Objects share this isolate) ahead of the current time by `ms`; cumulative until the case ends. */
+export function later(ms: number): void {
+  const now = Date.now();
+  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now + ms);
+}
+
+let ipSeq = 0;
+/** A fresh non-loopback address, so a rate limit counts this case alone. */
+export const freshIp = () => `198.51.${100 + Math.floor(++ipSeq / 250)}.${(ipSeq % 250) + 1}`;
+
+/** A raw upgrade: refused ones come back as their status, accepted ones are closed. */
+export async function upgrade(path: string, o: { origin?: string | null; ip?: string; plain?: boolean } = {}) {
+  const headers: Record<string, string> = {};
+  if (!o.plain) headers.Upgrade = "websocket";
+  if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
+  if (o.ip) headers["CF-Connecting-IP"] = o.ip;
+  const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { headers }));
+  if (res.webSocket) {
+    res.webSocket.accept();
+    res.webSocket.close();
+  } else await res.text();
+  return res.status;
+}
+
 export interface Approved {
   scr: Screen;
   screenSock: Sock;
@@ -286,8 +339,15 @@ export const screenObject = (ref: string) => screenStub(env, ref);
 
 // Rows written through env.DB.
 
-const hex = async (value: string) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
+export const hex = async (v: string | Uint8Array) =>
+  [
+    ...new Uint8Array(
+      await crypto.subtle.digest(
+        "SHA-256",
+        typeof v === "string" ? new TextEncoder().encode(v) : (v as Uint8Array<ArrayBuffer>),
+      ),
+    ),
+  ]
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 const token = (bytes: number) =>

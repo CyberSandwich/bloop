@@ -1,7 +1,7 @@
 // Who may claim, pick, approve, command, mint and see; link binding; the WebSocket protocol. Project `sockets`: real
 // sockets, shared storage, Date faked where a case moves time. Every case makes its own screens and addresses.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DECK_PAGES, DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { countAuthed, holdBinding } from "../src/worker/do/sockets.ts";
@@ -10,12 +10,14 @@ import { directoryStub } from "../src/worker/stubs.ts";
 import {
   api,
   approve,
+  approvePolled,
   claim,
   d1,
   fetchLink,
   files,
+  freshIp,
+  later,
   links,
-  ORIGIN,
   openSocket,
   PROTOCOL_PREFIX,
   pair,
@@ -27,6 +29,7 @@ import {
   screen,
   screenObject,
   screenSocket,
+  upgrade,
   urlOf,
   type View,
 } from "./harness.ts";
@@ -44,40 +47,6 @@ const LINK = DEMO_ITEMS.link;
 /** A credential with the right ref and a wrong secret. */
 const forged = (credential: string) => `${credential.split(".")[0]}.${"A".repeat(43)}`;
 const codeOf = (res: { body: unknown }) => (res.body as { code?: string }).code;
-let ipSeq = 0;
-/** A fresh non-loopback address, so a rate limit counts this case alone. */
-const freshIp = () => `198.51.${100 + Math.floor(++ipSeq / 250)}.${(ipSeq % 250) + 1}`;
-
-/** Moves `Date` ahead of the current time by `ms`; cumulative until the case ends. */
-function later(ms: number): void {
-  const now = Date.now();
-  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(now + ms);
-}
-
-/** A demo session approved over the poll path (no socket): the screen, its phone and the approve answer. */
-async function session(ids = [DECK.id]) {
-  const scr = await screen("demo");
-  const { pid } = await pair(scr.code);
-  await files(pid);
-  const approved = await approve(pid, ids);
-  expect(approved.status).toBe(200);
-  return { scr, pid, approved };
-}
-
-/** A raw upgrade: refused ones come back as their status, accepted ones are closed. */
-async function upgrade(path: string, o: { origin?: string | null; ip?: string; plain?: boolean } = {}) {
-  const headers: Record<string, string> = {};
-  if (!o.plain) headers.Upgrade = "websocket";
-  if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
-  if (o.ip) headers["CF-Connecting-IP"] = o.ip;
-  const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { headers }));
-  if (res.webSocket) {
-    res.webSocket.accept();
-    res.webSocket.close();
-  } else await res.text();
-  return res.status;
-}
 
 /** The index of the first 429 a repeated call answers, or -1. */
 async function firstLimited(n: number, call: () => Promise<{ status: number }>) {
@@ -91,14 +60,6 @@ const cmd = (item: string, page = 1, present = false, seq = ++clock) => ({ item,
 const shown = (item: string, page = 1, present = false) => ({ item, page, present });
 
 describe("the code and the claim", () => {
-  it("PAIR-01 a used code is code_taken", async () => {
-    const scr = await screen("demo");
-    expect((await claim(scr.code)).status).toBe(200);
-    const again = await claim(scr.code);
-    expect(again.status).toBe(409);
-    expect(again.body).toEqual({ type: "about:blank", status: 409, code: "code_taken" });
-  });
-
   it("PAIR-01 a code claims inside TTL plus grace and is code_expired after; a rotated code works only for the grace", async () => {
     const early = await screen("demo");
     later(65_000);
@@ -128,6 +89,7 @@ describe("the code and the claim", () => {
     const racing = await screen("demo");
     const results = await Promise.all([claim(racing.code), claim(racing.code), claim(racing.code)]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+    expect(results.filter((r) => r.status === 409).map(codeOf)).toEqual(["code_taken", "code_taken"]);
 
     const scr = await screen("demo");
     const { pid } = (await claim(scr.code)).body;
@@ -144,18 +106,6 @@ describe("the code and the claim", () => {
     expect(codeOf(await approve(pid, [DECK.id]))).toBe("pairing_invalid");
     expect((await claim(scr.code)).status).toBe(404);
     expect((await claim(next)).status).toBe(200);
-  });
-
-  it("PAIR-05 a second phone cannot claim, approve or end the locked session", async () => {
-    const scr = await screen("demo");
-    const first = await claim(scr.code);
-    expect((await claim(scr.code)).status).toBe(409);
-    const pid = first.body.pid;
-    const approved = await approve(forged(pid), [DECK.id]);
-    expect(approved.status).toBe(401);
-    expect(codeOf(approved)).toBe("pairing_invalid");
-    expect((await api("/api/end", { body: {}, auth: forged(pid) })).status).toBe(401);
-    expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
   });
 
   it("PAIR-06 a cross-origin, cross-site or form write is refused and changes nothing; a body over 4 KB is refused", async () => {
@@ -361,7 +311,7 @@ describe("what a credential allows", () => {
     expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
     sock.close();
 
-    const { scr } = await session(DEMO_IDS);
+    const { scr } = await approvePolled(DEMO_IDS);
     for (const item of [3, 4, 11]) {
       expect(codeOf(await links(scr.sid, "protocol", item)), String(item)).toBe("file_not_found");
     }
@@ -369,13 +319,13 @@ describe("what a credential allows", () => {
   });
 
   it("PAIR-13 only the pairing's pid commands, only the sid reports shown, and a command reaches both views", async () => {
-    const { scr, pid } = await session(DEMO_IDS);
+    const { scr, pid } = await approvePolled(DEMO_IDS);
     const slot = DECK.slot;
     for (const auth of [forged(pid), scr.sid]) {
       expect(codeOf(await api("/api/control", { body: cmd(slot), auth }))).toBe("pairing_invalid");
     }
     expect(codeOf(await api("/api/control", { body: cmd(slot) }))).toBe("unauthorized");
-    const other = await session();
+    const other = await approvePolled();
     expect((await api("/api/control", { body: cmd(slot), auth: other.pid })).status).toBe(200);
     expect((await api<{ shown: unknown }>("/api/pair/state", { auth: pid })).body.shown).toBeNull();
 
@@ -396,7 +346,7 @@ describe("what a credential allows", () => {
   });
 
   it("PAIR-13 a replayed or older command changes nothing and pushes nothing; a seq a day ahead is bad_request; v grows per applied change only", async () => {
-    const { scr, pid } = await session(DEMO_IDS);
+    const { scr, pid } = await approvePolled(DEMO_IDS);
     const phone = await phoneSocket(pid);
     const slot = DECK.slot;
     const vOf = async () => (await api<{ v: number }>("/api/pair/state", { auth: pid })).body.v;
@@ -430,7 +380,7 @@ describe("what a credential allows", () => {
   });
 
   it("PAIR-13 a link item is never remote-opened, a page past the item is bad_request, and before approval or after end it is wrong_state", async () => {
-    const { pid } = await session(DEMO_IDS);
+    const { pid } = await approvePolled(DEMO_IDS);
     const control = (body: unknown) => api("/api/control", { body, auth: pid });
     expect(codeOf(await control(cmd(LINK.slot)))).toBe("file_not_found");
     for (const item of ["i9", "0", DECK.id]) expect(codeOf(await control(cmd(item))), item).toBe("file_not_found");
@@ -457,7 +407,7 @@ describe("what a credential allows", () => {
   });
 
   it("PAIR-13 a missing rate-limit binding outside TEST_TIMING is the config-invalid 500", async () => {
-    const { pid } = await session();
+    const { pid } = await approvePolled();
     const vars = { RL_CONTROL: undefined, TEST_TIMING: "" } as unknown as Record<string, string>;
     const res = await api("/api/control", { body: cmd(DECK.slot), auth: pid, vars });
     expect(res.status).toBe(500);
@@ -579,7 +529,7 @@ describe("what a view holds and who may set it", () => {
   it("SESS-01 only the pid sets the length; it is absolute, capped by the mode, wrong_state outside the session, and audited once per moved minute", async () => {
     type Ends = { endsAt: number; now: number; maxMinutes: number; v: number };
     const left = (v: Ends) => v.endsAt - v.now;
-    const { scr, pid } = await session();
+    const { scr, pid } = await approvePolled();
     const setLength = (seconds: unknown, auth = pid, o: object = {}) =>
       api<Ends>("/api/session/length", { body: { seconds }, auth, ...o });
     const view = (await api<Ends>("/api/pair/state", { auth: pid })).body;
@@ -598,7 +548,7 @@ describe("what a view holds and who may set it", () => {
     expect(left(clamped.body)).toBeLessThanOrEqual(120 * MINUTE);
     expect(left(clamped.body)).toBeGreaterThan(119 * MINUTE);
 
-    const other = await session();
+    const other = await approvePolled();
     const before = (await api<Ends>("/api/pair/state", { auth: pid })).body.endsAt;
     expect(codeOf(await setLength(1800, forged(pid)))).toBe("pairing_invalid");
     expect(codeOf(await setLength(1800, scr.sid))).toBe("pairing_invalid");
@@ -653,7 +603,7 @@ describe("what a view holds and who may set it", () => {
     ]) {
       expect(allowedLink(url), url).toBeNull();
     }
-    const { scr } = await session(DEMO_IDS);
+    const { scr } = await approvePolled(DEMO_IDS);
     const state = await api<{ items: View[] }>("/api/screen/state", { auth: scr.sid });
     expect(state.body.items[4]).toEqual({
       kind: "link",
@@ -665,7 +615,7 @@ describe("what a view holds and who may set it", () => {
   });
 
   it("LINK-02 the phone asks with an id only; the screen's answer counts once per ask", async () => {
-    const { scr, pid } = await session(DEMO_IDS);
+    const { scr, pid } = await approvePolled(DEMO_IDS);
     type Opened = { linkOpen?: { item: string; n: number; opened: boolean | null } | null };
     const ask = (body: unknown, auth?: string) => api<Opened>("/api/control/link", { body, ...(auth ? { auth } : {}) });
     expect((await ask({ item: LINK.slot, url: "https://www.vevox.com/" }, pid)).status).toBe(400);
@@ -735,7 +685,7 @@ describe("OPEN-02 link binding under enforce", () => {
   });
 
   it("OPEN-02 a polling-only screen binds, and neither a poll nor a hello from another address rebinds past a live lectern", async () => {
-    const polling = await session();
+    const polling = await approvePolled();
     const pollUrl = urlOf((await links(polling.scr.sid, "protocol")).body.links);
     expect((await from(pollUrl, OTHER)).status).toBe(403);
     expect((await fetchLink(pollUrl)).status).toBe(200);
@@ -855,7 +805,7 @@ describe("the guest drop and notes", () => {
     expect(codeOf(await notesOf(DECK.slot))).toBe("unauthorized");
     expect(codeOf(await notesOf(DECK.slot, scr.sid))).toBe("pairing_invalid");
     expect(codeOf(await notesOf(DECK.slot, forged(pid)))).toBe("pairing_invalid");
-    const other = await session(DEMO_IDS);
+    const other = await approvePolled(DEMO_IDS);
     expect(codeOf(await notesOf(DECK.slot, `${pid.split(".")[0]}.${other.pid.split(".")[1]}`))).toBe("pairing_invalid");
     expect(codeOf(await notesOf("zz9", pid))).toBe("file_not_found");
     expect(codeOf(await notesOf(DECK.id, pid))).toBe("file_not_found");

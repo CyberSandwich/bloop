@@ -23,7 +23,19 @@ import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../
 import { runRetention } from "../src/worker/retention.ts";
 import { purgeGuest } from "../src/worker/seams/guest-drop/purge.ts";
 import { bucketOf, R2GuestDrop } from "../src/worker/seams/guest-drop/r2.ts";
-import { api, approveDemo, d1, member, pair, putDrop, screen, screenObject, screenSocket, session } from "./harness.ts";
+import {
+  api,
+  approveDemo,
+  d1,
+  later,
+  member,
+  pair,
+  putDrop,
+  screen,
+  screenObject,
+  screenSocket,
+  session,
+} from "./harness.ts";
 import { validDeck } from "./zip-builder.ts";
 
 const DAY = 86_400_000;
@@ -36,13 +48,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
-/** Moves `Date` ahead of the current time by `ms`; cumulative. */
-function later(ms: number): void {
-  const now = Date.now();
-  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(now + ms);
-}
 
 const tag = () => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 const keysUnder = async (bucket: R2Bucket, prefix: string) =>

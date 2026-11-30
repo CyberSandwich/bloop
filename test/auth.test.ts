@@ -18,6 +18,8 @@ import {
   cookie,
   d1,
   fetchLink,
+  freshIp,
+  later,
   member,
   ORIGIN,
   problemOf,
@@ -39,14 +41,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function later(ms: number): void {
-  const now = Date.now();
-  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(now + ms);
-}
-
-let seq = 0;
-const ipOf = () => `198.51.100.${(++seq % 250) + 1}`;
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const unknownPath = () => api("/api/no-such-path");
 const PASSKEY =
@@ -463,7 +457,7 @@ describe("admin", () => {
       {},
       { ...cookie(plain.sid), origin: "https://evil.example" },
       { ...cookie(plain.sid), contentType: "text/plain" },
-      { ...cookie(plain.sid), vars: over, ip: ipOf() },
+      { ...cookie(plain.sid), vars: over, ip: freshIp() },
     ];
     for (const method of ["POST", "GET", "PUT", "DELETE", "PATCH"]) {
       for (const [i, ask] of asks.entries()) {
@@ -603,7 +597,9 @@ describe("AUTH-19 meter", () => {
       for (const value of [live, "A".repeat(43)]) {
         const { seen, vars } = metered();
         const headers = { ...cookie(value).headers, "Content-Length": "2" };
-        await api(path, { method, body: method === "GET" ? undefined : {}, headers, ip: ipOf(), vars }).catch(() => 0);
+        await api(path, { method, body: method === "GET" ? undefined : {}, headers, ip: freshIp(), vars }).catch(
+          () => 0,
+        );
         expect(seen[0], `${method} ${path}`).toBe("meter");
       }
     }

@@ -10,6 +10,7 @@ import {
   claim,
   fetchLink,
   files,
+  later,
   links,
   PROTOCOL_PREFIX,
   pair,
@@ -29,15 +30,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Moves `Date` (the Worker and its Durable Objects share this isolate) ahead of the current time by `ms`; cumulative. */
-function later(ms: number): void {
-  const now = Date.now();
-  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(now + ms);
-}
-
 describe("the demo and live round trips", () => {
-  it("DEMO-01 round trip: claim, list, approve, open, fetch, state open, screen End, link 410", async () => {
+  it("demo round trip: claim, list, approve, open, fetch, state open, screen End, link 410", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     // A phone holding a forged account cookie is ignored: the demo never reads it.

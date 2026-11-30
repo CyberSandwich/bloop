@@ -33,7 +33,21 @@ import * as store from "../src/worker/uploads/store.ts";
 import { sweepUploads } from "../src/worker/uploads/sweep.ts";
 import { buildCfb } from "./cfb-builder.ts";
 import children from "./fixtures/graph/children.json";
-import { api, claim, cookie, d1, fetchLink, member, ORIGIN, pair, putDrop, screen, screenSocket } from "./harness.ts";
+import {
+  api,
+  claim,
+  cookie,
+  d1,
+  fetchLink,
+  hex,
+  member,
+  ORIGIN,
+  opened,
+  pair,
+  putDrop,
+  screen,
+  screenSocket,
+} from "./harness.ts";
 import { CLEAN, HOSTILE } from "./pdf-corpus.ts";
 import {
   buildZip,
@@ -75,16 +89,6 @@ async function guest() {
 /** The one guest object count; a refusal must leave it unchanged. */
 const objects = async () => (await env.GUEST_FILES.list({ prefix: "g/" })).objects.length;
 const lastRow = async () => (await d1("SELECT * FROM guest_file ORDER BY created_at DESC, rowid DESC LIMIT 1"))[0];
-/** The drop, the screen's Open click and the first `open` frame. */
-async function opened(bytes: Uint8Array, name: string) {
-  const g = await guest();
-  const res = await putDrop(g.pid, bytes, { name });
-  expect(res.status, await res.clone().text()).toBe(200);
-  await res.text();
-  g.sock.send({ t: "open.click" });
-  const open = await g.sock.waitFor((f) => f.t === "open");
-  return { ...g, links: open.links as { protocol: string | null; pdf: string | null; view: string | null } };
-}
 
 // The verdict table: [row, claim, bytes, declared type, expected error or "ok"].
 const OK = "ok";
@@ -421,14 +425,6 @@ describe("SRC-05 the Graph listing", () => {
 });
 
 // The library multipart pipeline, over HTTP in proxy mode (the mode the Worker is wired with).
-const hex = async (v: string | Uint8Array) =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", typeof v === "string" ? enc.encode(v) : (v as Uint8Array<ArrayBuffer>)),
-    ),
-  ]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 interface Created {
   uploadId: string;
   fileId: string;

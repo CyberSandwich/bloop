@@ -18,19 +18,7 @@ import { Ledger } from "../src/worker/spend/meters.ts";
 import type { SwitchName } from "../src/worker/spend/switches.ts";
 import { converterStub, type directoryStub } from "../src/worker/stubs.ts";
 import table from "../tools/lockdown-rungs.json";
-import {
-  d1,
-  fetchLink,
-  type Links,
-  logs,
-  member,
-  pair,
-  problemOf,
-  putDrop,
-  screen,
-  screenSocket,
-  urlOf,
-} from "./harness.ts";
+import { d1, fetchLink, logs, member, opened, pair, problemOf, putDrop, screen } from "./harness.ts";
 import { validDeck, validVideo } from "./zip-builder.ts";
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -327,20 +315,6 @@ describe("conversion starts", () => {
   });
 });
 
-/** A demo screen with `bytes` dropped and opened: the guest file's view link, and what to close. */
-async function opened(bytes: Uint8Array, name: string, contentType: string) {
-  const scr = await screen("demo");
-  const sock = await screenSocket(scr.sid);
-  const { pid } = await pair(scr.code);
-  const put = await putDrop(pid, bytes, { name, contentType });
-  expect(put.status, await put.clone().text()).toBe(200);
-  await put.text();
-  sock.send({ t: "open.click" });
-  const open = await sock.waitFor((f) => f.t === "open");
-  const got = open.links as Links;
-  return { sock, pid, url: got.view ?? urlOf(got) };
-}
-
 const month = () => new Date().toISOString().slice(0, 7);
 const ops = async (cls: "A" | "B") =>
   Number((await d1("SELECT n FROM r2_ops WHERE month = ? AND class = ?", month(), cls))[0]?.n ?? 0);
@@ -354,7 +328,7 @@ const setOps = (cls: "A" | "B", n: number) =>
 
 describe("R2 caps and range metering", () => {
   it("DROP-10 at the class B cap a /f/ guest read is 502 upstream_failed; at class A a new drop is storage_full; both recover", async () => {
-    const { sock, url } = await opened(validDeck(), "Talk.pptx", PPTX);
+    const { sock, url } = await opened(validDeck(), "Talk.pptx", { mode: "demo", contentType: PPTX });
     const other = await screen("demo");
     const { pid } = await pair(other.code);
     try {
@@ -377,7 +351,7 @@ describe("R2 caps and range metering", () => {
 
   it("VID-02 one range is 206 with Content-Range and meters one read; a suffix and an open end work; out of bounds is 416 without an R2 read; multi-range or malformed is 200 whole, HEAD from metadata", async () => {
     const clip = validVideo("isom", 600);
-    const { sock, url } = await opened(clip, "Clip.mp4", "video/mp4");
+    const { sock, url } = await opened(clip, "Clip.mp4", { mode: "demo", contentType: "video/mp4" });
     const before = await ops("B");
     const part = await fetchLink(url, { headers: { Range: "bytes=100-199" } });
     expect(part.status).toBe(206);
