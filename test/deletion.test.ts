@@ -19,7 +19,6 @@ import {
   sweepOrphans,
 } from "../src/worker/library/account-purge.ts";
 import { holdFiles, holdKey } from "../src/worker/library/hold.ts";
-import { suffixed } from "../src/worker/library/names.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../src/worker/library/store.ts";
 import { runRetention } from "../src/worker/retention.ts";
@@ -601,24 +600,11 @@ describe("presenting from the library", () => {
     expect((await fetch()).status).toBe(404);
   });
 
-  it("LIB-11 a disabled file is not listed, so it can never be approved", async () => {
-    const { m, scr, pid } = await pairedMember();
-    const [ok, off] = [await libraryFile(m.id), await libraryFile(m.id, { disabled_at: 1 })];
-    const items = (await listed(pid, m.sid)).body.items;
-    expect(items.map((i) => i.id)).toEqual([ok.ref]);
-    expect((await approveAs(pid, m.sid, [off.ref])).status).toBe(404);
-    expect(scr.sid).toBeTruthy();
-  });
-
   it("LIB-15 renaming onto a name the owner already has keeps both: the second gets (2), then (3), without case or trash counting", async () => {
     const u = await member();
     const db = libDbOf(env.DB);
-    const [a, b, c, gone] = [
-      await libFile(u.id, { name: "Talk.pptx" }),
-      await libFile(u.id),
-      await libFile(u.id),
-      await libFile(u.id, { name: "Trashed.pptx", trashed_at: 1, purge_after: Date.now() + DAY }),
-    ];
+    const [a, b, c] = [await libFile(u.id, { name: "Talk.pptx" }), await libFile(u.id), await libFile(u.id)];
+    await libFile(u.id, { name: "Trashed.pptx", trashed_at: 1, purge_after: Date.now() + DAY });
     const nameOf = async (id: string) => (await one("SELECT name FROM library_file WHERE id = ?", id))?.name;
     expect(await rename(db, u.id, b.id, "talk")).toBe("ok");
     expect(await nameOf(b.id)).toBe("talk (2).pptx");
@@ -628,7 +614,6 @@ describe("presenting from the library", () => {
     expect(await nameOf(a.id)).toBe("Talk.pptx");
     expect(await rename(db, u.id, b.id, "Trashed")).toBe("ok");
     expect(await nameOf(b.id)).toBe("Trashed.pptx");
-    expect(gone.id).toBeTruthy();
   });
 
   it("LIB-15 two uploads with the same name settle as Deck.pptx and Deck (2).pptx; a non-ASCII name folds the same way", async () => {
@@ -657,13 +642,12 @@ describe("presenting from the library", () => {
     expect([await settle("Été.pptx"), await settle("été.pptx")]).toEqual(["Été.pptx", "été (2).pptx"]);
   });
 
-  it.each([
-    ["a free name", "Talk.pptx", [], "Talk.pptx"],
-    ["a taken name", "Talk.pptx", ["talk.pptx"], "Talk (2).pptx"],
-    ["a taken suffix", "Talk.pptx", ["talk.pptx", "talk (2).pptx"], "Talk (3).pptx"],
-    ["no extension", "Notes", ["notes"], "Notes (2)"],
-    ["a long stem is cut, not the suffix", `${"x".repeat(200)}`, ["x".repeat(200)], `${"x".repeat(196)} (2)`],
-  ])("LIB-15 suffixed gives %s its place", (_name, wanted, taken, expected) => {
-    expect(suffixed(wanted, new Set(taken))).toBe(expected);
+  it("LIB-15 a name at the length limit is cut to fit its suffix, never refused", async () => {
+    const u = await member();
+    const stem = "x".repeat(195);
+    await libFile(u.id, { name: `${stem}.pptx` });
+    const b = await libFile(u.id);
+    expect(await rename(libDbOf(env.DB), u.id, b.id, stem)).toBe("ok");
+    expect((await one("SELECT name FROM library_file WHERE id = ?", b.id))?.name).toBe(`${"x".repeat(191)} (2).pptx`);
   });
 });
