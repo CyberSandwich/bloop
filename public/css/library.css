@@ -154,7 +154,39 @@ label.lib-tick::before {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lib-line > * + *,
+.lib-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lib-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-flag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* The words show while they fit; a narrow row keeps the glyph and leaves the words to screen readers. */
+@container (max-width: 280px) {
+  .lib-flag-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.lib-flag .icon {
+  width: 16px;
+  height: 16px;
+}
+.lib-text > * + *,
 .lib-rest > * + * {
   margin-left: 6px;
 }
@@ -289,9 +321,18 @@ label.lib-tick::before {
 .is-loading .lib-up {
   display: none;
 }
-/* The phone on its side keeps the one column; the empty panel's two buttons sit side by side to save height. */
+/* The phone on its side keeps the one column. With no list the panel is no bar: its two buttons sit in flow under the
+   line, one group with the title, so nothing is covered. */
 @media (max-height: 599.98px) and (max-width: 899.98px) {
   .is-empty .lib-panel {
+    position: static;
+    align-self: center;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     flex-direction: row;
   }
 }

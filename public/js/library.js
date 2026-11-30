@@ -441,9 +441,12 @@ function line(row) {
   }
   if (s.chip) rest.push(el("span", { class: `lib-chip ${s.tone}` }, [s.chip]));
   if (s.reason) rest.push(el("span", { class: "lib-reason" }, [s.reason]));
-  if (s.fonts) rest.push(el("span", { class: "lib-fonts" }, [glyph("triangle-alert"), s.fonts]));
   if (rest.length) parts.push(el("span", { class: "lib-rest" }, rest));
-  return el("span", { class: "small lib-line" }, parts);
+  // The note is a glyph beside the truncating text, never inside it; the words are its accessible name.
+  const flag = s.fonts
+    ? [el("span", { class: "lib-flag" }, [glyph("triangle-alert"), el("span", { class: "lib-flag-words" }, [s.fonts])])]
+    : [];
+  return el("span", { class: "small lib-line" }, [el("span", { class: "lib-text" }, parts), ...flag]);
 }
 
 /**
