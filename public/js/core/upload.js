@@ -236,10 +236,13 @@ const seconds = (header) => {
  * @param {object} args
  * @param {(batch: Batch) => void} args.onChange a plain snapshot after every change
  * @param {Partial<Deps>} [args.deps] fakes, for the unit tests
+ * @param {{pid: string} | null} [args.guest] the Add a File phone: the same run over /api/stage, every request to bloop
+ *   under the phone's Bearer credential, and no list of open uploads (the page keeps those)
  */
-export function createUploader({ onChange, deps }) {
+export function createUploader({ onChange, deps, guest = null }) {
   const d = { ...browserDeps(), ...deps };
   const api = createApi({ fetch: d.fetch });
+  const root = guest ? "/api/stage" : "/api/uploads";
   /** @type {Rec[]} */
   let records = [];
   let nextId = 1;
@@ -407,14 +410,14 @@ export function createUploader({ onChange, deps }) {
    * @returns {Promise<Answer>} status 0 for the network, or for a 2xx that is not bloop's (a filter's page, REL-03)
    */
   async function call(method, path, body, headers = {}, ms = CALL_MS) {
-    const res = await api.call(method, path, { body, headers, timeout: ms });
+    const res = await api.call(method, path, { body, headers, timeout: ms, auth: guest?.pid });
     if (res.ok) return { status: 200, body: res.value };
     if (!res.status) return { status: 0 };
     return { status: res.status, body: { code: res.code }, ...(res.retryAfter ? { retryAfter: res.retryAfter } : {}) };
   }
 
   /** @param {string} id @returns {string} */
-  const pathOf = (id) => `/api/uploads/${encodeURIComponent(id)}`;
+  const pathOf = (id) => `${root}/${encodeURIComponent(id)}`;
   /** @param {Rec} r @returns {string} */
   const base = (r) => pathOf(/** @type {string} */ (r.uploadId));
   /** @param {Rec} r @param {number} n */
@@ -587,6 +590,7 @@ export function createUploader({ onChange, deps }) {
       // A direct URL is another host and carries its own signature: only bloop's gets a header.
       if (!u.direct) {
         x.setRequestHeader("Content-Type", "application/octet-stream");
+        if (guest) x.setRequestHeader("Authorization", `Bearer ${guest.pid}`);
       }
       x.upload.onprogress = (e) => {
         arm();
@@ -799,7 +803,7 @@ export function createUploader({ onChange, deps }) {
       () =>
         call(
           "POST",
-          "/api/uploads",
+          root,
           { name: r.name, bytes: r.size, fingerprint: r.fp, ...(r.folder ? { folderId: r.folder } : {}) },
           { "Idempotency-Key": r.key },
         ),
@@ -935,7 +939,7 @@ export function createUploader({ onChange, deps }) {
     }
     emit();
   }
-  void loadPaused();
+  if (!guest) void loadPaused();
 
   /** @param {number} id @returns {Rec | undefined} */
   const find = (id) => records.find((r) => r.id === id);

@@ -69,7 +69,8 @@ class Put {
 
 type World = ReturnType<typeof makeWorld>;
 
-function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: number[] } = {}) {
+function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: number[]; root?: string } = {}) {
+  const root = o.root ?? "/api/uploads";
   const partBytes = o.partBytes ?? 20;
   const mode = o.mode ?? "direct";
   const done = new Set(o.done ?? []);
@@ -96,12 +97,12 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       n,
       url:
         mode === "proxy"
-          ? `/api/uploads/up1/parts/${n}`
+          ? `${root}/up1/parts/${n}`
           : `https://acct.eu.r2.cloudflarestorage.com/up1/${n}?sig=${++mints}`,
     }));
 
   const server = ({ method, path, body }: Call): Response => {
-    if (method === "POST" && path === "/api/uploads") {
+    if (method === "POST" && path === root) {
       bytes = body.bytes;
       const parts = Math.ceil(bytes / partBytes);
       const gaps = [...Array(parts).keys()].map((i) => i + 1).filter((n) => !done.has(n));
@@ -116,15 +117,15 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
         urls: urlsFor(gaps.slice(0, 8)),
       });
     }
-    if (method === "GET" && path === "/api/uploads") return json(200, { uploads: [] });
-    if (method === "POST" && path === "/api/uploads/up1/urls")
+    if (method === "GET" && path === root) return json(200, { uploads: [] });
+    if (method === "POST" && path === `${root}/up1/urls`)
       return json(200, { urls: urlsFor(body.parts), ttlMs: 300000 });
-    const part = /^\/api\/uploads\/up1\/parts\/(\d+)\/done$/.exec(path);
+    const part = new RegExp(`^${root}/up1/parts/(\\d+)/done$`).exec(path);
     if (method === "POST" && part) {
       done.add(Number(part[1]));
       return json(200, { n: Number(part[1]), confirmed: done.size, total: 0 });
     }
-    if (method === "POST" && path === "/api/uploads/up1/complete") {
+    if (method === "POST" && path === `${root}/up1/complete`) {
       const total = Math.ceil(bytes / partBytes);
       // {} or {n, etag, bytes}, and the one part that rides is the last, with every other part done.
       const rider = Object.keys(body ?? {}).length ? Number(body.n) : 0;
@@ -132,9 +133,8 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
         return problem(400, "invalid_body");
       return json(200, { state: "ready", file: { id: "f1", status: "ready" } });
     }
-    if (method === "GET" && path === "/api/uploads/up1")
-      return json(200, { id: "up1", state: "open", done: [...done] });
-    if (method === "DELETE" && path === "/api/uploads/up1") return json(204, null);
+    if (method === "GET" && path === `${root}/up1`) return json(200, { id: "up1", state: "open", done: [...done] });
+    if (method === "DELETE" && path === `${root}/up1`) return json(204, null);
     return problem(404, "not_found");
   };
 
@@ -211,10 +211,11 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       now = target;
       await world.flush();
     },
-    start() {
+    start(guest: { pid: string } | null = null) {
       return createUploader({
         onChange: (batch: unknown) => snaps.push(structuredClone(batch)),
         deps: world.deps as never,
+        guest,
       });
     },
   };
@@ -297,6 +298,24 @@ describe("the upload engine", () => {
     expect(world.puts.filter((p) => p.n === 2)).toHaveLength(2);
     expect(fileOf(world).state).toBe("saved");
   });
+
+  it.each([
+    ["proxy", "Bearer pid-1"],
+    ["direct", undefined],
+  ] as const)(
+    "DROP-09 guest mode (%s parts) runs create to complete over /api/stage, every bloop request under the phone's Bearer and no storage-host part",
+    async (mode, partAuth) => {
+      const world = makeWorld({ mode, root: "/api/stage" });
+      const up = world.start({ pid: "pid-1" });
+      up.add([new File([new Uint8Array(50).fill(7)], "Lecture 5.pptx")]);
+      await world.flush();
+      expect(world.calls.map((c) => `${c.method} ${c.path}`)[0]).toBe("POST /api/stage");
+      expect(world.calls.every((c) => c.path.startsWith("/api/stage"))).toBe(true);
+      expect(world.calls.every((c) => c.headers.Authorization === "Bearer pid-1")).toBe(true);
+      expect(world.puts.map((p) => p.headers.Authorization)).toEqual([partAuth, partAuth, partAuth]);
+      expect(fileOf(world)).toMatchObject({ state: "saved", fileId: "f1" });
+    },
+  );
 
   describe("a create answer the engine does not trust", () => {
     const answer = (world: World, body: Json) =>
