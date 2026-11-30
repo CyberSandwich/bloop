@@ -24,7 +24,8 @@ const get = async (url) => {
     const reset = Number(res.headers.get("x-ratelimit-reset")) * 1000;
     console.error(`ci-wait: rate limited until ${new Date(reset).toISOString()}`);
     const wait = Math.max(reset - Date.now(), 0) + 1000;
-    if (wait > 300_000) console.error("ci-wait: the GitHub MCP actions_list (authenticated) can read the run meanwhile");
+    if (wait > 300_000)
+      console.error("ci-wait: the GitHub MCP actions_list (authenticated) can read the run meanwhile");
     await new Promise((r) => setTimeout(r, wait));
     return get(url);
   }
