@@ -1,6 +1,6 @@
 // Waits for every Actions run of a commit to finish. Run it as one background command so the harness wakes the agent:
 //   node tools/ci-wait.mjs <sha>
-// Polls the public API every 30 s (unauthenticated, so no token and no `gh`). Exit 0 when every run succeeded or was
+// Polls the public API every 60 s (unauthenticated, so no token and no `gh`). Exit 0 when every run succeeded or was
 // skipped, 1 on a failure (failed jobs and steps are named; read the log with the GitHub MCP get_job_logs), 2 when no
 // run appeared in 3 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
@@ -11,7 +11,7 @@ if (!/^[0-9a-f]{7,40}$/.test(sha ?? "")) {
   process.exit(64);
 }
 const API = "https://api.github.com/repos/CyberSandwich/bloop/actions";
-const POLL_MS = 30_000;
+const POLL_MS = 60_000;
 const NO_RUN_MS = 180_000;
 /** @param {string} url @returns {Promise<any>} */
 const get = async (url) => {
@@ -19,6 +19,13 @@ const get = async (url) => {
     headers: { Accept: "application/vnd.github+json" },
     signal: AbortSignal.timeout(20_000),
   });
+  // Unauthenticated calls share 60 an hour per IP across every lane: on the limit, sleep until it resets.
+  if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(res.headers.get("x-ratelimit-reset")) * 1000;
+    console.error(`ci-wait: rate limited until ${new Date(reset).toISOString()}`);
+    await new Promise((r) => setTimeout(r, Math.max(reset - Date.now(), 0) + 1000));
+    return get(url);
+  }
   if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   return res.json();
 };
@@ -28,13 +35,15 @@ let started = Date.now();
 for (;;) {
   /** @type {any[]} */
   let runs = [];
+  let answered = false;
   try {
     // Push runs only: a dependabot run on the same sha starts later and would stretch the timing.
     runs = (await get(`${API}/runs?head_sha=${sha}&event=push`)).workflow_runs;
+    answered = true;
   } catch (e) {
     console.error(`ci-wait: ${/** @type {Error} */ (e).message}; retrying`);
   }
-  if (runs.length === 0 && Date.now() - started > NO_RUN_MS) {
+  if (answered && runs.length === 0 && Date.now() - started > NO_RUN_MS) {
     console.log(`ci-wait: no run for ${sha} after 3 minutes`);
     process.exit(2);
   }
