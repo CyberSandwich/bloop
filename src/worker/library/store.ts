@@ -500,3 +500,57 @@ export async function makeDue(db: Db, userId: string, ids: readonly string[] | "
   }
   return n;
 }
+
+/**
+ * TRANSITIONAL(p1-library): the library FileSource reads it.
+ * One file as it is now, when servable: a fetch names no version.
+ * @public
+ */
+export async function servableById(
+  db: Db,
+  userId: string,
+  id: string,
+  pinned: Pinned | null,
+): Promise<Servable | null> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)} AND f.id = ?${pinned ? 4 : 2}`,
+    )
+    .bind(userId, ...pinnedBinds(pinned), id)
+    .all<ServableRow>();
+  return results[0] ? servableOf(results[0]) : null;
+}
+
+/**
+ * TRANSITIONAL(p1-library): the library FileSource lists with it.
+ * What the library source lists: Up Next first in its order, then the newest, at most `limit`.
+ * @public
+ */
+export async function servableRecent(
+  db: Db,
+  userId: string,
+  pinned: Pinned | null,
+  limit: number,
+): Promise<Servable[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)}
+       ORDER BY f.selected_at IS NULL, f.selected_at, f.updated_at DESC, f.id LIMIT ?${pinned ? 4 : 2}`,
+    )
+    .bind(userId, ...pinnedBinds(pinned), limit)
+    .all<ServableRow>();
+  return results.map(servableOf);
+}
+
+/**
+ * TRANSITIONAL(p1-library): the approve batch writes it.
+ * P1's approve batch: the files a screen was just given are the last presented. Only this owner's rows can change.
+ * @public
+ */
+export function markPresented(db: Db, userId: string, ids: readonly string[], now: number): Statement[] {
+  return chunks(ids).map((part) =>
+    db
+      .prepare(`UPDATE library_file SET last_presented_at = ?2 WHERE user_id = ?1 AND id IN (${marks(3, part.length)})`)
+      .bind(userId, now, ...part),
+  );
+}

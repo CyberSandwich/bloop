@@ -231,3 +231,21 @@ async function asset(env: PageEnv, request: Request, path: string): Promise<Resp
   out.headers.set("Content-Security-Policy", csp);
   return out;
 }
+
+/**
+ * TRANSITIONAL(admin): the open-mode switch checks it.
+ * Whether every open draft's date is final: the build's `/_launch.json` (tools/build-pages.mjs launchManifest), read
+ * through the asset binding, which skips `servePage` (the public request is 404). A missing file, a non-200, bad JSON
+ * or anything but `launchReady: true` is false, so a broken build never reads as ready.
+ * @public
+ */
+export async function launchReady(env: Pick<PageEnv, "ASSETS">, request: Request): Promise<boolean> {
+  try {
+    const res = await env.ASSETS.fetch(new Request(new URL("/_launch.json", request.url)));
+    if (res.status !== 200) return false;
+    const body: unknown = await res.json();
+    return typeof body === "object" && body !== null && (body as { launchReady?: unknown }).launchReady === true;
+  } catch {
+    return false;
+  }
+}

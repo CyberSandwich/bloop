@@ -1,5 +1,6 @@
 // FileSource seam. The route layer talks to this interface only.
 import type { FileEntry, FileType, Mode, SourceError } from "../../../shared/protocol.ts";
+import type { Pinned } from "../../library/store.ts";
 import type { ByteRange } from "../open-path/range.ts";
 
 export interface SourceContext {
@@ -9,6 +10,11 @@ export interface SourceContext {
   folderId: string | null;
   /** Graph only: returns a fresh access token from the vault, refreshing with compare-and-swap. */
   accessToken(): Promise<{ ok: true; token: string } | { ok: false; error: SourceError }>;
+  /**
+   * Library only: the phone session the fetch is on behalf of, so a signed-out phone stops serving. `null` is for the
+   * `/p/` preview fetch, which carries no session; left out, the library source finds nothing.
+   */
+  pinned?: Pinned | null;
 }
 
 export interface Resolved {

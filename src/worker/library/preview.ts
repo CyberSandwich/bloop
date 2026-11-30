@@ -64,3 +64,13 @@ export async function verifyPreview(keys: readonly string[], token: string, now:
   }
   return null;
 }
+
+/**
+ * TRANSITIONAL(file-origin): the file origin verifies tokens under these keys.
+ * The keys a token may verify under: the current, then the previous during a rotation. None without a current key.
+ * @public
+ */
+export const previewKeys = (secrets: { fileTokenKey: string | null; fileTokenKeyPrevious: string | null }): string[] =>
+  secrets.fileTokenKey === null
+    ? []
+    : [secrets.fileTokenKey, ...(secrets.fileTokenKeyPrevious === null ? [] : [secrets.fileTokenKeyPrevious])];
