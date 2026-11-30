@@ -100,7 +100,12 @@ export function mount(c, onView) {
       const tally = `${at.page} / ${pages.length}`;
       import("./crossfade.js").then(
         // The decoded page can change the preview's height: place again once it lands.
-        (m) => m.swap(preview, pic, count, tally, () => drawn === key).then((landed) => landed && place()),
+        (m) =>
+          m
+            .swap(preview, pic, count, tally, () => drawn === key)
+            .then((landed) => {
+              if (landed) place();
+            }),
         () => {
           preview.replaceChildren(pic, count);
           setText(count, tally);
