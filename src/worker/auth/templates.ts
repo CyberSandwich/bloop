@@ -79,11 +79,7 @@ function render(c: Pick<TemplateConfig, "origin">, subject: string, paras: Para[
 const preheader = (c: TemplateConfig) => `Your bloop code is inside. Enter it only at ${host(c)}.`;
 const ignoreLine = "Didn't ask for it? You can ignore this email. Nobody can sign in without the code.";
 
-/**
- * TRANSITIONAL(a-4): the code request sends it.
- * 1 and 2: a sign-in or invite code. Line 1 is the preheader, line 2 the code unspaced, for mail apps' code detection.
- * @public
- */
+/** A sign-in or invite code. Line 1 is the preheader, line 2 the code unspaced, for mail apps' code detection. */
 export const signinCode = (v: { code: string }, c: TemplateConfig): Email =>
   render(c, "Your bloop Sign-In Code", [
     preheader(c),
@@ -139,16 +135,22 @@ export const emailBack = (_v: Record<string, never>, c: TemplateConfig): Email =
     `Your bloop account signs in with this address again, and every device was signed out. Sign in at ${host(c)}/signin.`,
   ]);
 
-/**
- * TRANSITIONAL(a-4): invite create and resend send it.
- * @public
- */
 export const invite = (v: { email: string; token: string; expiresAt: number }, c: TemplateConfig): Email =>
   render(c, "You're Invited to bloop", [
     `Early access to bloop for ${oneLine(v.email)}.`,
     "bloop puts your files on the room screen from your phone. The screen never gets your account.",
     `Accept Invite: ${c.origin}/invite#t=${oneLine(v.token)}`,
     `The invite works until ${formatDay(v.expiresAt)}. It's for this address only, so your sign-in code comes here too.`,
+  ]);
+
+/** To every admin (AUTH-21): an invite was created, resent or revoked, and for which address. No link, no token. */
+export const inviteNotice = (
+  v: { action: "created" | "resent" | "revoked"; email: string; at: number },
+  c: TemplateConfig,
+): Email =>
+  render(c, "A bloop Invite Was Changed", [
+    `An invite for ${oneLine(v.email)} was ${v.action} at ${formatTime(v.at)}.`,
+    `Wasn't you or another admin? Sign in at ${host(c)}/admin and revoke it, and check the sign-in methods on your account.`,
   ]);
 
 /**

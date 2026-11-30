@@ -366,7 +366,8 @@ export async function d1(sql: string, ...binds: unknown[]): Promise<Record<strin
 let seq = 0;
 /** An email member, with any extra app_user columns, and one live session; more sessions come from `session`. */
 export async function member(
-  email = `m${++seq}-${token(6)}@example.test`,
+  // Lowercase, as email_norm is: a request for this address normalizes to the same row.
+  email = `m${++seq}-${token(6)}@example.test`.toLowerCase(),
   columns: Record<string, string | number> = {},
 ) {
   const id = token(16);

@@ -11,6 +11,7 @@ import {
   type MemberOptions,
   memberOf,
   requireFresh,
+  requireInviteGate,
   requireStepUp,
   resolveMember,
 } from "../auth/member.ts";
@@ -19,12 +20,13 @@ import { deletePasskey, listPasskeys, renamePasskey } from "../auth/passkeys.ts"
 import { endSessions, type ScreenDeps, screenDeps } from "../auth/screens.ts";
 import { servicesFor } from "../auth/services.ts";
 import { PUBLIC_ID } from "../auth/sessions.ts";
-import { type Config, isLocalOrigin } from "../config.ts";
+import { type Config, configFor, isLocalOrigin } from "../config.ts";
 import type { Env, RateLimitName } from "../env.ts";
 import { auditRecord } from "../export-format.ts";
 import { checkWrite, fail, json, readJson } from "../http.ts";
 import { base64url } from "../ids.ts";
 import { launchState } from "../mode.ts";
+import { isEmailBlocked } from "../moderation/blocks.ts";
 import { type Route, route } from "../router.ts";
 import { auditFor } from "../stores.ts";
 import { recordBestEffort } from "./auth.ts";
@@ -46,11 +48,17 @@ const pageQuery = z.object({
 const MOCK_ME = { source: "mock", signedIn: true, email: null } as const;
 
 interface AccountDeps extends ScreenDeps {
-  /** The block list seam. TRANSITIONAL(a-4): until a-4 fills it with moderation's `isBlocked`, no address is blocked. */
+  /** The block list seam. */
   isBlocked(env: Env, emailNorm: string): Promise<boolean>;
 }
 
-const defaultDeps: AccountDeps = { ...screenDeps, isBlocked: async () => false };
+const defaultDeps: AccountDeps = {
+  ...screenDeps,
+  isBlocked: (env, emailNorm) => {
+    const parsed = configFor(env);
+    return isEmailBlocked(dbOf(env.DB), parsed.ok ? parsed.config.secrets.codePepper : null, emailNorm);
+  },
+};
 
 /** The WebAuthn user handle: the bytes of app_user.id, base64url, for the signal API. */
 const userHandle = (userId: string): string => base64url(new TextEncoder().encode(userId));
@@ -64,10 +72,14 @@ async function sessionView(request: Request, env: Env, config: Config) {
 }
 
 export interface MemberCall<T> {
+  request: Request;
   env: Env;
   config: Config;
+  ctx: ExecutionContext;
   member: Member;
   body: T;
+  /** The body as sent, for a route that hashes it (idem.ts). */
+  bodyText: string;
   match: URLPatternResult;
 }
 
@@ -77,9 +89,10 @@ export interface MemberRouteOptions<T> extends MemberOptions {
   /**
    * A+R: anyone but an admin, signed out included, gets `not_found` before the write checks and the body, so a foreign
    * Origin or a wrong content type looks exactly like a missing path. An admin without a fresh passkey proof gets
-   * `reauth_required`.
+   * `reauth_required`. `"invites"` is the invite carve-out (`requireInviteGate`, AUTH-21): a code proof passes until the
+   * admin holds a passkey a day old.
    */
-  admin?: boolean;
+  admin?: boolean | "invites";
   /** The platform limit the route spends after the member is known, keyed by the member (RL_MEMBER when absent). */
   limit?: RateLimitName;
 }
@@ -98,7 +111,7 @@ export function memberRoute<T = Record<string, never>>(
   work: (call: MemberCall<T>) => Promise<Response>,
 ): Route {
   return route(methods, path, "api", (request, env, match, ctx) =>
-    withConfig(async (req, e, config) => {
+    withConfig(async (req, e, config, ctx2) => {
       const writes = options.body !== undefined;
       const refusedWrite = () => (writes ? checkWrite(req, config.origin) : null);
       const early = options.admin ? null : refusedWrite();
@@ -108,7 +121,13 @@ export function memberRoute<T = Record<string, never>>(
       const who = await resolveMember(req, e, config, options);
       const hidden = options.admin
         ? who.ok
-          ? await requireStepUp(who.member, dbOf(e.DB), config, Date.now(), devRelaxed(req, config))
+          ? await (options.admin === "invites" ? requireInviteGate : requireStepUp)(
+              who.member,
+              dbOf(e.DB),
+              config,
+              Date.now(),
+              devRelaxed(req, config),
+            )
           : fail("not_found")
         : null;
       if (hidden) return hidden;
@@ -118,12 +137,14 @@ export function memberRoute<T = Record<string, never>>(
       const tooMany = await limited(e, options.limit ?? "RL_MEMBER", req, config, who.member.userId);
       if (tooMany) return tooMany;
       let body = {} as T;
+      let bodyText = "";
       if (options.body) {
         const parsed = await readJson(req, options.body);
         if (!parsed.ok) return parsed.response;
         body = parsed.value;
+        bodyText = parsed.text;
       }
-      return work({ env: e, config, member: who.member, body, match });
+      return work({ request: req, env: e, config, ctx: ctx2, member: who.member, body, bodyText, match });
     })(request, env, match, ctx),
   );
 }

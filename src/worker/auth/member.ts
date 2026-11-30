@@ -7,7 +7,7 @@ import { fail } from "../http.ts";
 import { admitted, launchState } from "../mode.ts";
 import { readCookie, SESSION_COOKIE } from "./cookies.ts";
 import type { Db } from "./db.ts";
-import { passkeyCreatedAt } from "./passkeys.ts";
+import { hasPasskeyBy, passkeyCreatedAt } from "./passkeys.ts";
 import { servicesFor } from "./services.ts";
 import type { Sessions, SessionView } from "./sessions.ts";
 
@@ -109,4 +109,22 @@ export async function requireStepUp(
   const createdAt = credentialId ? await passkeyCreatedAt(db, member.userId, credentialId) : null;
   const minAge = relaxAge ? 0 : STEP_UP_PASSKEY_AGE_MS;
   return createdAt !== null && now - createdAt >= minAge ? null : fail("reauth_required");
+}
+
+/**
+ * The invite carve-out of the step-up (AUTH-21): an admin and a fresh proof, and a passkey proof once the admin holds
+ * a passkey at least a day old. Until then an emailed code is enough, which is how the first admin reaches /admin to
+ * invite anyone; once a passkey ages in, the mailbox alone no longer mints invites.
+ */
+export async function requireInviteGate(
+  member: Member,
+  db: Db,
+  config: Config,
+  now: number = Date.now(),
+  relaxAge = false,
+): Promise<Response | null> {
+  const refused = requireAdmin(member) ?? requireFresh(member, config, now);
+  if (refused) return refused;
+  const cutoff = now - (relaxAge ? 0 : STEP_UP_PASSKEY_AGE_MS);
+  return (await hasPasskeyBy(db, member.userId, cutoff)) ? requireStepUp(member, db, config, now, relaxAge) : null;
 }

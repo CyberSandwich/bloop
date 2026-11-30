@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_IDS } from "../src/shared/demo-catalog.ts";
 import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
+import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
+import { acceptStatements } from "../src/worker/auth/invites.ts";
 import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
+import { Sessions } from "../src/worker/auth/sessions.ts";
 import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
 import type { Config } from "../src/worker/config.ts";
+import { hmacHex } from "../src/worker/ids.ts";
 import { mintPreview, verifyPreview } from "../src/worker/library/preview.ts";
 import { adminRoutes } from "../src/worker/routes/admin.ts";
 import {
@@ -19,6 +23,7 @@ import {
   d1,
   fetchLink,
   freshIp,
+  hex,
   later,
   member,
   ORIGIN,
@@ -48,6 +53,9 @@ const PASSKEY =
 const KEY32 = btoa(String.fromCharCode(...new Uint8Array(32).fill(1)));
 const KEY32B = btoa(String.fromCharCode(...new Uint8Array(32).fill(2)));
 
+/** The Turnstile siteverify stand-in: the action the next token claims, and how often it was asked. */
+const siteverify = { action: "signin", calls: 0 };
+
 /** What the fake token endpoint answers next, and what it was asked. */
 const idp = { nonce: "", claims: {} as Record<string, unknown>, requests: [] as URLSearchParams[] };
 
@@ -55,8 +63,17 @@ beforeEach(() => {
   idp.claims = {};
   idp.requests = [];
   const real = globalThis.fetch;
+  siteverify.calls = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    if (!String(input instanceof Request ? input.url : input).startsWith(AUTHORITY)) return real(input, init);
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
+      siteverify.calls++;
+      const ok = ((init as RequestInit).body as FormData).get("response") !== "bad-token";
+      return Response.json(
+        ok ? { success: true, hostname: "localhost", action: siteverify.action } : { success: false },
+      );
+    }
+    if (!url.startsWith(AUTHORITY)) return real(input, init);
     idp.requests.push(new URLSearchParams(String(init?.body ?? "")));
     const now = Math.floor(Date.now() / 1000);
     const claims = {
@@ -446,7 +463,13 @@ describe("admin", () => {
   });
 
   it("AUTH-16 admin: every /api/admin route answers not_found to a member, a stranger, a foreign Origin and over the limit, wrong methods included", async () => {
-    expect(adminRoutes.map((r) => r.pattern.pathname)).toEqual(["/api/admin/view"]);
+    const paths = [...new Set(adminRoutes.map((r) => r.pattern.pathname))];
+    expect(paths.sort()).toEqual([
+      "/api/admin/invites",
+      "/api/admin/invites/:id",
+      "/api/admin/invites/:id/resend",
+      "/api/admin/view",
+    ]);
     const unknown = await unknownPath();
     expect(unknown.status).toBe(404);
     const plain = await member();
@@ -459,13 +482,17 @@ describe("admin", () => {
       { ...cookie(plain.sid), contentType: "text/plain" },
       { ...cookie(plain.sid), vars: over, ip: freshIp() },
     ];
-    for (const method of ["POST", "GET", "PUT", "DELETE", "PATCH"]) {
-      for (const [i, ask] of asks.entries()) {
-        const res = await api("/api/admin/view", { method, body: method === "GET" ? undefined : {}, ...ask });
-        const got = [res.status, res.body, res.headers.get("Allow")];
-        expect(got, `${method} ask ${i}`).toEqual([404, unknown.body, null]);
+    for (const pattern of paths) {
+      const path = pattern.replace(":id", "A".repeat(22));
+      const own = new Set(adminRoutes.filter((r) => r.pattern.pathname === pattern).flatMap((r) => r.methods));
+      for (const method of ["POST", "GET", "PUT", "DELETE", "PATCH"]) {
+        for (const [i, ask] of asks.entries()) {
+          const res = await api(path, { method, body: method === "GET" ? undefined : {}, ...ask });
+          const got = [res.status, res.body, res.headers.get("Allow")];
+          expect(got, `${method} ${path} ask ${i}`).toEqual([404, unknown.body, null]);
+        }
+        if (!own.has(method)) expect((await api(path, { method, ...cookie(owner.sid) })).status).toBe(404);
       }
-      if (method !== "POST") expect((await api("/api/admin/view", { method, ...cookie(owner.sid) })).status).toBe(404);
     }
   });
 
@@ -741,5 +768,473 @@ describe("accounts and the screens", () => {
     const old = (await mintPreview("o".repeat(32), claims, NOW)).token;
     expect(await verifyPreview(["k".repeat(32), "o".repeat(32)], old, NOW + 10_000)).not.toBeNull();
     expect(await verifyPreview(keys, old, NOW + 10_000)).toBeNull();
+  });
+});
+
+// Sign-in by code, bootstrap, invites and admin invites. Public routes run with a fresh client address, so the platform
+// limits and Turnstile's hostname check are live; `siteverify` stands in for Cloudflare.
+// biome-ignore lint/suspicious/noExplicitAny: bodies are read by key across many shapes
+type J = Record<string, any>;
+
+const PEPPER_A = "p".repeat(40);
+const VARS = {
+  CODE_PEPPER: PEPPER_A,
+  TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+  TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+  // The suite holds many members; the cap's own test sets it to what is in use.
+  PREVIEW_INVITE_CAP: "1000",
+};
+const ADMIN_ADDRESS = "admin@example.test";
+const addr = (prefix = "u") => `${prefix}-${crypto.randomUUID().slice(0, 8)}@example.test`;
+const as = (sid: string, extra: Record<string, string> = {}) => ({ headers: { Cookie: `${SID}=${sid}`, ...extra } });
+const count = async (sql: string, ...binds: unknown[]) => (await d1(sql, ...binds))[0]?.n as number;
+const sessionOf = (res: { headers: Headers }) => jar(res as unknown as Response)[SID] as string;
+
+const post = (path: string, body: unknown, o: Record<string, unknown> = {}) => {
+  siteverify.action = path.includes("/invite/") ? "invite" : "signin";
+  return api<J>(path, { body, vars: VARS, ip: freshIp(), ...o });
+};
+const requestCode = (email: string, o: Record<string, unknown> = {}) =>
+  post("/api/auth/code/request", { email, turnstile: "t" }, o);
+const codeOf = (email: string) => /\b(\d{6})\b/.exec(readDevMailbox(email).at(-1)?.text ?? "")?.[1] ?? "";
+const verify = (res: { body: J }, email: string, o: { next?: string | undefined; sid?: string; vars?: object } = {}) =>
+  post(
+    "/api/auth/code/verify",
+    { challengeId: res.body.challengeId, code: codeOf(email), ...(o.next ? { next: o.next } : {}) },
+    { ...(o.sid ? as(o.sid) : {}), ...(o.vars ? { vars: o.vars } : {}) },
+  );
+const block = async (email: string) =>
+  d1(
+    "INSERT INTO email_block (email_hash, reason, created_at) VALUES (?, 'banned', 1)",
+    `v1:${await hmacHex(PEPPER_A, email)}`,
+  );
+const forcedCode = async (emailNorm: string) => {
+  const r = await issueCode(dbOf(env.DB), PEPPER_A, { purpose: "signin", emailNorm }, 600);
+  if (r.limited) throw new Error("limited");
+  return { body: { challengeId: r.challengeId }, code: r.code };
+};
+
+describe("sign-in by code", () => {
+  beforeEach(() => clearDevMailbox());
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
+
+  it.each([
+    ["a member", async () => (await member()).email, 1],
+    ["a member in the deletion grace", async () => (await member(addr(), { status: "deleting" })).email, 1],
+    ["an unknown address", async () => addr(), 0],
+    ["a suspended member", async () => (await member(addr(), { suspended_at: 1 })).email, 0],
+    ["a purging member", async () => (await member(addr(), { status: "purging" })).email, 0],
+    [
+      "a blocked member",
+      async () => {
+        const m = await member();
+        await block(m.email);
+        return m.email;
+      },
+      0,
+    ],
+  ])(
+    "AUTH-10 uniform: %s gets the same 202 and the same rows; mail leaves only when eligible",
+    async (_n, make, mails) => {
+      const email = await make();
+      const res = await requestCode(email);
+      expect([res.status, Object.keys(res.body).sort(), res.body.ttlSeconds]).toEqual([
+        202,
+        ["challengeId", "ttlSeconds"],
+        600,
+      ]);
+      expect(readDevMailbox(email)).toHaveLength(mails);
+      expect(
+        await count("SELECT count(*) AS n FROM email_code WHERE email_norm = ? AND purpose = 'signin'", email),
+      ).toBe(1);
+    },
+  );
+
+  it("AUTH-10 bucket: the fourth request in 15 minutes is the same 429 for a member and an unknown address", async () => {
+    for (const email of [(await member()).email, addr()]) {
+      const got = [];
+      for (let i = 0; i < 4; i++) got.push((await requestCode(email)).status);
+      expect(got, email).toEqual([202, 202, 202, 429]);
+    }
+  });
+
+  it.each([
+    ["a rejected token", "bad-token", "signin", VARS],
+    ["a token made for another form", "t", "report", VARS],
+    ["no Turnstile secret", "t", "signin", { CODE_PEPPER: PEPPER_A }],
+  ])("AUTH-10 turnstile: %s is turnstile_failed, with no row and no mail", async (_n, token, action, vars) => {
+    const email = (await member()).email;
+    siteverify.action = action;
+    const res = await api<J>("/api/auth/code/request", { body: { email, turnstile: token }, vars, ip: freshIp() });
+    expect([res.status, res.body.code]).toEqual([403, "turnstile_failed"]);
+    expect(await count("SELECT count(*) AS n FROM email_code WHERE email_norm = ?", email)).toBe(0);
+    expect(readDevMailbox(email)).toEqual([]);
+  });
+
+  it("AUTH-10 order: the platform limit answers before Turnstile is asked", async () => {
+    const refusing = { limit: async () => ({ success: false }) } as never;
+    const res = await requestCode(addr(), { vars: { ...VARS, RL_CODE: refusing } });
+    expect([res.status, siteverify.calls]).toEqual([429, 0]);
+  });
+
+  it.each([
+    "/api/auth/code/request",
+    "/api/auth/code/verify",
+    "/api/invite/peek",
+    "/api/invite/accept",
+    "/api/invite/verify",
+  ])("AUTH-15 csrf: %s refuses a foreign Origin and a form post before Turnstile or D1", async (path) => {
+    const foreign = await post(path, {}, { origin: "https://evil.example" });
+    const form = await post(path, {}, { contentType: "text/plain" });
+    expect([foreign.body.code, form.body.code]).toEqual(["forbidden_origin", "unsupported_media_type"]);
+    expect(siteverify.calls).toBe(0);
+  });
+
+  it.each([
+    ["/admin", "/admin"],
+    ["https://evil.example/x", "/library"],
+    ["//evil.example", "/library"],
+    [undefined, "/library"],
+  ])(
+    "AUTH-08 rotate: a code sign-in replaces the presented session, sets the cookies, and next=%s goes to %s",
+    async (next, to) => {
+      const m = await member();
+      const res = await requestCode(m.email);
+      const done = await verify(res, m.email, { next, sid: m.sid });
+      expect([done.status, done.body]).toEqual([200, { signedIn: true, next: to }]);
+      const cookies = done.headers.getSetCookie();
+      expect(cookies.find((c) => c.startsWith("__Host-bloop_sid="))).toMatch(/; Secure; HttpOnly; SameSite=Lax$/);
+      expect(cookies.some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
+      expect(await d1("SELECT 1 FROM phone_session WHERE id_hash = ?", await hex(m.sid))).toEqual([]);
+      const fresh = await d1(
+        "SELECT method, reauth_at FROM phone_session WHERE id_hash = ?",
+        await hex(sessionOf(done)),
+      );
+      expect([fresh[0]?.method, typeof fresh[0]?.reauth_at]).toEqual(["code", "number"]);
+    },
+  );
+
+  it.each([
+    ["suspended", (id: string) => d1("UPDATE app_user SET suspended_at = 1 WHERE id = ?", id)],
+    ["blocked", async (_id: string, email: string) => void (await block(email))],
+    ["locked out of the preview", () => setLaunchMode("preview", true)],
+  ])("AUTH-10 reread: a code issued before the member was %s signs nobody in", async (_n, change) => {
+    const m = await member();
+    const res = await requestCode(m.email);
+    await change(m.id, m.email);
+    const done = await verify(res, m.email);
+    expect([done.status, done.body.code, done.headers.getSetCookie()]).toEqual([400, "code_invalid", []]);
+  });
+});
+
+describe("bootstrap", () => {
+  beforeEach(async () => {
+    clearDevMailbox();
+    await d1("DELETE FROM app_user WHERE email_norm = ?", ADMIN_ADDRESS);
+    await d1("DELETE FROM email_code WHERE email_norm = ?", ADMIN_ADDRESS);
+  });
+
+  it.each([
+    ["a padded, mixed-case request", " Admin@Example.TEST ", {}],
+    [
+      "a padded, mixed-case ADMIN_EMAILS entry",
+      "boss@example.test",
+      { ADMIN_EMAILS: " Boss@Example.TEST , not an email" },
+    ],
+  ])(
+    "AUTH-20 normalize: %s creates the one user and a code session; no passkey, no stored role",
+    async (_n, typed, extra) => {
+      const email = typed.trim().toLowerCase();
+      const vars = { ...VARS, ...extra };
+      const res = await requestCode(typed, { vars });
+      expect(readDevMailbox(email)).toHaveLength(1);
+      const done = await verify(res, email, { vars });
+      expect(done.status).toBe(200);
+      const [user] = await d1("SELECT id, tid FROM app_user WHERE email_norm = ?", email);
+      expect(user?.tid).toBe("email");
+      expect(await d1("SELECT method FROM phone_session WHERE user_id = ?", user?.id)).toEqual([{ method: "code" }]);
+      expect(await count("SELECT count(*) AS n FROM passkey WHERE user_id = ?", user?.id)).toBe(0);
+      if (email === ADMIN_ADDRESS) {
+        const me = await api<J>("/api/me", cookie(sessionOf(done)));
+        expect([me.body.signedIn, me.body.admin]).toEqual([true, true]);
+      }
+    },
+  );
+
+  it("AUTH-20 existing: a deleting row signs in as itself, a purging row refuses, and neither gets a second user", async () => {
+    const old = await member(ADMIN_ADDRESS, { status: "deleting", delete_after: Date.now() + DAY });
+    const res = await requestCode(ADMIN_ADDRESS);
+    expect(readDevMailbox(ADMIN_ADDRESS)).toHaveLength(1);
+    const done = await verify(res, ADMIN_ADDRESS);
+    expect(done.status).toBe(200);
+    expect(await d1("SELECT user_id FROM phone_session WHERE id_hash = ?", await hex(sessionOf(done)))).toEqual([
+      { user_id: old.id },
+    ]);
+    await d1("UPDATE app_user SET status = 'purging' WHERE id = ?", old.id);
+    clearDevMailbox();
+    await requestCode(ADMIN_ADDRESS);
+    expect(readDevMailbox(ADMIN_ADDRESS)).toEqual([]);
+    const forced = await forcedCode(ADMIN_ADDRESS);
+    const refused = await post("/api/auth/code/verify", { challengeId: forced.body.challengeId, code: forced.code });
+    expect([refused.status, refused.body.code]).toEqual([400, "code_invalid"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", ADMIN_ADDRESS)).toBe(1);
+  });
+
+  it("AUTH-20 admin check: a valid code for an address outside ADMIN_EMAILS creates no user", async () => {
+    const email = addr("stranger");
+    const forced = await forcedCode(email);
+    const done = await post("/api/auth/code/verify", { challengeId: forced.body.challengeId, code: forced.code });
+    expect([done.status, done.body.code]).toEqual([400, "code_invalid"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
+  });
+});
+
+describe("invites", () => {
+  let owner: string;
+  const makeInvite = (sid: string, email: string, o: Record<string, unknown> = {}) =>
+    post("/api/admin/invites", { email }, { ...as(sid, { "Idempotency-Key": crypto.randomUUID() }), ...o });
+  const tokenOf = (link: string) => link.split("#t=")[1] as string;
+  /** Accept the invite, read the code from the invitee's mailbox, verify it. */
+  const acceptAndVerify = async (token: string, email: string) => {
+    const accepted = await post("/api/invite/accept", { token, turnstile: "t" });
+    return {
+      accepted,
+      verified: await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code: codeOf(email) }),
+    };
+  };
+
+  beforeEach(async () => {
+    clearDevMailbox();
+    await d1("DELETE FROM invite");
+    await setLaunchMode("preview");
+    owner = (await admin()).sid;
+  });
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
+
+  it("INV-01 hash: the row holds the token's SHA-256 only, and the link carries it in the fragment", async () => {
+    const email = addr("inv");
+    const res = await makeInvite(owner, email);
+    const token = tokenOf(res.body.link);
+    expect([res.status, res.body.link, res.body.mailed]).toEqual([
+      201,
+      `http://localhost:8787/invite#t=${token}`,
+      true,
+    ]);
+    const [row] = await d1("SELECT * FROM invite WHERE id = ?", res.body.id);
+    expect(row?.token_hash).toBe(await hex(token));
+    for (const [column, value] of Object.entries(row as object)) expect(String(value), column).not.toContain(token);
+    expect(readDevMailbox(email)[0]?.text).toContain(`/invite#t=${token}`);
+  });
+
+  it("INV-02 bound: the peek answer has no email key, and the code goes to the invite's own address", async () => {
+    const email = addr("bound");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    clearDevMailbox();
+    const peek = await post("/api/invite/peek", { token });
+    expect([peek.status, Object.keys(peek.body)]).toEqual([200, ["valid", "hint"]]);
+    expect(JSON.stringify(peek.body)).not.toContain(email);
+    expect((await post("/api/invite/accept", { token, turnstile: "t" })).status).toBe(202);
+    expect(readDevMailbox().map((m) => m.to)).toEqual([email]);
+  });
+
+  it("INV-02 verify: the invite code creates the member, accepts the invite and signs in in one batch, once", async () => {
+    const email = addr("new");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    const { verified } = await acceptAndVerify(token, email);
+    expect([verified.status, verified.body.signedIn]).toEqual([200, true]);
+    const [user] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
+    expect(await d1("SELECT user_id, accepted_at IS NOT NULL AS done FROM invite WHERE email_norm = ?", email)).toEqual(
+      [{ user_id: user?.id, done: 1 }],
+    );
+    const me = await api<J>("/api/me", cookie(sessionOf(verified)));
+    expect([me.body.signedIn, me.body.email, me.body.admin]).toEqual([true, email, false]);
+    expect((await post("/api/invite/accept", { token, turnstile: "t" })).body.code).toBe("invite_dead");
+  });
+
+  it("INV-03 peek: opening the link writes nothing, and the invite works after a scanner's visits", async () => {
+    const email = addr("scan");
+    const token = tokenOf((await makeInvite(owner, email)).body.link);
+    const snapshot = async () =>
+      JSON.stringify([
+        await d1("SELECT * FROM invite"),
+        await d1("SELECT id FROM email_code"),
+        await d1("SELECT id FROM app_user"),
+      ]);
+    const before = await snapshot();
+    for (let i = 0; i < 3; i++) expect((await post("/api/invite/peek", { token })).status).toBe(200);
+    expect(await snapshot()).toBe(before);
+    expect((await acceptAndVerify(token, email)).verified.status).toBe(200);
+  });
+
+  it.each([
+    ["an unknown token", { token: "A".repeat(43) }],
+    ["a malformed token", { token: "x" }],
+    ["a revoked invite", { set: "revoked_at = 1" }],
+    ["an expired invite", { set: "expires_at = 1" }],
+    ["an accepted invite", { set: "accepted_at = 1" }],
+  ])(
+    "INV-04 dead: %s is the unknown token's 410 on peek and accept",
+    async (_n, how: { token?: string; set?: string }) => {
+      let token = how.token ?? "";
+      if (how.set) {
+        const res = await makeInvite(owner, addr("dead"));
+        await d1(`UPDATE invite SET ${how.set} WHERE id = ?`, res.body.id);
+        token = tokenOf(res.body.link);
+      }
+      const send = (path: string, t: string) =>
+        post(path, path.endsWith("peek") ? { token: t } : { token: t, turnstile: "t" });
+      for (const path of ["/api/invite/peek", "/api/invite/accept"]) {
+        const [got, ref] = [await send(path, token), await send(path, "B".repeat(43))];
+        expect([got.status, got.body], path).toEqual([410, ref.body]);
+        expect(ref.body.code).toBe("invite_dead");
+      }
+    },
+  );
+
+  it("INV-04 batch: an invite revoked after its code was issued makes no member, and the accept batch alone refuses a dead invite", async () => {
+    const email = addr("race");
+    const made = await makeInvite(owner, email);
+    const token = tokenOf(made.body.link);
+    const accepted = await post("/api/invite/accept", { token, turnstile: "t" });
+    const code = codeOf(email);
+    await api(`/api/admin/invites/${made.body.id}`, { method: "DELETE", body: {}, vars: VARS, ...as(owner) });
+    const verified = await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code });
+    expect([verified.status, verified.body.code]).toEqual([410, "invite_dead"]);
+    const db = dbOf(env.DB);
+    const userId = "race-user";
+    const batch = new Sessions(db).create(
+      userId,
+      null,
+      { method: "code", label: null, reauthAt: 1 },
+      acceptStatements(db, { id: made.body.id, email, emailNorm: email }, userId, Date.now()),
+    );
+    await expect(batch).rejects.toThrow();
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
+  });
+
+  it("INV-05 resend: the old link and the code issued through it die, and the new link works", async () => {
+    const email = addr("again");
+    const made = await makeInvite(owner, email);
+    const oldToken = tokenOf(made.body.link);
+    const accepted = await post("/api/invite/accept", { token: oldToken, turnstile: "t" });
+    const oldCode = codeOf(email);
+    const resent = await post(`/api/admin/invites/${made.body.id}/resend`, {}, as(owner));
+    const newToken = tokenOf(resent.body.link);
+    expect([resent.status, newToken === oldToken]).toEqual([200, false]);
+    expect((await post("/api/invite/peek", { token: oldToken })).body.code).toBe("invite_dead");
+    const stale = await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code: oldCode });
+    expect([stale.status, stale.body.code]).toEqual([410, "invite_dead"]);
+    expect((await acceptAndVerify(newToken, email)).verified.status).toBe(200);
+  });
+
+  it("MODE-01 invite: in preview an invite admits an address outside TEST_EMAILS; the lockout refuses it at accept and at verify", async () => {
+    const [open, locked] = [addr("pre"), addr("lock")];
+    expect((await acceptAndVerify(tokenOf((await makeInvite(owner, open)).body.link), open)).verified.status).toBe(200);
+    const token = tokenOf((await makeInvite(owner, locked)).body.link);
+    const accepted = await post("/api/invite/accept", { token, turnstile: "t" });
+    const code = codeOf(locked);
+    await setLaunchMode("preview", true);
+    const verified = await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code });
+    const again = await post("/api/invite/accept", { token, turnstile: "t" });
+    expect([verified.body.code, again.body.code]).toEqual(["invite_refused", "invite_refused"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", locked)).toBe(0);
+  });
+
+  /** The admin with these passkey ages (ms) and a session proved by code, or by the last passkey. */
+  const gate = async (ages: number[], proof: "code" | "passkey", reauthAgo = 0) => {
+    const { id } = await admin();
+    await d1("DELETE FROM passkey WHERE user_id = ?", id);
+    let method = "code";
+    for (const age of ages) {
+      const credential = crypto.randomUUID();
+      await d1(PASSKEY, credential, id, Date.now() - age);
+      if (proof === "passkey") method = `passkey:${credential}`;
+    }
+    return session(id, Date.now() - reauthAgo, method);
+  };
+
+  it.each([
+    ["no passkey yet and a code proof", [], "code", 0, 201],
+    ["only a young passkey and a code proof", [HOUR], "code", 0, 201],
+    ["a day-old passkey and a code proof", [2 * DAY], "code", 0, 401],
+    ["a day-old passkey and its passkey proof", [2 * DAY], "passkey", 0, 201],
+    ["a stale proof", [], "code", HOUR, 401],
+  ] as const)("AUTH-21 gate: %s answers %s", async (_n, ages, proof, ago, status) => {
+    const res = await makeInvite(await gate([...ages], proof, ago), addr("g"));
+    expect(res.status).toBe(status);
+    if (status === 401) expect(res.body.code).toBe("reauth_required");
+  });
+
+  it("AUTH-21 gate: a member who is not an admin, and a signed-out caller, get the unknown path's 404", async () => {
+    const unknown = await unknownPath();
+    const plain = await makeInvite((await member()).sid, addr());
+    const out = await post(
+      "/api/admin/invites",
+      { email: addr() },
+      { headers: { "Idempotency-Key": crypto.randomUUID() } },
+    );
+    expect([plain.status, plain.body, out.status, out.body]).toEqual([404, unknown.body, 404, unknown.body]);
+  });
+
+  it("AUTH-21 cap: in preview open invites plus members stop at the cap, a reissue still passes, and open mode has no cap", async () => {
+    const used = () =>
+      count(
+        `SELECT (SELECT count(*) FROM invite WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?)
+          + (SELECT count(*) FROM app_user WHERE tid = 'email') AS n`,
+        Date.now(),
+      );
+    const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await used()) + 2) };
+    const [a, b, c] = [addr(), addr(), addr()];
+    const got = [];
+    for (const email of [a, b, c, a]) got.push(await makeInvite(owner, email, { vars }));
+    expect(got.map((r) => r.status)).toEqual([201, 201, 409, 201]);
+    expect(got[2]?.body.code).toBe("invite_cap");
+    await setLaunchMode("open");
+    expect((await makeInvite(owner, c, { vars })).status).toBe(201);
+  });
+
+  it("AUTH-21 notice: create, resend and revoke each mail every admin, a replayed key answers the same link without mail, and each is logged", async () => {
+    const email = addr("n");
+    const headers = as(owner, { "Idempotency-Key": crypto.randomUUID() });
+    const first = await post("/api/admin/invites", { email }, headers);
+    const again = await post("/api/admin/invites", { email }, headers);
+    expect([again.status, again.body.link, again.body.mailed]).toEqual([201, first.body.link, false]);
+    expect((await post("/api/admin/invites", { email: addr() }, headers)).body.code).toBe("bad_request");
+    expect(readDevMailbox(email)).toHaveLength(1);
+    expect(await count("SELECT sends AS n FROM invite WHERE id = ?", first.body.id)).toBe(1);
+    await post(`/api/admin/invites/${first.body.id}/resend`, {}, as(owner));
+    await api(`/api/admin/invites/${first.body.id}`, { method: "DELETE", body: {}, vars: VARS, ...as(owner) });
+    const notices = readDevMailbox(ADMIN_ADDRESS).filter((m) => m.subject === "A bloop Invite Was Changed");
+    expect(notices.map((m) => /was (created|resent|revoked)/.exec(m.text)?.[1])).toEqual([
+      "created",
+      "resent",
+      "revoked",
+    ]);
+    expect(
+      (await d1("SELECT action FROM admin_action WHERE target_id = ? ORDER BY id", first.body.id)).map((r) => r.action),
+    ).toEqual(["invite.create", "invite.resend", "invite.revoke"]);
+  });
+
+  it.each([
+    [
+      "a blocked address",
+      async () => {
+        const e = addr();
+        await block(e);
+        return e;
+      },
+      403,
+      "invite_refused",
+    ],
+    ["an existing member", async () => (await member()).email, 409, "already_member"],
+    ["a malformed address", async () => "not-an-email", 400, "email_invalid"],
+  ])("AUTH-21 refuse: %s", async (_n, make, status, code) => {
+    const res = await makeInvite(owner, await make());
+    expect([res.status, res.body.code]).toEqual([status, code]);
+  });
+
+  it("AUTH-21 key: create without an Idempotency-Key is bad_request", async () => {
+    const res = await post("/api/admin/invites", { email: addr() }, as(owner));
+    expect([res.status, res.body.code]).toEqual([400, "bad_request"]);
   });
 });

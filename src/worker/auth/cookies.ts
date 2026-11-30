@@ -10,7 +10,7 @@ export const OAUTH_COOKIE = "__Host-bloop_oauth";
 /** `1` beside a member session, read only by the server to pick the landing's Library link; it grants nothing. */
 const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
-const DEVICE_COOKIE = "__Host-bloop_dev";
+export const DEVICE_COOKIE = "__Host-bloop_dev";
 /**
  * The WebAuthn ceremony binder, SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
  * @public
@@ -49,15 +49,13 @@ export const clearCookie = (name: string): string => setCookie(name, "", 0);
 export const setStrict = (name: string, value: string, maxAgeSeconds: number): string =>
   `${name}=${value}; Max-Age=${maxAgeSeconds}; Path=/; Secure; HttpOnly; SameSite=Strict`;
 
-/**
- * Every cookie a member sign-in sets, in one place. `deviceValue` is null when the device cookie stays as it is.
- * TRANSITIONAL(a-4): code verify is the first caller.
- * @public
- */
+const deviceCookie = (value: string): string => setCookie(DEVICE_COOKIE, value, DEVICE_MAX_AGE_SECONDS);
+
+/** Every cookie a member sign-in sets, in one place. `deviceValue` is null when the device cookie stays as it is. */
 export const signedInCookies = (session: string, deviceValue: string | null): string[] => [
   setCookie(SESSION_COOKIE, session, SESSION_MAX_AGE_SECONDS),
   setCookie(HINT_COOKIE, "1", SESSION_MAX_AGE_SECONDS),
-  ...(deviceValue ? [setCookie(DEVICE_COOKIE, deviceValue, DEVICE_MAX_AGE_SECONDS)] : []),
+  ...(deviceValue ? [deviceCookie(deviceValue)] : []),
 ];
 
 /** Every cookie a sign-out clears. A plain sign-out keeps the device known; sign out everywhere forgets it too. */

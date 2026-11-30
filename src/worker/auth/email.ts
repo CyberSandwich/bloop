@@ -3,9 +3,13 @@
 import { z } from "zod";
 import { type AccountConfig, accountVars } from "../config/account.ts";
 import { coreVars, isLocalOrigin } from "../config/core.ts";
+import type { Config } from "../config.ts";
+import type { Env } from "../env.ts";
 import { readSettings } from "../settings.ts";
 import { deliveryClaims, logNotify, type Notify } from "../spend/breaker.ts";
+import { capOverridesOf } from "../spend/caps.ts";
 import type { Spend } from "../spend/client.ts";
+import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
 import { emailSet, normalizeEmail } from "./email-norm.ts";
 import { type Email, spendAlert, spendDigest, type TemplateConfig } from "./templates.ts";
@@ -95,14 +99,11 @@ async function deliver(account: MailDeps["account"], sender: Sender | undefined,
 }
 
 /**
- * TRANSITIONAL(a-4): the code and invite routes are the first callers.
- *
  * Queues one email. Resolves to whether it was admitted (a valid address, the switch and spend), never to whether it
  * was delivered, so a caller may await it (an invite's `mailed`) or ignore it (a code request, which must not wait).
  * A refusal sends nothing and is not an error.
- * @public
  */
-export function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: number = Date.now()): Promise<boolean> {
+function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: number = Date.now()): Promise<boolean> {
   const admitted = admit(deps, message).catch(() => {
     log({ evt: "email", kind: "admit_failed" });
     return false;
@@ -110,6 +111,30 @@ export function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: numb
   ctx.waitUntil(admitted.then((ok) => (ok ? deliver(deps.account, deps.sender, message, now) : undefined)));
   return admitted;
 }
+
+export type Mailer = (message: Message) => Promise<boolean>;
+
+/** The request's mailer: the `email` switch and the spend client are read once, then each message goes through `mail`. */
+export async function mailerFor(env: Env, config: Config, ctx: WaitUntil): Promise<Mailer> {
+  const settings = await readSettings(env);
+  const deps: MailDeps = {
+    account: config.account,
+    sender: env.EMAIL as unknown as Sender | undefined,
+    spend: spendFor(env, () => capOverridesOf(settings)),
+    emailSwitch: effectiveAll(env as unknown as Record<string, unknown>, settings).email as EmailSwitch,
+  };
+  return (message) => mail(deps, ctx, message);
+}
+
+/** Every ADMIN_EMAILS address gets this one message (AUTH-21): a compromised admin cannot act unseen by the others. */
+export const mailAdmins = (mailer: Mailer, config: Pick<Config, "account">, email: Email): Promise<boolean[]> =>
+  Promise.all([...config.account.adminEmails].map((to) => mailer({ to, ...email })));
+
+/** The template config: the only host a link may name, and the code lifetime a mail states. */
+export const templateConfig = (config: Config): TemplateConfig => ({
+  origin: config.origin,
+  codeTtlSeconds: config.account.codeTtlSeconds,
+});
 
 /**
  * The spend breaker's mail: one message to each ADMIN_EMAILS address, never to anyone else, under the `email` switch.

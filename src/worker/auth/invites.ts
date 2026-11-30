@@ -1,0 +1,213 @@
+// Invites (seam: auth). The token is 256 bits that live in the link's fragment; the row holds its SHA-256 only. A dead
+// token (accepted, revoked, expired or never issued) is one answer: null.
+import { base64url, hmacHex, SECRET_SHAPE, sha256Hex } from "../ids.ts";
+import type { Db, Statement } from "./db.ts";
+import { userInsert } from "./signin.ts";
+
+/** An invite that can still be accepted. */
+export interface LiveInvite {
+  id: string;
+  email: string;
+  emailNorm: string;
+}
+
+const OPEN = "accepted_at IS NULL AND revoked_at IS NULL";
+const LIVE = `${OPEN} AND expires_at > ?`;
+
+const hex = (text: string): Uint8Array => Uint8Array.from(text.match(/../g) ?? [], (h) => Number.parseInt(h, 16));
+
+/**
+ * The token an Idempotency-Key makes, so a replay recomputes the same link and nothing but the hash is stored. The
+ * pepper keys it: without CODE_PEPPER no one can derive a token from a key they know.
+ */
+export const tokenFromKey = async (pepper: string, adminId: string, keyHash: string): Promise<string> =>
+  base64url(hex(await hmacHex(pepper, `invite|${adminId}|${keyHash}`)));
+
+/** The invite a token names while it is live; null for every other case, a malformed token included. */
+export async function liveInviteByToken(db: Db, token: string, now: number): Promise<LiveInvite | null> {
+  if (!SECRET_SHAPE.test(token)) return null;
+  const row = await db
+    .prepare(`SELECT id, email, email_norm FROM invite WHERE token_hash = ? AND ${LIVE}`)
+    .bind(await sha256Hex(token), now)
+    .first<{ id: string; email: string; email_norm: string }>();
+  return row ? { id: row.id, email: row.email, emailNorm: row.email_norm } : null;
+}
+
+export async function liveInviteById(db: Db, id: string, now: number): Promise<LiveInvite | null> {
+  const row = await db
+    .prepare(`SELECT id, email, email_norm FROM invite WHERE id = ? AND ${LIVE}`)
+    .bind(id, now)
+    .first<{ id: string; email: string; email_norm: string }>();
+  return row ? { id: row.id, email: row.email, emailNorm: row.email_norm } : null;
+}
+
+/**
+ * The batch statements of an accepted invite: the member (inserted only while the invite is live) and the invite
+ * marked accepted. The session insert after them fails its foreign key when the invite died in between, so a revoke
+ * that races the code leaves nothing behind; a second account for the address fails the unique index the same way.
+ */
+export function acceptStatements(db: Db, invite: LiveInvite, userId: string, now: number): Statement[] {
+  return [
+    userInsert(
+      db,
+      { id: userId, email: invite.email, emailNorm: invite.emailNorm, now },
+      { sql: `EXISTS (SELECT 1 FROM invite WHERE id = ? AND ${LIVE})`, params: [invite.id, now] },
+    ),
+    db
+      .prepare(`UPDATE invite SET accepted_at = ?, user_id = ? WHERE id = ? AND ${LIVE}`)
+      .bind(now, userId, invite.id, now),
+  ];
+}
+
+/** Codes already issued for an invite die with its old token (INV-05) or its revoke. */
+const killCodes = (db: Db, inviteId: string, now: number): Promise<unknown> =>
+  db
+    .prepare("UPDATE email_code SET expires_at = ? WHERE invite_id = ? AND used_at IS NULL AND expires_at > ?")
+    .bind(now, inviteId, now)
+    .run();
+
+export interface Usage {
+  /** Invites that can still be accepted. */
+  open: number;
+  members: number;
+}
+
+const OPEN_COUNT = `(SELECT count(*) FROM invite WHERE ${LIVE})`;
+const MEMBER_COUNT = "(SELECT count(*) FROM app_user WHERE tid = 'email')";
+
+export async function usage(db: Db, now: number): Promise<Usage> {
+  const row = await db.prepare(`SELECT ${OPEN_COUNT} AS open, ${MEMBER_COUNT} AS members`).bind(now).first<Usage>();
+  return row ?? { open: 0, members: 0 };
+}
+
+export interface NewInvite {
+  id: string;
+  token: string;
+  email: string;
+  emailNorm: string;
+  note: string | null;
+  createdBy: string;
+  expiresAt: number;
+  /** In preview, open invites plus members may not pass this in total; null in open mode. A reissue is never refused. */
+  cap: number | null;
+}
+
+/**
+ * Creates the invite, or reissues the open row for the address (expired or not) with the new token. Null when the cap
+ * is full: the count, the guard and the insert are one statement, so racing creates cannot pass it together (AUTH-21).
+ */
+export async function createInvite(db: Db, n: NewInvite, now: number): Promise<{ id: string } | null> {
+  const row = await db
+    .prepare(
+      `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at, sends)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1
+       WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${OPEN})
+         OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?
+       ON CONFLICT (email_norm) WHERE ${OPEN} DO UPDATE SET token_hash = excluded.token_hash,
+         expires_at = excluded.expires_at, last_sent_at = excluded.last_sent_at, sends = sends + 1,
+         note = excluded.note, created_by = excluded.created_by
+       RETURNING id`,
+    )
+    .bind(
+      n.id,
+      await sha256Hex(n.token),
+      n.emailNorm,
+      n.email,
+      n.note,
+      n.createdBy,
+      now,
+      n.expiresAt,
+      now,
+      n.cap,
+      n.emailNorm,
+      now,
+      n.cap,
+    )
+    .first<{ id: string }>();
+  return row;
+}
+
+export interface InviteEntry {
+  id: string;
+  email: string;
+  note: string | null;
+  createdAt: number;
+  expiresAt: number;
+  lastSentAt: number | null;
+  sends: number;
+  status: "open" | "expired" | "accepted" | "revoked";
+}
+
+/** The newest 200 invites, any state, for the admin list. */
+export async function listInvites(db: Db, now: number): Promise<InviteEntry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, email, note, created_at, expires_at, last_sent_at, sends, accepted_at, revoked_at FROM invite
+       ORDER BY created_at DESC LIMIT 200`,
+    )
+    .all<{
+      id: string;
+      email: string;
+      note: string | null;
+      created_at: number;
+      expires_at: number;
+      last_sent_at: number | null;
+      sends: number;
+      accepted_at: number | null;
+      revoked_at: number | null;
+    }>();
+  return results.map((r) => ({
+    id: r.id,
+    email: r.email,
+    note: r.note,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    lastSentAt: r.last_sent_at,
+    sends: r.sends,
+    status: r.accepted_at ? "accepted" : r.revoked_at ? "revoked" : r.expires_at <= now ? "expired" : "open",
+  }));
+}
+
+/** Reissues an open invite under a new token: the old link and every code issued through it die. Null when none is open. */
+export async function resendInvite(
+  db: Db,
+  id: string,
+  token: string,
+  expiresAt: number,
+  now: number,
+): Promise<{ email: string } | null> {
+  const row = await db
+    .prepare(
+      `UPDATE invite SET token_hash = ?, expires_at = ?, last_sent_at = ?, sends = sends + 1
+       WHERE id = ? AND ${OPEN} RETURNING email`,
+    )
+    .bind(await sha256Hex(token), expiresAt, now, id)
+    .first<{ email: string }>();
+  if (row) await killCodes(db, id, now);
+  return row;
+}
+
+/** Null when no open invite has this id. */
+export async function revokeInvite(db: Db, id: string, now: number): Promise<{ email: string } | null> {
+  const row = await db
+    .prepare(`UPDATE invite SET revoked_at = ? WHERE id = ? AND ${OPEN} RETURNING email`)
+    .bind(now, id)
+    .first<{ email: string }>();
+  if (row) await killCodes(db, id, now);
+  return row;
+}
+
+/** An admin action's evidence row (ADR 0013), written after the change it records succeeded. */
+export const logInviteAction = (
+  db: Db,
+  adminId: string,
+  action: "invite.create" | "invite.resend" | "invite.revoke",
+  inviteId: string,
+  now: number,
+): Promise<unknown> =>
+  db
+    .prepare(
+      "INSERT INTO admin_action (at, admin_user_id, action, target_kind, target_id, reason) VALUES (?, ?, ?, 'invite', ?, ?)",
+    )
+    .bind(now, adminId, action, inviteId, action)
+    .run();

@@ -9,6 +9,7 @@ export const APP_ERRORS = {
   code_invalid: { status: 400 },
   invite_dead: { status: 410 },
   invite_refused: { status: 403 },
+  invite_cap: { status: 409 },
   already_member: { status: 409 },
   turnstile_failed: { status: 403 },
   reauth_required: { status: 401 },

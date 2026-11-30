@@ -247,6 +247,7 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
         inactiveGraceDays: v.INACTIVE_GRACE_DAYS,
         deleteGraceDays: v.ACCOUNT_DELETE_GRACE_DAYS,
         inviteTtlDays: v.INVITE_TTL_DAYS,
+        previewInviteCap: v.PREVIEW_INVITE_CAP,
         codeTtlSeconds: v.EMAIL_CODE_TTL_SECONDS,
         reauthSeconds: v.REAUTH_SECONDS,
         emailFrom: v.EMAIL_FROM,

@@ -6,6 +6,7 @@ export type AccountError =
   | "code_invalid"
   | "invite_dead"
   | "invite_refused"
+  | "invite_cap"
   | "already_member"
   | "turnstile_failed"
   | "reauth_required"

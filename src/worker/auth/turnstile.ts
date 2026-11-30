@@ -3,7 +3,7 @@
 import { clientIp } from "../http.ts";
 import { testRelaxed } from "./local.ts";
 
-export const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TIMEOUT_MS = 5000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,12 +28,9 @@ export interface TurnstileCheck {
 }
 
 /**
- * TRANSITIONAL(a-4): the code request route is the first caller.
- *
  * `action` must match the widget's (a token made for the report form cannot sign in), and `hostname` must be
  * PUBLIC_ORIGIN's. Cloudflare's test secret answers hostname example.com and no action (its docs), so under TEST_TIMING
  * on a local request the hostname check is skipped and a missing or empty action is accepted, never a different one.
- * @public
  */
 export async function verifyTurnstile(
   config: TurnstileConfig,

@@ -1,0 +1,208 @@
+// Sign-in by emailed code and the invite flow (seam: auth; AUTH-10, AUTH-20, INV-01 to INV-05, MODE-01). Every route
+// here is public: write checks, the platform limit, Turnstile where mail leaves, then D1.
+import { z } from "zod";
+import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
+import { DEVICE_COOKIE, readCookie, withCookies } from "../auth/cookies.ts";
+import { dbOf } from "../auth/db.ts";
+import { mailerFor, templateConfig } from "../auth/email.ts";
+import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
+import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/invites.ts";
+import { PUBLIC_ID } from "../auth/sessions.ts";
+import { safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
+import { signinCode } from "../auth/templates.ts";
+import { verifyTurnstile } from "../auth/turnstile.ts";
+import type { Config } from "../config.ts";
+import type { Env } from "../env.ts";
+import { fail, json } from "../http.ts";
+import { newRef } from "../ids.ts";
+import { admitted, launchState } from "../mode.ts";
+import { isEmailBlocked } from "../moderation/blocks.ts";
+import { type Route, route } from "../router.ts";
+import { ipHash, limited, withConfig, write } from "./common.ts";
+
+/** The widget's action per form: a token made for one cannot pass another (turnstile.ts). The sign-in page sets the same. */
+const ACTION = { signin: "signin", invite: "invite" } as const;
+
+const turnstile = z.string().min(1).max(2048);
+const challengeId = z.string().regex(PUBLIC_ID);
+const code = z.string().regex(/^\d{6}$/);
+
+const codeRequestBody = z.object({ email: z.string().min(1).max(320), turnstile }).strict();
+const codeVerifyBody = z.object({ challengeId, code, next: z.string().max(64).optional() }).strict();
+const peekBody = z.object({ token: z.string().max(200) }).strict();
+const acceptBody = z.object({ token: z.string().max(200), turnstile }).strict();
+
+type Handler = (
+  request: Request,
+  env: Env,
+  config: Config,
+  ctx: ExecutionContext,
+  pepper: string,
+) => Response | Promise<Response>;
+
+/** Fails closed like an invalid configuration when CODE_PEPPER is unset: no code can be made or checked without it. */
+const withPepper = (handler: Handler) =>
+  withConfig((request, env, config, ctx) => {
+    const pepper = config.secrets.codePepper;
+    if (!pepper) {
+      console.error("code pepper missing");
+      return fail("internal");
+    }
+    return handler(request, env, config, ctx, pepper);
+  });
+
+async function turnstileRefused(
+  config: Config,
+  request: Request,
+  token: string,
+  action: (typeof ACTION)[keyof typeof ACTION],
+): Promise<Response | null> {
+  return (await verifyTurnstile(config, token, { request, action })).ok ? null : fail("turnstile_failed");
+}
+
+/** 202 with the challenge id: the one answer for every well-formed address, member or not (AUTH-10). */
+const challenged = (config: Config, id: string): Response =>
+  json({ challengeId: id, ttlSeconds: config.account.codeTtlSeconds }, 202);
+
+const codeRequest = withPepper(async (request, env, config, ctx, pepper) => {
+  const body = await write(request, config, codeRequestBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_CODE", request, config);
+  if (tooMany) return tooMany;
+  const emailNorm = normalizeEmail(body.value.email);
+  if (!emailNorm) return fail("email_invalid");
+  const refused = await turnstileRefused(config, request, body.value.turnstile, ACTION.signin);
+  if (refused) return refused;
+
+  // The same reads and the same bucket write for every address; only the mail differs, and it leaves from waitUntil.
+  const [state, mailer, scope] = [
+    await launchState(env),
+    await mailerFor(env, config, ctx),
+    await ipHash(request, config),
+  ];
+  const who = await signInWho(env, config, pepper, emailNorm, state);
+  const known =
+    who?.kind === "member" && (await isKnown(readCookie(request, DEVICE_COOKIE), pepper, who.userId, who.epoch));
+  const issued = await issueCode(
+    dbOf(env.DB),
+    pepper,
+    { purpose: "signin", emailNorm, known },
+    config.account.codeTtlSeconds,
+  );
+  if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
+  if (who) {
+    const email = signinCode({ code: issued.code }, templateConfig(config));
+    void mailer({ to: emailNorm, ...email, codeScope: scope });
+  }
+  return challenged(config, issued.challengeId);
+});
+
+const codeVerify = withPepper(async (request, env, config, _ctx, pepper) => {
+  const body = await write(request, config, codeVerifyBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_CODE", request, config);
+  if (tooMany) return tooMany;
+  const db = dbOf(env.DB);
+  const row = await verifyCode(db, pepper, { id: body.value.challengeId, purpose: "signin", code: body.value.code });
+  if (!row) return fail("code_invalid");
+  // Eligibility is read again with a fresh mode: a code issued before a lockout or a suspension signs nobody in.
+  const who = await signInWho(env, config, pepper, row.emailNorm, await launchState(env, { fresh: true }));
+  if (!who) return fail("code_invalid");
+  try {
+    const cookies =
+      who.kind === "member"
+        ? await startSession(env, config, pepper, request, who, "code")
+        : await bootstrap(env, config, pepper, request, row.emailNorm);
+    return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
+  } catch {
+    // The unique address lost a race (AUTH-20): the address has a user now, so this code signs nobody in.
+    return fail("code_invalid");
+  }
+});
+
+/** AUTH-20: the user and its session in one batch; a second user for the address fails the unique index. */
+function bootstrap(env: Env, config: Config, pepper: string, request: Request, emailNorm: string): Promise<string[]> {
+  const userId = newRef();
+  const insert = userInsert(dbOf(env.DB), { id: userId, email: emailNorm, emailNorm, now: Date.now() });
+  return startSession(env, config, pepper, request, { userId, epoch: 0 }, "code", [insert]);
+}
+
+const invitePeek = withConfig(async (request, env, config) => {
+  const body = await write(request, config, peekBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_INVITE", request, config);
+  if (tooMany) return tooMany;
+  const live = await liveInviteByToken(dbOf(env.DB), body.value.token, Date.now());
+  // Nothing is written (INV-03), and a dead token reads exactly as an unknown one (INV-04).
+  return live ? json({ valid: true, hint: maskEmail(live.emailNorm) }) : fail("invite_dead");
+});
+
+/** Whether this address may be a member now: not blocked, and admitted by the mode and the lockout (MODE-01). */
+async function admits(env: Env, config: Config, pepper: string, emailNorm: string): Promise<boolean> {
+  const state = await launchState(env, { fresh: true });
+  return admitted(state, config.account, emailNorm) && !(await isEmailBlocked(dbOf(env.DB), pepper, emailNorm));
+}
+
+const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
+  const body = await write(request, config, acceptBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_INVITE", request, config);
+  if (tooMany) return tooMany;
+  const refused = await turnstileRefused(config, request, body.value.turnstile, ACTION.invite);
+  if (refused) return refused;
+  const db = dbOf(env.DB);
+  const invite = await liveInviteByToken(db, body.value.token, Date.now());
+  if (!invite) return fail("invite_dead");
+  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
+  const member = await db.prepare("SELECT 1 AS hit FROM app_user WHERE email_norm = ?").bind(invite.emailNorm).first();
+  if (member) return fail("already_member");
+  // The code goes to the invite's own address, whoever holds the link (INV-02).
+  const issued = await issueCode(
+    db,
+    pepper,
+    { purpose: "invite", emailNorm: invite.emailNorm, inviteId: invite.id },
+    config.account.codeTtlSeconds,
+  );
+  if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
+  const mailer = await mailerFor(env, config, ctx);
+  const email = signinCode({ code: issued.code }, templateConfig(config));
+  void mailer({ to: invite.emailNorm, ...email, codeScope: await ipHash(request, config) });
+  return challenged(config, issued.challengeId);
+});
+
+const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
+  const body = await write(request, config, codeVerifyBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_INVITE", request, config);
+  if (tooMany) return tooMany;
+  const db = dbOf(env.DB);
+  const row = await verifyCode(db, pepper, { id: body.value.challengeId, purpose: "invite", code: body.value.code });
+  const now = Date.now();
+  const invite = row?.inviteId ? await liveInviteById(db, row.inviteId, now) : null;
+  if (!invite) return fail("invite_dead");
+  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
+  const userId = newRef();
+  try {
+    const cookies = await startSession(
+      env,
+      config,
+      pepper,
+      request,
+      { userId, epoch: 0 },
+      "code",
+      acceptStatements(db, invite, userId, now),
+    );
+    return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
+  } catch {
+    // A revoke or a second account won the race: the batch wrote nothing, and the invite reads as dead (INV-04).
+    return fail("invite_dead");
+  }
+});
+
+export const signinRoutes: readonly Route[] = [
+  route(["POST"], "/api/auth/code/request", "api", codeRequest),
+  route(["POST"], "/api/auth/code/verify", "api", codeVerify),
+  route(["POST"], "/api/invite/peek", "api", invitePeek),
+  route(["POST"], "/api/invite/accept", "api", inviteAccept),
+  route(["POST"], "/api/invite/verify", "api", inviteVerify),
+];

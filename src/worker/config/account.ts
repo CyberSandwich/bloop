@@ -9,6 +9,9 @@ export const accountVars = {
   INACTIVE_DAYS: int(30, 3650).default(365).describe("An account unused this long gets the inactivity warning."),
   INACTIVE_GRACE_DAYS: int(1, 365).default(30).describe("An inactive account is deleted this long after its warning."),
   INVITE_TTL_DAYS: int(1, 30).default(7).describe("An invite link works this long."),
+  PREVIEW_INVITE_CAP: int(1, 1000)
+    .default(10)
+    .describe("In preview, open invites plus members may not exceed this in total (AUTH-21); open mode has no cap."),
   EMAIL_CODE_TTL_SECONDS: int(60, 3600).default(600).describe("An emailed code works this long."),
   REAUTH_SECONDS: int(30, 3600)
     .default(300)
@@ -44,6 +47,7 @@ export interface AccountConfig {
   inactiveGraceDays: number;
   deleteGraceDays: number;
   inviteTtlDays: number;
+  previewInviteCap: number;
   codeTtlSeconds: number;
   reauthSeconds: number;
   emailFrom: string;

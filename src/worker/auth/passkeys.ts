@@ -48,6 +48,15 @@ export async function deletePasskey(db: BatchDb, userId: string, id: string): Pr
   return removed?.meta.changes === 1;
 }
 
+/** Whether the user holds a passkey registered at or before `cutoff` (epoch ms). */
+export async function hasPasskeyBy(db: Db, userId: string, cutoff: number): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS hit FROM passkey WHERE user_id = ? AND created_at <= ? LIMIT 1")
+    .bind(userId, cutoff)
+    .first();
+  return row !== null;
+}
+
 /** When the user's passkey was registered, or null when it is not theirs or is gone. */
 export async function passkeyCreatedAt(db: Db, userId: string, id: string): Promise<number | null> {
   const row = await db

@@ -4,7 +4,7 @@
 import { DAY_MS, HOUR_MS } from "../../../public/js/shared/units.js";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
 import { BUMP_DEVICE_EPOCH, bumpDeviceEpochIf } from "./codes.ts";
-import type { BatchDb } from "./db.ts";
+import type { BatchDb, Statement } from "./db.ts";
 
 export const IDLE_DAYS = 30;
 const ABSOLUTE_DAYS = 90;
@@ -107,9 +107,16 @@ export class Sessions {
 
   /**
    * Issues a session and deletes the one the browser presented, in one batch, so the presented value never outlives
-   * the new one and a carried `publicId` passes the unique index. Returns the cookie value.
+   * the new one and a carried `publicId` passes the unique index. Returns the cookie value. `before` runs first in the
+   * same batch (a sign-in that creates its user): if any statement fails, or the session's foreign key finds no user,
+   * the batch throws and nothing is written.
    */
-  async create(userId: string, replacing: string | null, options: SessionOptions): Promise<string> {
+  async create(
+    userId: string,
+    replacing: string | null,
+    options: SessionOptions,
+    before: Statement[] = [],
+  ): Promise<string> {
     const value = newSecret();
     const now = this.now();
     const insert = this.db
@@ -131,7 +138,7 @@ export class Sessions {
     const drop = replacing
       ? [this.db.prepare("DELETE FROM phone_session WHERE id_hash = ?").bind(await sha256Hex(replacing))]
       : [];
-    await this.db.batch([...drop, insert]);
+    await this.db.batch([...before, ...drop, insert]);
     return value;
   }
 

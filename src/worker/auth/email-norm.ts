@@ -20,6 +20,12 @@ export function normalizeEmail(raw: string): string | null {
   return dot > 0 && !domain.endsWith(".") ? email : null;
 }
 
+/** `a•••@example.com`: enough for its owner to recognize, too little to enumerate. Input is a normalized address. */
+export const maskEmail = (emailNorm: string): string => {
+  const at = emailNorm.lastIndexOf("@");
+  return `${emailNorm.slice(0, 1)}•••${emailNorm.slice(at)}`;
+};
+
 /** A comma-separated secret (ADMIN_EMAILS, TEST_EMAILS) as a set of normalized addresses. An entry that fails is skipped, so it admits nobody. */
 export function emailSet(list: string | undefined): ReadonlySet<string> {
   const out = new Set<string>();
