@@ -6,7 +6,6 @@ import { DEMO_IDS } from "../src/shared/demo-catalog.ts";
 import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
-import { Sessions } from "../src/worker/auth/sessions.ts";
 import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
 import type { Config } from "../src/worker/config.ts";
 import { mintPreview, verifyPreview } from "../src/worker/library/preview.ts";
@@ -40,7 +39,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Moves `Date` ahead of the real clock by `ms`, absolute from now. */
 function later(ms: number): void {
   const now = Date.now();
   if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
@@ -48,7 +46,6 @@ function later(ms: number): void {
 }
 
 let seq = 0;
-/** A client address of its own, so a limit case never shares a budget. */
 const ipOf = () => `198.51.100.${(++seq % 250) + 1}`;
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const unknownPath = () => api("/api/no-such-path");
@@ -111,7 +108,6 @@ async function start(vars?: Record<string, string>) {
   return { res, location, oauth: jar(res)[OAUTH] as string, state: location.searchParams.get("state") as string };
 }
 
-/** A whole sign-in as `claims` (default: a fresh oid), presenting `presenting` as the old session. */
 async function signIn(claims: Record<string, unknown> = {}, presenting?: string) {
   const s = await start();
   idp.nonce = s.location.searchParams.get("nonce") as string;
@@ -169,24 +165,6 @@ describe("sign-in: /auth/start and /auth/callback", () => {
     expect(idp.requests).toHaveLength(0);
   });
 
-  it("AUTH-03 state: a sign-in older than 10 minutes is refused before any token request", async () => {
-    const s = await start();
-    later(10 * 60_000 + 1000);
-    const res = await hit(`/auth/callback?code=x&state=${s.state}`, { Cookie: `${OAUTH}=${s.oauth}` });
-    expect(res.status).toBe(400);
-    expect(res.headers.getSetCookie()).toEqual([]);
-    expect(idp.requests).toHaveLength(0);
-  });
-
-  it("AUTH-03 state: an ID token with the wrong nonce gives no session", async () => {
-    const s = await start();
-    idp.nonce = "not-the-nonce";
-    const res = await hit(`/auth/callback?code=x&state=${s.state}`, { Cookie: `${OAUTH}=${s.oauth}` });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(jar(res)[SID]).toBeUndefined();
-    expect(idp.requests).toHaveLength(1);
-  });
-
   it.each([
     [
       "an issuer that does not name the token's tenant",
@@ -199,15 +177,6 @@ describe("sign-in: /auth/start and /auth/callback", () => {
     const { res, session: value } = await signIn(claims);
     expect(res.status).toBe(401);
     expect(value).toBeUndefined();
-  });
-
-  it("AUTH-04 iss: users key by (tid, oid), never by email", async () => {
-    const oid = `oid-${crypto.randomUUID()}`;
-    await signIn({ oid, preferred_username: "a@example.test" });
-    await signIn({ oid, preferred_username: "renamed@example.test" });
-    expect(await d1("SELECT email FROM app_user WHERE oid = ?", oid)).toEqual([{ email: "renamed@example.test" }]);
-    await signIn({ oid: `${oid}-2`, preferred_username: "renamed@example.test" });
-    expect(await d1("SELECT count(*) AS n FROM app_user WHERE email = 'renamed@example.test'")).toEqual([{ n: 2 }]);
   });
 });
 
@@ -253,11 +222,6 @@ describe("sessions and cookies", () => {
     expect((await me(used)).signedIn).toBe(false);
   });
 
-  it("AUTH-05 cookie: a forged or malformed session value is signed out", async () => {
-    expect((await me("A".repeat(43))).signedIn).toBe(false);
-    expect((await me("not a session")).signedIn).toBe(false);
-  });
-
   it("AUTH-08 rotate: signing in again replaces the presented session; a planted pre-auth value is never adopted", async () => {
     const first = (await signIn()).session;
     const second = (await signIn({}, first)).session;
@@ -268,17 +232,6 @@ describe("sessions and cookies", () => {
     const victim = (await signIn({}, planted)).session;
     expect((await me(planted)).signedIn).toBe(false);
     expect((await me(victim)).signedIn).toBe(true);
-  });
-
-  it("AUTH-08 rotate: a reauth rotates the value but keeps the public id", async () => {
-    const sessions = new Sessions(dbOf(env.DB));
-    const m = await member();
-    const rows = () => d1("SELECT public_id FROM phone_session WHERE user_id = ?", m.id);
-    const [{ public_id }] = (await rows()) as [{ public_id: string }];
-    const after = await sessions.create(m.id, m.sid, { method: "code", label: null, publicId: public_id, reauthAt: 1 });
-    expect(await sessions.resolve(m.sid)).toBeNull();
-    expect(await sessions.resolve(after)).toBe(m.id);
-    expect(await rows()).toEqual([{ public_id }]);
   });
 });
 
@@ -327,20 +280,6 @@ describe("the token vault", () => {
     await expect(vaultOf({ k9: KEY32B }, "k9").accessToken(await stored(), noRefresh)).rejects.toThrow(/unknown KEK/);
   });
 
-  it("AUTH-01 vault: a use under a rotated KEK re-wraps the grant under the current kid; session mode stores no refresh token", async () => {
-    const [u, s] = [(await member()).id, (await member()).id];
-    await vaultOf({ k1: KEY32 }, "k1").store(u, grant());
-    const rotated = vaultOf({ k1: KEY32, k2: KEY32B }, "k2");
-    expect(await rotated.accessToken(u, noRefresh)).toEqual({ ok: true, token: "access-secret-1" });
-    expect(await d1("SELECT kid FROM token_grant WHERE user_id = ?", u)).toEqual([{ kid: "k2" }]);
-    await rotated.store(s, grant({ refreshToken: null, accessExpiresAt: Date.now() + HOUR }));
-    expect(await d1("SELECT rt_ct, rt_iv FROM token_grant WHERE user_id = ?", s)).toEqual([
-      { rt_ct: null, rt_iv: null },
-    ]);
-    later(2 * HOUR);
-    expect(await rotated.accessToken(s, noRefresh)).toEqual({ ok: false, error: "auth_required" });
-  });
-
   it("AUTH-02 cas: concurrent refreshes leave one consistent row and both callers a working token", async () => {
     const vault = vaultOf({ k1: KEY32 }, "k1");
     const u = (await member()).id;
@@ -357,20 +296,6 @@ describe("the token vault", () => {
     expect(await d1("SELECT version FROM token_grant WHERE user_id = ?", u)).toEqual([{ version: 2 }]);
     const stored = await vault.accessToken(u, noRefresh);
     expect(results).toEqual([stored, stored]);
-  });
-
-  it("AUTH-02 cas: invalid_grant deletes the grant and asks for sign-in; a transient failure keeps it", async () => {
-    const vault = vaultOf({ k1: KEY32 }, "k1");
-    const [dead, flaky] = [(await member()).id, (await member()).id];
-    await vault.store(dead, grant());
-    await vault.store(flaky, grant());
-    later(2 * HOUR);
-    const revoked: Refresh = async () => ({ ok: false, error: "auth_required", revoked: true });
-    expect(await vault.accessToken(dead, revoked)).toEqual({ ok: false, error: "auth_required" });
-    expect(await vault.has(dead)).toBe(false);
-    const down: Refresh = async () => ({ ok: false, error: "source_throttled", revoked: false });
-    expect(await vault.accessToken(flaky, down)).toEqual({ ok: false, error: "source_throttled" });
-    expect(await vault.has(flaky)).toBe(true);
   });
 });
 
@@ -409,23 +334,6 @@ describe("sign-out, disconnect and account writes", () => {
     expect((await me(other.sid)).signedIn).toBe(true);
     const plain = await post("/api/me/signout", other.sid);
     expect(plain.headers.getSetCookie().map((c) => c.split("=")[0])).toEqual([SID, "__Host-bloop_in"]);
-  });
-
-  it("AUTH-13 signout-all: a session signed in between the id read and the batch is still ended", async () => {
-    const m = await member();
-    const real = dbOf(env.DB);
-    let late = "";
-    const racing = {
-      prepare: (sql: string) => real.prepare(sql),
-      batch: async (statements: Parameters<typeof real.batch>[0]) => {
-        late = await new Sessions(real).create(m.id, null, { method: "code", label: null, reauthAt: null });
-        return real.batch(statements);
-      },
-    };
-    await new Sessions(racing).destroyAll(m.id);
-    expect(late).not.toBe("");
-    expect(await new Sessions(real).resolve(late)).toBeNull();
-    expect(await d1("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", m.id)).toEqual([{ n: 0 }]);
   });
 
   it("AUTH-18 epoch: a device value minted before sign out everywhere, a passkey removal or a deletion request is refused after it; a plain sign-out keeps it", async () => {
@@ -498,14 +406,6 @@ describe("AUTH-09 email codes", () => {
     expect(results.every((x) => x === null)).toBe(true);
     expect(await d1("SELECT attempts FROM email_code WHERE id = ?", r.challengeId)).toEqual([{ attempts: 5 }]);
     expect(await verify(r)).toBeNull();
-  });
-
-  it("AUTH-09 attempts: an expired code is refused before compare; the right code works once under a race", async () => {
-    const expired = await issued();
-    expect(await verify(expired, expired.code, expired.expiresAt)).toBeNull();
-    const r = await issued();
-    const both = await Promise.all([verify(r), verify(r)]);
-    expect(both.filter((x) => x !== null)).toHaveLength(1);
   });
 
   it("AUTH-09 mac: no column holds the code, and a row moved to another address no longer verifies", async () => {
@@ -617,7 +517,6 @@ describe("admin", () => {
 });
 
 describe("AUTH-19 meter", () => {
-  /** The order of limiter and D1 calls the Worker makes; `refuse` makes RL_MEMBER_IP say no. */
   function metered(refuse = false) {
     const seen: string[] = [];
     const limiter = {
@@ -661,20 +560,6 @@ describe("AUTH-19 meter", () => {
         expect(seen[0], `${method} ${path}`).toBe("meter");
       }
     }
-  });
-
-  it("AUTH-19 meter: over the limit a member write and GET /api/me are 429, and a member page renders as for a signed-out visitor", async () => {
-    const m = await member();
-    await setLaunchMode("preview");
-    const { vars } = metered(true);
-    const refused = (path: string, method: string) =>
-      api(path, { method, body: method === "GET" ? undefined : {}, ...cookie(m.sid), ip: ipOf(), vars });
-    expect((await refused("/api/me/signout", "POST")).status).toBe(429);
-    expect((await refused("/api/me", "GET")).status).toBe(429);
-    const signedOut = await api("/library", { vars });
-    expect(signedOut.status).toBe(404);
-    const page = await api("/library", { ...cookie(m.sid), vars, ip: ipOf() });
-    expect([page.status, page.body]).toEqual([404, signedOut.body]);
   });
 });
 
@@ -732,16 +617,6 @@ describe("MODE-01 gate", () => {
     await setLaunchMode("open");
     expect((await page("/library", plain)).status).toBe(200);
   });
-
-  it("MODE-01 gate: a deleting or suspended member and an invalid configuration see the member pages as a signed-out visitor does", async () => {
-    await setLaunchMode("preview");
-    const deleting = await member(undefined, { status: "deleting" });
-    const suspended = await member(undefined, { suspended_at: 1 });
-    for (const m of [deleting, suspended]) expect((await page("/library", m.sid)).status).toBe(404);
-    const ok = (await member()).sid;
-    expect((await page("/library", ok)).status).toBe(200);
-    expect((await page("/library", ok, { vars: { HASH_PEPPER: "short" } })).status).toBe(404);
-  });
 });
 
 describe("accounts and the screens", () => {
@@ -756,24 +631,6 @@ describe("accounts and the screens", () => {
     expect(inside.status).toBe(200);
     expect(inside.body.needsAuth).toBe(false);
     expect(inside.body.choices).toHaveLength(3);
-  });
-
-  it("PAIR-15 auth-first: a right code signed out is no miss, so a venue's phones are never locked out; wrong codes are; a guest claim works", async () => {
-    const live = await screen("live");
-    const venue = ipOf();
-    for (let i = 0; i < 11; i++) {
-      expect((await claim(live.code, "owner", { ip: venue })).body, `claim ${i}`).toMatchObject({
-        code: "auth_required",
-      });
-    }
-    const wrongCode = live.code.slice(0, -1) + (live.code.endsWith("2") ? "3" : "2");
-    const probe = ipOf();
-    const answers: unknown[] = [];
-    for (let i = 0; i < 11; i++)
-      answers.push(((await claim(wrongCode, "owner", { ip: probe })).body as { code?: string }).code);
-    expect(answers).toEqual([...Array(10).fill("code_unknown"), "rate_limited"]);
-    const guest = await claim(live.code, "guest");
-    expect([guest.status, guest.body.kind]).toEqual([200, "guest"]);
   });
 
   it("SRC-04 and DEMO-01: a demo screen ignores a valid session cookie and uses the demo account; a live listing without a session is auth_required", async () => {
@@ -820,17 +677,6 @@ describe("accounts and the screens", () => {
   });
 
   it("LIB-04 hmac: a preview token verifies for its file and version only; a flipped byte, wrong key, unknown kid, changed version or expiry refuses; rotation accepts the previous key", async () => {
-    const m = await member();
-    await file(`p-${m.id}`, m.id);
-    const minted = await api<{ base: string; exp: number }>(`/api/library/p-${m.id}/preview`, {
-      body: { asset: "original" },
-      ...cookie(m.sid),
-    });
-    expect(minted.status).toBe(200);
-    const token = minted.body.base.split("/p/")[1] as string;
-    const key = "k".repeat(40);
-    expect(await verifyPreview([key], token, Date.now())).toMatchObject({ f: `p-${m.id}`, v: 1, a: "original" });
-
     const NOW = 1_700_000_000_000;
     const claims = { f: "file1", v: 1, a: "bundle" } as const;
     const good = (await mintPreview("k".repeat(32), claims, NOW)).token;

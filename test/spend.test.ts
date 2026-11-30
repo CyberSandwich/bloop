@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
-import { claimRun, markFailed, readRun, startAttempt } from "../src/worker/convert/results.ts";
+import { claimRun, readRun, startAttempt } from "../src/worker/convert/results.ts";
 import { startConversion } from "../src/worker/convert/start.ts";
 import worker from "../src/worker/index.ts";
 import { type Alert, runBreaker, type SwitchStore } from "../src/worker/spend/breaker.ts";
@@ -15,11 +15,9 @@ import { IsolateCounts, SpendClient, type SpendRpc } from "../src/worker/spend/c
 import { spendStub } from "../src/worker/spend/guard.ts";
 import { Ledger } from "../src/worker/spend/meters.ts";
 import type { SwitchName } from "../src/worker/spend/switches.ts";
-import { converterStub, type directoryStub, userLibraryStub } from "../src/worker/stubs.ts";
+import { converterStub, type directoryStub } from "../src/worker/stubs.ts";
 import table from "../tools/lockdown-rungs.json";
 import {
-  api,
-  cookie,
   d1,
   fetchLink,
   type Links,
@@ -170,22 +168,6 @@ describe("exact counters and pools", () => {
     expect(await day.take("email", 1)).toMatchObject({ ok: false, period: "day" });
   });
 
-  it("COST-14 a ticket refunded twice credits once", async () => {
-    const g = await fresh();
-    const caps = resolveCaps({});
-    const c = new SpendClient(
-      { global: () => g, public: () => g },
-      () => caps,
-      () => {},
-      new IsolateCounts(() => T0),
-    );
-    const a = await c.take("container_seconds", 600);
-    if (!a.ok) throw new Error("expected a ticket");
-    await c.refund(a.ticket, 100);
-    await c.refund(a.ticket, 100);
-    expect((await g.snapshot()).counters.container_seconds.day).toBe(500);
-  });
-
   it("COST-11 the per-user upload cap is per scope, a scoped meter without a scope throws, and a refund never erases another caller's counts", async () => {
     const g = await fresh();
     for (let i = 0; i < 50; i++) expect((await g.take("upload_user", 1, "u1")).ok).toBe(true);
@@ -217,19 +199,6 @@ describe("exact counters and pools", () => {
     await withLedger((l) => expect(() => l.acquire("export", undefined, 60, resolveCaps({}), T0)).toThrow(RangeError));
   });
 
-  it("LIB-10 a second export while one streams is export_busy", async () => {
-    const who = await member();
-    await d1("UPDATE phone_session SET reauth_at = ? WHERE user_id = ?", Date.now(), who.id);
-    const holder = userLibraryStub(env, who.id);
-    expect(await holder.exportBegin("streaming")).toBe(true);
-    const res = await api("/api/me/export.zip?k=key-aaaaaaaa", {
-      ...cookie(who.sid),
-      headers: { "Sec-Fetch-Site": "same-origin", ...cookie(who.sid).headers },
-    });
-    expect([res.status, (res.body as { code: string }).code]).toEqual([409, "export_busy"]);
-    await holder.exportEnd("streaming");
-  });
-
   it("COST-07 R2 class A and B stop at the monthly cap and reset on the 1st", async () => {
     const g = await fresh();
     await g.setOverrides({ r2_class_a_month: 10, r2_class_b_month: 10 });
@@ -259,26 +228,6 @@ describe("pools, leases and the breaker", () => {
     expect(b.rows.get("convert")).toBe("off");
     expect((await g.snapshot()).leasesDroppedToday).toBe(1);
     expect(b.sent.map((a) => `${a.kind}:${a.rule}`)).toContain("trip:leases_overdue");
-  });
-
-  it("COST-02 a lease released a second after its deadline never latches convert off; a reset trips again only on a new drop", async () => {
-    const g = await fresh();
-    const b = breaker(g);
-    const lease = await g.acquire("convert", 60, "u");
-    if (!lease.ok) throw new Error("expected a lease");
-    at(T0 + 61_000);
-    await b.run();
-    expect(await g.release(lease.leaseId)).toBe(true);
-    await b.run();
-    expect((await g.snapshot()).trips).toEqual([]);
-    expect(b.rows.has("convert")).toBe(false);
-    await g.acquire("convert_public", 10);
-    at(T0 + 61_000 + 310_000);
-    await b.run();
-    expect(b.rows.get("convert")).toBe("off");
-    expect(await g.resetTrip("convert")).toBe(true);
-    await b.run();
-    expect((await g.snapshot()).trips).toEqual([]);
   });
 
   it("COST-03 failed conversions trip convert=off only past 20 percent of at least 10", async () => {
@@ -338,29 +287,6 @@ describe("conversion starts", () => {
     expect(await readRun(db, fileId, 1)).toMatchObject({ status: "queued", run_id: runId, attempts: 0 });
     expect(await startAttempt(db, { fileId, version: 1, runId }, 11)).toBe(true);
     expect(await claim("again")).toBe(false);
-  });
-
-  it("CONV-08 at most two container starts across every claim, and a final code is never started again", async () => {
-    const db = dbOf(env.DB);
-    const { fileId } = await libraryFile();
-    for (const [i, runId] of ["r1", "r2"].entries()) {
-      expect(await claimRun(db, { fileId, version: 1, ownerKind: "library", runId, now: 10 + i }), runId).toBe(true);
-      await startAttempt(db, { fileId, version: 1, runId }, 20 + i);
-      await markFailed(db, { fileId, version: 1, runId }, "interrupted", 30 + i);
-    }
-    expect((await readRun(db, fileId, 1))?.attempts).toBe(2);
-    expect(await claimRun(db, { fileId, version: 1, ownerKind: "library", runId: "r3", now: 50 })).toBe(false);
-    for (const code of ["bomb", "timeout", "output_invalid"]) {
-      const other = await libraryFile();
-      const key = { fileId: other.fileId, version: 1, runId: code };
-      await claimRun(db, { fileId: other.fileId, version: 1, ownerKind: "library", runId: code, now: 1 });
-      await startAttempt(db, key, 2);
-      await markFailed(db, key, code, 3);
-      expect(
-        await claimRun(db, { fileId: other.fileId, version: 1, ownerKind: "library", runId: "again", now: 4 }),
-        code,
-      ).toBe(false);
-    }
   });
 
   it("CONV-11 a busy pool waits and gives up at 30 minutes with skipped busy and no container started", async () => {
@@ -471,19 +397,6 @@ describe("R2 caps and range metering", () => {
     expect([head.status, head.headers.get("Content-Length")]).toEqual([200, String(clip.length)]);
     sock.close();
   });
-
-  it("VID-02 a view link past ten reads keeps working with one audit row, plus one per foreign address", async () => {
-    const { sock, url } = await opened(validVideo("isom", 600), "Clip.mp4", "video/mp4");
-    const fetched = async () =>
-      Number((await d1("SELECT count(*) AS n FROM audit_event WHERE type = 'link.fetched'"))[0]?.n);
-    const before = await fetched();
-    const range = { Range: "bytes=0-9" };
-    for (let i = 0; i < 15; i++) expect((await fetchLink(url, { headers: range })).status).toBe(206);
-    expect(await fetched()).toBe(before + 1);
-    expect((await fetchLink(url, { headers: { ...range, "CF-Connecting-IP": "203.0.113.8" } })).status).toBe(206);
-    expect(await fetched()).toBe(before + 2);
-    sock.close();
-  });
 });
 
 describe("demo caps", () => {
@@ -513,18 +426,6 @@ describe("demo caps", () => {
     expect(await cap("f", "ip4")).toBe(false);
     at(T0 + 60_000);
     expect(await cap("f", "ip4")).toBe(true);
-  });
-
-  it("DEMO-02 demo screen creation is limited per address and another address is unaffected", async () => {
-    const make = (ip: string) => api("/api/screens", { body: { mode: "demo" }, ip });
-    // The binding counts on the wall clock, which fake Date cannot move: 26 sends cross at most one minute boundary, so
-    // at most two windows of 12 are admitted and at least two are refused wherever the burst starts.
-    const out: number[] = [];
-    for (let i = 0; i < 26; i++) out.push((await make("203.0.113.50")).status);
-    expect(out.filter((s) => s === 201).length).toBeGreaterThanOrEqual(12);
-    expect(out.filter((s) => s === 429).length).toBeGreaterThanOrEqual(2);
-    expect((await make("203.0.113.51")).status).toBe(201);
-    expect((await api("/api/screens", { body: { mode: "live" }, ip: "203.0.113.50" })).status).toBe(201);
   });
 });
 

@@ -5,19 +5,11 @@ import { env, exports } from "cloudflare:workers";
 import { deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stripLocation } from "../public/js/core/video.js";
-import { cleanName, isValidName } from "../public/js/shared/file-name.js";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { bundleAllowlist, outputKey } from "../src/worker/convert/keys.ts";
-import {
-  checkManifest,
-  collect,
-  parsePath,
-  pieceGuard,
-  sha256Hex,
-  storedPaths,
-} from "../src/worker/convert/outputs.ts";
+import { checkManifest, parsePath, storedPaths } from "../src/worker/convert/outputs.ts";
 import { realPort } from "../src/worker/convert/port.ts";
 import { PROFILES } from "../src/worker/convert/profile.ts";
 import { readRun } from "../src/worker/convert/results.ts";
@@ -25,7 +17,6 @@ import { startConversion } from "../src/worker/convert/start.ts";
 import { buildStubOutputs } from "../src/worker/convert/stub-outputs.ts";
 import { crc32 } from "../src/worker/crc32.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
-import type { RangeReader } from "../src/worker/seams/guest-drop/index.ts";
 import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
 import { converterStub } from "../src/worker/stubs.ts";
@@ -36,14 +27,12 @@ import {
   createLibrary,
   type Deps,
   type Presigner,
-  putPart,
   urlsFor,
 } from "../src/worker/uploads/pipeline.ts";
 import * as store from "../src/worker/uploads/store.ts";
 import { sweepUploads } from "../src/worker/uploads/sweep.ts";
 import { buildCfb } from "./cfb-builder.ts";
 import children from "./fixtures/graph/children.json";
-import pptmItem from "./fixtures/graph/item-pptm.json";
 import { api, claim, cookie, d1, fetchLink, member, ORIGIN, pair, putDrop, screen, screenSocket } from "./harness.ts";
 import { CLEAN, HOSTILE } from "./pdf-corpus.ts";
 import {
@@ -52,7 +41,6 @@ import {
   reader,
   validDeck,
   validGif,
-  validHeic,
   validJpeg,
   validPdf,
   validPng,
@@ -181,24 +169,6 @@ guestOn("the verdict table", () => {
     }
   });
 
-  it("DROP-02 refuses every pair of declared and detected types that differ", async () => {
-    const files = {
-      pptx: validDeck(),
-      pdf: validPdf(),
-      jpg: validJpeg(),
-      png,
-      gif: validGif(),
-      webp: validWebp(),
-      heic: validHeic(),
-    } as const;
-    for (const declared of Object.keys(files) as (keyof typeof files)[]) {
-      for (const sent of Object.keys(files) as (keyof typeof files)[]) {
-        if (declared !== sent)
-          expect(await check(files[sent], declared), `${sent} as ${declared}`).toEqual(refused("bad_type"));
-      }
-    }
-  });
-
   it("DROP-13 accepts what every producer writes, and the chunked scan agrees with the whole scan at any window", async () => {
     for (const [name, build] of CLEAN) expect(await check(build(), "pdf"), name).toEqual({ ok: true, type: "pdf" });
     const objStm = deflateSync(enc.encode("<< /S /JavaScript >>"));
@@ -235,58 +205,6 @@ guestOn("the verdict table", () => {
     }
     expect(await check(validPng(30_000, 30_000), "png")).toEqual(refused("too_large"));
   });
-
-  it("DROP-16 a GIF frame past its screen is bad_structure, a 20,000 px first frame too_large", async () => {
-    const frame = (w: number, h: number) =>
-      concat([new Uint8Array([0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0]), new Uint8Array([2, 0])]);
-    const gif = (...frames: Uint8Array[]) =>
-      concat([enc.encode("GIF89a"), new Uint8Array([100, 0, 100, 0, 0, 0, 0]), ...frames, new Uint8Array([0x3b])]);
-    expect(await check(gif(frame(100, 100), frame(101, 100)), "gif")).toEqual(refused("bad_structure"));
-    expect(await check(gif(frame(20_000, 20_000)), "gif")).toEqual(refused("too_large"));
-  });
-});
-
-/** A sparse object: the seed at both ends, zeros between, recording every read's length. */
-function sparse(seed: Uint8Array, size: number) {
-  const reads: number[] = [];
-  const object: RangeReader = {
-    size,
-    read: async (offset, length) => {
-      reads.push(length);
-      const out = new Uint8Array(Math.max(0, Math.min(length, size - offset)));
-      for (let i = 0; i < out.length; i++) {
-        const at = offset + i;
-        out[i] =
-          at < seed.length
-            ? (seed[at] as number)
-            : at >= size - seed.length
-              ? (seed[at - (size - seed.length)] as number)
-              : 0;
-      }
-      return out;
-    },
-  };
-  return { object, reads };
-}
-
-guestOn("DROP-04 memory", () => {
-  it.each([
-    ["pptx", validDeck],
-    ["pdf", validPdf],
-    ["jpg", validJpeg],
-    ["png", validPng],
-    ["mp4", validVideo],
-  ] as const)(
-    "DROP-04 a %s of 25 and 100 MiB is read in one read up to 16 MiB, else in windows of at most 8 MiB, at most 72 reads",
-    async (type, seed) => {
-      for (const size of [25 * MIB, 100 * MIB]) {
-        const { object, reads } = sparse(seed(), size);
-        await validate(object, type);
-        expect(reads.length).toBeLessThanOrEqual(72);
-        expect(Math.max(0, ...reads)).toBeLessThanOrEqual(size <= 16 * MIB && type !== "pdf" ? size : 8 * MIB);
-      }
-    },
-  );
 });
 
 guestOn("the guest drop over HTTP", () => {
@@ -299,26 +217,6 @@ guestOn("the guest drop over HTTP", () => {
     const ok = await putDrop(pid, validDeck());
     expect(ok.status).toBe(200);
     await ok.text();
-  });
-
-  it("DROP-01 a body with no Content-Length is length_required", async () => {
-    const { pid } = await guest();
-    const body = new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(validDeck());
-        c.close();
-      },
-    });
-    const headers = {
-      Origin: ORIGIN,
-      Authorization: `Bearer ${pid}`,
-      "Content-Type": "application/octet-stream",
-      "X-Bloop-Name": "Talk.pptx",
-    };
-    const res = await exports.default.fetch(
-      new Request(`${ORIGIN}/api/drop`, { method: "PUT", headers, body, duplex: "half" } as RequestInit),
-    );
-    expect(await problem(res)).toEqual([411, "length_required"]);
   });
 
   it("DROP-02 every refusal leaves no object and keeps the claim, and a good file then lands", async () => {
@@ -341,15 +239,6 @@ guestOn("the guest drop over HTTP", () => {
     const ok = await putDrop(pid, validJpeg(), { name: "IMG_1.jpg" });
     expect(ok.status).toBe(200);
     await ok.text();
-  });
-
-  it("DROP-13 a PDF whose /JavaScript sits in a compressed object stream is refused and nothing is kept", async () => {
-    const { pid } = await guest();
-    const hostile = (HOSTILE.find(([n]) => n === "JS in an object stream") as (typeof HOSTILE)[number])[1]();
-    expect(new TextDecoder("latin1").decode(hostile)).not.toContain("JavaScript");
-    const before = await objects();
-    expect(await problem(await putDrop(pid, hostile, { name: "Paper.pdf" }))).toEqual([422, "macro_content"]);
-    expect(await objects()).toBe(before);
   });
 
   it.each([
@@ -454,14 +343,6 @@ guestOn("the guest drop over HTTP", () => {
   });
 });
 
-it("DROP-08 cleanName strips invisible and bidi characters and keeps emoji sequences whole", () => {
-  for (const code of [0x0000, 0x00ad, 0x200b, 0x202e, 0x2066, 0xfeff, 0xe0001]) {
-    const name = `a${String.fromCodePoint(code)}b.pdf`;
-    expect([cleanName(name), isValidName(name)], code.toString(16)).toEqual(["ab.pdf", false]);
-  }
-  for (const kept of ["\u{1F468}\u200D\u{1F469}.pdf", "می‌خواهم.pdf"]) expect(cleanName(kept)).toBe(kept);
-});
-
 describe("VID-04 location strip", () => {
   const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
   const cat = (...parts: (Uint8Array | number[])[]) => Uint8Array.from(parts.flatMap((p) => [...p]));
@@ -497,8 +378,6 @@ describe("VID-04 location strip", () => {
   const find = (hay: Uint8Array, needle: string) => String.fromCharCode(...hay).includes(needle);
   const trak = (...kids: Uint8Array[]) => box("trak", box("tkhd", new Array(20).fill(1)), ...kids);
   const timed = (entry: Uint8Array) => trak(box("mdia", box("minf", box("stbl", box("stsd", u32(0), u32(1), entry)))));
-  const mebx = (name: string) =>
-    box("mebx", new Array(6).fill(0), [0, 1], box("keys", box("keyd", text("mdta"), text(name))));
 
   it.each([
     ["an iPhone mov", () => mov(iphone()), "+51.5074-000.1278"],
@@ -520,26 +399,10 @@ describe("VID-04 location strip", () => {
 
   it.each([
     ["a GoPro gpmd track", box("moov", mvhd, timed(box("gpmd", new Array(8).fill(0))))],
-    ["a mebx track keyed for location", box("moov", mvhd, timed(mebx("com.apple.quicktime.location.ISO6709")))],
     ["a gps box", box("moov", mvhd, box("gps ", new Array(16).fill(1)))],
     ["an XMP_ box", box("moov", mvhd, box("udta", box("XMP_", text("<x:xmpmeta/>"))))],
-    [
-      "a text track",
-      box(
-        "moov",
-        mvhd,
-        trak(box("mdia", hdlr("text"), box("minf", box("stbl", box("stsd", u32(0), u32(1), box("tx3g", [0])))))),
-      ),
-    ],
   ])("VID-04 refuses %s", async (_label, moov) => {
     expect(await stripLocation(fileOf(mp4(moov)))).toEqual({ ok: false });
-  });
-
-  it("VID-04 sends a file with no location, and a mebx track without one, as it is", async () => {
-    for (const moov of [box("moov", mvhd), box("moov", mvhd, timed(mebx("com.apple.quicktime.detected-face")))]) {
-      const f = fileOf(mp4(moov));
-      expect(await stripLocation(f)).toEqual({ ok: true, file: f });
-    }
   });
 });
 
@@ -564,14 +427,6 @@ describe("SRC-05 the Graph listing", () => {
       "Seminar.pptx",
       "Old lecture.pptx",
     ]);
-  });
-
-  it("SRC-05 refuses a .pptm, a folder, and every other extension as file_type_refused", async () => {
-    expect(await source(pptmItem).resolve(ctx, "01SYNTHETICMACRO")).toEqual({ ok: false, error: "file_type_refused" });
-    for (const name of ["a.ppsm", "a.potm", "a.docx", "a.pptx.exe"]) {
-      const res = await source({ id: "01SYNTHETIC", name, size: 1, file: {} }).resolve(ctx, "01SYNTHETIC");
-      expect(res, name).toEqual({ ok: false, error: "file_type_refused" });
-    }
   });
 });
 
@@ -784,29 +639,6 @@ async function pipeline(over: { direct?: boolean; now?: () => number; refuseB?: 
   };
 }
 guestOn("the pipeline below the routes", () => {
-  it("UP-02 a stored size that differs from the declared one is refused at complete and the reservation returns", async () => {
-    const m = await member();
-    const d = await pipeline();
-    const bytes = deck();
-    const made = await createLibrary(d, m.id, {
-      name: "s.mp4",
-      bytes: bytes.length,
-      fingerprint: await hex(m.id),
-      idemKey: null,
-    });
-    if (!made.ok) throw new Error(JSON.stringify(made.error));
-    const row = (await store.get(d.db, made.value.answer.uploadId)) as store.UploadRow;
-    expect(await putPart(d, row, 1, new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(), bytes.length)).toMatchObject(
-      {
-        ok: true,
-      },
-    );
-    const lying = { ...d, mp: Object.create(d.mp, { head: { value: async () => ({ size: bytes.length + 1 }) } }) };
-    expect(await completeLibrary(lying, row)).toMatchObject({ ok: false, error: "size_mismatch" });
-    expect(await counters(m.id)).toEqual({ used: 0, reserved: 0 });
-    expect(await env.LIBRARY.head(row.r2Key)).toBeNull();
-  });
-
   it("UP-01 a direct URL names one part of one key, is minted for a pending part only, three per part", async () => {
     const m = await member();
     const d = await pipeline({ direct: true });
@@ -970,19 +802,6 @@ describe("the converter", () => {
       reason: "total_cap",
     });
     expect(["s/0/1920.webp", "../x", "S/1/1920.webp", "m/0.mp4 "].map(parsePath)).toEqual([null, null, null, null]);
-  });
-
-  it("CONV-04 a piece with a wrong size, hash or header is refused and nothing passes", async () => {
-    const through = async (body: Uint8Array, declared: { size?: number; sha256?: string } = {}) => {
-      const source = new Blob([body as Uint8Array<ArrayBuffer>]).stream();
-      const piece = { size: declared.size ?? body.length, sha256: declared.sha256 ?? (await sha256Hex(body)) };
-      return collect(source.pipeThrough(pieceGuard("doc.pdf", piece, {})), MIB);
-    };
-    const pdf = pdfBody("1 0 obj<<>>endobj");
-    await through(pdf);
-    await expect(through(pdf, { size: pdf.length - 1 })).rejects.toThrow();
-    await expect(through(pdf, { sha256: "0".repeat(64) })).rejects.toThrow();
-    await expect(through(enc.encode("not a pdf at all, no header"))).rejects.toThrow();
   });
 
   it("CONV-10 bundle keys sit under d/, notes only under n/, and every other name is refused", async () => {

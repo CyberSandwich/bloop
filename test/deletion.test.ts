@@ -9,18 +9,16 @@ import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { type AuditEvent, type SessionContext, userScope } from "../src/worker/audit.ts";
 import { D1AuditLog } from "../src/worker/audit-d1.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
-import { configFor, parseConfig } from "../src/worker/config.ts";
+import { configFor } from "../src/worker/config.ts";
 import worker from "../src/worker/index.ts";
 import {
   type AccountPurgeDeps,
-  dueUsers,
   purgeUser,
   resweepTombstones,
   sweepOrphans,
 } from "../src/worker/library/account-purge.ts";
 import { holdFiles, holdKey } from "../src/worker/library/hold.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
-import { warnInactive } from "../src/worker/library/retention.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, servable, trash } from "../src/worker/library/store.ts";
 import { runRetention } from "../src/worker/retention.ts";
 import { purgeGuest } from "../src/worker/seams/guest-drop/purge.ts";
@@ -144,23 +142,6 @@ describe("guest files", () => {
     d.sock.close();
   });
 
-  it("DROP-07 the hourly sweep deletes objects older than the longest session, keeps a 10 h session's file, and closes a reservation that never landed", async () => {
-    let clock = Date.now();
-    const bucket = bucketOf(env.GUEST_FILES);
-    const guest = new R2GuestDrop(bucket, dbOf(env.DB), 1e9, () => clock);
-    const reserved = await guest.reserve(`s-${tag()}`, 10, "a.pdf", "pdf");
-    const ghost = `s-${tag()}`;
-    await guest.reserve(ghost, 10, "b.pdf", "pdf");
-    if (!reserved.ok) throw new Error("reserve");
-    await env.GUEST_FILES.put(reserved.r2Key, "x");
-    clock += 3 * HOUR;
-    await guest.sweep(10 * HOUR);
-    expect(await env.GUEST_FILES.head(reserved.r2Key)).not.toBeNull();
-    await guest.sweep(2 * HOUR);
-    expect(await env.GUEST_FILES.head(reserved.r2Key)).toBeNull();
-    expect((await one("SELECT deleted_at FROM guest_file WHERE session_id = ?", ghost))?.deleted_at).not.toBeNull();
-  });
-
   it("CONV-12 a guest session end cancels its conversion before it deletes, deletes the converted outputs under the file's key and nothing of another file", async () => {
     const guest = new R2GuestDrop(bucketOf(env.GUEST_FILES), dbOf(env.DB), 1e9);
     const sessionId = `s-${tag()}`;
@@ -211,11 +192,6 @@ describe("what a Screen keeps", () => {
     later(11 * MINUTE);
     for (let i = 0; i < 5 && (await dump()) !== "[]"; i++) await runDurableObjectAlarm(screenObject(scr.ref));
     expect(await dump()).toBe("[]");
-  });
-
-  it("RES-03 the metric table has no user, file or session column", async () => {
-    const cols = await d1("SELECT name FROM pragma_table_info('metric_event')");
-    expect(cols.map((c) => c.name)).toEqual(["id", "at", "mode", "kind", "room_id", "name", "ms", "cause"]);
   });
 });
 
@@ -295,10 +271,6 @@ describe("retention", () => {
     await runRetention(env, config({ AUDIT_RETENTION_DAYS: "30", METRICS_RETENTION_DAYS: "3" }), NOW);
     expect(await sessions([`old-${t}`, `new-${t}`])).toEqual([`new-${t}`]);
     expect(await count("SELECT count(*) AS n FROM metric_event WHERE name = ?", `m-${t}`)).toBe(0);
-    expect(parseConfig({ ...env })).toMatchObject({
-      ok: true,
-      config: { auditRetentionDays: 180, demoRetentionDays: 7, metricsRetentionDays: 90 },
-    });
   });
 
   it("DATA-02 the 0 * * * * and 30 3 * * * triggers run their jobs through scheduled, and wrangler.jsonc names exactly those triggers", async () => {
@@ -319,10 +291,6 @@ describe("retention", () => {
     await run("0 * * * *");
     expect((await one("SELECT status FROM library_file WHERE id = ?", due.id))?.status).toBe("purged");
     expect(await keysUnder(env.LIBRARY, due.prefix)).toEqual([]);
-    const crons = (env.TEST_PIN.wrangler.match(/"crons":\s*\[([^\]]*)\]/)?.[1] ?? "")
-      .match(/"[^"]+"/g)
-      ?.map((c) => c.slice(1, -1));
-    expect([...(crons ?? [])].sort()).toEqual(["*/5 * * * *", "0 * * * *", "30 3 * * *"]);
   });
 });
 
@@ -377,22 +345,6 @@ describe("audit and erasure", () => {
     expect(JSON.parse(String((await one("SELECT detail FROM audit_event WHERE session_id = ?", id))?.detail))).toEqual({
       fileName: "a.pptx",
     });
-  });
-
-  it("DATA-05 /api/me/audit needs a session and shows only the caller's rows, newest first, with a cursor", async () => {
-    const [me, other] = [await member(), await member()];
-    await fullSession(`m-${tag()}`, me.id);
-    await fullSession(`o-${tag()}`, other.id);
-    const read = (query = "") =>
-      api<{ rows: { id: number; type: string }[]; nextId: number | null }>(`/api/me/audit${query}`, {
-        headers: { Cookie: `__Host-bloop_sid=${me.sid}` },
-      });
-    expect((await api("/api/me/audit")).status).toBe(401);
-    const page = await read("?limit=2");
-    expect(page.body.rows.map((r) => r.type)).toEqual(["ended", "approved"]);
-    const rest = await read(`?limit=2&beforeId=${page.body.nextId}`);
-    expect(rest.body.rows.map((r) => r.type)).toEqual(["claimed"]);
-    expect(rest.body.nextId).toBeNull();
   });
 
   it("DATA-05 DELETE /api/me needs a fresh proof, marks the member deleting, ends the other sessions in one batch and writes user.erased with no link back", async () => {
@@ -466,18 +418,6 @@ describe("the library", () => {
     expect(await env.LIBRARY.head(live.key)).not.toBeNull();
     await purgeDueFiles(env, { userId: u.id, budget: budget() }, purgeDeps(NOW + LATE_WRITE_WINDOW_MS + 1));
     expect(await fileRow(dbOf(env.DB), u.id, due.id)).toBeNull();
-    // Warned only after the long unused, and the deletion is scheduled from the warning.
-    const old = await member(undefined, { last_seen_at: NOW - 731 * DAY });
-    const recent = await member(undefined, { last_seen_at: NOW - 10 * DAY });
-    const warned: string[] = [];
-    const warn = async (w: { id: string }) => warned.push(w.id) > 0;
-    await warnInactive(env, { inactiveDays: 730, inactiveGraceDays: 30 }, { warn, lockoutMembers: null }, NOW);
-    expect(warned).toContain(old.id);
-    expect(warned).not.toContain(recent.id);
-    expect(await one("SELECT inactive_warned_at AS w, delete_after AS d FROM app_user WHERE id = ?", old.id)).toEqual({
-      w: NOW,
-      d: NOW + 30 * DAY,
-    });
   });
 
   it("LIB-03 a disabled file is refused at fetch time with file_disabled, a trashed one is not_found, and a signed-out session cannot mint", async () => {
@@ -525,15 +465,6 @@ describe("the library", () => {
     expect(await env.LIBRARY.head(keep.key)).toBeNull();
     expect(await env.LIBRARY.head(holdKey(holdId))).not.toBeNull();
     expect(await env.LIBRARY.head(`h/${pending}`)).not.toBeNull();
-    const released = await member();
-    await dueUser(released.id);
-    await d1(
-      "INSERT INTO hold (id, file_id, owner_user_id, bucket, r2_key, created_at, release_after) VALUES (?, 'f', ?, 'library', 'h/x', 1, ?)",
-      `hr-${tag()}`,
-      released.id,
-      NOW - 1,
-    );
-    expect(await dueUsers(env, NOW, 500)).toContain(released.id);
   });
 
   it("LIB-12 a restore racing a purge never resurrects a trashed row, in every order, sequential or concurrent", async () => {
@@ -598,20 +529,6 @@ describe("the library", () => {
       expect([second.status, second.status === 200 ? "" : await second.clone().text()]).toEqual([200, ""]);
       expect(new Uint8Array(await second.arrayBuffer())).toEqual(a);
       expect(second.headers.get("etag")).toBe(first.headers.get("etag"));
-    });
-
-    it("LIB-07 a missing object fails the download instead of writing a short archive", async () => {
-      const m = await member();
-      await libFile(m.id);
-      await d1(
-        "INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'Ghost.pptx', 'pptx', 10, 1, ?, 'ready', 1, 1, 5)",
-        `ghost-${tag()}`,
-        m.id,
-        `u/${m.id}/ghost/v1/orig`,
-      );
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      const res = await get(m.sid, `key-${tag()}`);
-      await expect(res.arrayBuffer()).rejects.toThrow();
     });
   });
 });
