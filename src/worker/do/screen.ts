@@ -87,6 +87,7 @@ import {
 } from "../seams/pairing.ts";
 import { auditFor, metricsFor } from "../stores.ts";
 import { directoryStub, userLibraryStub } from "../stubs.ts";
+import { convertGuestDecks } from "../uploads/convert-ready.ts";
 import { closeSessionUploads } from "../uploads/guest.ts";
 import { multipartOver, type UploadBucket } from "../uploads/multipart.ts";
 import { type Meta, phoneView, roomView, screenView } from "../views.ts";
@@ -686,6 +687,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!att.authed) return this.drop(ws, 1008, "hello");
 
     const now = Date.now();
+    // The ready files a tap approves (D7): their decks start converting here, as an owner's approve route does.
+    const tapped =
+      msg.t === "open.click" && this.m?.state === "claimed"
+        ? (this.m.pairing?.staged.filter((r) => r.ready).map((r) => r.id) ?? [])
+        : [];
     const result =
       msg.t === "code.next"
         ? await this.issueCode()
@@ -693,6 +699,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
           ? await this.apply({ e: "open.click", now, minutes: this.sessionMinutes() })
           : await this.apply({ e: "launched", now, mode: msg.mode });
     if (!result.ok) this.out.other(ws, encodeFrame({ t: "error", code: result.error, now: Date.now() }));
+    else if (tapped.length > 0 && this.m?.session && this.meta) {
+      const scope = this.ctx.storage.kv.get<string>("screenIp") ?? this.meta.screenRef;
+      await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope });
+    }
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {

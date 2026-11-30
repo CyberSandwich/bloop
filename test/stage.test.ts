@@ -3,7 +3,9 @@
 // break that must turn it red.
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { convertDepsFor } from "../src/worker/convert/deps.ts";
+import { startConversion } from "../src/worker/convert/start.ts";
 import {
   api,
   claim,
@@ -20,7 +22,7 @@ import {
   screenSocket,
 } from "./harness.ts";
 import { as, libraryFile, listed, pairedMember } from "./library-live.ts";
-import { validPdf } from "./zip-builder.ts";
+import { validDeck, validPdf } from "./zip-builder.ts";
 
 const OFF = env.GUEST_DROP === "off";
 
@@ -148,6 +150,40 @@ describe.skipIf(OFF)("Add a File", () => {
     const ok = await approveStaged(pid, m.sid, [], [one.fileId]);
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
+  });
+
+  // Break: the screen tap approves a deck and never starts its conversion.
+  it("CONV a deck approved by the screen's tap starts its conversion", async () => {
+    const { pid, sock } = await live("guest");
+    const deck = await stage(pid, "d.pptx", validDeck());
+    sock.send({ t: "open.click" });
+    await sock.waitFor((f) => f.t === "open");
+    await vi.waitFor(async () =>
+      expect(await d1("SELECT owner_kind FROM derived WHERE file_id = ?", deck.fileId)).toEqual([
+        { owner_kind: "guest" },
+      ]),
+    );
+  });
+
+  // Break: a repeated approve writes a second derived row. The default switch refuses before any take, so a refusal
+  // spends nothing; a live run is claimed before its take (convert/start.ts), so it is `exists` and spends nothing either.
+  it("CONV a repeated approve of a staged deck leaves one derived row and takes nothing", async () => {
+    const { pid, m } = await memberOwner();
+    const deck = await stage(pid, "d.pptx", validDeck());
+    for (let i = 0; i < 2; i++) expect((await approveStaged(pid, m.sid, [], [deck.fileId])).status).toBe(200);
+    await vi.waitFor(async () =>
+      expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]),
+    );
+    const again = await startConversion(convertDepsFor(env), {
+      ownerKind: "guest",
+      fileId: deck.fileId,
+      version: 1,
+      profile: "full",
+      scope: "x",
+      target: { kind: "guest", screenRef: "x" },
+    });
+    expect(again).toEqual({ state: "skipped", code: "account_only" });
+    expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
   });
 
   it("DROP-06 an owner phone's drop is wrong_state: the owner stays an owner", async () => {

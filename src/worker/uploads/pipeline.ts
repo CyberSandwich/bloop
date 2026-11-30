@@ -278,7 +278,8 @@ export async function resume(d: Deps, owner: store.Owner, req: CreateRequest): P
 /** URLs for the given pending parts: the Worker's own path in proxy mode, presigned R2 URLs in direct mode. */
 async function mint(d: Deps, row: store.UploadRow, parts: number[]): Promise<Out<PartUrl[]>> {
   if (parts.length === 0) return yes([]);
-  if (!d.presigner || d.config.library.uploadMode === "proxy") {
+  // A guest's part goes through the Worker only: a presigner here would sign against the library bucket.
+  if (!d.presigner || d.config.library.uploadMode === "proxy" || row.bucket === "guest") {
     const base = row.bucket === "guest" ? "/api/stage" : "/api/uploads";
     return yes(parts.map((n) => ({ n, url: `${base}/${row.id}/parts/${n}` })));
   }

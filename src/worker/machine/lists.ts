@@ -160,7 +160,7 @@ export function openClick(m: Machine, ev: EventOf<"open.click">): Step {
   const p = m.pairing;
   // A guest's added files, with no owner paired: the screen's tap approves the ones that are ready (D7), and a file
   // still uploading is deleted with the rest of the unchosen (D11).
-  if (m.state === "claimed" && p && !selfApproves(m) && p.staged.length > 0) {
+  if (m.state === "claimed" && p && !unconfirmed(m) && !selfApproves(m) && p.staged.length > 0) {
     const ids = p.staged.filter((r) => r.ready).map((r) => r.id);
     const staged = stagedDrafts(p, ids);
     if (ids.length === 0 || !staged.ok) return fail("wrong_state");
