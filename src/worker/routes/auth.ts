@@ -20,7 +20,7 @@ import { phoneUser, servicesFor } from "../auth/services.ts";
 import { deviceLabel, SESSION_MAX_AGE_SECONDS } from "../auth/sessions.ts";
 import type { Config, GraphConfig } from "../config.ts";
 import type { Env } from "../env.ts";
-import { fail, json } from "../http.ts";
+import { fail, json, redirect } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { auditFor } from "../stores.ts";
 import { emptyBody, limited, withConfig, write } from "./common.ts";
@@ -33,9 +33,6 @@ const pendingShape = z.object({
 });
 
 const redirectUri = (config: Config) => `${config.origin}/auth/callback`;
-
-const redirect = (location: string, cookies: string[]): Response =>
-  withCookies(new Response(null, { status: 302, headers: { Location: location } }), cookies);
 
 /** Runs `handler` only when the Graph source is configured. */
 const withGraph = (
@@ -50,7 +47,7 @@ const start = withGraph(async (request, env, config, graph) => {
   if (tooMany) return tooMany;
   const { url, pending } = await beginSignIn(graph, redirectUri(config), config.tokenMode, Date.now());
   const sealed = await sealCookie(graph.cookieKey, OAUTH_COOKIE, pending);
-  return redirect(url, [setCookie(OAUTH_COOKIE, sealed, PENDING_SECONDS)]);
+  return withCookies(redirect(url), [setCookie(OAUTH_COOKIE, sealed, PENDING_SECONDS)]);
 });
 
 const callback = withGraph(async (request, env, config, graph) => {
@@ -80,7 +77,10 @@ const callback = withGraph(async (request, env, config, graph) => {
     label: deviceLabel(request.headers.get("User-Agent")),
     reauthAt: Date.now(),
   });
-  return redirect("/a", [setCookie(SESSION_COOKIE, session, SESSION_MAX_AGE_SECONDS), clearCookie(OAUTH_COOKIE)]);
+  return withCookies(redirect("/a"), [
+    setCookie(SESSION_COOKIE, session, SESSION_MAX_AGE_SECONDS),
+    clearCookie(OAUTH_COOKIE),
+  ]);
 });
 
 /** Account rows are evidence, not part of the flow: a failed write must not fail the sign-in or the disconnect. */

@@ -1,5 +1,5 @@
 import { withHeaders } from "./headers.ts";
-import { fail } from "./http.ts";
+import { fail, redirect } from "./http.ts";
 
 /** What the file-origin host serves itself: the probe, and the originals (`/f/`), bundles (`/b/`) and previews (`/p/`) under a secret token. */
 const FILE_ORIGIN_PATHS = /^\/(?:fo\/ping$|[fbp]\/)/;
@@ -32,12 +32,8 @@ export function offOrigin(request: Request, publicOrigin: string, fileOrigin?: s
   const plain = (request.method === "GET" || request.method === "HEAD") && !request.headers.has("Upgrade");
   if (!plain) return withHeaders(fail("forbidden_origin"), "api");
   return withHeaders(
-    new Response(null, {
-      status: 301,
-      headers: {
-        Location: target.origin + url.pathname + url.search,
-        "Cache-Control": SECRET_PATHS.test(url.pathname) ? "no-store" : "max-age=3600",
-      },
+    redirect(target.origin + url.pathname + url.search, 301, {
+      "Cache-Control": SECRET_PATHS.test(url.pathname) ? "no-store" : "max-age=3600",
     }),
     "landing",
   );

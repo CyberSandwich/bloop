@@ -3,7 +3,7 @@
 import { clearDevMailbox, readDevMailbox } from "../auth/email.ts";
 import { isLocalRequest } from "../auth/local.ts";
 import type { Config } from "../config.ts";
-import { checkOrigin, fail, json } from "../http.ts";
+import { checkOrigin, fail, json, noContent } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { withConfig } from "./common.ts";
 
@@ -28,7 +28,7 @@ export const devMailRoutes: readonly Route[] = [
       const refused = checkOrigin(request, config.origin);
       if (refused) return refused;
       clearDevMailbox();
-      return new Response(null, { status: 204 });
+      return noContent();
     }),
   ),
 ];

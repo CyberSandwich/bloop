@@ -1,5 +1,5 @@
 import type { OpenMode } from "../../../shared/protocol.ts";
-import { fail } from "../../http.ts";
+import { fail, redirect } from "../../http.ts";
 import { hostAllowed } from "../file-source/graph.ts";
 import type { Resolved } from "../file-source/index.ts";
 import type { OpenPath } from "./index.ts";
@@ -21,6 +21,6 @@ export class RedirectOpenPath implements OpenPath {
   async serve(request: Request, file: Resolved, purpose: OpenMode): Promise<Response> {
     if (file.url === null) return this.stream.serve(request, file, purpose);
     if (!hostAllowed(file.url, this.downloadHosts)) return fail("upstream_failed");
-    return new Response(null, { status: 302, headers: { Location: file.url } });
+    return redirect(file.url);
   }
 }

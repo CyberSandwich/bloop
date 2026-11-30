@@ -7,7 +7,7 @@ import { z } from "zod";
 import { cleanName } from "../../../public/js/shared/file-name.js";
 import { typeOfName } from "../../../public/js/shared/names.js";
 import { dbOf } from "../auth/db.ts";
-import { fail, json, readJson } from "../http.ts";
+import { fail, json, noContent, readJson } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
 import { uploadContext } from "../uploads/deps.ts";
@@ -111,7 +111,7 @@ const cancel: Handler = async ({ row, d, screen }) => {
   const aborted = await abortGuest(d, row);
   if (!aborted.ok) return fail(aborted.error);
   const removed = await screen.stub.stageRemove(screen.credential, row.fileId);
-  return removed.ok ? new Response(null, { status: 204 }) : fail(removed.error);
+  return removed.ok ? noContent() : fail(removed.error);
 };
 
 export const stageRoutes: readonly Route[] = [

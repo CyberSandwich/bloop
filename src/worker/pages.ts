@@ -7,7 +7,7 @@ import { devRelaxed } from "./auth/local.ts";
 import { type Member, type MemberOptions, requireStepUp, resolveMember } from "./auth/member.ts";
 import { type Config, configFor } from "./config.ts";
 import { DYNAMIC_PAGES, pageCsp, withHeaders } from "./headers.ts";
-import { fail } from "./http.ts";
+import { fail, redirect, setHeaders } from "./http.ts";
 import { SECRET_SHAPE } from "./ids.ts";
 import { launchState } from "./mode.ts";
 import { pillRequest, rewriteBody, withAccountPill } from "./nav-pill.ts";
@@ -99,16 +99,11 @@ async function missing(env: PageEnv, request: Request, plain: Response): Promise
 /** The build output path of a variant's open file: `/` is `/open`, because `/open/` would be redirected. */
 const openAsset = (path: string): string => (path === "/" ? "/open" : `/open${path}`);
 
-const noindex = (response: Response): Response => {
-  const out = new Response(response.body, response);
-  out.headers.set("X-Robots-Tag", "noindex");
-  return out;
-};
+const noindex = (response: Response): Response => setHeaders(response, { "X-Robots-Tag": "noindex" });
 
 /** A page whose visibility depends on the cookie: no shared cache may keep or reuse it. */
 const privateCopy = (response: Response): Response => {
-  const out = new Response(response.body, response);
-  out.headers.set("Cache-Control", "private, no-store");
+  const out = setHeaders(response, { "Cache-Control": "private, no-store" });
   out.headers.append("Vary", "Cookie");
   return out;
 };
@@ -254,7 +249,7 @@ async function servePath(
   const bare = path.replace(/(\/index)?\.html$/, "");
   if (bare !== path && variants.some((v) => v.kind === "open-only" && v.path === bare)) {
     return (await launchState(env)).mode === "open"
-      ? new Response(null, { status: 307, headers: { Location: `${bare}${url.search}`, "Cache-Control": "no-cache" } })
+      ? redirect(`${bare}${url.search}`, 307, { "Cache-Control": "no-cache" })
       : asset(env, request, path);
   }
   const shell = SHELLS.has(key);
@@ -279,7 +274,7 @@ async function servePath(
   }
   const answer =
     variant.kind === "preview-only"
-      ? new Response(null, { status: 301, headers: { Location: variant.to ?? "/", "Cache-Control": "no-cache" } })
+      ? redirect(variant.to ?? "/", 301, { "Cache-Control": "no-cache" })
       : await openFile(env, request, variant, url.search);
   return viewing ? noindex(privateCopy(answer)) : answer;
 }
@@ -310,9 +305,7 @@ async function asset(env: PageEnv, request: Request, path: string): Promise<Resp
     r2Endpoint: uploadMode === "direct" && r2AccountId ? `https://${r2AccountId}.eu.r2.cloudflarestorage.com` : null,
   });
   if (!csp) return response;
-  const out = new Response(response.body, response);
-  out.headers.set("Content-Security-Policy", csp);
-  return out;
+  return setHeaders(response, { "Content-Security-Policy": csp });
 }
 
 /**

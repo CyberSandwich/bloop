@@ -8,7 +8,7 @@ import type { FileType } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { withPolicy } from "../headers.ts";
-import { fail } from "../http.ts";
+import { fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { assetOf, storedBundle } from "../library/bundle.ts";
 import { previewKeys, verifyPreview } from "../library/preview.ts";
@@ -92,7 +92,7 @@ export const fileOriginRoutes: readonly Route[] = [
     withConfig((request, _env, config) =>
       // Only the file host answers; on PUBLIC_ORIGIN the path is as unknown as any other.
       new URL(request.url).origin === config.library.fileOrigin
-        ? new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": config.origin, Vary: "Origin" } })
+        ? noContent({ "Access-Control-Allow-Origin": config.origin, Vary: "Origin" })
         : withPolicy(fail("not_found"), "api"),
     ),
   ),

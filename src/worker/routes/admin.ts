@@ -19,8 +19,8 @@ import {
 import { PUBLIC_ID } from "../auth/sessions.ts";
 import { invite as inviteMail, inviteNotice, stripControls } from "../auth/templates.ts";
 import type { Config } from "../config.ts";
-import { fail, json } from "../http.ts";
-import { bodyDigest, type IdemStore, idempotency } from "../idem.ts";
+import { fail, json, noContent } from "../http.ts";
+import { type IdemStore, idemError, idempotency } from "../idem.ts";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
@@ -69,7 +69,7 @@ const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Repl
     if (!row) return null;
     const token = await tokenFromKey(pepper, owner, keyHash, row.id, row.sends);
     return {
-      bodyHash: await bodyDigest(`${row.email_norm}\n${row.note ?? ""}`),
+      bodyHash: await sha256Hex(`${row.email_norm}\n${row.note ?? ""}`),
       stored: {
         id: row.id,
         token: row.token_hash === (await sha256Hex(token)) ? token : null,
@@ -131,7 +131,7 @@ export const adminRoutes: readonly Route[] = [
         const { id, token, expiresAt } = idem.stored;
         return json({ id, link: token ? inviteLink(config, token) : null, expiresAt, mailed: false }, 201);
       }
-      if (idem.kind !== "fresh") return fail("bad_request");
+      if (idem.kind !== "fresh") return fail(idemError(idem));
       const now = Date.now();
       const open = await db
         .prepare("SELECT id, sends FROM invite WHERE email_norm = ? AND accepted_at IS NULL AND revoked_at IS NULL")
@@ -214,7 +214,7 @@ export const adminRoutes: readonly Route[] = [
         config,
         inviteNotice({ action: "revoked", email: row.email, at: now }, templateConfig(config)),
       );
-      return new Response(null, { status: 204 });
+      return noContent();
     },
   ),
 

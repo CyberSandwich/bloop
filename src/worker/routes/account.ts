@@ -25,7 +25,7 @@ import { deletionScheduled } from "../auth/templates.ts";
 import { type Config, configFor, isLocalOrigin } from "../config.ts";
 import type { Env, RateLimitName } from "../env.ts";
 import { auditRecord } from "../export-format.ts";
-import { checkWrite, fail, json, readJson } from "../http.ts";
+import { checkWrite, fail, json, noContent, readJson } from "../http.ts";
 import { base64url } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
@@ -150,8 +150,6 @@ export function memberRoute<T = Record<string, never>>(
     })(request, env, match, ctx),
   );
 }
-
-const noContent = (): Response => new Response(null, { status: 204 });
 
 /** The path's `:id` when it has the expected form. */
 const param = (match: URLPatternResult, pattern: RegExp): string | null => {

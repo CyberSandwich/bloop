@@ -17,6 +17,22 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
   });
 }
 
+export const noContent = (headers: Record<string, string> = {}): Response =>
+  new Response(null, { status: 204, headers });
+
+export const redirect = (
+  location: string,
+  status: 301 | 302 | 307 = 302,
+  headers: Record<string, string> = {},
+): Response => new Response(null, { status, headers: { Location: location, ...headers } });
+
+/** A mutable copy of `response` with `set` over its headers. */
+export function setHeaders(response: Response, set: Record<string, string>): Response {
+  const out = new Response(response.body, response);
+  for (const [name, value] of Object.entries(set)) out.headers.set(name, value);
+  return out;
+}
+
 /**
  * A GET answer the client revalidates (policy `api-revalidate`): an ETag of the body, and 304 with no body
  * when If-None-Match lists it, weak or strong (RFC 9110 weak comparison, which a proxy's W/ prefix needs).
