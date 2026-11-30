@@ -610,7 +610,8 @@ function need(name) {
   if (!fetchModule) return Promise.resolve(null);
   loaded[name] ??= fetchModule()
     .then((m) => (m ? m.start(PAGE) : null))
-    .catch(() => {
+    .catch((error) => {
+      console.error(`library/${name} failed`, error);
       loaded[name] = undefined;
       return null;
     });
