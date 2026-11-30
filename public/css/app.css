@@ -824,7 +824,7 @@ a.row:focus-visible {
 .thumb.fit {
   object-fit: contain;
 }
-/* The file on its way (phone.js): the loader under the row's face, over its border box, rounded as the row. */
+/* A file on its way (core/add-rows.js): the loader under the row's face, over its border box, rounded as the row. */
 .row.upload {
   isolation: isolate;
 }
@@ -833,6 +833,51 @@ a.row:focus-visible {
   z-index: -1;
   inset: -2px;
   border-radius: inherit;
+}
+/* An added file's own buttons sit at the row's right edge, beside the row and never inside it. A refused or failed
+   row is dimmed, and its line says why. */
+li.has-tools {
+  position: relative;
+}
+.has-tools > .row {
+  padding-right: 56px;
+}
+.has-tools.wide > .row {
+  padding-right: 152px;
+}
+.row-tools {
+  position: absolute;
+  inset-block: 0;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.row-act {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  cursor: pointer;
+}
+.row-act:active {
+  background: var(--wash);
+}
+.row-act:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.row.is-off .thumb,
+.row.is-off .row-name {
+  opacity: 0.55;
 }
 .row-text .small {
   overflow: hidden;

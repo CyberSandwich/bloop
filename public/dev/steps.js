@@ -19,11 +19,17 @@ const carried = (named) => {
 
 /**
  * @param {{click?: string, clickAll?: string, type?: [string, string], swipe?: [string, number],
- *   drag?: [string, number][], paste?: [string, number][], offline?: string}[]} steps swipe: a drag of dx px across the
- *   element; drag: files held over the page; paste: files pasted onto it; offline: the connection drops once the selector shows
+ *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string}[]} steps
+ *   swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
+ *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  */
 export async function walk(steps) {
   for (const step of steps) {
+    if (step.pick && (await appears("[data-action=send-file]"))) {
+      const input = /** @type {HTMLInputElement} */ (document.getElementById("file-pick"));
+      input.files = carried(step.pick).files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
     // A drop or paste is taken once the list has loaded.
     if (step.drag || step.paste) await appears("#file-list .lib-item");
     if (step.drag)

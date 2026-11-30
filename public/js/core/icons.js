@@ -30,6 +30,7 @@ export const ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
   ],
   check: ["M20 6 9 17l-5-5"],
   plus: ["M5 12h14", "M12 5v14"],
+  x: ["M18 6 6 18", "m6 6 12 12"],
   "arrow-up-right": ["M7 7h10v10", "M7 17 17 7"],
   "chevron-up": ["m18 15-6-6-6 6"],
 });

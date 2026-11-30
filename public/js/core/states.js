@@ -9,9 +9,8 @@ import { refusal } from "./channel.js";
 const RESULTS = ["ended", "canceled"];
 
 /**
- * The pid first: a view that is over drops the pid it was read with. An owner whose first byte made it a guest
- * loses its OneDrive list: a guest's list is only its Add a File row.
- * @param {{pid: string | null, view: PhoneView | null, skew: number, info: PhoneCtx["info"], files: PhoneCtx["files"], selected: string[]}} c
+ * The pid first: a view that is over drops the pid it was read with.
+ * @param {{pid: string | null, view: PhoneView | null, skew: number}} c
  * @param {PhoneView} view
  * @param {(pid: string | null) => void} drop
  */
@@ -19,11 +18,6 @@ export function adopt(c, view, drop, pid = c.pid) {
   c.pid = pid;
   c.view = view;
   c.skew = view.now - Date.now();
-  if (view.kind === "guest" && c.info && c.info.kind !== "guest") {
-    c.info = { ...c.info, kind: "guest" };
-    c.files = [];
-    c.selected = [];
-  }
   if (PAIRING_OVER.includes(view.state)) drop(pid);
 }
 
@@ -80,19 +74,17 @@ export const firstFile = (items) => /** @type {FileItem | undefined} */ (items.f
 /** A photo or a video: a file with no pages. @param {Item | null} item */
 export const onStage = (item) => item?.kind === "file" && item.type !== "pptx" && item.type !== "pdf";
 
-/** In the page, live too (design.md section 7, The viewer). @param {ScreenView | null} v */
-export const guestOnStage = (v) => v?.kind === "guest" && onStage(firstFile(v.items));
-
-/** What the screen's own viewer shows of a library file (a PDF still goes the open way). @type {readonly string[]} */
+/** What the screen's own viewer shows of an approved file (a PDF still goes the open way). @type {readonly string[]} */
 const VIEWED = ["deck", "image", "video"];
 
 /**
- * A live owner's file the room screen shows itself, from its converted pages or its own bytes, unless the phone
- * chose the app (`via`). A deck still converting counts: the viewer holds its place until the pages arrive.
+ * A live set's first file the room screen shows itself, from its converted pages or its own bytes, unless the phone
+ * chose the app (`via`); a guest's added files are items like any other. A deck still converting counts: the viewer
+ * holds its place until the pages arrive.
  * @param {ScreenView | PhoneView | null} v
  */
 export function liveViewable(v) {
-  if (v?.mode !== "live" || v.kind !== "owner" || v.shown?.via === "app") return false;
+  if (v?.mode !== "live" || v.shown?.via === "app") return false;
   return VIEWED.includes(firstFile(v.items)?.show ?? "");
 }
 
@@ -101,7 +93,8 @@ export function liveViewable(v) {
  * command (PAIR-13), so it has no remote.
  * @param {PhoneView | null} v
  */
-export const remoteable = (v) => v?.mode === "demo" || (liveViewable(v) && firstFile(v?.items ?? [])?.show === "deck");
+export const remoteable = (v) =>
+  v?.mode === "demo" || (v?.kind === "owner" && liveViewable(v) && firstFile(v.items)?.show === "deck");
 
 /** A deck whose conversion has not finished: its flags arrive with `derivedReady`. @param {Item | null} item */
 export const converting = (item) => item?.kind === "file" && item.show === "deck" && !item.derived;
@@ -134,17 +127,17 @@ export function screenKey(c) {
   if (!v) return "offline";
   switch (v.state) {
     case "claimed":
-      return "scanned";
+      return v.stagedCount > 0 ? "files_waiting" : "scanned";
     case "choosing":
     case "uploading":
       return "choosing";
     case "offered":
-      return "guest_open";
+      return "files_waiting";
     case "approved":
     case "opening":
     case "open":
       // The page shows the file itself, so a reload or a lost frame lands here too.
-      if (v.mode === "demo" || guestOnStage(v) || liveViewable(v)) return "demo_open";
+      if (v.mode === "demo" || liveViewable(v)) return "demo_open";
       if (v.state === "approved") return "approved";
       if (v.openMode === "download") return "open_fallback";
       if (v.openMode === "pdf") return pdfKey(v);
@@ -181,14 +174,11 @@ export function phoneKey(c) {
       if (v.openMode === "pdf") return pdfKey(v);
       return "open";
     }
-    // The server's word wins over this phone's: a reload or a second push can arrive in any of these.
-    if (v.state === "offered") return "guest_sent";
-    if (v.state === "uploading") return "guest_sending";
   }
-  if (c.drop) return `guest_${c.drop}`;
   if ((v?.kind ?? c.info.kind) === "guest") return "guest_add";
   if (!c.files) return "match";
-  if (c.files.length === 0) return "empty";
+  // Added files join the list, so an owner with none listed still has a list once one is staged.
+  if (c.files.length === 0 && !v?.staged.length) return "empty";
   if (c.approving) return "approving";
   if (c.selected.length === 0) return "choose";
   if (c.info.mode === "demo") return "approve_demo";

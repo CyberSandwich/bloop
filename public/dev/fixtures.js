@@ -2,6 +2,7 @@
 // would take to reach it. The pages themselves are never copied; states.js loads the real one and stubs.js answers it.
 import { CODE_TTL_MS } from "../js/core/timing.js";
 import { ACCOUNT_STATES } from "./fixtures-account.js";
+import { addStates } from "./fixtures-add.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { folderStates } from "./fixtures-folders.js";
 import { liveStates } from "./fixtures-live.js";
@@ -68,6 +69,7 @@ const screenView = (/** @type {object} */ o) => ({
   endReason: null,
   upload: null,
   choiceBytes: 0,
+  stagedCount: 0,
   seq: 0,
   v: 1,
   now: now(),
@@ -83,12 +85,14 @@ const phoneView = (/** @type {object} */ o) => ({
   confirmed: true,
   firstShownAt: null,
   items: [],
+  staged: [],
   shown: null,
   linkOpen: null,
   openMode: null,
   endsAt: null,
   endReason: null,
   dropMaxBytes: 50 * MB,
+  sessionMaxBytes: 100 * MB,
   maxMinutes: 60,
   latestEnd: null,
   seq: 0,
@@ -294,12 +298,13 @@ export const STATES = [
   screen("s-scanned", "Claimed: the phone shows its number", screenView({ state: "claimed", match: "42", code: null })),
   screen("s-choosing", "Choosing on the phone", screenView({ state: "choosing", match: "42" })),
   screen(
-    "s-guest-offered",
-    "A guest's file waits to open",
+    "s-staged-waiting",
+    "Two added files wait for the tap",
     screenView({
-      state: "offered",
+      state: "claimed",
       kind: "guest",
-      items: [{ ...DECK, id: "g1", name: "Guest Deck.pptx" }],
+      match: "42",
+      stagedCount: 2,
     }),
   ),
   // Room screen: a live session's file (Download, Open)
@@ -409,16 +414,6 @@ export const STATES = [
     steps: [{ click: "[data-action=approve]" }],
   }),
   phone("p-guest-add", "Guest: add a file", phoneView({ kind: "guest" })),
-  phone("p-guest-sending", "Guest: sending", phoneView({ kind: "guest", state: "uploading" })),
-  phone(
-    "p-guest-sent",
-    "Guest: sent",
-    phoneView({
-      kind: "guest",
-      state: "offered",
-      items: [{ ...DECK, name: "My Deck.pptx" }],
-    }),
-  ),
   // Phone: a session (Revoke, the remote)
   phone(
     "p-opening",
@@ -587,4 +582,5 @@ export const STATES = [
   ...ACCOUNT_STATES,
   ...REPORT_STATES,
   ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry }),
+  ...addStates({ phone, phoneView, demo, file, ends }),
 ];

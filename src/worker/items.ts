@@ -2,7 +2,7 @@
 // Pure, so the machine, the routes and the unit tests share one definition.
 import { z } from "zod";
 import { pagesOf } from "../../public/js/core/demo.js";
-import { orderItems as byLabel, tuneOf } from "../../public/js/shared/session.js";
+import { orderItems as byLabel, MAX_ITEMS, tuneOf } from "../../public/js/shared/session.js";
 import type {
   DerivedFlags,
   FileType,
@@ -33,8 +33,7 @@ export type ItemRef = FileItemRef | LinkRef;
 /** An item before approval gives it an id. */
 export type ItemDraft = Omit<FileItemRef, "id"> | Omit<LinkRef, "id">;
 
-/** The most items one session holds. */
-export const MAX_ITEMS = 12;
+export { MAX_ITEMS };
 
 /** Hosts a link item may point at. A link is a card the presenter clicks, never a frame (LINK-01). */
 const LINK_HOSTS: readonly string[] = ["www.vevox.com", "www.youtube.com"];

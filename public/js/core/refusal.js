@@ -14,7 +14,7 @@ function videoTime(maxMB) {
   return `${s}\u00a0second${s === 1 ? "" : "s"}`;
 }
 
-/** @typedef {"heic" | "type" | "empty" | "large" | "several" | "photo" | "video"} Problem */
+/** @typedef {"heic" | "type" | "empty" | "large" | "photo" | "video"} Problem */
 
 /**
  * The cap is the server's (`dropMaxBytes`).
@@ -32,7 +32,6 @@ export function refusalToast(problem, f) {
     large: f.video
       ? ["Video Too Long", `${takes} videos up to about ${videoTime(f.maxMB)} (${f.maxMB} MB). Trim it and try again.`]
       : ["File Too Large", `${takes} files up to ${f.maxMB} MB.`],
-    several: ["One File at a Time", "Drop a single file."],
     photo: ["This Photo Can't Be Sent", "This browser can't read it. Try another photo."],
     video: ["This Video Can't Be Sent", "bloop couldn't remove its location. Try another video."],
   };

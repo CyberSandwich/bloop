@@ -6,7 +6,7 @@ import { endLine, REPORT, screenCopy } from "./core/copy-screen.js";
 import { nextSeq, reportBody } from "./core/demo.js";
 import { clock, itemName, qrLabel } from "./core/format.js";
 import { qrMatrix, qrPath, qrSize } from "./core/qr.js";
-import { firstFile, guestOnStage, hasPdf, liveViewable, screenKey } from "./core/states.js";
+import { firstFile, hasPdf, liveViewable, screenKey } from "./core/states.js";
 import { PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
 import {
   CODE_GRACE_MS,
@@ -124,7 +124,7 @@ async function report() {
 }
 
 /** The file on stage is shown in this page, not launched in an app. */
-const shownHere = () => guestOnStage(s.view) || liveViewable(s.view);
+const shownHere = () => liveViewable(s.view);
 
 const viewer = createViewer({
   relink: (item) => launcher.relink(item),
@@ -253,7 +253,7 @@ const MODE = {
   waiting: "waiting",
   scanned: "scanned",
   choosing: "scanned",
-  guest_open: "scanned",
+  files_waiting: "scanned",
   demo_open: "viewer",
   ended: "ended",
 };
@@ -321,6 +321,7 @@ function paint(f) {
     file: item ? itemName(item) : null,
     endsAt: v?.endsAt ? clock(v.endsAt) : null,
     guest: v?.kind === "guest",
+    waiting: v?.state === "offered" ? v.items.length : (v?.stagedCount ?? 0),
     demo: f.demo,
     openMode: v?.openMode ?? null,
     mine: f.mine,
@@ -357,7 +358,7 @@ function paint(f) {
   qrPanel.classList.toggle("is-empty", s.shown === null);
   setText(matchEl, v?.match ?? "");
   show(matchEl, mode === "scanned");
-  // A claim's status only: a guest's line names a file.
+  // A claim's status only: files waiting say how many.
   const claimed = key === "scanned" || key === "choosing";
   main.classList.toggle("is-claimed", claimed);
 
@@ -386,6 +387,7 @@ function paint(f) {
   show(awaiting, claimed && has("continue"));
   document.body.classList.add("is-ready");
   show(buttons.open, has("open") || f.click);
+  setText(buttons.open, key === "files_waiting" ? "Show" : "Open");
   const viewing = key === "demo_open";
   // The viewer's Download is the item's; `approved` refuses a download mint until the first fetch opens the session.
   const download = viewing ? item?.kind === "file" && v?.state !== "approved" : has("download");
@@ -558,7 +560,7 @@ buttons.renew.addEventListener("click", async () => {
   renew();
 });
 buttons.open.addEventListener("click", () => {
-  if (s.view?.state !== "offered") return launcher.click();
+  if (keyNow() !== "files_waiting") return launcher.click();
   if (!s.channel?.send({ t: "open.click" })) flagError();
 });
 const target = () => (viewer.item() ? viewer.at() : undefined);

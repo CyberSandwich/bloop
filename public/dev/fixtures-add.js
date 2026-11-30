@@ -1,0 +1,104 @@
+// The gallery's states for Add a File on the phone (fixtures.js registers them with its own builders). Each is reached
+// the way a person reaches it: files picked in the file input (steps.js `pick`) against a stubbed /api/stage whose parts
+// land or never finish (stubs.js `parts`). The view lists the staged rows a pushed view would, under the same ids the
+// stubbed create answers with, so a row joins its file as it does live.
+import { ok } from "./stubs.js";
+
+const SIZE = 40_000;
+
+/** The stage routes: a create answers with the next id from `ids`, a part is one proxied PUT, a complete answers ready. @param {string[]} ids */
+function routes(ids) {
+  let made = 0;
+  /** @type {Record<string, (body: any) => any>} */
+  const api = {
+    "POST /api/stage": (body) => {
+      const n = ++made;
+      return ok({
+        uploadId: `up${n}`,
+        fileId: ids[n - 1],
+        partBytes: body.bytes,
+        parts: 1,
+        mode: "proxy",
+        urls: [{ n: 1, url: `/api/stage/up${n}/parts/1` }],
+      });
+    },
+  };
+  ids.forEach((id, i) => {
+    api[`POST /api/stage/up${i + 1}/complete`] = () => ok({ state: "ready", file: { id, status: "ready" } });
+  });
+  return api;
+}
+
+/** @param {string} id @param {string} name @param {string} type @param {boolean} ready */
+const staged = (id, name, type, ready) => ({
+  id,
+  name,
+  type,
+  size: SIZE,
+  ready,
+});
+
+/** @param {{phone: any, phoneView: any, demo: object, file: any, ends: any}} b */
+export function addStates(b) {
+  /** @param {string} id @param {string} title @param {object} view @param {{pick?: [string, number][], ids?: string[], parts?: "ok" | "hang"}} [o] */
+  const state = (id, title, view, { pick = [], ids = [], parts = undefined } = {}) => {
+    const made = b.phone(id, title, b.phoneView(view), {
+      steps: pick.length ? [{ pick }] : [],
+    });
+    if (pick.length) Object.assign(made.api, routes(ids));
+    if (parts) /** @type {any} */ (made).parts = parts;
+    return made;
+  };
+  const photo = (/** @type {string} */ name) => b.file("g1", name, "jpg");
+  return [
+    state("p-add-pick", "Add a File: the list with its Add a File row", {
+      ...b.demo,
+    }),
+    state(
+      "p-add-uploading",
+      "Add a File: two files sending",
+      {
+        staged: [staged("st1", "Site Photo.jpg", "jpg", false), staged("st2", "Quarterly Review.pptx", "pptx", false)],
+      },
+      {
+        pick: [
+          ["Site Photo.jpg", SIZE],
+          ["Quarterly Review.pptx", SIZE],
+        ],
+        ids: ["st1", "st2"],
+        parts: "hang",
+      },
+    ),
+    state("p-add-ready", "Add a File: two files ready, ticked with the list", {
+      ...b.demo,
+      staged: [staged("st1", "Site Photo.jpg", "jpg", true), staged("st2", "Handout.pdf", "pdf", true)],
+    }),
+    state(
+      "p-add-refused",
+      "Add a File: picks shown disabled with their reasons",
+      { ...b.demo, dropMaxBytes: 100_000 },
+      {
+        pick: [
+          ["Setup.exe", 1000],
+          ["Empty.pdf", 0],
+          ["Long Clip.mp4", 200_000],
+        ],
+      },
+    ),
+    state(
+      "p-add-held",
+      "Add a File: Approve held while one file still sends",
+      {
+        ...b.demo,
+        staged: [staged("st1", "Handout.pdf", "pdf", true), staged("st2", "Site Photo.jpg", "jpg", false)],
+      },
+      { pick: [["Site Photo.jpg", SIZE]], ids: ["st2"], parts: "hang" },
+    ),
+    state("p-add-approved", "Add a File: approved with the list, opens on the first", {
+      ...b.demo,
+      state: "open",
+      ...b.ends(),
+      items: [photo("Site Photo.jpg"), b.file("demo-deck", "Deck.pptx", "pptx", "deck")],
+    }),
+  ];
+}

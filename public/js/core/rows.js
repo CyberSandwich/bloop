@@ -18,6 +18,9 @@ export const linkTo = (
 export const linkRow = (/** @type {string} */ url, /** @type {string} */ cls, face) =>
   linkTo(url, { class: cls }, [...face, icon(ICONS["arrow-up-right"], true), el("span", { class: "sr" }, ["New Tab"])]);
 
+/** The check a ticked row shows (app.css `.tick`). */
+export const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
+
 /** A 40 px tile holding the type glyph. @param {import("../types.js").IconPart[]} parts */
 export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 

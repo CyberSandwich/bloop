@@ -48,17 +48,37 @@ export interface PhonePage extends PhoneCtx {
   actionIds: string;
   account: boolean;
   skew: number;
-  file: File | null;
   maxBytes: number;
-  upload: { abort: () => void } | null;
-  /** The share sent, 0 to 1; null while the file is prepared or the total is unknown. */
-  progress: number | null;
+  /** The files this phone is adding, in the order picked (core/add.js). */
+  adds: AddRec[];
   /** Back or Done is on its way out: a second tap does nothing. */
   leaving: boolean;
   /** The last failure's code, for the support mail. */
   fault: ErrorCode | null;
   /** A lazy module's words, over the shared table for the keys it owns (core/early.js). */
   words: Words | null;
+}
+
+/** One file this phone is adding: its own progress, thumbnail and reason, beside the server's staged row of it. */
+export interface AddRec {
+  /** Made here, stable while the file has no server id yet. */
+  key: string;
+  name: string;
+  size: number;
+  type: import("../../src/shared/protocol.ts").FileItem["type"];
+  /** An object URL of the file's own preview, made on this phone and never sent (DROP-18). */
+  thumb: string | null;
+  /** `paused`: staged on the server, but this page holds no bytes for it (after a reload). */
+  state: "preparing" | "uploading" | "waiting" | "checking" | "ready" | "paused" | "failed" | "refused";
+  /** 0 to 1; null while the file is prepared. */
+  fraction: number | null;
+  /** The line a failed or refused row shows, and whether Try Again can save it. */
+  reason: string;
+  retry: boolean;
+  /** The upload engine's id for it, and the server's staged id from the create's answer on. */
+  uid: number | null;
+  fileId: string | null;
+  kind: "photo" | "video" | "file";
 }
 
 /** The slice of WebSocket core/channel.js uses, so tests can fake it. */
@@ -95,8 +115,6 @@ export interface ChannelOptions {
   onFrame?: (frame: any) => void;
   onLink: (link: "ok" | "offline" | "down" | "blocked") => void;
 }
-
-export type SendResult = { ok: true; view: PhoneView } | { ok: false; error: ErrorCode };
 
 /** The slice of XMLHttpRequest core/upload.js uses, so tests can fake it (the Node config has no DOM types). */
 export interface Xhr {
@@ -186,6 +204,8 @@ export interface ScreenFacts {
   /** Local time, "11:35". */
   endsAt: string | null;
   guest: boolean;
+  /** Files a phone added that wait for the screen's tap: a count only. */
+  waiting?: number;
   /** A demo screen (`/s?mode=demo`). */
   demo?: boolean;
   /** How the screen opened the file; only `protocol` is a PowerPoint launch. */
@@ -224,9 +244,9 @@ export interface PhoneCopy {
   body: string;
   /** The "Registered room" line under a room title. */
   room: boolean;
-  /** The list to tick, the approved items read only, or the one file on its way over the loader. */
-  files: "none" | "skeleton" | "list" | "items" | "upload";
-  /** The "Add a file" row closes the list: the guest path, for a file not in it `[V-10]`. */
+  /** The list to tick (the added files too), or the approved items read only. */
+  files: "none" | "skeleton" | "list" | "items";
+  /** The "Add a File" row closes the list. */
   add: boolean;
   /** The "Ends in 59:12" countdown `[V-2]`. */
   ends: boolean;
@@ -237,23 +257,6 @@ export interface PhoneCopy {
   actions: PhoneAction[];
   /** The primary action shows its progress label. */
   loading: boolean;
-}
-
-/** What core/send.js reads and writes of the phone page. */
-export type SendCtx = Pick<PhonePage, "file" | "drop" | "progress" | "upload" | "maxBytes" | "pid">;
-
-/** What phone.js hands core/send.js. */
-export interface SendIo {
-  render: () => void;
-  setView: (view: PhoneView) => void;
-  fail: (code: ErrorCode, retry?: (() => void) | null) => void;
-  refuse: (problem: import("./core/refusal.js").Problem, file: File) => void;
-  /** Send again, for Try Again. */
-  retry: () => void;
-  /** The offer goes: back to the list under it, or to the page without one. */
-  leaveOffer: () => void;
-  /** The answer is in: the offer's history entry goes, unless a list is under it. */
-  sent: () => void;
 }
 
 /** A lazy module's words for the phone keys it owns (core/early.js); null for the shared table's. */
@@ -279,8 +282,6 @@ export interface PhoneFacts {
   account?: boolean;
   /** A demo room, which needs no account line. */
   demo?: boolean;
-  /** The largest guest file, in whole megabytes. */
-  maxMB?: number;
   /** This tab is also the demo screen (the one-device round trip), so it can go back to it. */
   back?: boolean;
   /** The 2 match digits the screen shows, carried on the button that commits. */
@@ -291,8 +292,10 @@ export interface PhoneFacts {
   live?: boolean;
   /** The failure was Revoke's own, so Revoke alone retries it. */
   revoking?: boolean;
-  /** The guest offer came from the list (Add a File), so Cancel goes back to it. */
-  list?: boolean;
+  /** Ticked files still uploading: Approve is held, saying how many (D10). */
+  holding?: number;
+  /** Files this phone has added (a guest's page says it waits for the screen). */
+  added?: number;
 }
 
 export interface ScreenCtx {
@@ -325,14 +328,12 @@ export interface PhoneCtx {
   view: PhoneView | null;
   /** The list to choose from, files then links; null while loading. */
   files: Entry[] | null;
-  /** The ids selected, in list order. */
+  /** The ids selected: the listed entries', then the added files' (their staged ids). */
   selected: string[];
   /** The approve call is in flight. */
   approving: boolean;
   /** This phone canceled the pairing. */
   canceled: boolean;
-  /** Where the guest flow is, which only this phone knows. */
-  drop: "confirm" | "sending" | null;
 }
 
 /** A child of a 24 px glyph: a bare path's `d`, or a tag with its attributes (core/icons.js). */

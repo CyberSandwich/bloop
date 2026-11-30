@@ -12,6 +12,9 @@ export const TUNE = Object.freeze({ play: true, sound: /** @type {Sound} */ ("on
 /** @param {{play?: boolean | undefined, sound?: Sound | undefined} | null | undefined} s */
 export const tuneOf = (s) => ({ play: s?.play ?? TUNE.play, sound: s?.sound ?? TUNE.sound });
 
+/** The most items one session holds: the listed and the added files together (D9). */
+export const MAX_ITEMS = 12;
+
 // The pairing is over: its pid opens nothing.
 export const PAIRING_OVER = /** @type {readonly SessionState[]} */ (["ended", "waiting", "closed"]);
 

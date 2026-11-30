@@ -2,25 +2,23 @@
 // screen's number (core/match.js); lists the items to select and approves them (a demo's match digits on the
 // button); then the items, the time left and Revoke.
 
+import { addedRows, addRow, paintAdds, sigOf } from "./core/add-rows.js";
 /** @import {ClaimResponse, Entry, ErrorCode, Item, PhoneStateKey, PhoneView} from "../../src/shared/protocol.ts" */
 import { createApi } from "./core/api.js";
 import { bootCode, KEPT, takeClaim } from "./core/boot-code.js";
 import { openChannel, refusal } from "./core/channel.js";
-import { MAIL_SUBJECT, phoneCopy, REFUSED, refusedLine, uploadLine } from "./core/copy-phone.js";
+import { MAIL_SUBJECT, phoneCopy } from "./core/copy-phone.js";
 import { thumbOf } from "./core/demo.js";
-import { fileProblem, kindOf, wholeMB } from "./core/drop.js";
 import { loadFiles } from "./core/files.js";
 import { ago, countdown } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
-import { loader, setProgress } from "./core/loader.js";
-import { linkRow, rowFace, tile } from "./core/rows.js";
+import { linkRow, rowFace, tickMark, tile } from "./core/rows.js";
 import { adopt, firstFile, leave, liveClaim, onRefusal, phoneKey, remoteable, retryStep } from "./core/states.js";
 import { dropPid, PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
 import { toast } from "./core/toast.js";
-import { ariaFlag, byId, el, focusTitle, icon, isFramed, reloadOnRestore, setText, show, wsUrl } from "./core/ui.js";
+import { ariaFlag, byId, el, focusTitle, isFramed, reloadOnRestore, setText, show, wsUrl } from "./core/ui.js";
 import { VERIFIED } from "./core/verified.js";
 import { ERRORS } from "./shared/errors.js";
-import { typeOfName } from "./shared/names.js";
 import { IN_SESSION, LIVE_CLAIM, orderItems } from "./shared/session.js";
 
 const api = createApi();
@@ -35,12 +33,6 @@ const io = {
   drop,
   assign: (/** @type {string} */ to) => location.assign(to),
 };
-/** A file offered or refused on top of a list (the guest's own landing counts as one): Cancel and Back return to it. */
-const fromList = (/** @type {Pick<typeof c, "files" | "drop" | "error">} */ state = c) =>
-  !!state.files && (state.drop === "confirm" || state.error === "guest_refused");
-/** The offer pushed a history entry, so the browser's Back returns to the list as Cancel does. */
-let pushed = false;
-let forgetting = false;
 /** The state offers a file picker (so a dropped file is welcome too). */
 let canAdd = false;
 
@@ -99,11 +91,8 @@ const c = {
   actionIds: "",
   account: false,
   skew: 0,
-  drop: null,
-  file: null,
   maxBytes: 0,
-  upload: null,
-  progress: null,
+  adds: [],
   leaving: false,
   fault: null,
   words: null,
@@ -123,7 +112,8 @@ const look = () => ({
   kind: c.info?.kind ?? "owner",
 });
 
-const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
+/** An added file's staged id: the ids ticked besides the list's own. */
+const isStaged = (/** @type {string} */ id) => !!c.view?.staged.some((r) => r.id === id);
 
 /** The listed entries in the owner's Up Next, in its order: ticked when the list opens. */
 let upNext = /** @type {string[]} */ ([]);
@@ -140,7 +130,11 @@ function liveRows(/** @type {Entry[]} */ all) {
 }
 
 /** Demo: any items; live: one file (radios), or, with an Up Next, those files (ticks), as a live screen shows them. */
-function buildRows(/** @type {Entry[]} */ all, /** @type {boolean} */ add) {
+function buildRows(
+  /** @type {Entry[]} */ all,
+  /** @type {boolean} */ add,
+  /** @type {import("./types.js").AddRec[]} */ adds,
+) {
   const demo = c.info?.mode === "demo";
   const many = demo || upNext.length > 0;
   const entries = /** @type {Entry[]} */ (demo ? orderItems(all) : liveRows(all));
@@ -152,10 +146,11 @@ function buildRows(/** @type {Entry[]} */ all, /** @type {boolean} */ add) {
         value: entry.id,
       });
       input.addEventListener("change", () => {
-        const on = new Set(many ? c.selected : []);
+        // Added files stay as they were: a radio only chooses among the list's own.
+        const on = new Set(many ? c.selected.filter((id) => !isStaged(id)) : []);
         if (input.checked) on.add(entry.id);
         else on.delete(entry.id);
-        c.selected = entries.filter((e) => on.has(e.id)).map((e) => e.id);
+        c.selected = [...entries.filter((e) => on.has(e.id)).map((e) => e.id), ...c.selected.filter(isStaged)];
         render();
       });
       // A demo entry's date is made up by the catalog, so it shows none (design.md section 6).
@@ -164,6 +159,12 @@ function buildRows(/** @type {Entry[]} */ all, /** @type {boolean} */ add) {
         el("label", { class: "row" }, [input, ...rowFace(entry, thumbOf(entry, look()), date), tickMark()]),
       ]);
     }),
+    ...adds.map((a) =>
+      addRow(a, c.info?.kind === "guest", (id, on) => {
+        c.selected = on ? [...c.selected, id] : c.selected.filter((x) => x !== id);
+        render();
+      }),
+    ),
     ...(add
       ? [
           el("li", {}, [
@@ -197,6 +198,7 @@ function buildItems(/** @type {Item[]} */ items) {
 
 function setView(/** @type {PhoneView} */ view, pid = c.pid) {
   adopt(c, view, drop, pid);
+  tickStaged();
   render();
   remoteFailed();
 }
@@ -205,42 +207,29 @@ function buildSkeleton() {
   fileList.replaceChildren(...Array.from({ length: 5 }, () => el("li", { class: "skel" })));
 }
 
-/** The one file on its way: its row over the loader (design.md section 6), whose fill grows with the bytes sent. */
-function buildUpload() {
-  const name = c.file?.name ?? "Your file";
-  // A HEIC goes as the JPEG made of it.
-  const item = /** @type {Item} */ ({
-    kind: "file",
-    id: "",
-    name,
-    type: typeOfName(name) ?? "jpg",
-    size: c.file?.size ?? null,
-  });
-  const part = loader(name, null);
-  part.setAttribute("aria-label", `Sending ${name}`);
-  const [face, ...text] = rowFace(item, null);
-  // After a reload this page holds no file, so no type to draw: an empty tile.
-  const lead = c.file && face ? face : el("span", { class: "thumb" });
-  fileList.replaceChildren(el("li", {}, [el("div", { class: "row upload" }, [part, lead, ...text])]));
+/** The staged ids this page has met, so one the owner unticked is never ticked again. */
+const met = new Set();
+
+/** An added file is ticked once it exists (the list's own are ticked when it opens); one the server dropped is not. */
+function tickStaged() {
+  const live = new Set((c.view?.staged ?? []).map((r) => r.id));
+  for (const id of live) {
+    if (met.has(id)) continue;
+    met.add(id);
+    if (c.info?.kind !== "guest") c.selected.push(id);
+  }
+  c.selected = c.selected.filter((id) => !met.has(id) || live.has(id));
 }
 
-function showUpload() {
-  const part = fileList.querySelector(".loader");
-  if (part instanceof HTMLElement) setProgress(part, c.progress);
-  setText(
-    /** @type {HTMLElement} */ (fileList.querySelector(".small")),
-    uploadLine(c.progress, c.file && kindOf(c.file.name)),
-  );
-}
-
-/** The send (core/send.js): asked for when the offer shows, so it is in before Send; a failed load asks again. */
-let sender = /** @type {Promise<typeof import("./core/send.js")> | null} */ (null);
-const loadSend = () =>
-  (sender ??= import("./core/send.js").catch((e) => {
-    sender = null;
-    throw e;
-  }));
-
+/** Add a File (core/add.js), asked for at the first tap so it loads while the picker is open; a failed load asks again. */
+let adder = /** @type {Promise<ReturnType<typeof import("./core/add.js").mount>> | null} */ (null);
+const loadAdd = () =>
+  (adder ??= import("./core/add.js")
+    .then((m) => m.mount(c, { render }))
+    .catch((e) => {
+      adder = null;
+      throw e;
+    }));
 /** Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. */
 function renderActions(/** @type {import("./types.js").PhoneAction[]} */ actions, /** @type {boolean} */ loading) {
   const ids = actions.map((a) => a.id).join();
@@ -296,19 +285,24 @@ function wordsFor(key, state, page) {
     state.words?.(key) ??
     phoneCopy(key, {
       room: state.info?.roomName ?? v?.room.name ?? "",
-      file: state.drop ? (state.file?.name ?? null) : (firstFile(v?.items ?? [])?.name ?? null),
+      file: firstFile(v?.items ?? [])?.name ?? null,
       account: state.account,
       demo: state.info?.mode === "demo",
-      maxMB: wholeMB(state.maxBytes),
       match: state.info?.match ?? null,
       back: page.back,
       nocode: page.nocode,
       live: !!v && IN_SESSION.includes(v.state),
       revoking: state.retry === endSession,
-      list: fromList(state),
+      holding: holding(),
+      added: addedRows(state).length,
     })
   );
 }
+
+/** The files Approve waits for: ticked and still arriving, or just picked and not yet on the server (D10). */
+const holding = () =>
+  c.selected.filter((id) => c.view?.staged.some((r) => r.id === id && !r.ready)).length +
+  c.adds.filter((a) => !a.fileId && (a.state === "preparing" || a.state === "uploading")).length;
 
 function render() {
   const key = withPick(phoneKey(c));
@@ -316,7 +310,7 @@ function render() {
   const demo = c.info?.mode === "demo";
   const copy = wordsFor(key, c, { back: home(), nocode });
 
-  canAdd = copy.add || key === "guest_confirm" || copy.actions.some((a) => a.id === "send-file" || a.id === "pick");
+  canAdd = copy.add || copy.actions.some((a) => a.id === "send-file");
   back.setAttribute("href", home() ? "/s?mode=demo" : "/");
   // One way out: a result has Done, a dead code Enter the Code, a session Revoke. A typed /a was never a code.
   const exit = copy.actions.some((a) => EXITS.includes(a.id));
@@ -335,21 +329,19 @@ function render() {
 
   show(fileList, copy.files !== "none");
   const source = copy.files === "list" ? c.files : copy.files === "items" ? (v?.items ?? null) : null;
-  const rows = `${copy.files}:${copy.add}:${!!remote}`;
+  const adds = copy.files === "list" ? addedRows(c) : [];
+  const rows = `${copy.files}:${copy.add}:${!!remote}:${adds.map(sigOf).join()}`;
   // By content: a rebuild loses focus.
   /** @type {unknown} */
   const same = copy.files === "items" ? JSON.stringify(source) : source;
   if (copy.files === "skeleton" && c.rows !== rows) buildSkeleton();
-  else if (copy.files === "upload") {
-    if (c.rows !== rows || c.source !== c.file) buildUpload();
-    c.source = c.file;
-    showUpload();
-  } else if (source && (c.rows !== rows || c.source !== same)) {
-    if (copy.files === "list") buildRows(/** @type {Entry[]} */ (source), copy.add);
+  else if (source && (c.rows !== rows || c.source !== same)) {
+    if (copy.files === "list") buildRows(/** @type {Entry[]} */ (source), copy.add, adds);
     else buildItems(source);
     c.source = same;
   }
   c.rows = rows;
+  paintAdds(fileList, adds);
   for (const input of fileList.querySelectorAll("input")) input.checked = c.selected.includes(input.value);
 
   show(scope, copy.scope !== "");
@@ -386,8 +378,6 @@ function render() {
       .then((m) => m.mount(c, { picked, wrong, fail }))
       .catch(() => toast({ ...RELOAD, title: "Match Didn't Load" }));
   }
-
-  if (key === "guest_confirm" && !sender) loadSend().catch(() => {});
 
   // The pick's own sending state writes here too (core/match.js), so a render mid-pick leaves it.
   if (key !== "pick") setText(polite, key === "approving" ? "Approving" : "");
@@ -430,10 +420,6 @@ function countDown() {
 // Otherwise Back is a plain link (a modified click opens a tab) that keeps the pid.
 back.addEventListener("click", (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (fromList()) {
-    e.preventDefault();
-    return toList();
-  }
   if (!liveClaim(c)) return;
   e.preventDefault();
   void leave(c, io, back.getAttribute("href") ?? "/");
@@ -452,21 +438,24 @@ ends.addEventListener("click", () =>
 );
 
 fileList.addEventListener("click", (e) => {
-  if (e.target instanceof Element && e.target.closest("[data-action='send-file']")) pickFile();
+  const hit = e.target instanceof Element ? e.target.closest("[data-action='send-file'], [data-act]") : null;
+  if (!hit) return;
+  const act = hit.getAttribute("data-act");
+  if (act) rowAction(act, hit.getAttribute("data-key") ?? "");
+  else pickFile();
 });
 
 actionsEl.addEventListener("click", (e) => {
   const target = e.target instanceof Element ? e.target.closest("[data-action]") : null;
   const id = target?.getAttribute("data-action");
   if (id === "approve") approve();
-  else if (id === "cancel") cancel();
+  else if (id === "cancel") void cancelPairing();
   else if (id === "end") revokeAsk.showModal();
   else if (id === "done") void leave(c, io, "/", true);
   else if (id === "retry") retry();
   else if (id === "connect") location.assign("/auth/start");
   else if (id === "disconnect") disconnect();
-  else if (id === "send-file" || id === "pick") pickFile();
-  else if (id === "send") send();
+  else if (id === "send-file") pickFile();
 });
 
 // Fills the support mail's facts (shared/support.js) as its link shows, and again on the way to it; if they cannot
@@ -510,71 +499,33 @@ addEventListener("dragover", onDrag);
 addEventListener("dragleave", onDrag);
 addEventListener("drop", onDrag);
 
-/** Its words are lazy (core/refusal.js, a rare path); if they cannot load, the general refusal says it. */
-const refuse = (/** @type {import("./core/refusal.js").Problem} */ problem, /** @type {File} */ file) => {
-  const maxMB = wholeMB(c.maxBytes);
-  import("./core/refusal.js").then(
-    (m) =>
-      toast(
-        m.refusalToast(problem, {
-          demo: c.info?.mode === "demo",
-          maxMB,
-          video: kindOf(file.name) === "video",
-        }),
-      ),
-    () => toast({ title: REFUSED, body: refusedLine(maxMB), error: true }),
-  );
-};
-
-/** A picked or dropped file: what the phone can refuse is a toast and the page stays; otherwise the offer. */
+/** Picked or dropped files: each a row at once (core/add.js, lazy); if it cannot load, a toast with Reload. */
 function choose(/** @type {ArrayLike<File>} */ files) {
-  const file = files[0];
-  if (!file) return;
-  const problem = files.length > 1 ? "several" : fileProblem(file, c.maxBytes);
-  if (problem) return refuse(problem, file);
-  c.file = file;
-  c.drop = "confirm";
+  if (!files.length) return;
   c.error = null;
   c.retry = null;
-  // Only an offer over a list has a list for Back to return to.
-  if (!pushed && c.files) {
-    history.pushState(null, "");
-    pushed = true;
-  }
-  render();
+  // Copied now: the next pick clears the input.
+  const picks = Array.from(files);
+  loadAdd().then(
+    (add) => add.choose(picks),
+    () => toast({ ...RELOAD, title: "That Didn't Load" }),
+  );
 }
 
-/** Back to the list: through the history entry the offer pushed, so the browser's Back and this agree. */
-function toList() {
-  if (pushed) history.back();
-  else showList();
+/** A row's own buttons: Try Again, Choose File (to resume it), and Cancel or Remove. */
+function rowAction(/** @type {string} */ act, /** @type {string} */ key) {
+  if (act === "choose") return pickFile();
+  const rec = c.adds.find((a) => a.key === key);
+  loadAdd().then(
+    (add) => {
+      if (act === "retry" && rec) add.retry(rec);
+      else if (rec) add.cancel(rec);
+      // A staged file after a reload: this page holds no record of it.
+      else void add.unstage(key);
+    },
+    () => toast({ ...RELOAD, title: "That Didn't Load" }),
+  );
 }
-
-/** Leaving the offer another way (sent, failed, canceled): its entry goes too, so Back leaves the page at once. */
-function forgetEntry() {
-  if (!pushed) return;
-  pushed = false;
-  forgetting = true;
-  history.back();
-}
-
-function showList() {
-  c.drop = null;
-  c.file = null;
-  c.error = null;
-  c.retry = null;
-  render();
-}
-
-addEventListener("popstate", () => {
-  // forgetEntry's own Back: the page has already moved on, so there is no list to show.
-  if (forgetting) {
-    forgetting = false;
-    return;
-  }
-  pushed = false;
-  if (fromList()) showList();
-});
 
 function retry() {
   const run = retryStep(c);
@@ -583,67 +534,44 @@ function retry() {
 }
 
 async function approve() {
-  if (c.selected.length === 0 || c.approving) return;
+  if (c.selected.length === 0 || c.approving || holding()) return;
   c.approving = true;
   render();
-  const res = await api.post("/api/approve", { ids: c.selected }, c.pid);
+  const res = await api.post(
+    "/api/approve",
+    {
+      ids: c.selected.filter((id) => !isStaged(id)),
+      staged: c.selected.filter(isStaged),
+    },
+    c.pid,
+  );
   c.approving = false;
   if (!res.ok) return fail(res.error, approve);
+  void adder?.then((add) => add.stop());
   if (home()) return location.assign("/s?mode=demo");
   setView(res.value);
 }
 
-/** Opens the native picker; it needs this click as its user gesture. The server turns the claim into a guest at the first byte. */
+/** Opens the native picker; it needs this click as its user gesture. The add module loads while it is open. */
 function pickFile() {
   c.error = null;
   c.retry = null;
   filePick.value = "";
+  loadAdd().catch(() => {});
   render();
   filePick.click();
 }
 
-/** What core/send.js needs of the page. @type {import("./types.js").SendIo} */
-const sendIo = {
-  render,
-  setView,
-  fail,
-  refuse,
-  retry: send,
-  leaveOffer: () => (fromList() ? toList() : showList()),
-  // A refusal over the list keeps the entry: Back returns to the list, as Cancel does.
-  sent: () => fromList() || forgetEntry(),
-};
-
-/** Send (core/send.js, in since the offer showed); if it cannot load, a toast with Reload. */
-function send() {
-  // The offer's "confirm", or null on a failed send's Try Again: a Cancel or Back while it loaded changes them.
-  const { file, drop: was } = c;
-  loadSend().then(
-    (m) => {
-      if (c.file === file && c.drop === was && !c.canceling && !c.canceled) m.send(c, sendIo);
-    },
-    () => toast({ ...RELOAD, title: "That Didn't Load" }),
-  );
-}
-
-/** On an offer or a refusal over a list, Cancel goes back to the list; Back is the one way out of that. */
-function cancel() {
-  if (fromList()) toList();
-  else void cancelPairing();
-}
-
-/** `canceling` keeps the server's own `pairing_invalid` push, which arrives first, from showing as expired. */
+/** Cancel ends the pairing (the server deletes what was staged, D11). `canceling` keeps the server's own `pairing_invalid` push, which arrives first, from showing as expired. */
 async function cancelPairing() {
-  c.upload?.abort();
+  void adder?.then((add) => add.stop());
   c.canceling = true;
   const res = await api.post("/api/cancel", {}, c.pid);
   c.canceling = false;
   if (!res.ok) return fail(res.error);
   c.canceled = true;
-  forgetEntry();
   letGo();
 }
-
 /** The pairing is over on the server: its channel and its pid go. */
 function letGo() {
   c.channel?.stop();
@@ -679,7 +607,7 @@ async function endSession() {
 
 async function listFiles() {
   c.files = null;
-  c.selected = [];
+  c.selected = c.selected.filter(isStaged);
   render();
   listing = true;
   const res = await loadFiles(api, /** @type {string} */ (c.pid));
@@ -689,7 +617,7 @@ async function listFiles() {
   c.files = res.files;
   // The demo ticks every item; a live list ticks its Up Next, else its first file.
   const first = c.info?.mode === "demo" ? res.files : res.files.slice(0, 1);
-  c.selected = upNext.length ? upNext : first.map((e) => e.id);
+  c.selected = [...(upNext.length ? upNext : first.map((e) => e.id)), ...c.selected.filter(isStaged)];
   render();
   c.account = c.info?.mode === "live" && (await signedInToOneDrive());
   render();

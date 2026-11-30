@@ -18,25 +18,27 @@ export const FILE_TYPES = [...new Set(Object.values(EXTENSION_TYPES))]
   .join(", ")
   .replace(/, (?=[^,]*$)/, " or ");
 
-/** A file this phone or the server refused, said generally; also the toast when core/refusal.js cannot load. */
-export const REFUSED = "This File Can't Be Sent";
-export const refusedLine = (/** @type {number | undefined} */ maxMB) =>
-  `Choose a ${FILE_TYPES} file under ${maxMB ?? 50} MB.`;
-
 /**
- * The upload row's second line: what the phone does to the file first, then the share sent (rounded as the loader's
- * aria-valuenow, but never 100 before the server answers).
- * @param {number | null} progress 0 to 1; null before the first byte
- * @param {"photo" | "video" | "file" | null} kind null after a reload, when this page holds no file
+ * An added file's second line until it is ready (design-surfaces.md, Phone: Add a File): what the phone does to it
+ * first, then the share sent (rounded as the loader's aria-valuenow, but never 100 before the server answers); a
+ * failed or refused one says why. A ready file keeps the type and size line.
+ * @param {import("../types.js").AddRec} a
  */
-export function uploadLine(progress, kind) {
-  if (progress === null) return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Sending";
-  return progress >= 1 ? "Finishing" : `${Math.min(99, Math.round(progress * 100))}% sent`;
+export function addLine(a) {
+  const { state, fraction, kind } = a;
+  if (state === "waiting") return "Waiting for Network";
+  if (state === "checking") return "Checking";
+  // Staged on the server, no bytes here after a reload: choosing the same file again resumes it (D22).
+  if (state === "paused") return "Paused, Choose the File Again";
+  if (state === "failed" || state === "refused") return a.reason;
+  if (state === "preparing")
+    return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Sending";
+  if (!fraction) return "Sending";
+  return fraction >= 1 ? "Finishing" : `${Math.min(99, Math.round(fraction * 100))}% sent`;
 }
 
-/** The guest entry where there is no list to end with the "Add a file" row. */
+/** The list's own closing row. */
 const SEND_FILE = { id: "send-file", label: "Add a File", kind: /** @type {const} */ ("text") };
-const PICK = { id: "pick", label: "Choose File", kind: /** @type {const} */ ("primary") };
 const CANCEL = { id: "cancel", label: "Cancel", kind: /** @type {const} */ ("secondary") };
 const DONE = { id: "done", label: "Done", kind: /** @type {const} */ ("primary") };
 /** A demo's end leads to the waitlist, in the same tab; Done steps back to secondary. */
@@ -96,12 +98,21 @@ export function phoneCopy(key, f) {
   const match = f.back || !f.demo ? null : f.match;
   const code = match ? ` (${match})` : "";
   const aria = (/** @type {string} */ verb) => (match ? { aria: `${verb}, code ${match} on the screen` } : {});
-  const APPROVE = {
-    id: "approve",
-    label: `Approve${code}`,
-    kind: /** @type {const} */ ("primary"),
-    ...aria("Approve"),
-  };
+  // Held while a ticked file still uploads: it says how many are left and never half-approves (D10).
+  const held = f.holding ?? 0;
+  const APPROVE = held
+    ? {
+        id: "approve",
+        label: `${held} Still Uploading`,
+        kind: /** @type {const} */ ("primary"),
+        disabled: true,
+      }
+    : {
+        id: "approve",
+        label: `Approve${code}`,
+        kind: /** @type {const} */ ("primary"),
+        ...aria("Approve"),
+      };
   // A live phone's line: it approves one file.
   const accountLine = VERIFIED.accountNeverReaches
     ? "Only the file you select goes to the screen. The screen never gets your account."
@@ -175,38 +186,13 @@ export function phoneCopy(key, f) {
         actions: [SEND_FILE, DONE],
       };
     case "guest_add":
+      // A guest has no list and no Approve: its files wait for the screen's tap.
       return {
         ...room,
-        body: `Add one file from this ${f.back ? "device" : "phone"}. Only\u00a0this file goes to the screen.`,
-      };
-    case "guest_confirm": {
-      // A long name keeps its start and its extension; its own line then holds it whole.
-      // By code points, so the cut never splits an emoji's surrogate pair.
-      const chars = Array.from(file);
-      const long = chars.length > 28;
-      return {
-        ...base,
-        title: `Send ${long ? `${chars.slice(0, 19).join("")}…${chars.slice(-8).join("")}` : file}${to("to")}?`,
-        name: long ? file : "",
-        body: VERIFIED.guestDelete ? "bloop deletes its copy when this ends." : "",
-        actions: [CANCEL, { id: "send", label: `Send${code}`, kind: "primary", ...aria("Send") }],
-      };
-    }
-    case "guest_sending":
-      return { ...base, title: `Sending ${file}`, files: "upload", actions: [CANCEL] };
-    case "guest_refused":
-      return {
-        ...base,
-        title: REFUSED,
-        body: refusedLine(f.maxMB),
-        actions: f.list ? [CANCEL, PICK] : [PICK],
-      };
-    case "guest_sent":
-      return {
-        ...base,
-        title: `Sent${to("to")}`,
-        body: "Open it on the screen when you're ready.",
-        actions: f.back ? [CANCEL, BACK] : [CANCEL],
+        body: f.added
+          ? "Waiting for approval on the screen."
+          : `Add files from this ${f.back ? "device" : "phone"}. Only these files go to the screen.`,
+        actions: f.added ? (f.back ? [CANCEL, BACK] : [CANCEL]) : [],
       };
     case "guest_pass_needed":
       return {

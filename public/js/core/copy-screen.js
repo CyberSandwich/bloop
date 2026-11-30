@@ -88,13 +88,16 @@ export function screenCopy(key, f) {
         line: `${file}.`,
         controls: END,
       };
-    case "guest_open":
+    // A count and nothing else: the room never learns a name, type or picture before the tap (DROP-17).
+    case "files_waiting": {
+      const n = f.waiting ?? 0;
       return {
         ...base,
-        heading: "Sent by a Guest",
-        line: `${file}. Open it here when you're ready.`,
+        heading: `${n} ${n === 1 ? "File" : "Files"} Waiting`,
+        line: "Show them when you're ready.",
         controls: ["open", "start_over"],
       };
+    }
     case "ended":
       return {
         ...base,
