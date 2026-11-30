@@ -2,7 +2,6 @@
   "database": "bloop",
   "worker": "bloop",
   "zone": "bloop.here",
-  "workflow": "bloop-convert",
   "deployWorkflow": "ci.yml",
   "actor": "lockdown",
   "wafRef": "lockdown",
@@ -141,25 +140,14 @@
           "value": "off"
         }
       ],
-      "calls": [
-        {
-          "id": "terminate-workflows",
-          "op": "terminateWorkflows",
-          "params": {},
-          "permission": "Workers Scripts Write",
-          "held": true,
-          "undo": {
-            "manual": "Terminated Workflow instances cannot be resumed; the original files are untouched and users re-run."
-          }
-        }
-      ],
+      "calls": [],
       "manual": [
         "Dashboard, Billing, Spend limits: lower the Workers and the Durable Objects limit to the current spend.",
         "Dashboard, R2, Manage API tokens: remove the presign token to stop presigned traffic (reads through the Worker keep working; direct uploads stop until a new token is set).",
         "Dashboard, Containers: confirm no live instances. Dashboard, Worker, Observability: logs off, then commit the same change."
       ],
       "undo": {
-        "summary": "set the eight rows back to the values they had before; raise the spend limits, set a new presign token and re-run the Workflow jobs by hand"
+        "summary": "set the eight rows back to the values they had before; raise the spend limits and set a new presign token"
       }
     },
     "L4": {

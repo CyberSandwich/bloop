@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 /** @typedef {{op: string, params: Record<string, unknown>} | {manual: string}} Undo */
 /** @typedef {{id: string, op: string, params: Record<string, unknown>, permission: string, held: boolean, undo: Undo}} Call */
 /** @typedef {{title: string, mechanism: string, includes?: string, meters?: Record<string, string>, writes: Write[], calls: Call[], manual: string[], undo: {summary: string}}} Rung */
-/** @typedef {{database: string, worker: string, zone: string, workflow: string, deployWorkflow: string, actor: string, wafRef: string, held: string[], deployTokenLevels: string[], switches: Record<string, SwitchSpec>, rungs: Record<string, Rung>}} Table */
+/** @typedef {{database: string, worker: string, zone: string, deployWorkflow: string, actor: string, wafRef: string, held: string[], deployTokenLevels: string[], switches: Record<string, SwitchSpec>, rungs: Record<string, Rung>}} Table */
 /** @typedef {{level: string, undo: boolean, meter?: string | undefined}} Options */
 /** @typedef {{action: "disable" | "enable", workflow: string}} Freeze */
 /** @typedef {{switch: string, value: string, from?: string}} PlanWrite */
@@ -28,10 +28,7 @@ const PINNED_WRANGLER = fileURLToPath(new URL("./pinned-wrangler.mjs", import.me
 const CF = "https://api.cloudflare.com/client/v4";
 const GH = "https://api.github.com";
 const SQL_TOKEN = /^[A-Za-z0-9_ =:.-]*$/;
-const BATCH = 100;
 const RETRIES_429 = 3;
-const LOOKS = 5;
-const LIVE_STATES = ["queued", "running", "paused", "waitingForPause", "waiting"];
 const RUN_STATES = ["in_progress", "queued", "waiting", "requested"];
 // A row this tool wrote at some level; the undo's own label ('lockdown:undo') deliberately does not match.
 const OWNED = "updated_by GLOB 'lockdown:L[1-5]'";
@@ -290,7 +287,6 @@ export function assertSafeCall(method, path) {
 export function describeRequests(table, { op, params }) {
   const acct = "/accounts/{account}";
   const script = `${acct}/workers/scripts/${table.worker}`;
-  const instances = `${acct}/workflows/${table.workflow}/instances`;
   switch (op) {
     case "wafRule": {
       const set = params.enabled === true;
@@ -326,21 +322,6 @@ export function describeRequests(table, { op, params }) {
       return [
         { method: "GET", path: `${script}/schedules`, note: "read the cron triggers" },
         { method: "PUT", path: `${script}/schedules`, note: "set the crons wrangler.jsonc lists" },
-      ];
-    case "terminateWorkflows":
-      return [
-        { method: "GET", path: `${instances}?status={state}&per_page=100`, note: "list live instances, every page" },
-        { method: "POST", path: `${instances}/batch/terminate`, note: "terminate up to 100 ids at a time" },
-        {
-          method: "PATCH",
-          path: `${instances}/{id}/status`,
-          note: "fallback only if the batch call answers 404 or 405",
-        },
-        {
-          method: "GET",
-          path: `${instances}?status={state}&per_page=100`,
-          note: "list again; any left fails the step",
-        },
       ];
     default:
       throw new Error(`unknown op ${op}`);
@@ -500,35 +481,8 @@ async function findRule(cf, table, account) {
 const scriptPath = (table, account) => `/accounts/${account}/workers/scripts/${table.worker}`;
 
 /**
- * Every live instance of the workflow, every page, deduped.
- * @param {Api} cf
- * @param {string} base
- * @returns {Promise<string[] | undefined>} undefined when the workflow does not exist
- */
-async function liveInstances(cf, base) {
-  /** @type {Set<string>} */
-  const ids = new Set();
-  for (const state of LIVE_STATES) {
-    let cursor = "";
-    for (let page = 0; page < 1000; page += 1) {
-      const list = await cf(
-        "GET",
-        `${base}?status=${state}&per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
-        undefined,
-        [404],
-      );
-      if (list.status === 404) return undefined;
-      for (const inst of list.result ?? []) ids.add(String(inst.id));
-      cursor = list.json?.result_info?.cursor ?? "";
-      if (!cursor || (list.result ?? []).length === 0) break;
-    }
-  }
-  return [...ids];
-}
-
-/**
  * Each op reads first and writes only on a difference, so a second run changes nothing.
- * @type {Record<string, (cf: Api, table: Table, account: string, params: Record<string, unknown>, ctx: {settings: WranglerSettings, sleep: (ms: number) => Promise<void>}) => Promise<string>>}
+ * @type {Record<string, (cf: Api, table: Table, account: string, params: Record<string, unknown>, ctx: {settings: WranglerSettings}) => Promise<string>>}
  */
 const OPS = {
   async wafRule(cf, table, account, params) {
@@ -589,42 +543,6 @@ const OPS = {
       ctx.settings.crons.map((cron) => ({ cron })),
     );
     return `changed: ${want.length} cron trigger(s) restored`;
-  },
-
-  async terminateWorkflows(cf, table, account, _params, ctx) {
-    const base = `/accounts/${account}/workflows/${table.workflow}/instances`;
-    const ids = await liveInstances(cf, base);
-    if (!ids) return "unchanged: no such workflow";
-    let failures = 0;
-    for (let i = 0; i < ids.length; i += BATCH) {
-      const chunk = ids.slice(i, i + BATCH);
-      try {
-        await cf("POST", `${base}/batch/terminate`, chunk);
-      } catch (e) {
-        // Only an endpoint that is not there falls back; anything else (403, 5xx) is a real failure to report.
-        if (![404, 405].includes(statusOf(e))) throw e;
-        for (const id of chunk) {
-          try {
-            await cf("PATCH", `${base}/${encodeURIComponent(id)}/status`, { status: "terminate" });
-          } catch {
-            failures += 1;
-          }
-        }
-      }
-    }
-    if (ids.length === 0) return "unchanged: no live instances";
-    let left = ids;
-    for (let attempt = 0; attempt < LOOKS; attempt += 1) {
-      left = (await liveInstances(cf, base)) ?? [];
-      if (left.length === 0) break;
-      if (attempt < LOOKS - 1) await ctx.sleep(1000 * 2 ** attempt);
-    }
-    if (left.length > 0 || failures > 0) {
-      throw new ApiError(
-        `${left.length} instance(s) still live after terminate, ${failures} single terminate(s) failed`,
-      );
-    }
-    return `changed: ${ids.length} instance(s) terminated`;
   },
 };
 
@@ -711,8 +629,7 @@ export async function execute(table, plan, deps) {
   if (missing.length) throw new Error(`set ${missing.join(" and ")} in the environment`);
   const block = await spendBlockCheck(table, deps);
   const cf = client(deps, CF, { Authorization: `Bearer ${token}` });
-  const sleep = deps.sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const ctx = { settings: (deps.wrangler ?? wranglerSettings)(), sleep };
+  const ctx = { settings: (deps.wrangler ?? wranglerSettings)() };
   const now = deps.now();
   /** @type {string[]} */
   const lines = [`${plan.level} ${plan.undo ? "UNDO" : "lockdown"}: ${plan.summary}`];
@@ -910,12 +827,6 @@ export async function tokenReport(table, plan, deps) {
       const zone = zones?.result?.[0]?.id;
       if (zone)
         await probe("Zone WAF Edit", `/zones/${zone}/rulesets/phases/http_request_firewall_custom/entrypoint`, [404]);
-    } else if (op === "terminateWorkflows") {
-      await probe(
-        "Workers Scripts Write",
-        `/accounts/${account}/workflows/${table.workflow}/instances?status=running&per_page=1`,
-        [404],
-      );
     } else {
       await probe(
         "Workers Scripts Write",
