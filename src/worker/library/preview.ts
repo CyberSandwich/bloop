@@ -2,7 +2,7 @@
 // 300 s. The /p/ handler verifies it, then runs the serving predicate with the owner from the row and the minting
 // session, so a token proves only that bloop minted it for this file lately, never that the file is still servable or
 // that the member is still signed in.
-import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex } from "../ids.ts";
+import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex, utf8 } from "../ids.ts";
 
 const PREVIEW_TTL_MS = 300_000;
 
@@ -20,8 +20,6 @@ export interface Claims {
   exp: number;
 }
 
-const encoder = new TextEncoder();
-
 /** A key's public name: the token says which key signed it, so a rotation needs no guessing. */
 const keyId = async (key: string): Promise<string> => (await sha256Hex(key)).slice(0, 8);
 
@@ -30,7 +28,7 @@ const fromBase64urlText = (text: string): string => new TextDecoder().decode(fro
 /** `ttlMs` is clamped to the 300 s ceiling. */
 export async function mintPreview(key: string, claims: Omit<Claims, "exp">, now: number, ttlMs = PREVIEW_TTL_MS) {
   const exp = now + Math.min(ttlMs, PREVIEW_TTL_MS);
-  const head = `p1.${await keyId(key)}.${base64url(encoder.encode(JSON.stringify({ ...claims, exp })))}`;
+  const head = `p1.${await keyId(key)}.${base64url(utf8(JSON.stringify({ ...claims, exp })))}`;
   return { token: `${head}.${await hmacHex(key, head)}`, exp };
 }
 

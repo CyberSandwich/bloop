@@ -4,7 +4,7 @@
 
 import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { SourceError } from "../../shared/protocol.ts";
-import { randomBytes } from "../ids.ts";
+import { aeadOpen, aeadSeal, fromBase64url, utf8 } from "../ids.ts";
 import { blob, bytes, type Db } from "./db.ts";
 
 /** An access token this close to expiry is refreshed instead of handed out. */
@@ -52,34 +52,7 @@ interface GrantRow {
   updated_at: number;
 }
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-}
-
-const aad = (userId: string, version: number, field: "rt" | "at"): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(encoder.encode(`${userId}|${version}|${field}`));
-
-async function seal(dek: CryptoKey, additional: Uint8Array<ArrayBuffer>, plain: string) {
-  const iv = randomBytes(12);
-  const ct = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: additional },
-    dek,
-    encoder.encode(plain),
-  );
-  return { ct: new Uint8Array(ct), iv };
-}
-
-async function open(dek: CryptoKey, additional: Uint8Array<ArrayBuffer>, ct: unknown, iv: unknown): Promise<string> {
-  const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: bytes(iv), additionalData: additional },
-    dek,
-    bytes(ct),
-  );
-  return decoder.decode(plain);
-}
+const aad = (userId: string, version: number, field: "rt" | "at") => utf8(`${userId}|${version}|${field}`);
 
 export class Vault {
   private readonly kekCache = new Map<string, Promise<CryptoKey>>();
@@ -148,7 +121,7 @@ export class Vault {
       if (cached) return { ok: true, token: cached };
       if (row.rt_ct === null) return { ok: false, error: "auth_required" };
 
-      const refreshToken = await open(dek, aad(userId, row.version, "rt"), row.rt_ct, row.rt_iv);
+      const refreshToken = await aeadOpen(dek, aad(userId, row.version, "rt"), bytes(row.rt_ct), bytes(row.rt_iv));
       const result = await refresh(refreshToken);
       if (!result.ok) {
         if (!result.revoked) return { ok: false, error: result.error };
@@ -252,7 +225,7 @@ export class Vault {
     if (!key) {
       const raw = this.keks.keys[kid];
       if (raw === undefined) return Promise.reject(new Error(`unknown KEK ${kid}`));
-      key = crypto.subtle.importKey("raw", fromBase64(raw), "AES-KW", false, ["wrapKey", "unwrapKey"]);
+      key = crypto.subtle.importKey("raw", fromBase64url(raw), "AES-KW", false, ["wrapKey", "unwrapKey"]);
       this.kekCache.set(kid, key);
     }
     return key;
@@ -287,8 +260,8 @@ export class Vault {
   }
 
   private async sealFields(dek: CryptoKey, userId: string, version: number, rt: string | null, at: string) {
-    const refresh = rt === null ? null : await seal(dek, aad(userId, version, "rt"), rt);
-    const access = await seal(dek, aad(userId, version, "at"), at);
+    const refresh = rt === null ? null : await aeadSeal(dek, aad(userId, version, "rt"), rt);
+    const access = await aeadSeal(dek, aad(userId, version, "at"), at);
     return {
       rtCt: refresh && blob(refresh.ct),
       rtIv: refresh && blob(refresh.iv),
@@ -300,7 +273,7 @@ export class Vault {
   /** The cached access token while it is valid. Also records use, at most once a day. */
   private async cachedToken(row: GrantRow, dek: CryptoKey): Promise<string | null> {
     if (row.at_ct === null || row.at_exp === null || row.at_exp - SKEW_MS <= this.now()) return null;
-    const token = await open(dek, aad(row.user_id, row.version, "at"), row.at_ct, row.at_iv);
+    const token = await aeadOpen(dek, aad(row.user_id, row.version, "at"), bytes(row.at_ct), bytes(row.at_iv));
     if (this.now() - row.updated_at > TOUCH_MS) {
       await this.run("UPDATE token_grant SET updated_at = ? WHERE user_id = ? AND version = ?", [
         this.now(),

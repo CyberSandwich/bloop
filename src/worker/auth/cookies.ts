@@ -1,9 +1,8 @@
 // Cookie parsing and the one cookie format: HttpOnly, Secure, SameSite=Lax, Path=/, no Domain, so the
 // `__Host-` prefix is valid (the browser then refuses any cookie that weakens these). Browsers treat
 // http://localhost as secure, so the prefix works in local dev. No bloop cookie is readable by page script.
-import { base64url, randomBytes } from "../ids.ts";
+import { aeadOpen, aeadSeal, base64url, fromBase64url, utf8 } from "../ids.ts";
 import { SESSION_MAX_AGE_SECONDS } from "./sessions.ts";
-import { fromBase64 } from "./vault.ts";
 
 export const SESSION_COOKIE = "__Host-bloop_sid";
 export const OAUTH_COOKIE = "__Host-bloop_oauth";
@@ -61,35 +60,20 @@ export function withCookies(response: Response, cookies: readonly string[]): Res
   return response;
 }
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
 const aeadKey = (cookieKey: string) =>
-  crypto.subtle.importKey("raw", fromBase64(cookieKey), "AES-GCM", false, ["encrypt", "decrypt"]);
+  crypto.subtle.importKey("raw", fromBase64url(cookieKey), "AES-GCM", false, ["encrypt", "decrypt"]);
 
 /** AES-GCM with the cookie's name as AAD, so one sealed cookie cannot stand in for another. */
 export async function sealCookie(cookieKey: string, name: string, payload: unknown): Promise<string> {
-  const iv = randomBytes(12);
-  const ct = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: encoder.encode(name) },
-      await aeadKey(cookieKey),
-      encoder.encode(JSON.stringify(payload)),
-    ),
-  );
+  const { ct, iv } = await aeadSeal(await aeadKey(cookieKey), utf8(name), JSON.stringify(payload));
   return base64url(Uint8Array.from([...iv, ...ct]));
 }
 
 /** The payload, or null for anything that is not a cookie this key sealed under this name. */
 export async function openCookie(cookieKey: string, name: string, value: string): Promise<unknown | null> {
   try {
-    const bytes = fromBase64(value.replaceAll("-", "+").replaceAll("_", "/"));
-    const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: bytes.slice(0, 12), additionalData: encoder.encode(name) },
-      await aeadKey(cookieKey),
-      bytes.slice(12),
-    );
-    return JSON.parse(decoder.decode(plain));
+    const bytes = fromBase64url(value);
+    return JSON.parse(await aeadOpen(await aeadKey(cookieKey), utf8(name), bytes.slice(12), bytes.slice(0, 12)));
   } catch {
     return null;
   }

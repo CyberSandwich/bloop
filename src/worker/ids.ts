@@ -4,8 +4,11 @@ import { ALPHABET } from "../../public/js/shared/codes.js";
 import { toHex } from "../../public/js/shared/hex.js";
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 export { toHex };
+
+export const utf8 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(encoder.encode(text));
 
 export function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
@@ -14,8 +17,8 @@ export function base64url(bytes: Uint8Array): string {
     .replaceAll("=", "");
 }
 
-/** The bytes of unpadded base64url text; throws on text that is not base64. */
-export const fromBase64url = (text: string): Uint8Array =>
+/** The bytes of base64 text in either alphabet, padded or not; throws on text that is not base64. */
+export const fromBase64url = (text: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 
 export const randomBytes = (n: number): Uint8Array<ArrayBuffer> => crypto.getRandomValues(new Uint8Array(n));
@@ -61,6 +64,23 @@ export async function hmacHex(key: string, text: string | Uint8Array): Promise<s
       typeof text === "string" ? encoder.encode(text) : (text as Uint8Array<ArrayBuffer>),
     ),
   );
+}
+
+/** AES-GCM with `aad` bound to the ciphertext, under a fresh 12-byte IV. */
+export async function aeadSeal(key: CryptoKey, aad: Uint8Array<ArrayBuffer>, plain: string) {
+  const iv = randomBytes(12);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, encoder.encode(plain));
+  return { ct: new Uint8Array(ct), iv };
+}
+
+/** The text `aeadSeal` made; throws for another key, IV or `aad`. */
+export async function aeadOpen(
+  key: CryptoKey,
+  aad: Uint8Array<ArrayBuffer>,
+  ct: Uint8Array<ArrayBuffer>,
+  iv: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  return decoder.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: aad }, key, ct));
 }
 
 /** Compares two strings without an early exit on the first differing character. */

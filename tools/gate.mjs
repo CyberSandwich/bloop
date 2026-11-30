@@ -53,6 +53,8 @@ const LITERAL_RULES = [
   { re: /\[(?:0-9a-f|a-f0-9)\]\{64\}/, owner: "src/worker/shapes.ts", use: "SHA256_HEX, HEX64 or sha" },
   { re: /\{ v: 1, (?:t:|\.\.\.)/, owner: "public/js/shared/frame.js", use: "encodeFrame" },
   { re: /MAX_FRAME_BYTES\s*=\s*\d/, owner: "public/js/shared/frame.js", use: "MAX_FRAME_BYTES" },
+  // The pages keep their own base64 (they cannot import the Worker's).
+  { re: /\b(?:atob|btoa)\(/, owner: "src/worker/ids.ts", use: "base64url or fromBase64url", only: /^src\// },
 ];
 /** @param {string} line @returns {string} the line without comment text */
 const code = (line) =>
@@ -320,7 +322,7 @@ function literals() {
     (f) => /\.(?:js|ts)$/.test(f) && existsSync(`${ROOT}${f}`),
   );
   for (const f of files) {
-    const rules = LITERAL_RULES.filter((r) => r.owner !== f);
+    const rules = LITERAL_RULES.filter((r) => r.owner !== f && (r.only?.test(f) ?? true));
     lines(readFileSync(`${ROOT}${f}`, "utf8")).forEach((line, i) => {
       const text = code(line);
       for (const r of rules) if (r.re.test(text)) bad.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);

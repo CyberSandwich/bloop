@@ -6,7 +6,7 @@ import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
 import { boundedBytes, fail, json } from "../http.ts";
-import { hmacHex, newRef, safeEqual } from "../ids.ts";
+import { fromBase64url, hmacHex, newRef, safeEqual, toHex } from "../ids.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
 import { type Route, route } from "../router.ts";
 import { withConfig } from "./common.ts";
@@ -29,7 +29,7 @@ const payload = z.object({
 /** The hex of a base64 string, or "" when it is not base64. */
 function hexOfBase64(text: string): string {
   try {
-    return Array.from(atob(text), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    return toHex(fromBase64url(text));
   } catch {
     return "";
   }
