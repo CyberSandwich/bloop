@@ -1,0 +1,854 @@
+// Sign-in, sessions, the token vault, account isolation, admin and the page gate. Project `graph`: FILE_SOURCE=graph,
+// with a fake Entra token endpoint (a spy on the platform fetch; the Worker runs in this isolate).
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEMO_IDS } from "../src/shared/demo-catalog.ts";
+import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
+import { dbOf } from "../src/worker/auth/db.ts";
+import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
+import { Sessions } from "../src/worker/auth/sessions.ts";
+import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
+import type { Config } from "../src/worker/config.ts";
+import { mintPreview, verifyPreview } from "../src/worker/library/preview.ts";
+import { adminRoutes } from "../src/worker/routes/admin.ts";
+import {
+  admin,
+  api,
+  call,
+  claim,
+  cookie,
+  d1,
+  fetchLink,
+  member,
+  ORIGIN,
+  problemOf,
+  request,
+  screen,
+  session,
+  setLaunchMode,
+} from "./harness.ts";
+
+const TID = "11111111-2222-3333-4444-555555555555";
+const AUTHORITY = "http://127.0.0.1:9";
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const SID = "__Host-bloop_sid";
+const OAUTH = "__Host-bloop_oauth";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Moves `Date` ahead of the real clock by `ms`, absolute from now. */
+function later(ms: number): void {
+  const now = Date.now();
+  if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now + ms);
+}
+
+let seq = 0;
+/** A client address of its own, so a limit case never shares a budget. */
+const ipOf = () => `198.51.100.${(++seq % 250) + 1}`;
+const b64 = (o: unknown) => btoa(JSON.stringify(o)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const unknownPath = () => api("/api/no-such-path");
+const PASSKEY =
+  "INSERT INTO passkey (id, user_id, public_key, sign_count, backed_up, name, created_at) VALUES (?, ?, x'00', 0, 1, 'Passkey', ?)";
+const KEY32 = btoa(String.fromCharCode(...new Uint8Array(32).fill(1)));
+const KEY32B = btoa(String.fromCharCode(...new Uint8Array(32).fill(2)));
+
+/** What the fake token endpoint answers next, and what it was asked. */
+const idp = { nonce: "", claims: {} as Record<string, unknown>, requests: [] as URLSearchParams[] };
+
+beforeEach(() => {
+  idp.claims = {};
+  idp.requests = [];
+  const real = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (!String(input instanceof Request ? input.url : input).startsWith(AUTHORITY)) return real(input, init);
+    idp.requests.push(new URLSearchParams(String(init?.body ?? "")));
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      iss: `${AUTHORITY}/${TID}/v2.0`,
+      aud: "client-id-1",
+      sub: "sub-1",
+      tid: TID,
+      oid: `oid-${crypto.randomUUID()}`,
+      preferred_username: "someone@example.test",
+      nonce: idp.nonce,
+      iat: now,
+      exp: now + 3600,
+      ...idp.claims,
+    };
+    const body = {
+      token_type: "Bearer",
+      access_token: "at-1",
+      refresh_token: "rt-1",
+      expires_in: 3600,
+      scope: "openid Files.Read",
+      id_token: `${b64({ alg: "RS256" })}.${b64(claims)}.c2ln`,
+    };
+    return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+  });
+});
+
+const jar = (res: Response): Record<string, string> =>
+  Object.fromEntries(
+    res.headers.getSetCookie().map((c) => {
+      const pair = c.split(";")[0] as string;
+      return [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)];
+    }),
+  );
+const hit = async (path: string, headers: Record<string, string> = {}) => {
+  const res = await fetchLink(`${ORIGIN}${path}`, { headers });
+  await res.clone().text();
+  return res;
+};
+
+async function start(vars?: Record<string, string>) {
+  const res = vars ? await call(request("/auth/start"), vars) : await fetchLink(`${ORIGIN}/auth/start`);
+  const location = new URL(res.headers.get("Location") as string);
+  return { res, location, oauth: jar(res)[OAUTH] as string, state: location.searchParams.get("state") as string };
+}
+
+/** A whole sign-in as `claims` (default: a fresh oid), presenting `presenting` as the old session. */
+async function signIn(claims: Record<string, unknown> = {}, presenting?: string) {
+  const s = await start();
+  idp.nonce = s.location.searchParams.get("nonce") as string;
+  idp.claims = claims;
+  const Cookie = [`${OAUTH}=${s.oauth}`, ...(presenting ? [`${SID}=${presenting}`] : [])].join("; ");
+  const res = await hit(`/auth/callback?code=auth-code&state=${s.state}`, { Cookie });
+  return { res, session: jar(res)[SID] as string };
+}
+const me = async (value?: string) => (await api<{ signedIn: boolean }>("/api/me", value ? cookie(value) : {})).body;
+
+describe("sign-in: /auth/start and /auth/callback", () => {
+  it("AUTH-06 scope: the authorize redirect holds exactly ENTRA_SCOPES, PKCE S256, state and nonce; session mode drops offline_access", async () => {
+    const { res, location } = await start();
+    expect(res.status).toBe(302);
+    expect(location.origin + location.pathname).toBe(`${AUTHORITY}/organizations/oauth2/v2.0/authorize`);
+    const q = location.searchParams;
+    expect(q.get("scope")).toBe("openid offline_access Files.Read");
+    expect(q.get("code_challenge_method")).toBe("S256");
+    expect(q.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(q.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
+    expect(q.get("state")?.length).toBeGreaterThan(20);
+    expect(q.get("nonce")?.length).toBeGreaterThan(20);
+    expect(q.has("client_secret")).toBe(false);
+    const session = await start({ TOKEN_MODE: "session" });
+    expect(session.location.searchParams.get("scope")).toBe("openid Files.Read");
+  });
+
+  it("AUTH-05 cookie: the oauth cookie is __Host-, HttpOnly, Secure, SameSite=Lax, Path=/, 10 minutes, no Domain, and sealed", async () => {
+    const { res, oauth, state } = await start();
+    const raw = res.headers.getSetCookie();
+    expect(raw).toHaveLength(1);
+    const [pair, ...attrs] = (raw[0] as string).split("; ");
+    expect(pair).toMatch(/^__Host-bloop_oauth=[A-Za-z0-9_-]+$/);
+    expect(attrs.sort()).toEqual(["HttpOnly", "Max-Age=600", "Path=/", "SameSite=Lax", "Secure"]);
+    expect(atob(oauth.replaceAll("-", "+").replaceAll("_", "/"))).not.toContain(state);
+  });
+
+  it.each([
+    ["no oauth cookie", () => ({ query: "code=x&state=y", cookie: null as string | null })],
+    ["a wrong state", (s: Started) => ({ query: "code=x&state=attacker", cookie: s.oauth })],
+    ["a missing state", (s: Started) => ({ query: "code=x", cookie: s.oauth })],
+    [
+      "a tampered cookie",
+      (s: Started) => ({
+        query: `code=x&state=${s.state}`,
+        cookie: `${s.oauth.slice(0, -2)}${s.oauth.endsWith("AA") ? "BB" : "AA"}`,
+      }),
+    ],
+  ])("AUTH-03 state: %s gives 400, sets no cookie and never reaches the token endpoint", async (_name, build) => {
+    const s = await start();
+    const { query, cookie: sealed } = build(s);
+    const res = await hit(`/auth/callback?${query}`, sealed ? { Cookie: `${OAUTH}=${sealed}` } : {});
+    expect(res.status).toBe(400);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(idp.requests).toHaveLength(0);
+  });
+
+  it("AUTH-03 state: a sign-in older than 10 minutes is refused before any token request", async () => {
+    const s = await start();
+    later(10 * 60_000 + 1000);
+    const res = await hit(`/auth/callback?code=x&state=${s.state}`, { Cookie: `${OAUTH}=${s.oauth}` });
+    expect(res.status).toBe(400);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(idp.requests).toHaveLength(0);
+  });
+
+  it("AUTH-03 state: an ID token with the wrong nonce gives no session", async () => {
+    const s = await start();
+    idp.nonce = "not-the-nonce";
+    const res = await hit(`/auth/callback?code=x&state=${s.state}`, { Cookie: `${OAUTH}=${s.oauth}` });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(jar(res)[SID]).toBeUndefined();
+    expect(idp.requests).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "an issuer that does not name the token's tenant",
+      { iss: `${AUTHORITY}/${"9".repeat(8)}-8888-7777-6666-555555555555/v2.0` },
+    ],
+    ["an issuer on another host", { iss: `https://evil.example/${TID}/v2.0` }],
+    ["a tid that is not a GUID", { tid: "not-a-guid", iss: `${AUTHORITY}/not-a-guid/v2.0` }],
+    ["no oid", { oid: undefined }],
+  ])("AUTH-04 iss: %s gives 401 and no session", async (_name, claims) => {
+    const { res, session: value } = await signIn(claims);
+    expect(res.status).toBe(401);
+    expect(value).toBeUndefined();
+  });
+
+  it("AUTH-04 iss: users key by (tid, oid), never by email", async () => {
+    const oid = `oid-${crypto.randomUUID()}`;
+    await signIn({ oid, preferred_username: "a@example.test" });
+    await signIn({ oid, preferred_username: "renamed@example.test" });
+    expect(await d1("SELECT email FROM app_user WHERE oid = ?", oid)).toEqual([{ email: "renamed@example.test" }]);
+    await signIn({ oid: `${oid}-2`, preferred_username: "renamed@example.test" });
+    expect(await d1("SELECT count(*) AS n FROM app_user WHERE email = 'renamed@example.test'")).toEqual([{ n: 2 }]);
+  });
+});
+
+type Started = Awaited<ReturnType<typeof start>>;
+
+describe("sessions and cookies", () => {
+  it("AUTH-05 cookie: a good callback sets one session cookie with the attributes, clears the oauth cookie, stores only the SHA-256", async () => {
+    const { res, session: value } = await signIn();
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("/a");
+    const raw = res.headers.getSetCookie();
+    expect(raw).toHaveLength(2);
+    const [pair, ...attrs] = (raw.find((c) => c.startsWith(`${SID}=`)) as string).split("; ");
+    expect(pair).toMatch(/^__Host-bloop_sid=[A-Za-z0-9_-]{43}$/);
+    expect(attrs.sort()).toEqual(["HttpOnly", `Max-Age=${90 * 86400}`, "Path=/", "SameSite=Lax", "Secure"]);
+    expect(raw).toContain("__Host-bloop_oauth=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax");
+    const request = idp.requests[0];
+    expect(request?.get("grant_type")).toBe("authorization_code");
+    expect(request?.get("client_secret")).toBe(`app-${"c".repeat(12)}`);
+    expect(request?.get("code_verifier")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    expect(await d1("SELECT id_hash FROM phone_session WHERE id_hash IN (?, ?)", digest, value)).toEqual([
+      { id_hash: digest },
+    ]);
+    expect((await me(value)).signedIn).toBe(true);
+  });
+
+  it("AUTH-05 cookie: 30 days idle ends a session, a use keeps it alive, 90 days ends it however often it is used", async () => {
+    const idle = (await signIn()).session;
+    const used = (await signIn()).session;
+    later(20 * DAY);
+    expect((await me(used)).signedIn).toBe(true);
+    later(20 * DAY);
+    expect((await me(idle)).signedIn).toBe(false);
+    expect((await me(used)).signedIn).toBe(true);
+    later(20 * DAY);
+    expect((await me(used)).signedIn).toBe(true);
+    later(25 * DAY);
+    expect((await me(used)).signedIn).toBe(true);
+    later(6 * DAY);
+    expect((await me(used)).signedIn).toBe(false);
+  });
+
+  it("AUTH-05 cookie: a forged or malformed session value is signed out", async () => {
+    expect((await me("A".repeat(43))).signedIn).toBe(false);
+    expect((await me("not a session")).signedIn).toBe(false);
+  });
+
+  it("AUTH-08 rotate: signing in again replaces the presented session; a planted pre-auth value is never adopted", async () => {
+    const first = (await signIn()).session;
+    const second = (await signIn({}, first)).session;
+    expect(second).not.toBe(first);
+    expect((await me(first)).signedIn).toBe(false);
+    expect((await me(second)).signedIn).toBe(true);
+    const planted = (await member()).sid;
+    const victim = (await signIn({}, planted)).session;
+    expect((await me(planted)).signedIn).toBe(false);
+    expect((await me(victim)).signedIn).toBe(true);
+  });
+
+  it("AUTH-08 rotate: a reauth rotates the value but keeps the public id", async () => {
+    const sessions = new Sessions(dbOf(env.DB));
+    const m = await member();
+    const rows = () => d1("SELECT public_id FROM phone_session WHERE user_id = ?", m.id);
+    const [{ public_id }] = (await rows()) as [{ public_id: string }];
+    const after = await sessions.create(m.id, m.sid, { method: "code", label: null, publicId: public_id, reauthAt: 1 });
+    expect(await sessions.resolve(m.sid)).toBeNull();
+    expect(await sessions.resolve(after)).toBe(m.id);
+    expect(await rows()).toEqual([{ public_id }]);
+  });
+});
+
+describe("the token vault", () => {
+  const grant = (over = {}) => ({
+    refreshToken: "refresh-secret-1",
+    accessToken: "access-secret-1",
+    accessExpiresAt: Date.now() + HOUR,
+    scope: "openid offline_access Files.Read",
+    ...over,
+  });
+  const noRefresh: Refresh = async () => {
+    throw new Error("refresh must not be called");
+  };
+  const vaultOf = (keys: Record<string, string>, current: string) =>
+    new Vault(dbOf(env.DB), { keys, current }, () => Date.now());
+  const hexOf = (v: unknown) => JSON.stringify(v instanceof ArrayBuffer ? [...new Uint8Array(v)] : v);
+
+  it("AUTH-01 vault: ciphertext only at rest; a row copied to another user, a tampered ciphertext or wrapped key, an unknown kid all fail", async () => {
+    const vault = vaultOf({ k1: KEY32 }, "k1");
+    const stored = async () => {
+      const id = (await member()).id;
+      await vault.store(id, grant());
+      return id;
+    };
+    const a = await stored();
+    const [row] = await d1("SELECT * FROM token_grant WHERE user_id = ?", a);
+    const dump = Object.values(row as object)
+      .map(hexOf)
+      .join("|");
+    for (const secret of ["refresh-secret-1", "access-secret-1"]) {
+      expect(dump).not.toContain(secret);
+      expect(dump).not.toContain(Array.from(new TextEncoder().encode(secret)).join(","));
+    }
+    expect(row).toMatchObject({ kid: "k1", version: 1 });
+    expect(await vault.accessToken(a, noRefresh)).toEqual({ ok: true, token: "access-secret-1" });
+
+    const b = (await member()).id;
+    await d1("UPDATE token_grant SET user_id = ? WHERE user_id = ?", b, a);
+    await expect(vault.accessToken(b, noRefresh)).rejects.toThrow();
+    for (const column of ["at_ct", "dek_wrapped"]) {
+      const id = await stored();
+      await d1(`UPDATE token_grant SET ${column} = x'00' || substr(${column}, 2) WHERE user_id = ?`, id);
+      await expect(vault.accessToken(id, noRefresh), column).rejects.toThrow();
+    }
+    await expect(vaultOf({ k9: KEY32B }, "k9").accessToken(await stored(), noRefresh)).rejects.toThrow(/unknown KEK/);
+  });
+
+  it("AUTH-01 vault: a use under a rotated KEK re-wraps the grant under the current kid; session mode stores no refresh token", async () => {
+    const [u, s] = [(await member()).id, (await member()).id];
+    await vaultOf({ k1: KEY32 }, "k1").store(u, grant());
+    const rotated = vaultOf({ k1: KEY32, k2: KEY32B }, "k2");
+    expect(await rotated.accessToken(u, noRefresh)).toEqual({ ok: true, token: "access-secret-1" });
+    expect(await d1("SELECT kid FROM token_grant WHERE user_id = ?", u)).toEqual([{ kid: "k2" }]);
+    await rotated.store(s, grant({ refreshToken: null, accessExpiresAt: Date.now() + HOUR }));
+    expect(await d1("SELECT rt_ct, rt_iv FROM token_grant WHERE user_id = ?", s)).toEqual([
+      { rt_ct: null, rt_iv: null },
+    ]);
+    later(2 * HOUR);
+    expect(await rotated.accessToken(s, noRefresh)).toEqual({ ok: false, error: "auth_required" });
+  });
+
+  it("AUTH-02 cas: concurrent refreshes leave one consistent row and both callers a working token", async () => {
+    const vault = vaultOf({ k1: KEY32 }, "k1");
+    const u = (await member()).id;
+    await vault.store(u, grant());
+    later(2 * HOUR);
+    let n = 1;
+    const refresh: Refresh = async () => {
+      n += 1;
+      await Promise.resolve();
+      return { ok: true, accessToken: `access-${n}`, refreshToken: `refresh-${n}`, expiresAt: Date.now() + 3 * HOUR };
+    };
+    const results = await Promise.all([vault.accessToken(u, refresh), vault.accessToken(u, refresh)]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(await d1("SELECT version FROM token_grant WHERE user_id = ?", u)).toEqual([{ version: 2 }]);
+    const stored = await vault.accessToken(u, noRefresh);
+    expect(results).toEqual([stored, stored]);
+  });
+
+  it("AUTH-02 cas: invalid_grant deletes the grant and asks for sign-in; a transient failure keeps it", async () => {
+    const vault = vaultOf({ k1: KEY32 }, "k1");
+    const [dead, flaky] = [(await member()).id, (await member()).id];
+    await vault.store(dead, grant());
+    await vault.store(flaky, grant());
+    later(2 * HOUR);
+    const revoked: Refresh = async () => ({ ok: false, error: "auth_required", revoked: true });
+    expect(await vault.accessToken(dead, revoked)).toEqual({ ok: false, error: "auth_required" });
+    expect(await vault.has(dead)).toBe(false);
+    const down: Refresh = async () => ({ ok: false, error: "source_throttled", revoked: false });
+    expect(await vault.accessToken(flaky, down)).toEqual({ ok: false, error: "source_throttled" });
+    expect(await vault.has(flaky)).toBe(true);
+  });
+});
+
+describe("sign-out, disconnect and account writes", () => {
+  const post = (path: string, value: string, extra: Record<string, unknown> = {}) =>
+    api(path, { body: {}, ...cookie(value), ...extra });
+
+  it("AUTH-07 disconnect: deletes the grant and every session of the user and writes grant.deleted", async () => {
+    const oid = `oid-${crypto.randomUUID()}`;
+    const a = (await signIn({ oid })).session;
+    const b = (await signIn({ oid })).session;
+    const [{ id }] = (await d1("SELECT id FROM app_user WHERE oid = ?", oid)) as [{ id: string }];
+    expect(await d1("SELECT count(*) AS n FROM token_grant WHERE user_id = ?", id)).toEqual([{ n: 1 }]);
+    const res = await post("/api/me/disconnect", a);
+    expect(res.status).toBe(200);
+    expect((await me(a)).signedIn).toBe(false);
+    expect((await me(b)).signedIn).toBe(false);
+    expect(await d1("SELECT count(*) AS n FROM token_grant WHERE user_id = ?", id)).toEqual([{ n: 0 }]);
+    const types = (await d1("SELECT type FROM audit_event WHERE session_id = ?", `user:${id}`)).map((r) => r.type);
+    expect(types).toEqual(expect.arrayContaining(["grant.created", "grant.deleted"]));
+  });
+
+  it("AUTH-13 signout-all: ends every session of the member and clears the device cookie; a plain sign-out keeps the device", async () => {
+    const m = await member();
+    const second = await session(m.id);
+    const other = await member();
+    const res = await post("/api/me/signout-all", m.sid);
+    expect(res.status).toBe(200);
+    expect(res.headers.getSetCookie().map((c) => c.split("=")[0])).toEqual([
+      SID,
+      "__Host-bloop_in",
+      "__Host-bloop_dev",
+    ]);
+    expect((await me(m.sid)).signedIn).toBe(false);
+    expect((await me(second)).signedIn).toBe(false);
+    expect((await me(other.sid)).signedIn).toBe(true);
+    const plain = await post("/api/me/signout", other.sid);
+    expect(plain.headers.getSetCookie().map((c) => c.split("=")[0])).toEqual([SID, "__Host-bloop_in"]);
+  });
+
+  it("AUTH-13 signout-all: a session signed in between the id read and the batch is still ended", async () => {
+    const m = await member();
+    const real = dbOf(env.DB);
+    let late = "";
+    const racing = {
+      prepare: (sql: string) => real.prepare(sql),
+      batch: async (statements: Parameters<typeof real.batch>[0]) => {
+        late = await new Sessions(real).create(m.id, null, { method: "code", label: null, reauthAt: null });
+        return real.batch(statements);
+      },
+    };
+    await new Sessions(racing).destroyAll(m.id);
+    expect(late).not.toBe("");
+    expect(await new Sessions(real).resolve(late)).toBeNull();
+    expect(await d1("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", m.id)).toEqual([{ n: 0 }]);
+  });
+
+  it("AUTH-18 epoch: a device value minted before sign out everywhere, a passkey removal or a deletion request is refused after it; a plain sign-out keeps it", async () => {
+    const pepper = "p".repeat(32);
+    const m = await member();
+    const epoch = () => deviceEpoch(dbOf(env.DB), m.id);
+    const known = async (value: string) => isKnown(value, pepper, m.id, await epoch());
+    const mint = async () => newDeviceValue(pepper, m.id, await epoch());
+    let device = await mint();
+    expect(await known(device)).toBe(true);
+    await post("/api/me/signout", m.sid);
+    expect(await known(device)).toBe(true);
+
+    const fresh = await session(m.id);
+    await d1(PASSKEY, "cred-1", m.id, 0);
+    expect((await api("/api/me/passkeys/cred-2", { method: "DELETE", body: {}, ...cookie(fresh) })).status).toBe(404);
+    expect(await known(device)).toBe(true);
+    expect((await api("/api/me/passkeys/cred-1", { method: "DELETE", body: {}, ...cookie(fresh) })).status).toBe(204);
+    expect(await known(device)).toBe(false);
+
+    device = await mint();
+    expect((await post("/api/me/signout-all", fresh)).status).toBe(200);
+    expect(await known(device)).toBe(false);
+
+    device = await mint();
+    const again = await session(m.id);
+    expect((await api("/api/me", { method: "DELETE", body: {}, ...cookie(again) })).status).toBe(200);
+    expect(await known(device)).toBe(false);
+    expect(await d1("SELECT status FROM app_user WHERE id = ?", m.id)).toEqual([{ status: "deleting" }]);
+  });
+
+  it.each([
+    ["POST", "/api/me/signout"],
+    ["POST", "/api/me/signout-all"],
+    ["POST", "/api/me/disconnect"],
+    ["DELETE", "/api/me"],
+  ])(
+    "AUTH-15 csrf: %s %s needs the Origin, a JSON body, no unknown key and a session; nothing changes",
+    async (method, path) => {
+      const m = await member();
+      const c = cookie(m.sid);
+      const send = (o: Record<string, unknown>) => api(path, { method, body: {}, ...c, ...o });
+      expect((await send({ origin: "https://evil.example" })).body).toMatchObject({ code: "forbidden_origin" });
+      expect((await send({ origin: null })).body).toMatchObject({ code: "forbidden_origin" });
+      expect((await send({ headers: { ...c.headers, "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+      expect((await send({ contentType: "text/plain" })).status).toBe(415);
+      expect((await send({ body: { extra: 1 } })).status).toBe(400);
+      expect((await api(path, { method, body: {} })).body).toMatchObject({ code: "auth_required" });
+      expect((await me(m.sid)).signedIn).toBe(true);
+      expect(await d1("SELECT status FROM app_user WHERE id = ?", m.id)).toEqual([{ status: "active" }]);
+    },
+  );
+});
+
+describe("AUTH-09 email codes", () => {
+  const PEPPER = "p".repeat(32);
+  const db = () => dbOf(env.DB);
+  const issued = async (email = `c${crypto.randomUUID()}@example.test`) => {
+    const r = await issueCode(db(), PEPPER, { purpose: "signin", emailNorm: email }, 600);
+    if (r.limited) throw new Error("limited");
+    return { ...r, email };
+  };
+  const verify = (r: { challengeId: string; code: string }, code = r.code, now = Date.now()) =>
+    verifyCode(db(), PEPPER, { id: r.challengeId, purpose: "signin", code }, now);
+  const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, "0");
+
+  it("AUTH-09 attempts: 10 parallel wrong guesses leave attempts at 5, and the right code on the 6th is refused", async () => {
+    const r = await issued();
+    const results = await Promise.all(Array.from({ length: 10 }, () => verify(r, wrong(r.code))));
+    expect(results.every((x) => x === null)).toBe(true);
+    expect(await d1("SELECT attempts FROM email_code WHERE id = ?", r.challengeId)).toEqual([{ attempts: 5 }]);
+    expect(await verify(r)).toBeNull();
+  });
+
+  it("AUTH-09 attempts: an expired code is refused before compare; the right code works once under a race", async () => {
+    const expired = await issued();
+    expect(await verify(expired, expired.code, expired.expiresAt)).toBeNull();
+    const r = await issued();
+    const both = await Promise.all([verify(r), verify(r)]);
+    expect(both.filter((x) => x !== null)).toHaveLength(1);
+  });
+
+  it("AUTH-09 mac: no column holds the code, and a row moved to another address no longer verifies", async () => {
+    const r = await issued();
+    const [row] = await d1("SELECT * FROM email_code WHERE id = ?", r.challengeId);
+    for (const [column, value] of Object.entries(row as object)) {
+      if (column !== "code_mac") expect(String(value), column).not.toContain(r.code);
+    }
+    await d1("UPDATE email_code SET email_norm = 'attacker@example.test' WHERE id = ?", r.challengeId);
+    expect(await verify(r)).toBeNull();
+  });
+});
+
+describe("admin", () => {
+  const view = (value?: string, o: Record<string, unknown> = {}) =>
+    api("/api/admin/view", { body: { open: true, reason: "check" }, ...(value ? cookie(value) : {}), ...o });
+  const refusing = { limit: async () => ({ success: false }) } as never;
+
+  it("AUTH-16 admin: a D1 update of any user or session column, or any setting row, grants nothing", async () => {
+    const columns = async (table: string) =>
+      ((await d1(`PRAGMA table_info(${table})`)) as { name: string; type: string }[]).filter(
+        (c) => !["id", "tid", "oid", "org_id", "email_norm", "id_hash", "user_id"].includes(c.name),
+      );
+    const targets = [
+      ...(await columns("app_user")).map((c) => ["app_user", "id", c] as const),
+      ...(await columns("phone_session")).map((c) => ["phone_session", "user_id", c] as const),
+    ];
+    expect(targets.length).toBeGreaterThan(15);
+    for (const key of ["admin", "role", "is_admin", "admin_emails"]) {
+      await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES (?, 'admin@example.test', 0)", key);
+    }
+    for (const [table, keyColumn, c] of targets) {
+      const m = await member();
+      const value = c.type === "INTEGER" ? 1 : c.type === "BLOB" ? null : "admin@example.test";
+      await d1(`UPDATE ${table} SET ${c.name} = ? WHERE ${keyColumn} = ?`, value, m.id);
+      expect((await view(m.sid)).status, `${table}.${c.name}`).toBe(404);
+    }
+    await d1("DELETE FROM setting WHERE key IN ('admin', 'role', 'is_admin', 'admin_emails')");
+  });
+
+  it("AUTH-16 admin: every /api/admin route answers not_found to a member, a stranger, a foreign Origin and over the limit, wrong methods included", async () => {
+    expect(adminRoutes.map((r) => r.pattern.pathname)).toEqual(["/api/admin/view"]);
+    const unknown = await unknownPath();
+    expect(unknown.status).toBe(404);
+    const plain = await member();
+    const owner = await admin();
+    const over = { RL_ADMIN: refusing, RL_MEMBER_IP: refusing };
+    const asks: Record<string, unknown>[] = [
+      { ...cookie(plain.sid) },
+      {},
+      { ...cookie(plain.sid), origin: "https://evil.example" },
+      { ...cookie(plain.sid), contentType: "text/plain" },
+      { ...cookie(plain.sid), vars: over, ip: ipOf() },
+    ];
+    for (const method of ["POST", "GET", "PUT", "DELETE", "PATCH"]) {
+      for (const [i, ask] of asks.entries()) {
+        const res = await api("/api/admin/view", { method, body: method === "GET" ? undefined : {}, ...ask });
+        const got = [res.status, res.body, res.headers.get("Allow")];
+        expect(got, `${method} ask ${i}`).toEqual([404, unknown.body, null]);
+      }
+      if (method !== "POST") expect((await api("/api/admin/view", { method, ...cookie(owner.sid) })).status).toBe(404);
+    }
+  });
+
+  it("AUTH-16 step-up: only a passkey proof from a passkey at least 24 h old passes; a code proof, a young, removed or foreign passkey is reauth_required; a non-admin is not_found", async () => {
+    const NOW = 1_800_000_000_000;
+    const config = { account: { reauthSeconds: 600 } } as Config;
+    const [owner, other] = [(await admin()).id, (await member()).id];
+    const key = async (userId: string, age: number) => {
+      const id = crypto.randomUUID();
+      await d1(PASSKEY, id, userId, NOW - age);
+      return `passkey:${id}`;
+    };
+    const step = async (method: string, over: Partial<Member> = {}, reauthAt = NOW) => {
+      const who = { userId: owner, admin: true, session: { hash: "h", publicId: null, reauthAt, method }, ...over };
+      const res = await requireStepUp(who as Member, dbOf(env.DB), config, NOW);
+      return res ? (await problemOf(res)).code : null;
+    };
+    const old = await key(owner, 30 * DAY);
+    expect(await step(old)).toBeNull();
+    expect(await step(await key(owner, DAY))).toBeNull();
+    for (const method of [
+      "code",
+      await key(owner, DAY - 1),
+      await key(other, 30 * DAY),
+      "passkey:removed",
+      "passkey:",
+    ]) {
+      expect(await step(method), method).toBe("reauth_required");
+    }
+    expect(await step(old, {}, NOW - 601_000)).toBe("reauth_required");
+    expect(await step(old, { admin: false })).toBe("not_found");
+  });
+
+  it("OSA-05 admin view: the admin_action row is written before the cookie; a refused call writes none", async () => {
+    const owner = await admin();
+    const before = ((await d1("SELECT count(*) AS n FROM admin_action"))[0] as { n: number }).n;
+    const plain = await member();
+    expect((await view(plain.sid)).status).toBe(404);
+    expect(await d1("SELECT count(*) AS n FROM admin_action")).toEqual([{ n: before }]);
+
+    const on = await view(owner.sid, { body: { open: true, reason: "check open" } });
+    expect(on.body).toEqual({ viewing: true });
+    expect(on.headers.getSetCookie()[0]).toMatch(/^__Host-bloop_view=open; Max-Age=28800; Path=\/; Secure; HttpOnly;/);
+    expect(await d1("SELECT action, admin_user_id, reason FROM admin_action ORDER BY id DESC LIMIT 1")).toEqual([
+      { action: "view.open", admin_user_id: owner.id, reason: "check open" },
+    ]);
+  });
+});
+
+describe("AUTH-19 meter", () => {
+  /** The order of limiter and D1 calls the Worker makes; `refuse` makes RL_MEMBER_IP say no. */
+  function metered(refuse = false) {
+    const seen: string[] = [];
+    const limiter = {
+      limit: async () => {
+        seen.push("meter");
+        return { success: !refuse };
+      },
+    } as never;
+    const spy = new Proxy(env.DB, {
+      get: (t, p) => {
+        const value = Reflect.get(t, p);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          seen.push("D1");
+          return Reflect.apply(value, t, args);
+        };
+      },
+    });
+    return { seen, vars: { RL_MEMBER_IP: limiter, DB: spy as never } };
+  }
+
+  it("AUTH-19 meter: every member and admin route, with a live or a forged cookie, spends RL_MEMBER_IP before it touches D1", async () => {
+    const modules = Object.values(
+      (import.meta as unknown as { glob: (p: string, o: object) => object }).glob("../src/worker/routes/*.ts", {
+        eager: true,
+      }),
+    ) as object[];
+    const routes = modules
+      .flatMap((m) => Object.values(m).flat() as { pattern?: URLPattern; methods?: string[] }[])
+      .filter((r) => /^\/api\/(me|admin|uploads)(\/|$)/.test(r?.pattern?.pathname ?? ""));
+    const calls = routes.flatMap((r) =>
+      (r.methods ?? []).map((m) => [m, (r.pattern as URLPattern).pathname.replace(/:(\w+)/g, "A".repeat(22))] as const),
+    );
+    expect(calls.map(([m, p]) => `${m} ${p}`)).toContain("POST /api/me/disconnect");
+    const live = (await member()).sid;
+    for (const [method, path] of calls) {
+      for (const value of [live, "A".repeat(43)]) {
+        const { seen, vars } = metered();
+        const headers = { ...cookie(value).headers, "Content-Length": "2" };
+        await api(path, { method, body: method === "GET" ? undefined : {}, headers, ip: ipOf(), vars }).catch(() => 0);
+        expect(seen[0], `${method} ${path}`).toBe("meter");
+      }
+    }
+  });
+
+  it("AUTH-19 meter: over the limit a member write and GET /api/me are 429, and a member page renders as for a signed-out visitor", async () => {
+    const m = await member();
+    await setLaunchMode("preview");
+    const { vars } = metered(true);
+    const refused = (path: string, method: string) =>
+      api(path, { method, body: method === "GET" ? undefined : {}, ...cookie(m.sid), ip: ipOf(), vars });
+    expect((await refused("/api/me/signout", "POST")).status).toBe(429);
+    expect((await refused("/api/me", "GET")).status).toBe(429);
+    const signedOut = await api("/library", { vars });
+    expect(signedOut.status).toBe(404);
+    const page = await api("/library", { ...cookie(m.sid), vars, ip: ipOf() });
+    expect([page.status, page.body]).toEqual([404, signedOut.body]);
+  });
+});
+
+describe("MODE-01 gate", () => {
+  const byEmail = async (email: string) => {
+    const [row] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
+    return row ? session(row.id as string) : (await member(email)).sid;
+  };
+  const page = (path: string, value?: string, o: Record<string, unknown> = {}) =>
+    api<string>(path, { ...(value ? cookie(value) : {}), ...o });
+
+  it.each([
+    ["preview", false],
+    ["preview", true],
+    ["open", false],
+  ] as const)(
+    "MODE-01 gate: every form of /open is the unknown path's 404 in %s (lockout %s)",
+    async (mode, lockout) => {
+      await setLaunchMode(mode, lockout);
+      const unknown = await page("/no-such-page");
+      expect(unknown.status).toBe(404);
+      for (const form of ["/open/", "/open", "/Open/", "/OPEN/x", "/%6Fpen/", "//open/", "/./open/", "/%5Copen/"]) {
+        const res = await page(form);
+        expect([res.status, res.body], form).toEqual([404, unknown.body]);
+      }
+      expect((await page("/privacy")).status).toBe(200);
+    },
+  );
+
+  it("MODE-01 gate: in preview a signed-out /library, /account, /admin is the unknown path's 404 in every file and case form; open reaches the page", async () => {
+    await setLaunchMode("preview");
+    const unknown = await page("/no-such-page");
+    for (const base of ["/library", "/account", "/admin"]) {
+      for (const form of [base, `${base}/`, `${base}.html`, base.toUpperCase(), `${base}/index.html`, `${base}.HTML`]) {
+        const res = await page(form);
+        expect([res.status, res.body], form).toEqual([404, unknown.body]);
+      }
+      expect((await page(base, "A".repeat(43))).status, base).toBe(404);
+    }
+    await setLaunchMode("open");
+    expect((await page("/library")).status).toBe(200);
+  });
+
+  it("MODE-01 gate: in preview a member sees /library and /account privately and only an admin sees /admin; the lockout admits only admin and test addresses", async () => {
+    await setLaunchMode("preview");
+    const plain = (await member()).sid;
+    const owner = await byEmail("admin@example.test");
+    const tester = await byEmail("test@example.test");
+    const res = await page("/library", plain);
+    expect([res.status, res.headers.get("Cache-Control")]).toEqual([200, "private, no-store"]);
+    await setLaunchMode("preview", true);
+    expect((await page("/library", plain)).status).toBe(404);
+    expect((await page("/library", owner)).status).toBe(200);
+    expect((await page("/library", tester)).status).toBe(200);
+    await setLaunchMode("open");
+    expect((await page("/library", plain)).status).toBe(200);
+  });
+
+  it("MODE-01 gate: a deleting or suspended member and an invalid configuration see the member pages as a signed-out visitor does", async () => {
+    await setLaunchMode("preview");
+    const deleting = await member(undefined, { status: "deleting" });
+    const suspended = await member(undefined, { suspended_at: 1 });
+    for (const m of [deleting, suspended]) expect((await page("/library", m.sid)).status).toBe(404);
+    const ok = (await member()).sid;
+    expect((await page("/library", ok)).status).toBe(200);
+    expect((await page("/library", ok, { vars: { HASH_PEPPER: "short" } })).status).toBe(404);
+  });
+});
+
+describe("accounts and the screens", () => {
+  it("PAIR-15 auth-first: a signed-out owner claim on a live code is auth_required and spends nothing; signed in, the same code claims", async () => {
+    const live = await screen("live");
+    const without = await claim(live.code);
+    expect([without.status, without.body]).toMatchObject([401, { code: "auth_required" }]);
+    const state = await api<{ state: string; code: { code: string } }>("/api/screen/state", { auth: live.sid });
+    expect([state.body.state, state.body.code.code]).toEqual(["waiting", live.code]);
+    const { session: value } = await signIn();
+    const inside = await claim(live.code, "owner", cookie(value));
+    expect(inside.status).toBe(200);
+    expect(inside.body.needsAuth).toBe(false);
+    expect(inside.body.choices).toHaveLength(3);
+  });
+
+  it("PAIR-15 auth-first: a right code signed out is no miss, so a venue's phones are never locked out; wrong codes are; a guest claim works", async () => {
+    const live = await screen("live");
+    const venue = ipOf();
+    for (let i = 0; i < 11; i++) {
+      expect((await claim(live.code, "owner", { ip: venue })).body, `claim ${i}`).toMatchObject({
+        code: "auth_required",
+      });
+    }
+    const wrongCode = live.code.slice(0, -1) + (live.code.endsWith("2") ? "3" : "2");
+    const probe = ipOf();
+    const answers: unknown[] = [];
+    for (let i = 0; i < 11; i++)
+      answers.push(((await claim(wrongCode, "owner", { ip: probe })).body as { code?: string }).code);
+    expect(answers).toEqual([...Array(10).fill("code_unknown"), "rate_limited"]);
+    const guest = await claim(live.code, "guest");
+    expect([guest.status, guest.body.kind]).toEqual([200, "guest"]);
+  });
+
+  it("SRC-04 and DEMO-01: a demo screen ignores a valid session cookie and uses the demo account; a live listing without a session is auth_required", async () => {
+    const { session: value } = await signIn();
+    const demo = await screen("demo");
+    const claimed = await claim(demo.code, "owner", cookie(value));
+    expect(claimed.body.needsAuth).toBe(false);
+    const listing = await api<{ items: { id: string }[] }>("/api/files", { auth: claimed.body.pid, ...cookie(value) });
+    expect(listing.body.items.map((f) => f.id)).toEqual(DEMO_IDS);
+    const live = await screen("live");
+    const liveClaim = await claim(live.code, "owner", cookie(value));
+    const unauth = await api("/api/files", { auth: liveClaim.body.pid });
+    expect([unauth.status, unauth.body]).toMatchObject([401, { code: "auth_required" }]);
+  });
+
+  const file = (id: string, userId: string) =>
+    d1(
+      `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, crc32)
+       VALUES (?, ?, 'f.pptx', 'pptx', 100, 1, ?, 'ready', 1, 1, 0)`,
+      id,
+      userId,
+      `u/${userId}/${id}/v1/orig`,
+    );
+
+  it("LIB-01 idor: every library verb answers a foreign id exactly as an unknown id, and a list holds only the caller's files", async () => {
+    const [ann, bob] = [await member(), await member()];
+    await file(`a-${ann.id}`, ann.id);
+    await file(`b-${bob.id}`, bob.id);
+    const verbs: [string, string, unknown][] = [
+      ["PATCH", "", { name: "x" }],
+      ["PATCH", "", { selected: true }],
+      ["POST", "/trash", {}],
+      ["POST", "/restore", {}],
+      ["POST", "/preview", { asset: "bundle" }],
+    ];
+    for (const [method, tail, body] of verbs) {
+      const foreign = await api(`/api/library/a-${ann.id}${tail}`, { method, body, ...cookie(bob.sid) });
+      const unknown = await api(`/api/library/zzz${tail}`, { method, body, ...cookie(bob.sid) });
+      expect([foreign.status, foreign.body], `${method}${tail}`).toEqual([404, unknown.body]);
+    }
+    expect(await d1("SELECT trashed_at FROM library_file WHERE id = ?", `a-${ann.id}`)).toEqual([{ trashed_at: null }]);
+    const list = await api<{ files: { id: string }[] }>("/api/library", cookie(bob.sid));
+    expect(list.body.files.map((f) => f.id)).toEqual([`b-${bob.id}`]);
+  });
+
+  it("LIB-04 hmac: a preview token verifies for its file and version only; a flipped byte, wrong key, unknown kid, changed version or expiry refuses; rotation accepts the previous key", async () => {
+    const m = await member();
+    await file(`p-${m.id}`, m.id);
+    const minted = await api<{ base: string; exp: number }>(`/api/library/p-${m.id}/preview`, {
+      body: { asset: "original" },
+      ...cookie(m.sid),
+    });
+    expect(minted.status).toBe(200);
+    const token = minted.body.base.split("/p/")[1] as string;
+    const key = "k".repeat(40);
+    expect(await verifyPreview([key], token, Date.now())).toMatchObject({ f: `p-${m.id}`, v: 1, a: "original" });
+
+    const NOW = 1_700_000_000_000;
+    const claims = { f: "file1", v: 1, a: "bundle" } as const;
+    const good = (await mintPreview("k".repeat(32), claims, NOW)).token;
+    const parts = good.split(".");
+    const swap = (i: number, v: string) => parts.map((p, n) => (n === i ? v : p)).join(".");
+    const flip = (s: string) => `${s.slice(0, -1)}${s.endsWith("A") ? "B" : "A"}`;
+    const keys = ["k".repeat(32)];
+    expect(await verifyPreview(keys, good, NOW + 1000)).toMatchObject({ ...claims, exp: NOW + 300_000 });
+    for (const i of [1, 2, 3])
+      expect(await verifyPreview(keys, swap(i, flip(parts[i] as string)), NOW), `part ${i}`).toBeNull();
+    expect(await verifyPreview(["x".repeat(32)], good, NOW)).toBeNull();
+    const other = (await mintPreview(keys[0] as string, { ...claims, v: 2 }, NOW)).token;
+    expect(await verifyPreview(keys, swap(2, other.split(".")[2] as string), NOW)).toBeNull();
+    expect(await verifyPreview(keys, swap(0, "p2"), NOW)).toBeNull();
+    expect(await verifyPreview(keys, good, NOW + 300_000)).toBeNull();
+    expect(await verifyPreview(keys, good, NOW - 1)).toBeNull();
+    const old = (await mintPreview("o".repeat(32), claims, NOW)).token;
+    expect(await verifyPreview(["k".repeat(32), "o".repeat(32)], old, NOW + 10_000)).not.toBeNull();
+    expect(await verifyPreview(keys, old, NOW + 10_000)).toBeNull();
+  });
+});
