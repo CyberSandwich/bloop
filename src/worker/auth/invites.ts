@@ -1,7 +1,7 @@
 // Invites (seam: auth). The token is 256 bits that live in the link's fragment; the row holds its SHA-256 only. A dead
 // token (accepted, revoked, expired or never issued) is one answer: null.
 import { base64url, hmacHex, SECRET_SHAPE, sha256Hex } from "../ids.ts";
-import type { Db, Statement } from "./db.ts";
+import type { BatchDb, Db, Statement } from "./db.ts";
 import { userInsert } from "./signin.ts";
 
 /** An invite that can still be accepted. */
@@ -18,10 +18,12 @@ const hex = (text: string): Uint8Array => Uint8Array.from(text.match(/../g) ?? [
 
 /**
  * The token an Idempotency-Key makes, so a replay recomputes the same link and nothing but the hash is stored. The
- * pepper keys it: without CODE_PEPPER no one can derive a token from a key they know.
+ * pepper keys it: without CODE_PEPPER no one can derive a token from a key they know. `sends` is the row's send count
+ * the token is issued at (it only grows), so a key replayed after a later reissue derives a token that was never
+ * issued, and an old link is never brought back.
  */
-export const tokenFromKey = async (pepper: string, adminId: string, keyHash: string): Promise<string> =>
-  base64url(hex(await hmacHex(pepper, `invite|${adminId}|${keyHash}`)));
+export const tokenFromKey = async (pepper: string, adminId: string, keyHash: string, sends: number): Promise<string> =>
+  base64url(hex(await hmacHex(pepper, `invite|${adminId}|${keyHash}|${sends}`)));
 
 /** The invite a token names while it is live; null for every other case, a malformed token included. */
 export async function liveInviteByToken(db: Db, token: string, now: number): Promise<LiveInvite | null> {
@@ -102,39 +104,48 @@ export interface NewInvite {
  * token die with it). Null when the cap is full: the count, the guard and the insert are one statement, so racing
  * creates cannot pass it together (AUTH-21).
  */
-export async function createInvite(db: Db, n: NewInvite, now: number): Promise<{ id: string } | null> {
-  const row = await db
-    .prepare(
-      `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at, sends,
-         idem_key_hash)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
-       WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${LIVE})
-         OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?
-       ON CONFLICT (email_norm) WHERE ${OPEN} DO UPDATE SET token_hash = excluded.token_hash,
-         expires_at = excluded.expires_at, last_sent_at = excluded.last_sent_at, sends = sends + 1,
-         note = excluded.note, created_by = excluded.created_by, idem_key_hash = excluded.idem_key_hash
-       RETURNING id`,
-    )
-    .bind(
-      n.id,
-      await sha256Hex(n.token),
-      n.emailNorm,
-      n.email,
-      n.note,
-      n.createdBy,
-      now,
-      n.expiresAt,
-      now,
-      n.idemKeyHash,
-      n.cap,
-      n.emailNorm,
-      now,
-      now,
-      n.cap,
-    )
-    .first<{ id: string }>();
-  if (row && row.id !== n.id) await killCodes(db, row.id, now);
-  return row;
+export async function createInvite(db: BatchDb, n: NewInvite, now: number): Promise<{ id: string } | null> {
+  const tokenHash = await sha256Hex(n.token);
+  // The reissue and the death of the old token's codes are one batch; the kill names the row that now holds the new
+  // token, so a refused upsert (full cap) kills nothing.
+  const [upsert] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at,
+           sends, idem_key_hash)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+         WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${LIVE})
+           OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?
+         ON CONFLICT (email_norm) WHERE ${OPEN} DO UPDATE SET token_hash = excluded.token_hash,
+           expires_at = excluded.expires_at, last_sent_at = excluded.last_sent_at, sends = sends + 1,
+           note = excluded.note, created_by = excluded.created_by, idem_key_hash = excluded.idem_key_hash`,
+      )
+      .bind(
+        n.id,
+        tokenHash,
+        n.emailNorm,
+        n.email,
+        n.note,
+        n.createdBy,
+        now,
+        n.expiresAt,
+        now,
+        n.idemKeyHash,
+        n.cap,
+        n.emailNorm,
+        now,
+        now,
+        n.cap,
+      ),
+    db
+      .prepare(
+        `UPDATE email_code SET expires_at = ? WHERE used_at IS NULL AND expires_at > ?
+         AND invite_id IN (SELECT id FROM invite WHERE token_hash = ?)`,
+      )
+      .bind(now, now, tokenHash),
+  ]);
+  if (upsert?.meta.changes !== 1) return null;
+  return db.prepare("SELECT id FROM invite WHERE token_hash = ?").bind(tokenHash).first<{ id: string }>();
 }
 
 export interface InviteEntry {

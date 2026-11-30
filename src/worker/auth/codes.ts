@@ -180,7 +180,8 @@ export interface CodeRow {
  * Spends one attempt (guarded, so the 6th guess never reaches the compare), then compares the MAC, then marks the code
  * used (guarded, so a code works once even when two right guesses race). Null for every failure, which the route answers
  * as `code_invalid` and nothing more. `userId` pins reauth and email_change codes to the session's user, and is
- * required for them: a call without it is a programming error and throws.
+ * required for them: a call without it is a programming error and throws. `email_revert` is unpinned on purpose: its
+ * caller has no session, and the code is bound to its own row by a 128-bit id. Do not copy this for another purpose.
  */
 export async function verifyCode(
   db: Db,

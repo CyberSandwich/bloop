@@ -1314,6 +1314,14 @@ describe("invites", () => {
     expect((await post("/api/invite/peek", { token: tokenOf(first.body.link) })).body.code).toBe("invite_dead");
   });
 
+  it("INV-05 replay: K1, then K2 for the same address, then K1 again never brings the first link back", async () => {
+    const [email, k1, k2] = [addr("two"), crypto.randomUUID(), crypto.randomUUID()];
+    const first = await post("/api/admin/invites", { email }, keyed(owner, k1));
+    await post("/api/admin/invites", { email }, keyed(owner, k2));
+    await post("/api/admin/invites", { email }, keyed(owner, k1));
+    expect((await post("/api/invite/peek", { token: tokenOf(first.body.link) })).body.code).toBe("invite_dead");
+  });
+
   it("AUTH-21 cap: an expired invite is not exempt, so recreating or resending it needs a free place, while a live reissue never does", async () => {
     const vars = { ...VARS, PREVIEW_INVITE_CAP: String((await usedNow()) + 1) };
     const [live, stale] = [addr("live"), addr("stale")];

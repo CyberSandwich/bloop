@@ -57,13 +57,20 @@ const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Repl
   async find(owner, keyHash, since) {
     const row = await db
       .prepare(
-        `SELECT id, email_norm, note, expires_at, token_hash FROM invite
-         WHERE created_by = ? AND idem_key_hash = ? AND last_sent_at >= ?`,
+        `SELECT id, email_norm, note, expires_at, token_hash, sends FROM invite
+         WHERE created_by = ? AND idem_key_hash = ? AND last_sent_at >= ? ORDER BY last_sent_at DESC`,
       )
       .bind(owner, keyHash, since)
-      .first<{ id: string; email_norm: string; note: string | null; expires_at: number; token_hash: string }>();
+      .first<{
+        id: string;
+        email_norm: string;
+        note: string | null;
+        expires_at: number;
+        token_hash: string;
+        sends: number;
+      }>();
     if (!row) return null;
-    const token = await tokenFromKey(pepper, owner, keyHash);
+    const token = await tokenFromKey(pepper, owner, keyHash, row.sends);
     return {
       bodyHash: await bodyDigest(`${row.email_norm}\n${row.note ?? ""}`),
       stored: {
@@ -129,7 +136,11 @@ export const adminRoutes: readonly Route[] = [
       }
       if (idem.kind !== "fresh") return fail("bad_request");
       const now = Date.now();
-      const token = await tokenFromKey(pepper, member.userId, idem.keyHash);
+      const open = await db
+        .prepare("SELECT sends FROM invite WHERE email_norm = ? AND accepted_at IS NULL AND revoked_at IS NULL")
+        .bind(emailNorm)
+        .first<{ sends: number }>();
+      const token = await tokenFromKey(pepper, member.userId, idem.keyHash, (open?.sends ?? 0) + 1);
       const expiresAt = now + config.account.inviteTtlDays * DAY_MS;
       const { mode } = await launchState(env, { fresh: true });
       let created: { id: string } | null;
