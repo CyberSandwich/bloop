@@ -11,6 +11,7 @@ import { verifyTurnstile } from "../auth/turnstile.ts";
 import { fail, json } from "../http.ts";
 import { base64url, newRef } from "../ids.ts";
 import { type Route, route } from "../router.ts";
+import { screenStub } from "../stubs.ts";
 import { limited, withConfig, write } from "./common.ts";
 
 const CATEGORIES = ["child_safety", "intimate_image", "illegal_content", "copyright", "other"] as const;
@@ -53,12 +54,15 @@ const createReport = withConfig(async (request, env, config, ctx) => {
   const id = key ? await keyedId(key) : newRef();
   const now = Date.now();
   const db = dbOf(env.DB);
+  // The file comes from the Screen object, and only for a ref that has a session: an invented ref wakes nothing.
+  const known = s ? await db.prepare("SELECT 1 AS n FROM session WHERE screen_ref = ?1 LIMIT 1").bind(s).first() : null;
+  const fileId = s && known ? await screenStub(env, s).shownLibraryFile() : null;
   const inserted = await db
     .prepare(
-      `INSERT OR IGNORE INTO report (id, created_at, channel, session_id, reporter_email, category, detail)
-       VALUES (?1, ?2, ?3, (SELECT id FROM session WHERE screen_ref = ?4 ORDER BY claimed_at DESC LIMIT 1), ?5, ?6, ?7)`,
+      `INSERT OR IGNORE INTO report (id, created_at, channel, session_id, file_id, reporter_email, category, detail)
+       VALUES (?1, ?2, ?3, (SELECT id FROM session WHERE screen_ref = ?4 ORDER BY claimed_at DESC LIMIT 1), ?8, ?5, ?6, ?7)`,
     )
-    .bind(id, now, s ? "screen" : "site", s ?? null, email, category, detail)
+    .bind(id, now, s ? "screen" : "site", s ?? null, email, category, detail, fileId)
     .run();
   // One admin mail per fixed window, for the first report of it (two at once agree on which); a child-safety report
   // always mails. The rest wait in the Reports tab.

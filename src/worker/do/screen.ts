@@ -63,6 +63,7 @@ import {
   ownerEnd,
   type Pinned,
   pinnedUser,
+  shownLibraryFile,
 } from "../seams/open-path/lookups.ts";
 import {
   claimSecret,
@@ -441,6 +442,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!this.m?.session) return { ok: true, value: null };
     const applied = await this.apply({ e: "derivedReady", now: Date.now(), ref, derived, extra });
     return applied.ok || applied.error === "wrong_state" ? { ok: true, value: null } : applied;
+  }
+
+  /** The library file the screen shows now, for the reports route only: it is stored server-side and never sent to a client. */
+  async shownLibraryFile(): Promise<string | null> {
+    return shownLibraryFile(this.m);
   }
 
   /** Where `itemId`'s notes live, for the paired phone only (NOTES-01); a sid fails the pid's hash. Any miss is null. */

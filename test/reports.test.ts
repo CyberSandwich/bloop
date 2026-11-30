@@ -1,9 +1,10 @@
 // Reports and the Tally waitlist webhook, at the route: OSA-06 (report spam) and WAIT-01 (a forged or stale webhook).
 // `siteverify` stands in for Cloudflare's Turnstile; every other limit and check is the Worker's own.
+import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { hmacHex } from "../src/worker/ids.ts";
-import { admin, api, cookie, d1, freshIp, later } from "./harness.ts";
+import { admin, api, cookie, d1, freshIp, later, screen, screenObject } from "./harness.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by key across shapes
 type J = Record<string, any>;
@@ -82,6 +83,31 @@ describe("reports", () => {
     const res = await send(body);
     expect(res.status).toBe(400);
     expect(await count("SELECT count(*) AS n FROM report")).toBe(before);
+  });
+
+  it.each([
+    ["a library file on show", { source: "library", ref: "LIBFILE1:3" }, "LIBFILE1"],
+    ["a guest file on show", { source: "guest", ref: "g/abc" }, null],
+  ])("OSA-06 a report from a Screen with %s takes its file id from the Screen object", async (_n, file, expected) => {
+    const scr = await screen("live");
+    await d1(
+      "INSERT INTO session (id, screen_ref, mode, kind, claimed_at) VALUES (?1, ?2, 'live', 'owner', 1)",
+      `s-${scr.ref}`,
+      scr.ref,
+    );
+    await runInDurableObject(screenObject(scr.ref), (inst) => {
+      const self = inst as unknown as { m: { session: unknown } };
+      self.m = {
+        ...self.m,
+        session: {
+          items: [{ id: "i1", kind: "file", name: "a.pptx", type: "pptx", ...file }],
+          shown: { item: "i1", page: 1, present: false },
+        },
+      };
+    });
+    const detail = `shown ${crypto.randomUUID()}`;
+    expect((await send({ detail, s: scr.ref })).status).toBe(201);
+    expect(await d1("SELECT file_id FROM report WHERE detail = ?", detail)).toEqual([{ file_id: expected }]);
   });
 
   it("a report from a Screen names its session, never a file, and the admin mail holds nothing the reporter typed", async () => {

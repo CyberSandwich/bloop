@@ -40,6 +40,13 @@ export interface NotesTarget {
   userId: string;
 }
 
+/** The library file id of the item the screen shows, for a report's file (OSA-06); a guest, link or mock item is null. */
+export function shownLibraryFile(m: Machine | null): string | null {
+  const shown = m?.session?.shown;
+  const file = shown && m?.session ? fileById(m.session.items, shown.item) : null;
+  return file?.source === "library" ? (file.ref.split(":")[0] ?? null) : null;
+}
+
 /**
  * Where an item's speaker notes live, from server state alone (NOTES-01): a library file of this approved session
  * whose conversion found notes, read as the pinned user. The route appends `/n/notes.json` to the version's prefix
