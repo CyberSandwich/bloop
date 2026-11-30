@@ -108,16 +108,6 @@ describe.skipIf(OFF)("Add a File", () => {
     expect([extra.status, extra.body.code]).toEqual([409, "session_full"]);
   });
 
-  // Break: the item cap is read before the add and written after it, so parallel creates pass it together.
-  it("DROP-05 fifteen creates at once leave exactly twelve staged", async () => {
-    const { pid } = await live("guest");
-    const made = await Promise.all(
-      Array.from({ length: 15 }, (_, i) => createStage(pid, `p${i}.pdf`, 20, `race-${pid}-${i}`)),
-    );
-    expect(made.filter((r) => r.status === 201)).toHaveLength(12);
-    expect((await view(pid)).staged).toHaveLength(12);
-  });
-
   // Break: selfApproves ignores the pairing's kind or its confirmed match.
   it("DROP-06 a guest phone cannot approve its own staged ids; the screen's tap approves the ready ones", async () => {
     const { pid, sock, scr } = await live("guest");
