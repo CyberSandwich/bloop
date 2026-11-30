@@ -113,6 +113,18 @@ test("deletes nothing and fails when the live image is not in the registry", () 
   assert.deepEqual(r.left, others);
 });
 
+test("a pin whose message carries another commit prefix still keeps the registry's image of that build", () => {
+  const f = fixture();
+  const t1 = f.bump(1);
+  const t2 = f.bump(2);
+  const same = (tag) => `sha-${"f".repeat(12)}-${tag.split("-")[2]}-1`;
+  const current = tagOf(9);
+  const stray = tagOf(7);
+  const r = f.prune([same(t1), same(t2), stray, current], current);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(sorted(r.left), sorted([same(t1), same(t2), current]));
+});
+
 test("refuses to prune when a pinning commit names no tag", () => {
   const f = fixture();
   f.bump(1, () => "Converter image: bump digest");

@@ -42,17 +42,22 @@ function pins() {
   });
 }
 
+/** A tag's `<run id>-<attempt>`: unique per build. The commit prefix before it is cosmetic, and a pinning message that
+ * carries a different one (a commit amended or rebased after the push) still names the same image. */
+const buildOf = (tag) => tag.replace(/^sha-[0-9a-f]{12}-/, "");
 const [live, previous] = pins();
 const before = images();
+const inRegistry = (pin) => before.find((t) => buildOf(t) === buildOf(pin?.tag ?? ""));
+const liveTag = inRegistry(live);
 console.log(
-  `images before: ${before.join(", ") || "none"}; live: ${live?.tag ?? "none"}; previous: ${previous?.tag ?? "none"}`,
+  `images before: ${before.join(", ") || "none"}; live: ${liveTag ?? live?.tag ?? "none"}; previous: ${inRegistry(previous) ?? previous?.tag ?? "none"}`,
 );
-if (live && !before.includes(live.tag)) {
+if (live && !liveTag) {
   console.error(`the live image ${live.tag} (${live.digest}) is not in the registry; deleting nothing`);
   process.exit(1);
 }
 
-const keep = new Set([current, live?.tag, previous?.tag]);
+const keep = new Set([current, liveTag, inRegistry(previous)]);
 for (const tag of before.filter((t) => ours(t) && !keep.has(t))) {
   console.log(`deleting ${REPO}:${tag}`);
   wranglerRun(["containers", "images", "delete", `${REPO}:${tag}`, "--skip-confirmation"]);
