@@ -99,7 +99,8 @@ export function mount(c, onView) {
       // Another item cross-fades over the last (core/crossfade.js); not loaded, the page swaps at once.
       const tally = `${at.page} / ${pages.length}`;
       import("./crossfade.js").then(
-        (m) => m.swap(preview, pic, count, tally, () => drawn === key),
+        // The decoded page can change the preview's height: place again once it lands.
+        (m) => m.swap(preview, pic, count, tally, () => drawn === key).then((landed) => landed && place()),
         () => {
           preview.replaceChildren(pic, count);
           setText(count, tally);
