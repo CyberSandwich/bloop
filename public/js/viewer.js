@@ -293,6 +293,8 @@ export function createViewer(deps) {
   const decks = new Map();
   /** @type {Map<string, string>} */
   const bundles = new Map();
+  /** Bumped by every clear: a link minted for an earlier session is never installed. */
+  let epoch = 0;
   const seen = new IntersectionObserver(
     (entries) => {
       const was = page;
@@ -357,6 +359,8 @@ export function createViewer(deps) {
     page = Math.min(back, Math.max(0, (pages()?.length ?? 1) - 1));
     want &&= can();
     if (side.matches(":popover-open")) side.hidePopover();
+    // A deck that was refused (a failed mint) is asked for again when its row is chosen.
+    refused.delete(keyOf(i));
     deps.onChange();
     deps.tapped?.();
   }
@@ -366,6 +370,7 @@ export function createViewer(deps) {
     if (!p || parked) return;
     const was = page;
     page = stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length);
+    decks.get(keyOf(at))?.retry(page + 1);
     if (tall.has(keyOf(at))) frame.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: "start" });
     else paint();
     if (to < 0 && page !== was) deps.tapped?.();
@@ -436,8 +441,11 @@ export function createViewer(deps) {
     const held = decks.get(key);
     if (held || asked.has(key) || refused.has(key)) return held ?? null;
     asked.add(key);
+    const era = epoch;
     deps.bundle(i).then(async (url) => {
       const m = url ? await import("./core/live-pages.js").catch(() => null) : null;
+      // An answer from before a reset belongs to a session that is over: its link is revoked.
+      if (era !== epoch) return;
       asked.delete(key);
       if (!shown) return;
       if (m && url) {
@@ -664,6 +672,7 @@ export function createViewer(deps) {
     building = null;
     drawn = null;
     lastPlace = "";
+    epoch += 1;
     asked.clear();
     refused.clear();
     for (const reader of decks.values()) reader.stop();

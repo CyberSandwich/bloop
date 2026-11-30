@@ -1,7 +1,7 @@
 // The live viewer's pure client parts: what a swipe steps, the pages a converted deck has, which live files the room
 // screen shows itself. Project `node`.
 import { describe, expect, it } from "vitest";
-import { pagesOf, swipeStep, thumbOf } from "../public/js/core/demo.js";
+import { pagesOf, reportBody, swipeStep, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
 import { converting, liveViewable, remoteable, screenKey } from "../public/js/core/states.js";
 
@@ -10,7 +10,15 @@ const deck = (derived: object | null, show = "deck") =>
 const done = { slides: true, pdf: true, pages: 3, motion: false };
 const live = { mode: "live", kind: "owner" } as const;
 
-describe("PAIR-13 a swipe on the phone's preview steps the screen", () => {
+describe("REL-13 a screen's report names the view it was made on", () => {
+  it("carries the view's version as `base`, and none before a view", () => {
+    const at = { item: "i1", page: 2, present: false };
+    expect(reportBody(at, 7, { v: 4 })).toEqual({ ...at, seq: 7, base: 4 });
+    expect(reportBody(at, 7, null)).toEqual({ ...at, seq: 7 });
+  });
+});
+
+describe("a swipe on the phone's preview steps the screen, a vertical drag scrolls", () => {
   it.each([
     ["left past the threshold is next", -60, 0, 1],
     ["right past the threshold is previous", 60, 5, -1],

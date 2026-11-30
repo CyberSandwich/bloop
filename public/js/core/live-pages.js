@@ -108,6 +108,11 @@ export function openDeck(bundle, onChange) {
       return shot;
     },
 
+    /** A page that failed is read again at the next step to it, not at every paint. @param {number} n */
+    retry(n) {
+      if (shots.get(n)?.failed) shots.delete(n);
+    },
+
     stop() {
       abort.abort();
       for (const shot of shots.values()) shot.stop();

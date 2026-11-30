@@ -3,7 +3,7 @@
 import { createApi } from "./core/api.js";
 import { openChannel } from "./core/channel.js";
 import { endLine, REPORT, screenCopy } from "./core/copy-screen.js";
-import { nextSeq } from "./core/demo.js";
+import { nextSeq, reportBody } from "./core/demo.js";
 import { clock, itemName, qrLabel } from "./core/format.js";
 import { qrMatrix, qrPath, qrSize } from "./core/qr.js";
 import { firstFile, guestOnStage, hasPdf, liveViewable, screenKey } from "./core/states.js";
@@ -117,7 +117,7 @@ async function report() {
   if (!shown || !reportable()) return;
   reporting += 1;
   seq = nextSeq(Math.max(seq, s.view?.seq ?? 0));
-  const res = await api.post("/api/screen/shown", { ...shown, seq }, s.sid, true);
+  const res = await api.post("/api/screen/shown", reportBody(shown, seq, s.view), s.sid, true);
   reporting -= 1;
   if (res.ok && res.value.v > (s.view?.v ?? -1)) onView(res.value);
   else render();

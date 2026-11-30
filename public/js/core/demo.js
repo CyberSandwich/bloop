@@ -1,5 +1,5 @@
 // Pure parts of the demo screen's viewer (viewer.js) and the demo phone's rows. No DOM, so the unit tests run them in Node.
-/** @import {Item, Mode} from "../../../src/shared/protocol.ts" */
+/** @import {Item, Mode, Shown} from "../../../src/shared/protocol.ts" */
 
 const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 
@@ -50,6 +50,13 @@ export const stepPage = (/** @type {number} */ at, /** @type {number} */ by, /**
 
 /** A remote command's seq (PAIR-13): the clock, always above the sender's last. */
 export const nextSeq = (/** @type {number} */ last, now = Date.now()) => Math.max(now, last + 1);
+
+/**
+ * The screen's report (`POST /api/screen/shown`): it names the view it was made on, so a report that lands after a
+ * phone's step is dropped, never rewinding the slide (REL-13).
+ * @param {Shown} shown @param {number} seq @param {{v: number} | null} view
+ */
+export const reportBody = (shown, seq, view) => ({ ...shown, seq, ...(view ? { base: view.v } : {}) });
 
 /** The tap zones: the slide box's halves. @param {{left: number, top: number, width: number, height: number}} box */
 export const halves = (box) => [
