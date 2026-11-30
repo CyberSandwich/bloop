@@ -124,6 +124,8 @@ export async function requireInviteGate(
 ): Promise<Response | null> {
   const refused = requireAdmin(member) ?? requireFresh(member, config, now);
   if (refused) return refused;
+  // A provider sign-in is neither a code nor a passkey: invites need one of those (AUTH-28).
+  if (member.session.method === "google" || member.session.method === "microsoft") return fail("reauth_required");
   const cutoff = now - (relaxAge ? 0 : STEP_UP_PASSKEY_AGE_MS);
   return (await hasPasskeyBy(db, member.userId, cutoff)) ? requireStepUp(member, db, config, now, relaxAge) : null;
 }
