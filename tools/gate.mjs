@@ -17,8 +17,7 @@ const BUDGETS = [
   { file: "tasks/todo.md", max: 80, unit: "lines" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
 ];
-// GATE_SKIP=integration,size names steps to leave out, each reported as SKIPPED. The Claude Code sandbox cannot run the
-// integration suite to the end (wrangler dev resets connections there), so CI is where that step is proven.
+// GATE_SKIP=size,test names steps to leave out, each reported as SKIPPED.
 const SKIP = new Set((process.env.GATE_SKIP ?? "").split(",").filter(Boolean));
 // No trailing slash required: a worktree's internal and tasks are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
@@ -173,9 +172,8 @@ const STAGES = [
   [{ name: "build", fn: build }],
   [
     { name: "typecheck", fn: npm("typecheck") },
-    { name: "unit", fn: npm("test") },
-    { name: "integration", fn: npm("test:int") },
-    { name: "new suite", fn: npm("test:new") },
+    // The build stage already did what pretest would.
+    { name: "test", fn: () => run("npm", ["run", "--silent", "--ignore-scripts", "test"]) },
     { name: "html-validate", fn: npm("html-validate") },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },

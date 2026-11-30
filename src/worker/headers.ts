@@ -1,10 +1,8 @@
-// The one header policy. public/_headers must produce the same
-// values for static pages; test/unit/headers.test.ts enforces it.
+// The one header policy; public/_headers is generated from it for static pages.
 
 // `landing` is also the static default (`/*` in _headers): Cloudflare does not detach `/*`'s CSP on the root path,
 // so the root receives the default too. No page under it fetches anything or has a manifest, so it carries neither
-// `connect-src` nor `manifest-src`; a page that needs one changes `/*` in _headers and this policy together
-// (test/unit/headers.test.ts).
+// `connect-src` nor `manifest-src`; a page that needs one changes this policy.
 export type Policy =
   | "landing"
   | "app"

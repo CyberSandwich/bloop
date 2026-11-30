@@ -19,7 +19,7 @@ export function show(el, visible) {
 
 /**
  * ARIA states are enumerated, not boolean attributes: an empty value reads as false, so `toggleAttribute`
- * cannot set one (test/unit/pages.test.ts bans it). On writes "true"; off removes the attribute.
+ * cannot set one. On writes "true"; off removes the attribute.
  * @param {Element} el @param {`aria-${string}`} name @param {boolean} on
  */
 export function ariaFlag(el, name, on) {

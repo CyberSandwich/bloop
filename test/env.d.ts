@@ -1,4 +1,4 @@
-// The bindings vitest.new.config.ts adds to wrangler.jsonc's own, as the tests read them from `env`, and the Worker as
+// The bindings vitest.config.ts adds to wrangler.jsonc's own, as the tests read them from `env`, and the Worker as
 // `exports.default`.
 import type { D1Migration } from "cloudflare:test";
 import type { Env as WorkerEnv } from "../src/worker/env.ts";

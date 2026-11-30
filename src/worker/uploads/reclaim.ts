@@ -1,7 +1,7 @@
 // The ordering rule, wherever bytes and quota meet: the guarded D1 move (a release, a guest close, a refusal) runs
 // first, and R2's object and multipart go only when that move won. A loser deletes nothing, because the winner may
 // have settled a live file under the same key. The one other R2 delete or abort in src/worker/uploads/ is create's undo
-// of a multipart no row names (test/unit/uploads-guard.test.ts holds that).
+// of a multipart no row names.
 //
 // Trap: a Worker that dies between the move and the delete leaves a joined object nothing counts. The closed rows
 // still name its key, so the hourly sweep (`strandStep`, the one delete outside this file) repeats the delete.

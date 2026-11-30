@@ -5,8 +5,8 @@ The PDF is not kept in the repo: only these images are, and they show the one de
 
 Use: python3 -I tools/render-slides.py DECK.pdf   (needs poppler's pdftoppm, cwebp and avifenc on PATH)
 Writes public/img/demo-slide-<n>.webp and .avif, 1920 px wide, one pair per PDF page, and demo-slide-1-thumb.webp,
-120 px wide. The page count must equal SLIDES in public/js/core/demo.js and the deck's slide count
-(test/unit/mock-source.test.ts checks both). Re-run whenever demo-deck.pptx changes.
+120 px wide. The page count must equal SLIDES in public/js/core/demo.js and the deck's slide count.
+Re-run whenever demo-deck.pptx changes.
 """
 import subprocess
 import sys

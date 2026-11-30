@@ -91,7 +91,7 @@ const toaster = createToaster({
 /**
  * An open sheet is modal: the page under it is inert, so a toast there could not be pressed. The toast moves into the
  * sheet, where nothing is inert, and into the top layer above it as a popover; when no sheet is open it goes back.
- * Every dialog on the page is a sheet (test/unit/library-modals.test.ts).
+ * Every dialog on the page is a sheet.
  */
 function lift() {
   const open = document.querySelector("dialog[open]");

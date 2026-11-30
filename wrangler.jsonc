@@ -142,7 +142,7 @@
     "LINK_MINTS_PER_ITEM": "5",
     "LINK_BINDING_DEFAULT": "log",
     "GRAPH_DOWNLOAD_HOSTS": "*.sharepoint.com,*.files.1drv.com,my.microsoftpersonalcontent.com",
-    // Open: with no accounts yet, a guest send is how a real deck reaches a live screen (test/unit/config.test.ts).
+    // Open: with no accounts yet, a guest send is how a real deck reaches a live screen.
     "GUEST_DROP": "open",
     // 25 MB: a single streamed PUT past it is not served reliably; larger guest files wait for the multipart pipeline.
     "GUEST_MAX_BYTES": "26214400",
@@ -165,7 +165,7 @@
     "TOKEN_KEK_CURRENT": "k1"
   },
   // Staging: its own script, Durable Object namespaces, D1 and EU buckets, tiny caps, Cloudflare's published
-  // Turnstile test keys, the */5 breaker cron only. Bindings, vars and ratelimits are not inherited, so they are repeated; test/unit/staging.test.ts keeps them in step.
+  // Turnstile test keys, the */5 breaker cron only. Bindings, vars and ratelimits are not inherited, so they are repeated: change both together.
   // routes is emptied so it does not inherit the custom domain; migrations and workers_dev are inherited.
   // STAGING_D1_ID is replaced inside the CI job (tools/staging.mjs), never committed.
   "env": {

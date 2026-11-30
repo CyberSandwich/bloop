@@ -1,4 +1,0 @@
-{
-  "extends": "../../../tsconfig.public.json",
-  "include": ["good.js"]
-}

@@ -42,7 +42,7 @@ export const demoSource = (): MockFileSource =>
 
 /**
  * The demo account's links, in catalog order (titles A to Z, as `orderItems` sorts the approved list). One that
- * `allowedLink` refuses is never listed (test/integration/demo.test.ts). The video's `preview` is its thumbnail on this
+ * `allowedLink` refuses is never listed (LINK-01). The video's `preview` is its thumbnail on this
  * origin; its id is also the only one the thumbnail route serves (`DEMO_THUMB_IDS`).
  */
 export const DEMO_LINKS: readonly LinkEntry[] = [

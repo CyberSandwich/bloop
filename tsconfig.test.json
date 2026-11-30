@@ -8,7 +8,7 @@
     "test/setup.ts",
     "test/env.d.ts",
     "test/*.test.ts",
-    "vitest.new.config.ts",
+    "vitest.config.ts",
     "src/worker/seams/file-source/assets.d.ts"
   ],
   "exclude": ["test/upload-engine.test.ts", "test/machine.property.test.ts"]

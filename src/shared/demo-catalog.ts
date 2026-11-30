@@ -1,6 +1,6 @@
 // The demo account's catalog: the one owner of its item names and its video. The page count and the id slug are in
 // public/js/core/demo.js, which the pages ship; this file is for the Worker and the tests, so the names add nothing to
-// a page's first load. test/unit/demo-catalog-rules.test.ts fails a literal copy of a name or id anywhere else.
+// a page's first load. Never copy a name or id literally elsewhere.
 import { DECK_PAGES, demoId } from "../../public/js/core/demo.js";
 
 /**

@@ -20,8 +20,7 @@ npm run gate                     # format, build, typecheck, tests, html-validat
 | `npm run dev` | applies `migrations/` to the local D1 (`predev`), then `wrangler dev` on 127.0.0.1:8787, state in `.wrangler/state` |
 | `npm run typecheck` | `tsc` for the Worker, for tests and tools, and for the browser JS (JSDoc, `checkJs`) |
 | `npm run lint` / `npm run format` | Biome check / check and fix |
-| `npm test` | Vitest unit tests |
-| `npm run test:int` | integration tests; each file starts its own `wrangler dev` on a free port. Timer tests set `TEST_TIMING=1` for short timings (tests only, refused off localhost) |
+| `npm test` | builds, then the Vitest suite: the Worker in workerd (`@cloudflare/vitest-plugin`), time moved with fake `Date`; `TEST_TIMING=1` relaxes limits for tests only and is refused off localhost |
 
 ## Try the demo locally
 

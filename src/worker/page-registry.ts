@@ -11,8 +11,8 @@ export interface Variant {
   readonly kind: "both" | "open-only" | "preview-only";
   readonly to?: string;
 }
-// Every site page differs by mode, because the nav does. A unit test holds this list to the files the build emits
-// under public/open/ (test/unit/pages-variants.test.ts); the open 404 page is not listed: `missing` serves it.
+// Every site page differs by mode, because the nav does. This list must match the files the build emits under
+// public/open/; the open 404 page is not listed: `missing` serves it.
 const BOTH = [
   "/",
   "/privacy",

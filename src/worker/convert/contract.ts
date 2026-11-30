@@ -1,5 +1,5 @@
-// The conversion container's job contract as the Worker reads it. container/README.md owns it; a drift test
-// (test/unit/convert-contract.test.ts) fails when the two differ. Pure: no Workers types.
+// The conversion container's job contract as the Worker reads it. container/README.md owns it; change
+// both together. Pure: no Workers types.
 import { z } from "zod";
 
 export const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;

@@ -10,7 +10,6 @@
       "!!coverage",
       "!!test-results",
       "!public/js/vendor",
-      "!test/fixtures/site-preview",
       "!public/_launch.json",
       "!package-lock.json",
       "!worker-configuration.d.ts"

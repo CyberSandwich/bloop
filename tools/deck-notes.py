@@ -3,8 +3,8 @@
 
 Use: python3 -I tools/deck-notes.py DECK.pptx OUT.json
 A slide with no notes gives "". Paragraphs are joined by a newline; a line break inside one is a newline too.
-Only the notes body placeholder counts (not the slide image, slide number or header). test/unit/deck-notes.test.ts
-runs it on a fixture and holds the committed demo-notes.json to the committed deck.
+Only the notes body placeholder counts (not the slide image, slide number or header). Re-run it whenever
+the deck changes, so the committed demo-notes.json matches the committed deck.
 """
 import json
 import posixpath

@@ -8,8 +8,7 @@ node tools/rehash-immutable.mjs, which gives it the name its bytes call for.
 
 Steps: pin the weight axis to 400..600 (the only weights in use), keep the optical-size axis
 unless the result passes the 55 KB budget, then keep only the Latin range that the @font-face
-unicode-range in public/css/base.css declares. test/unit/font.test.ts checks every page string
-falls inside that range, so a glyph a page needs can never be cut.
+unicode-range in public/css/base.css declares. A page string outside that range loses its glyph: widen both together.
 """
 import sys
 from pathlib import Path

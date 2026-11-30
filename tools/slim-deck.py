@@ -6,7 +6,6 @@ Drops slide layouts no slide uses and every part they alone reach (media, thumbn
 creator, last modifier, title, company, manager, template and the created and modified dates, runs jpegtran (lossless) on every JPEG and zips at deflate 9 with fixed
 timestamps. Notes slides and the notes master stay. With --quality the kept JPEGs are re-encoded (lossy), only when smaller.
 Then checks the package: every relationship target exists, every part has a content type, every XML part parses.
-test/unit/slim-deck.test.ts runs it on a small fixture.
 """
 import posixpath
 import re
