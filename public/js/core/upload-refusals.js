@@ -1,9 +1,9 @@
-// What each refusal says (docs/ux/upload.md section 4): one string per error code the upload routes can answer.
+// What each refusal says: one string per error code the upload routes can answer.
 /** @param {string} name "Talk.pptm" @returns {string} the extension of its macro-free twin, ".pptx" */
 const plain = (name) => `.${/\.(\w{3})m$/i.exec(name)?.[1] ?? "ppt"}x`;
 
 const FEW_MINUTES = "Try again in a few minutes.";
-/** Refusals with a title of their own (docs/ux/upload.md section 4): the title, then the line. @type {Record<string, [string, string]>} */
+/** Refusals with a title of their own: the title, then the line. @type {Record<string, [string, string]>} */
 const OWN = {
   bad_type: [
     "This File Type Isn't Supported",

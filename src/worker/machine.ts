@@ -1,4 +1,4 @@
-// The pure session state machine of one screen (docs/interfaces.md section 2). No I/O, no clock, no
+// The pure session state machine of one screen (seam: pairing). No I/O, no clock, no
 // randomness: the Screen object draws values, reads the clock and applies the effects, in order.
 // The types, the dispatcher and the deadlines live here; each event's reducer lives in machine/.
 

@@ -1,4 +1,4 @@
-// The one place the Worker picks its AuditLog and Metrics implementations (docs/interfaces.md section 7).
+// The one place the Worker picks its AuditLog and Metrics implementations (seam: audit and metrics).
 import type { AuditLog } from "./audit.ts";
 import { D1AuditLog } from "./audit-d1.ts";
 import { dbOf } from "./auth/db.ts";

@@ -1,4 +1,4 @@
-// A library file that turns `ready` starts its conversion (docs/conversion.md): after the response when there is a
+// A library file that turns `ready` starts its conversion (seam: convert): after the response when there is a
 // request (`ctx`), inline in the sweep. Nothing here can fail the upload: the file is already ready.
 import { convertDepsFor } from "../convert/deps.ts";
 import { startConversion } from "../convert/start.ts";

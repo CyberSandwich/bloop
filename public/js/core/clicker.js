@@ -1,5 +1,5 @@
 // A presenter's clicker sends F5 (its play button) and Home and End: loaded as soon as the viewer shows its first item,
-// so the first key is already intercepted (F5 would reload the page mid-talk). Rules: docs/design.md, the viewer.
+// so the first key is already intercepted (F5 would reload the page mid-talk).
 
 /** Home and End: the first and the last page (`go` clamps the far one). */
 const EDGES = /** @type {Record<string, number>} */ ({ Home: 0, End: Number.MAX_SAFE_INTEGER });

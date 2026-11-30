@@ -1,5 +1,4 @@
-// The library's strings (docs/ux/library.md section 11, states.md section 3, present-live.md sections 1 and 2; the rules:
-// copy.js). Numbers come from the list answer, never from a constant here.
+// The library's strings (the rules: copy.js). Numbers come from the list answer, never from a constant here.
 
 const KB = 1024;
 const MB = KB * 1024;

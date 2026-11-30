@@ -1,4 +1,4 @@
-// The library's clocks, run from the cron (docs/library.md section 7): due trash, account deletion, the second prefix
+// The library's clocks, run from the cron (seam: library): due trash, account deletion, the second prefix
 // delete, the inactivity warning, orphaned prefixes and released holds. Each job has its own allotment of R2 rounds
 // and rows, so one backlog never starves the rest; a job that finds more says so and the next tick continues.
 import { dbOf, type Statement } from "../auth/db.ts";

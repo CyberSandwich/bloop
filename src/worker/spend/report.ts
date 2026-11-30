@@ -249,9 +249,7 @@ export function digestText(r: SpendReport): { subject: string; text: string } {
       lines.push(
         `  ${m.label}: wants ${m.wantPctOfCeiling} percent of its ceiling. Suggest ${m.ceilingVar} ${n(m.suggestedCeiling)} (double).`,
       );
-    lines.push(
-      "  Raise the matching Workers and Durable Objects platform spend limits and the budget alerts in step (docs/spend.md, Review and adjust).",
-    );
+    lines.push("  Raise the matching Workers and Durable Objects platform spend limits and the budget alerts in step.");
   }
   if (r.platform)
     lines.push(

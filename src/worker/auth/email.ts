@@ -16,7 +16,7 @@ export interface Message extends Email {
   codeScope?: string;
 }
 
-/** The `email` switch (docs/spend.md): admin_only mails ADMIN_EMAILS recipients only. */
+/** The `email` switch (seam: spend): admin_only mails ADMIN_EMAILS recipients only. */
 export type EmailSwitch = "on" | "admin_only" | "off";
 
 /** The Email Service binding (env.EMAIL) as mail calls it. */

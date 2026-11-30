@@ -1,5 +1,5 @@
 // Timers with the test-only short timings. TEST_TIMING=1 lowers the config floors and is refused unless
-// PUBLIC_ORIGIN is a local address; production never sets it (docs/architecture.md section 11).
+// PUBLIC_ORIGIN is a local address; production never sets it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEMO_ITEMS } from "../../src/shared/demo-catalog.ts";
 import { Api, claim, openScreen, phoneSocket, silentSocketOutcome, startPairing } from "./pairing-client.ts";

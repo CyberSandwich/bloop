@@ -1,4 +1,4 @@
-// Live updates for one credential, screen or phone (docs/architecture.md section 7). The credential travels in the
+// Live updates for one credential, screen or phone. The credential travels in the
 // first frame, never in the URL.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
 /** @import {ChannelOptions, SocketLike} from "../types.js" */

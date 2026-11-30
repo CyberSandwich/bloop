@@ -1,4 +1,4 @@
-// Pairing, the screen and phone views, items, WebSocket frames and the file list (docs/interfaces.md section 1).
+// Pairing, the screen and phone views, items, WebSocket frames and the file list (seam: protocol).
 import {
   type EndReason,
   type ErrorCode,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files (docs/design.md section 6),
+"""render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
 and public/js/library/glyphs.js, the library page's own set (apart, so the room and phone pages never carry it).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then

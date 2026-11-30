@@ -1,6 +1,6 @@
 // The open site's account pill: "Sign In" for a visitor, "Library" for one who holds the `__Host-bloop_in` hint cookie.
-// The Worker swaps the label while serving the page, not a script, so a signed-in visitor never sees Sign In flash
-// (docs/ux/landing.md section 2.1). The markup is src/shared/account-pill.ts, which the build writes too; a page that
+// The Worker swaps the label while serving the page, not a script, so a signed-in visitor never sees Sign In flash.
+// The markup is src/shared/account-pill.ts, which the build writes too; a page that
 // does not hold it is served as written: the Sign In state, never broken.
 import { ACCOUNT_PILL_IN, ACCOUNT_PILL_OUT } from "../shared/account-pill.ts";
 import { readCookie } from "./auth/cookies.ts";

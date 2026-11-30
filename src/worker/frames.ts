@@ -1,4 +1,4 @@
-// Zod schemas for the WebSocket frames a client may send (docs/interfaces.md section 1).
+// Zod schemas for the WebSocket frames a client may send (seam: protocol).
 // The shared type-only contract is src/shared/protocol.ts; these must accept exactly those shapes.
 import { z } from "zod";
 import { OPEN_MODES, type PhoneMsgIn, type ScreenMsgIn } from "../shared/protocol.ts";

@@ -1,4 +1,4 @@
-// Multipart upload routes (ADR 0017, docs/uploads.md). Order on every route: the write guard, which reads only headers
+// Multipart upload routes (ADR 0017, seam: uploads). Order on every route: the write guard, which reads only headers
 // (Origin and Sec-Fetch-Site on every write; on a JSON one also its type and a declared length of at most 4096 bytes),
 // then the member, the rate limit, and the upload the path names, which must be the caller's (UP-03: a foreign or
 // unknown id is the same 404), then one settings read for the switch and the deps. The one raw body is a proxy part,

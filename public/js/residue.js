@@ -1,4 +1,4 @@
-// What the screen page forgets when a session ends (docs/interfaces.md section 6). The server side (links
+// What the screen page forgets when a session ends (seam: residue). The server side (links
 // revoked, `Clear-Site-Data: "storage"` on the screen's own end) does not depend on this running.
 import { SID_KEY } from "./core/store.js";
 

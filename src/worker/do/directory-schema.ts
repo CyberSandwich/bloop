@@ -1,5 +1,5 @@
 // The Directory object's storage, the one owner of its schema: its tables (the shipped version 1, never edited) and
-// the numbered steps over them, run on every wake by the shared `applySteps` (docs/architecture.md 8.3). `demo` is
+// the numbered steps over them, run on every wake by the shared `applySteps`. `demo` is
 // DemoSlots' table but lives in this object, so it is created and stepped here.
 import { DemoSlots, type SqlLike } from "./demo-slots.ts";
 import type { Kv } from "./ledger.ts";

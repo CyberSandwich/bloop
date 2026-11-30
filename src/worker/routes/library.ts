@@ -1,4 +1,4 @@
-// Library routes (/api/library/*, ADR 0016, docs/library.md). Every route needs a member (label C), spends RL_LIBRARY keyed
+// Library routes (/api/library/*, ADR 0016, seam: library). Every route needs a member (label C), spends RL_LIBRARY keyed
 // by the user, and answers `no-store`. The user id comes from the session and nowhere else (LIB-01): a foreign file id gets
 // the same 404 as an unknown one. Every write is an absolute state, so a doubled request lands the same result.
 import { z } from "zod";

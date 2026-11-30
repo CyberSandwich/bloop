@@ -1,4 +1,4 @@
-// Fault injection for the failure matrix (docs/architecture.md section 13.7). A test names the bindings that must fail in
+// Fault injection for the failure matrix. A test names the bindings that must fail in
 // the `X-Bloop-Fault` header or the `bloop_fault` cookie (a WebSocket upgrade carries the cookie, not a custom header):
 // `d1,r2`. Every method of a named binding then throws. It is active only when the configuration parses with
 // TEST_TIMING, which config.ts refuses on a deployed origin.

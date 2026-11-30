@@ -1,5 +1,5 @@
 // The upload engine: a queue of files, each fingerprinted, opened with POST /api/uploads and sent as multipart parts
-// (docs/uploads.md for the wire, docs/ux/upload.md for what the person reads). No DOM: every browser effect comes
+// (seam: uploads). No DOM: every browser effect comes
 // through `deps`, so the unit tests drive it with fakes. XMLHttpRequest sends the parts because only it reports upload
 // progress in every phone browser.
 /** @import {Xhr} from "../types.js" */

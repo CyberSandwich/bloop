@@ -1,4 +1,4 @@
-// Binds the upload engine to the pill (docs/ux/upload.md): titles and lines per state, Cancel, Check Again, Add to Up
+// Binds the upload engine to the pill: titles and lines per state, Cancel, Check Again, Add to Up
 // Next, the batch's sheet, the paused row's Choose File, and the refusal toasts. All logic is in upload.js; this only
 // reads its snapshots.
 /** @typedef {import("./upload.js").Batch} Batch */

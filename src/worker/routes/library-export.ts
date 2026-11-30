@@ -1,4 +1,4 @@
-// GET /api/me/export.zip: the account export as a download (ADR 0016, docs/library.md). A navigation, so the idempotency
+// GET /api/me/export.zip: the account export as a download (ADR 0016, seam: library). A navigation, so the idempotency
 // key travels as `?k=`. A fresh export needs the session's recent proof (C+R); resuming one the server issued within a day
 // needs only the session (C). The per-IP meter and the session read come first (AUTH-19); then every check that costs
 // nothing, before the member's own limit and any file or Durable Object.

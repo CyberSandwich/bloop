@@ -1,4 +1,4 @@
-// What the pill says about progress (docs/ux/upload.md section 2): the share sent, and the time left.
+// What the pill says about progress: the share sent, and the time left.
 const KIB = 1024;
 const MIB = KIB * KIB;
 

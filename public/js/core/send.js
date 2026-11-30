@@ -1,6 +1,6 @@
-// A guest's one file on its way from /a: prepared, then PUT /api/drop with the raw bytes (docs/architecture.md section
-// 4.4); phone.js draws its row. XMLHttpRequest, not fetch, because only XHR reports upload progress in every phone
-// browser. Lazy: phone.js fetches it when the offer shows, so it is in before Send.
+// A guest's one file on its way from /a: prepared, then PUT /api/drop with the raw bytes; phone.js draws its row.
+// XMLHttpRequest, not fetch, because only XHR reports upload progress in every phone browser. Lazy: phone.js fetches it
+// when the offer shows, so it is in before Send.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
 /** @import {SendCtx, SendIo, SendResult, Xhr} from "../types.js" */
 import { ERRORS } from "../shared/errors.js";

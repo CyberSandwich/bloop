@@ -1,6 +1,6 @@
 // Builds the site's generated pages from content/ and keeps one nav, one footer and one head block on every page.
-// `node tools/build-pages-cli.mjs` writes them (gitignored, except a hand page's regions). The design is in
-// docs/design.md section 6, Site build. `{{name}}` is reserved in content prose and templates: a slot the build has no
+// `node tools/build-pages-cli.mjs` writes them (gitignored, except a hand page's regions).
+// `{{name}}` is reserved in content prose and templates: a slot the build has no
 // value for is an error, never left in a page; `{{a.b}}` reads a fact from tools/build-pages-facts.mjs, and a fact no
 // page uses is an error too. A content file holds both modes: `:::open` and `:::preview` blocks (see `blocks`) keep
 // their lines in that mode only. To show two braces in prose, write the first as `&#123;`; in a code span or block they
@@ -272,7 +272,7 @@ export function seoHtml(page) {
         `<meta property="article:modified_time" content="${page.modified ?? page.published}">`,
       );
     }
-    // A data block, never run, so script-src and Trusted Types do not apply (docs/design.md section 6, Site build).
+    // A data block, never run, so script-src and Trusted Types do not apply.
     for (const block of jsonLd(page)) {
       lines.push(`<script type="application/ld+json">${JSON.stringify(block).replace(/</g, "\\u003c")}</script>`);
     }

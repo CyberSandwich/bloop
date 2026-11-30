@@ -970,7 +970,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return fail(error);
   }
 
-  /** The link seams (docs/interfaces.md section 4): mint pushes the link to the screen, revoke kills them all. */
+  /** The link seams (seam: open path): mint pushes the link to the screen, revoke kills them all. */
   private linkSeams(): Pick<SessionSeams, "mint" | "revokeLinks"> {
     return {
       mint: async (purpose, item) => {

@@ -1,6 +1,6 @@
 name: lockdown
 
-# The incident ladder from the GitHub phone app: Actions, lockdown, Run workflow (docs/lockdown.md).
+# The incident ladder from the GitHub phone app: Actions, lockdown, Run workflow (seam: spend).
 # Dry run unless apply is ticked. One rung table (tools/lockdown-rungs.json) feeds this and tools/lockdown.mjs.
 on:
   workflow_dispatch:

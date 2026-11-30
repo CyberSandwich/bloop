@@ -1,5 +1,5 @@
 // The incident ladder from a terminal or from .github/workflows/lockdown.yml: one rung table (lockdown-rungs.json),
-// a dry run by default, an undo for every rung. docs/lockdown.md says what each rung does and what it needs.
+// a dry run by default, an undo for every rung.
 // Safety is code, not convention: nothing here deletes, and no request can touch the Worker's code, its Durable Object
 // classes, a bucket or a database (assertSafeCall). SQL is built only from the table's names and values.
 import { spawnSync } from "node:child_process";
@@ -42,7 +42,7 @@ export const loadTable = () => JSON.parse(readFileSync(TABLE_URL, "utf8"));
 /** The meter switches L1 accepts, in table order. @param {Table} table */
 export const meterNames = (table) => Object.keys(table.rungs.L1?.meters ?? {});
 
-/** The Worker variable that holds a switch at a value when D1 is unreachable (docs/spend.md owns the rule). @param {string} name */
+/** The Worker variable that holds a switch at a value when D1 is unreachable (seam: spend). @param {string} name */
 const floorVar = (name) => `SWITCH_${name.toUpperCase()}`;
 
 /** Removes `//` and block comments from JSONC, leaving string contents (URLs hold `//`) alone. @param {string} text */

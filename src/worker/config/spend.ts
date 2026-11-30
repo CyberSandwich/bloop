@@ -1,5 +1,5 @@
-// The spend guard's variables, generated from its registries so the code and the list cannot disagree (docs/spend.md
-// owns what each does). Every one is optional: the default lives in the registry, a var only overrides it. A bad value
+// The spend guard's variables, generated from its registries so the code and the list cannot disagree (seam: spend).
+// Every one is optional: the default lives in the registry, a var only overrides it. A bad value
 // fails the config like any other var: a typo must not silently leave a higher default in force.
 import { z } from "zod";
 import { CAPS, type NumberSpec, PRICED, TRIPS } from "../spend/caps.ts";

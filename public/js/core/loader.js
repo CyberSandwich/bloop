@@ -1,4 +1,4 @@
-// The one loading part (docs/design.md section 6, Loader). The phone's upload rows move onto it with c-phone.
+// The one loading part. The phone's upload rows move onto it with c-phone.
 import { el } from "./ui.js";
 
 /** @param {string} label @param {string | null} thumb a same-origin thumbnail, or none */

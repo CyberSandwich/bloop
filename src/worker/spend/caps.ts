@@ -1,5 +1,5 @@
 // Every cap, pool size and breaker threshold in one place, each with a default, a Worker var that can lower or raise
-// it at deploy time, and the reason for the number. docs/spend.md lists them; test/unit/spend-caps.test.ts pins each.
+// it at deploy time, and the reason for the number.
 // None of these vars is in wrangler.jsonc: the default below is the value until a deploy sets the var. config/spend.ts
 // declares one optional var per entry, generated from these registries.
 
@@ -389,7 +389,7 @@ export function msToPeriodEnd(period: Period, at: number): number {
 
 // The money side: a monthly budget split across the meters that have no platform spend limit, each priced per unit.
 // Prices are the overage rates of the v4 cost plan (kept outside the repo), with free allowances NOT subtracted, so
-// the estimate and the lines err toward tripping early. docs/spend.md shows the arithmetic.
+// the estimate and the lines err toward tripping early.
 
 export interface Priced {
   readonly label: string;

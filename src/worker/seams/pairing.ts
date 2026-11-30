@@ -1,4 +1,4 @@
-// Pairing seam (docs/interfaces.md section 2.4): what the Screen and Directory objects offer the Worker.
+// Pairing seam: what the Screen and Directory objects offer the Worker.
 import type {
   ClaimResponse,
   CodeView,

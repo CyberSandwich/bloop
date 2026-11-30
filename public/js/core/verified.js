@@ -1,4 +1,4 @@
-// Open items of docs/design.md section 15 whose claims may reach a screen. A false flag drops the
+// Open items whose claims may reach a screen. A false flag drops the
 // string that depends on it and the page shows the fallback written there.
 export const VERIFIED = {
   /** V-2: the session ends by itself (machine alarm, SESSION_MAX_MINUTES). */

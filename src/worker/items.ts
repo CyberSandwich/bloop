@@ -1,4 +1,4 @@
-// The items a session holds (docs/interfaces.md section 2.3): files and web links, their order, and the link rule.
+// The items a session holds (seam: pairing): files and web links, their order, and the link rule.
 // Pure, so the machine, the routes and the unit tests share one definition.
 import { z } from "zod";
 import { pagesOf } from "../../public/js/core/demo.js";

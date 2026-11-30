@@ -1,4 +1,4 @@
-// AuditLog seam (docs/interfaces.md section 7). The Screen object calls `record` at each transition;
+// AuditLog seam. The Screen object calls `record` at each transition;
 // the D1 implementation is audit-d1.ts, picked in stores.ts.
 import type { Actor, ErrorCode, Kind, Mode, PairingAccountError } from "../shared/protocol.ts";
 import type { AuditType, FileRef } from "./machine.ts";

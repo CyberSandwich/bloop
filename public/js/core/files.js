@@ -1,4 +1,4 @@
-// The phone's list: GET /api/files (docs/architecture.md section 6), files by name, then links.
+// The phone's list: GET /api/files, files by name, then links.
 /** @import {Entry} from "../../../src/shared/protocol.ts" */
 
 /**

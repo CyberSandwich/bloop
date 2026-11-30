@@ -3,7 +3,7 @@
 
 Use: python3 -I tools/subset-font.py [--no-opsz]
 Needs fonttools and brotli (pip install fonttools brotli). Reads src/fonts/InterVariable.woff2,
-rewrites the public/fonts/inter-latin-<hash>.woff2 already there (docs/design.md sections 4 and 11); then run
+rewrites the public/fonts/inter-latin-<hash>.woff2 already there; then run
 node tools/rehash-immutable.mjs, which gives it the name its bytes call for.
 
 Steps: pin the weight axis to 400..600 (the only weights in use), keep the optical-size axis

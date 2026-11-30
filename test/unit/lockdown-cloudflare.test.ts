@@ -101,13 +101,8 @@ describe("no rung redeploys with a forced Durable Object code update", () => {
     }
   });
 
-  it("the rung table, the workflow and the doc do not name the mode as something to use", () => {
+  it("the rung table and the workflow do not name the mode as something to use", () => {
     expect(JSON.stringify(table)).not.toMatch(/code.update.mode|immediate/i);
     expect(read(".github/workflows/lockdown.yml")).not.toMatch(/code.update.mode|immediate/i);
-    // The doc names the mode once, only to forbid it.
-    const doc = read("docs/lockdown.md");
-    const mentions = doc.split("\n").filter((l) => /code-update-mode|immediate/i.test(l));
-    expect(mentions).toHaveLength(1);
-    expect(mentions[0]).toMatch(/never/i);
   });
 });

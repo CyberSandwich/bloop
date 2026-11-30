@@ -1,4 +1,4 @@
-// The account export (docs/library.md, export): a snapshot of the user's account and library, laid out as a zip whose every
+// The account export (seam: library): a snapshot of the user's account and library, laid out as a zip whose every
 // byte is known before the first is sent. Nothing here hashes a stored file (its CRC is the row's) and every object key is
 // asserted under the user's own prefix before it is read (LIB-07, LIB-01).
 import { hmacHex } from "../ids.ts";

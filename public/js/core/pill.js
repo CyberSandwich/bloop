@@ -1,4 +1,4 @@
-// The upload pill's face (docs/ux/upload.md section 1): a glass pill over the loader, with no engine behind it, so the
+// The upload pill's face: a glass pill over the loader, with no engine behind it, so the
 // room screen's receiving pill can wear it too.
 import { splitName } from "./format.js";
 import { loader, setProgress } from "./loader.js";

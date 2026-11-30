@@ -1,4 +1,4 @@
-// Request counting for the FLOW tests (docs/architecture.md section 11): a flow test sends its requests through a
+// Request counting for the FLOW tests: a flow test sends its requests through a
 // RequestCounter's `fetch` and asserts how many reached the Worker, by method and path, before it asserts anything else.
 
 export interface Counted {

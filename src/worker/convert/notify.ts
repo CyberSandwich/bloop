@@ -1,6 +1,6 @@
 // Progress to whoever is watching: the user's library page or the guest's screen. Best effort and never fatal: the D1
 // row is the truth on reconnect. Each event is an upsert keyed by (fileId, version); an older version is ignored by the
-// receiver and a terminal state is never overwritten (docs/conversion.md).
+// receiver and a terminal state is never overwritten (seam: convert).
 
 import type { Target } from "../do/converter-schema.ts";
 

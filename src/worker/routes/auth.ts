@@ -1,5 +1,5 @@
 // The Entra sign-in and the grant's disconnect (architecture section 6). They exist only when FILE_SOURCE=graph with
-// the Entra settings present; otherwise every one answers `source_unavailable` (docs/setup.md).
+// the Entra settings present; otherwise every one answers `source_unavailable`.
 import { z } from "zod";
 import { type AuditEvent, accountEvent } from "../audit.ts";
 import {

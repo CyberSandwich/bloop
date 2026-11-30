@@ -71,8 +71,8 @@ jobs:
         with:
           name: dist
           path: dist
-      # The only step with the token. Migrations apply before the deploy; the R2 lifecycle rules are a one-off step in
-      # docs/setup.md. A failing line stops the step.
+      # The only step with the token. Migrations apply before the deploy; the R2 lifecycle rules are a one-off step.
+      # A failing line stops the step.
       - if: steps.tip.outputs.current == 'true'
         run: |
           node tools/container-pin.mjs

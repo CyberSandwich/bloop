@@ -1,4 +1,4 @@
-// The numbers the articles state by hand, tied to the files that own them (docs/design.md section 6, Site build). A
+// The numbers the articles state by hand, tied to the files that own them (tools/build-pages.mjs). A
 // number the Worker's config owns is a `{{a.b}}` placeholder in content/ (tools/build-pages-facts.mjs), so it cannot
 // drift; what is left here is a number no config module holds.
 import { readFileSync } from "node:fs";
@@ -10,12 +10,11 @@ import { MISS_LIMIT, MISS_WINDOW_MS } from "../../src/worker/do/directory-rules.
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), "utf8");
 const article = (slug: string) => read(`content/articles/${slug}.md`).replace(/\s+/g, " ");
 const wrangler = read("wrangler.jsonc");
-const threatModel = read("docs/threat-model.md");
 const privacy = read("content/privacy.md");
 const config = (name: string) => Number(new RegExp(`"${name}": "(\\d+)"`).exec(wrangler)?.[1]);
 const limit = (binding: string) => Number(new RegExp(`"${binding}"[^}]*"limit": (\\d+)`).exec(wrangler)?.[1]);
 
-describe("Threat Model for IT Teams states the limits the Worker and the threat model own", () => {
+describe("Threat Model for IT Teams states the limits the Worker owns", () => {
   const text = article("threat-model-for-it-teams");
 
   it("codes: CODE_LENGTH characters from the 30-symbol alphabet", () => {
@@ -38,54 +37,26 @@ describe("Threat Model for IT Teams states the limits the Worker and the threat 
     expect(text).toContain(`access unused for ${config("GRANT_IDLE_DAYS")} days is deleted`);
   });
 
-  it("tokens: the threat model owns the 1 hour access token and the 30 day grant", () => {
+  it("tokens: the 1 hour access token", () => {
     expect(text).toContain("No access token lasts more than 1 hour");
-    expect(threatModel).toMatch(/No access token outlives 1 h/);
-    expect(threatModel).toMatch(/Grants unused for 30 days are deleted/);
   });
 });
 
-describe("Data and Retention states the periods the Worker runs and the threat model lists", () => {
+describe("Data and Retention states the periods the Worker runs ", () => {
   const text = article("data-and-retention");
-
-  it("session and access records: the threat model lists the same periods the config sets", () => {
-    expect(threatModel).toContain(
-      `| ${config("AUDIT_RETENTION_DAYS")} days (\`AUDIT_RETENTION_DAYS\`); demo ${config("DEMO_RETENTION_DAYS")} days |`,
-    );
-  });
-
-  it("usage counts: the threat model lists METRICS_RETENTION_DAYS, then daily totals for 2 years", () => {
-    expect(threatModel).toContain(
-      `| metric events | D1 | ${config("METRICS_RETENTION_DAYS")} days, then daily counts for 2 years |`,
-    );
-  });
 
   it("a guest file: gone at session end, 1 day in storage", () => {
     expect(text).toContain("A storage rule deletes any guest file after 1 day");
     expect(read("tools/r2-lifecycle.json")).toMatch(/"id": "guest-files-1-day"[\s\S]*"maxAge": 86400/);
-    expect(threatModel).toContain("| guest file row | D1 | 30 days after deletion |");
     expect(text).toContain("30 days after the file is deleted");
   });
 
-  it("failed code attempts, request logs and email keep what the threat model and the notice say", () => {
+  it("failed code attempts, request logs and email keep what the notice says", () => {
     expect(text).toMatch(/Failed code attempts[^|]*\| [^|]*\| 10 minutes/);
-    expect(threatModel).toContain("| failed-lookup counters | Directory DO | 10 min |");
     expect(text).toContain(
       "Off on the live site. If they are turned on, they record each request's details, including your IP address",
     );
-    expect(threatModel).toMatch(/\| Worker logs \| Cloudflare \| [^|]*including the IP address, at most 7 days \|/);
     expect(text).toContain("2 years after the last message in a thread");
     expect(privacy).toContain("2 years after the last message in a thread");
-  });
-});
-
-describe("the docs point to the articles that explain them", () => {
-  it.each([
-    ["docs/threat-model.md", "/articles/threat-model-for-it-teams"],
-    ["docs/threat-model.md", "/articles/data-and-retention"],
-    ["docs/architecture.md", "/articles/how-bloop-works"],
-    ["docs/threat-model.md", "/articles/what-stays-on-the-pc"],
-  ])("%s links %s", (doc, path) => {
-    expect(read(doc)).toContain(path);
   });
 });

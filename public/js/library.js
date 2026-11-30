@@ -1,4 +1,4 @@
-// /library (docs/ux/library.md): the list, Up Next, quota and the panel paint from the last answer kept in
+// /library: the list, Up Next, quota and the panel paint from the last answer kept in
 // sessionStorage, then the fetch replaces it in place. Every write is optimistic and reverts in the frame its refusal
 // arrives. The rest loads by intent: each lazy module exports `start(page)` and gets the page object below.
 /** @import {List, Row} from "./library/model.js" */
@@ -194,7 +194,7 @@ function refuse(answer) {
   if (answer.code === "account_deleting") return void load();
   if (answer.code === "not_found") return say({ title: T.gone, body: "" });
   if (answer.code === "up_next_full") return say({ title: T.fullTitle, body: fullLine(list?.limits.upNext ?? 0) });
-  // The Sample Deck's refusals (docs/library.md, POST /sample): it is a file like any other.
+  // The Sample Deck's refusals (seam: library, POST /sample): it is a file like any other.
   if (answer.code === "library_full" || answer.code === "quota_exceeded")
     return say({ title: T.noSpace, body: T.noSpaceBody, error: true });
   if (answer.code === "service_busy") return say({ title: T.paused, body: T.pausedBody });

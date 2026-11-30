@@ -1,4 +1,4 @@
-// The library socket (docs/library.md section 4), open only while a row uploads or prepares: progress frames move the
+// The library socket (seam: library), open only while a row uploads or prepares: progress frames move the
 // row's count in place; `first`, `ready`, `failed` and `quota` refetch the list. Until it is open, and whenever it
 // drops, the page polls every 10 s; a blocked socket (a campus proxy) shows nothing, since nothing is wrong.
 import { wsUrl } from "../core/ui.js";

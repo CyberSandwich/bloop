@@ -1,5 +1,5 @@
-/* What the site pages and the task pages both use: tokens (docs/design.md section 4; the drift test holds
-   the two equal), the reset, buttons, glass and the reduced-motion net. Every page links this, then its own file. */
+/* What the site pages and the task pages both use: tokens, the reset, buttons, glass and the reduced-motion net.
+   Every page links this, then its own file. */
 /* biome-ignore-all lint/complexity/noImportantStyles: [hidden] must beat component display rules; the reduced-motion block is the house safety net */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 @font-face {

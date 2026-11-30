@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""render-og: the social preview image and the touch icon (docs/design.md section 9), both from public/favicon.svg.
+"""render-og: the social preview image and the touch icon, both from public/favicon.svg.
 
 Use: python3 -I tools/render-og.py [--font PATH]   (needs ImageMagick; without --font, fonttools)
 Writes tools/og.svg (the editable source, Inter by family name), public/og.png (1200 x 630) and

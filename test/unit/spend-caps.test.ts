@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   CAPS,
@@ -253,44 +251,5 @@ describe("periods", () => {
     expect(msToPeriodEnd("day", at)).toBe(500);
     expect(msToPeriodEnd("month", at)).toBe(500);
     expect(msToPeriodEnd("day", Date.UTC(2026, 10, 25, 12))).toBe(12 * 3_600_000);
-  });
-});
-
-describe("docs/spend.md is the owner doc and names every switch, cap and line", () => {
-  const doc = readFileSync(fileURLToPath(new URL("../../docs/spend.md", import.meta.url)), "utf8");
-  const row = (name: string, value: string | number) => new RegExp(`\\|\\s*\`${name}\`\\s*\\|[^\\n]*${value}`);
-
-  it("lists each switch with its var and default", () => {
-    for (const n of SWITCH_NAMES) {
-      expect(doc, n).toMatch(row(n, SWITCHES[n].default));
-      expect(doc, SWITCHES[n].var).toContain(SWITCHES[n].var);
-    }
-  });
-
-  it("lists each cap with its var and number", () => {
-    for (const [name, s] of Object.entries(CAPS)) {
-      const shown = s.default >= 1_000_000 ? s.default.toLocaleString("en-US") : s.default.toString();
-      expect(doc, name).toMatch(row(s.var, shown.replace(/,/g, ",?")));
-    }
-  });
-
-  it("lists each breaker line with its var and number", () => {
-    for (const [name, s] of Object.entries(TRIPS)) {
-      const shown = s.default >= 1000 ? s.default.toLocaleString("en-US") : s.default.toString();
-      expect(doc, name).toMatch(row(s.var, shown));
-    }
-  });
-
-  it("lists each priced meter with its share, floor and ceiling vars and its unit price", () => {
-    const t = resolveTrips({});
-    const lines = resolveLines({}, t);
-    for (const m of PRICED_METERS) {
-      const p = PRICED[m];
-      expect(doc, m).toMatch(row(m, p.share.default));
-      for (const v of [p.share.var, p.floorVar, p.ceilingVar]) expect(doc, v).toContain(v);
-      expect(doc, m).toContain(lines[m].floor.toLocaleString("en-US"));
-      expect(doc, m).toContain(`$${(p.unitUsd * 1e6).toFixed(2)} per million`);
-      expect(doc, m).toContain(lines[m].ceiling.toLocaleString("en-US"));
-    }
   });
 });

@@ -1,6 +1,6 @@
 // What bloop cannot count itself (presigned R2 PUTs, Worker and Durable Object requests, D1 rows) comes from
 // Cloudflare's GraphQL Analytics API as daily totals. One query per dataset, so one wrong field name costs one
-// series, not all of them. The dataset and field names below are unverified against a live token (docs/spend.md).
+// series, not all of them. The dataset and field names below are unverified against a live token.
 
 const ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 const DAY_MS = 86_400_000;

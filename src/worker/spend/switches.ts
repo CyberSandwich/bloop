@@ -1,5 +1,5 @@
 // The kill-switch registry: every switch's allowed values, default and wrangler var. Pure; the D1 `setting` lookup
-// (one cached read) and the /admin panel both build on `effectiveSwitch`. docs/spend.md says what each switch stops.
+// (one cached read) and the /admin panel both build on `effectiveSwitch`.
 
 export type SwitchName = keyof typeof SWITCHES;
 

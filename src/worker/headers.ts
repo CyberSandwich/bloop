@@ -1,4 +1,4 @@
-// The one header policy (docs/architecture.md section 10). public/_headers must produce the same
+// The one header policy. public/_headers must produce the same
 // values for static pages; test/unit/headers.test.ts enforces it.
 
 // `landing` is also the static default (`/*` in _headers): Cloudflare does not detach `/*`'s CSP on the root path,

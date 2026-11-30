@@ -68,7 +68,7 @@ export interface SwitchStore {
   set(name: SwitchName, value: string, actor: string, reason: string): Promise<void>;
 }
 
-/** The D1 `setting` and `admin_action` tables (docs/spend.md has the DDL F adds). */
+/** The D1 `setting` and `admin_action` tables. */
 export function d1SwitchStore(db: Db, now: () => number): SwitchStore {
   const row: SwitchStore["row"] = async (name) => {
     const found = await db

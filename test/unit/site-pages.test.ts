@@ -307,13 +307,11 @@ describe("landing word caps (design.md section 13)", () => {
     expect(em / seconds).toBeCloseTo(2.5, 5);
   });
 
-  it("the why sits between the stills and Features, read once as the design.md sentence, its words as the fill's spans", () => {
+  it("the why sits between the stills and Features, its words as the fill's spans", () => {
     const why = between(html, /<section class="why" aria-label="Why bloop">/, "</section>");
     expect(main.indexOf('<section class="how"')).toBeLessThan(main.indexOf('<section class="why"'));
     expect(main.indexOf('<section class="why"')).toBeLessThan(main.indexOf('<section class="features"'));
     const sr = (/<span class="sr">(.+?)<\/span>/.exec(why)?.[1] ?? "").replace(/<[^>]+>/g, "");
-    const row = /^\| Why \| (.+?) \(/m.exec(read("docs/design.md"))?.[1]?.replace(/\*\*/g, "") ?? "";
-    expect(sr).toBe(row);
     for (const sentence of sr.split(/(?<=[.?])\s+/)) expect(words(sentence).length, sentence).toBeLessThanOrEqual(20);
     // The fill's copy is hidden from assistive tech and holds the same words, bloop as the name in body copy.
     const fill = between(why, /<span class="why-words" aria-hidden="true">/, "</p>");
@@ -1103,29 +1101,20 @@ describe("privacy notice", () => {
     expect(row("Your OneDrive access \\(Planned\\)")).toContain(
       "Until you tap Disconnect OneDrive (deleted at once), remove bloop in My Apps or Microsoft Entra (deleted the next time it fails), ask for erasure, or 30 days unused",
     );
-    expect(read("docs/threat-model.md")).toMatch(
-      /\| refresh token \(grant\) \| D1 \| until disconnect \(at once, with every phone session\)/,
-    );
   });
 
-  it("states the audit retention the Worker runs, and the request logs as the threat model does", () => {
+  it("states the audit retention the Worker runs, and the request logs", () => {
     expect(row("Session and access records")).toContain("180 days. In the Demo, 7 days");
     expect(read("wrangler.jsonc")).toMatch(/"AUDIT_RETENTION_DAYS": "180"[\s\S]*"DEMO_RETENTION_DAYS": "7"/);
     // An IP address is personal data, so the notice names it rather than claiming none.
     expect(row("Cloudflare's request logs")).toContain(
       "Off on the live site. If they are turned on, they record each request's details, including your IP address, and keep them at most 7 days",
     );
-    expect(read("docs/threat-model.md")).toMatch(
-      /\| Worker logs \| Cloudflare \| [^|]*invocation logs off[^|]*invocation logs, if turned on, hold request details including the IP address, at most 7 days \|/,
-    );
   });
 
-  it("keeps waitlist answers as threat-model section 10 does: until deletion is asked or the waitlist closes", () => {
+  it("keeps waitlist answers until deletion is asked or the waitlist closes", () => {
     const kept = row("Waitlist answers<\\/th>");
     expect(kept).toContain("Until you ask bloop to delete them, or the waitlist closes");
-    expect(read("docs/threat-model.md")).toMatch(
-      /\| waitlist:[^|]*\| Tally[^|]*\| until they ask for deletion or the waitlist closes \|/,
-    );
   });
 
   it("covers mail to the one address, hi@, wherever it names mail", () => {

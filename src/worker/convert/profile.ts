@@ -1,4 +1,4 @@
-// The two conversion profiles (docs/conversion.md) and the deadline a job gets. Pure.
+// The two conversion profiles (seam: convert) and the deadline a job gets. Pure.
 import { FULL_WIDTHS, isDocument, type Kind, SECOND_CONVERT_EXTS, STAGE_TIMEOUT_S } from "./contract.ts";
 
 export type ProfileName = "full" | "demo";

@@ -1,6 +1,6 @@
 // The Converter's alarm machine, over injected dependencies so it runs under Node against fakes (the Durable Object
 // in do/converter.ts only wires them). One alarm does one bounded unit of work and names the next phase; a throw is
-// reserved for infrastructure faults, which the record counts (docs/conversion.md, ADR 0019).
+// reserved for infrastructure faults, which the record counts (seam: convert, ADR 0019).
 import type { Db } from "../auth/db.ts";
 import {
   type EnqueueSpec,

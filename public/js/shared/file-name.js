@@ -1,5 +1,5 @@
 // The stored file name: how a name is cleaned and cut, and when a typed one is acceptable. Shared by the browser's
-// upload engine (it fingerprints the name as the server keeps it) and the Worker (the one rule, docs/uploads.md).
+// upload engine (it fingerprints the name as the server keeps it) and the Worker (the one rule, seam: uploads).
 /** Longest stored file name, in code points, extension included. Display length is CSS ellipsis, never a cut. */
 export const NAME_MAX = 200;
 

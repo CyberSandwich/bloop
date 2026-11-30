@@ -1,5 +1,4 @@
-// Every code a conversion row can carry in `derived.error`. docs/conversion.md owns what each means and says; a test
-// fails when a code here has no row there. Pure.
+// Every code a conversion row can carry in `derived.error` (seam: convert). Pure.
 import { CONTAINER_ERRORS } from "./contract.ts";
 
 /** A new container may be started once more for these (at most 2 starts per version, ever). */

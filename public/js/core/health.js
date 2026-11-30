@@ -1,5 +1,5 @@
 // Whether an open socket is still alive, loaded once one opens (the first ping is PING_MS away, so it is not in the
-// first load). Rules: docs/architecture.md section 7.
+// first load).
 import { SILENCE_MS } from "./timing.js";
 
 export const PING_MS = 25_000;

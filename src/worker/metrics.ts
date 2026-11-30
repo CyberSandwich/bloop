@@ -1,4 +1,4 @@
-// Metrics seam (docs/interfaces.md section 7). The Screen object calls `record` at the transitions
+// Metrics seam. The Screen object calls `record` at the transitions
 // that carry a measurement; the D1 implementation is metrics-d1.ts, picked in stores.ts.
 import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
 import type { MetricName } from "./machine.ts";

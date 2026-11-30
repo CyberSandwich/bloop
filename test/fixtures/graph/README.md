@@ -12,4 +12,4 @@ They back `test/unit/graph-source.test.ts`, which proves `GraphFileSource` build
 | `item-pptm.json`, `item-folder.json` | Items bloop must refuse. |
 | `error-*.json` | The [error response](https://learn.microsoft.com/graph/errors) body: `{"error": {"code", "message"}}`. |
 
-The Graph calls are unverified against a live tenant until field check F-ENTRA (docs/threat-model.md). A fixture here passing says nothing about what Microsoft returns today; replace these with recorded responses from the demo tenant then.
+The Graph calls are unverified against a live tenant until field check F-ENTRA. A fixture here passing says nothing about what Microsoft returns today; replace these with recorded responses from the demo tenant then.

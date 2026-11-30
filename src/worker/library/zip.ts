@@ -1,4 +1,4 @@
-// The export archive as a pure function of its entries (docs/library.md, export). Every CRC and size is known before the
+// The export archive as a pure function of its entries (seam: library). Every CRC and size is known before the
 // first byte, so STORE entries carry them in their local headers and need no data descriptor; the layout is a table of
 // segments, which gives the exact length and lets a Range start anywhere. Zip64 covers offsets and the end record only:
 // an entry's own size always fits 32 bits (the upload cap is 500 MB).

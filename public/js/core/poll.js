@@ -1,5 +1,5 @@
 // The polling fallback, loaded when the socket cannot carry the page (a rare path, so it is not in every page's bundle),
-// and the "bloop isn't responding" rule a boot shares. Rules: docs/architecture.md section 7.
+// and the "bloop isn't responding" rule a boot shares.
 
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
 

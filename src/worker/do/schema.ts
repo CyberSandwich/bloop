@@ -1,5 +1,5 @@
 // The Screen object's storage schema, and the shared `applySteps` every object's numbered steps run through
-// (docs/architecture.md 8.3, ADR 0002). Each step checks the data's shape and writes only what is still old, and every
+// (ADR 0002). Each step checks the data's shape and writes only what is still old, and every
 // step runs on every wake whatever the stored version: a rollback that wrote old-shape data under a newer version is
 // repaired by the next deploy.
 import { ITEM_KINDS, type ItemKind, LINK_PURPOSES } from "../../shared/protocol.ts";

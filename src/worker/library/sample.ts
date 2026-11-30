@@ -1,5 +1,5 @@
 // The Sample Deck: the demo's deck copied into a member's library as an ordinary ready file whose preparation is queued
-// like any upload's (docs/ux/library.md, empty state). The quota and the file cap are checked in the same statement that
+// like any upload's. The quota and the file cap are checked in the same statement that
 // inserts the row, so two taps at once cannot overfill either.
 import { crc32 } from "../crc32.ts";
 import { bucketOf } from "./bucket.ts";

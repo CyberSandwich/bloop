@@ -1,4 +1,4 @@
-/* /library (docs/ux/library.md), after base.css and app.css: the item rows, Up Next, the quota and the panel. Under
+/* /library, after base.css and app.css: the item rows, Up Next, the quota and the panel. Under
    900 one column with the panel at the foot; from 900 the list and the Up Next card side by side. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
 .lib {

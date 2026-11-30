@@ -1,4 +1,4 @@
-// The screen's launch ladder (docs/interfaces.md section 4, ADR 0003). Every browser effect is injected.
+// The screen's launch ladder (seam: open path, ADR 0003). Every browser effect is injected.
 /** @import {LinkSet, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {LauncherDeps, Minted, ScreenLauncher} from "./types.js" */
 import { firstFile } from "./core/states.js";
@@ -143,7 +143,7 @@ export function createLauncher(deps) {
 
     download,
     showPdf: () => request("pdf"),
-    // No mode change and no fallback metric (docs/interfaces.md section 2.2).
+    // No mode change and no fallback metric (seam: pairing).
     relink: (item) => request("protocol", item),
     spent: (item) => s.spent.has(item ?? -1),
 

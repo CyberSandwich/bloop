@@ -1,4 +1,4 @@
-// The batch's sheet (docs/ux/upload.md section 3): a dialog with a row per file, loaded when it is first opened.
+// The batch's sheet: a dialog with a row per file, loaded when it is first opened.
 import { el, icon, setText } from "./ui.js";
 
 /**

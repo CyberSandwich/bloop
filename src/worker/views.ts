@@ -1,4 +1,4 @@
-// The two views of a session (docs/interfaces.md section 1), built from the machine. Pure.
+// The two views of a session (seam: protocol), built from the machine. Pure.
 // The views carry the approved items as `itemView` shapes them and nothing else about the source (SRC-01). Phone-only
 // data (`session.extra`, the live pick's choices) is added in `phoneView` alone, so a screen view cannot carry it.
 import type { Mode, PhoneView, RoomView, ScreenView, SessionState } from "../shared/protocol.ts";

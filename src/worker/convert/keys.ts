@@ -1,4 +1,4 @@
-// The R2 layout of a version's outputs and the one place a derived key is built (docs/conversion.md). A prefix comes
+// The R2 layout of a version's outputs and the one place a derived key is built (seam: convert). A prefix comes
 // from D1, never from a caller; a relative name must match the stored grammar, so no input shapes a key.
 import type { Db } from "../auth/db.ts";
 import { STORED } from "./outputs.ts";

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """render-hero: the landing hero, public/img/hero-viewer-{750,1100,1600,2000}.HASH.avif and {750,1100,1600}.HASH.webp from
-the desktop screenshot, public/img/hero-phone-{600,900}.HASH.{avif,webp} from the phone screenshot (docs/design.md
-section 6, Hero stage).
+the desktop screenshot, public/img/hero-phone-{600,900}.HASH.{avif,webp} from the phone screenshot.
 
 Use: python3 -I tools/render-hero.py DESKTOP.png PHONE.png [AVIF_Q WEBP_Q]
 Both are real screenshots of the room screen, never headless captures, whose font rendering differs: DESKTOP from

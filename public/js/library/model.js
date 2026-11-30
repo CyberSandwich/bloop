@@ -1,5 +1,5 @@
 // The library page's rules, without the DOM: what a row shows, who may be ticked, and how Up Next changes.
-// The server decides; these only shape the optimistic step and the words (docs/ux/library.md sections 2 and 4).
+// The server decides; these only shape the optimistic step and the words.
 import {
   choiceTail,
   DISABLED_REASON,

@@ -1,4 +1,4 @@
-// OpenPath seam (docs/interfaces.md section 4): how an accepted /f/ request is answered. Link minting and
+// OpenPath seam: how an accepted /f/ request is answered. Link minting and
 // the link rules are mode-independent and live in links.ts; this seam is only the answer. Switching
 // OPEN_PATH_MODE swaps one class (ADR 0003); `openPathFor` in select.ts picks it.
 import type { OpenMode, SourceError } from "../../../shared/protocol.ts";

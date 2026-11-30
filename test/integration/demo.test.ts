@@ -1,4 +1,4 @@
-// Demo mode against `wrangler dev` (docs/architecture.md 4.5, ADR 0007): the whole flow on the demo account,
+// Demo mode against `wrangler dev` (ADR 0007): the whole flow on the demo account,
 // the off switch, the per-IP limits and the global cap. The flow runs with TEST_TIMING and a migrated D1; the
 // limits run on instances with the platform bindings live (no TEST_TIMING) or with a tiny cap.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

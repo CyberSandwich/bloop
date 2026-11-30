@@ -1,4 +1,4 @@
-// What the library routes send: a file row as the page reads it, and the list answer around it (docs/library.md).
+// What the library routes send: a file row as the page reads it, and the list answer around it (seam: library).
 // Null fields are left out, so a row names only what is true of it.
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 

@@ -1,4 +1,4 @@
-// The library as a FileSource (docs/library.md section 5): what a screen lists and fetches is exactly what the serving
+// The library as a FileSource (seam: library): what a screen lists and fetches is exactly what the serving
 // predicate allows (ADR 0015), checked at fetch time against the owner's row, never from a cached listing.
 import type { FileEntry, FileType, SourceError } from "../../../shared/protocol.ts";
 import type { LibraryBucket } from "../../library/bucket.ts";

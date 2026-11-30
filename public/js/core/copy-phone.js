@@ -10,7 +10,7 @@ import { VERIFIED } from "./verified.js";
 export const MAIL_SUBJECT = "bloop isn't responding";
 
 const ENTER_CODE = { id: "code", label: "Enter the Code", kind: /** @type {const} */ ("primary"), href: "/code" };
-/** Revokes the stored OneDrive access (docs/architecture.md section 6, /api/me/disconnect). */
+/** Revokes the stored OneDrive access (/api/me/disconnect). */
 const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @type {const} */ ("text") };
 /** ".pptx, .pdf, .jpg, .png, .mp4 or .mov": each type once, by the extension that names it. */
 export const FILE_TYPES = [...new Set(Object.values(EXTENSION_TYPES))]
