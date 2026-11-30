@@ -464,9 +464,56 @@ label.lib-tick::before {
 .lib-titles #path {
   margin-right: auto;
 }
-.is-selecting :is(.lib-tick:not(.lib-pick), .lib-more, .lib-grip),
+.is-selmode :is(.lib-tick:not(.lib-pick), .lib-more, .lib-grip),
 .is-selecting .lib-panel {
   display: none;
+}
+.lib-selbar[hidden] {
+  display: none;
+}
+/* A selected row, apart from the Up Next tick (a circle on the right) and from focus (the ring). */
+.lib-item.is-picked {
+  border-radius: var(--r-card);
+  background: var(--g1);
+}
+.is-drop {
+  border-radius: var(--r-card);
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.lib-crumbs {
+  display: none;
+}
+@media (pointer: coarse) {
+  .lib-open {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  /* Click selects here, so Select mode has no button. */
+  #select {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .lib-crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-right: auto;
+  }
+  .lib-crumbs .btn[aria-current] {
+    color: var(--ink);
+  }
+  .lib-crumbs .btn:not(:first-child)::before {
+    content: "/";
+    margin-right: 12px;
+    color: var(--muted);
+  }
+  .lib-titles #path {
+    display: none;
+  }
 }
 .lib-selbar {
   position: fixed;

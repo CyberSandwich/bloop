@@ -1,123 +1,368 @@
-// Select mode (library.md section 2), fetched on the first Select: on a phone a selection is a mode, as in iOS Files. The
-// ticks (Up Next) give way to selection circles, a tap on a row selects it instead of opening it, and a bar at the foot
-// holds Move and Trash for what is selected. Leaving the mode, or the folder, puts the ticks back.
+// Selection and its keys (library.md section 2), loaded at idle. On a desk, as in Finder and Explorer: a click selects,
+// Cmd/Ctrl toggles, Shift takes a range, a double click or Enter opens, Delete trashes, F2 renames, a right click is the
+// row's menu, and the selection drags onto a folder or a crumb to move. On a phone a selection is a mode, as in iOS
+// Files: a long press or Select starts it, circles stand in for the Up Next ticks, and a tap selects instead of opening.
+// The Up Next tick is its own control and is never the selection. A bar at the foot holds Move and Trash for what is selected.
 import { ICONS } from "../core/icons.js";
 import { el, icon } from "../core/ui.js";
+import { range } from "./range.js";
+
+const MOVE = "application/x-bloop-move";
+const HOLD_MS = 450;
+const ROW = "#file-list > li[data-id]:not([data-upload])";
+/** A field takes its own keys: the list's never fire in one. */
+const FIELD = "input, textarea, select, [contenteditable]";
 
 /** @param {any} page the page object library.js passes */
 export function start(page) {
+  const desk = matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const mac = /mac|iphone|ipad/i.test(navigator.platform);
   const main = /** @type {HTMLElement} */ (document.getElementById("main"));
   /** @type {Set<string>} ids of files and folders both: they never collide */
   const picked = new Set();
+  /** The row a Shift range starts from. @type {string | null} */
+  let anchor = null;
+  /** The phone's mode: circles and a bar until Done. */
+  let mode = false;
+  /** What a drag in flight carries. @type {{files: string[], folders: string[]} | null} */
+  let dragging = null;
   /** @type {HTMLElement | null} */
-  let bar = null;
-  /** @type {HTMLElement | null} */
-  let opener = null;
-  const count = el("h2", { class: "lib-selcount", "aria-live": "polite" });
+  let over = null;
+  /** A long press just started the mode: the click that ends it is not a tap. */
+  let held = false;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  /** The last pointer's kind: a touch screen's long press also fires contextmenu, which is the mode's, not the menu's. */
+  let lastType = "mouse";
+
   /** @param {string} label @param {string} feature */
   const barButton = (label, feature) =>
     /** @type {HTMLButtonElement} */ (
       el("button", { class: "btn text", type: "button", "data-feature": feature }, [label])
     );
+  const count = el("h2", { class: "lib-selcount", "aria-live": "polite" });
   const all = barButton("Select All", "select-all");
   const move = barButton("Move", "select-move");
   const trash = barButton("Move to Trash", "select-trash");
   trash.classList.add("lib-danger");
   const done = barButton("Done", "select-done");
+  const bar = el("div", { class: "lib-selbar glass", role: "toolbar", "aria-label": "Selection", hidden: "" }, [
+    count,
+    all,
+    move,
+    trash,
+    done,
+  ]);
+  document.body.append(bar);
 
-  const rows = () => [...main.querySelectorAll("#file-list > li[data-id]:not([data-upload])")];
+  const rows = () => [...main.querySelectorAll(ROW)];
+  const idOf = (/** @type {Element} */ row) => row.getAttribute("data-id") ?? "";
+  const ids = () => rows().map(idOf);
 
-  /** Each row gets its circle, drawn again after every paint; what is no longer listed leaves the selection. */
+  /**
+   * Draws the selection on the rows as they stand: idempotent, so a repaint (page.after) and a click both call it.
+   * What is no longer listed leaves the selection.
+   */
   function decorate() {
-    const present = new Set(rows().map((r) => r.getAttribute("data-id") ?? ""));
+    const present = new Set(ids());
     for (const id of [...picked]) if (!present.has(id)) picked.delete(id);
     for (const row of rows()) {
-      const id = row.getAttribute("data-id") ?? "";
-      const name = row.querySelector(".row-name")?.textContent ?? "";
-      const box = el("input", { type: "checkbox", "aria-label": `Select ${name}`, "data-key": `pick:${id}` });
-      box.checked = picked.has(id);
-      row.prepend(el("label", { class: "lib-tick lib-pick" }, [box, icon(ICONS.check)]));
+      const id = idOf(row);
+      const on = picked.has(id);
+      row.classList.toggle("is-picked", on);
+      if (desk) /** @type {HTMLElement} */ (row).draggable = true;
+      if (desk || mode) row.querySelector(".lib-open")?.setAttribute("aria-pressed", String(on));
+      let box = /** @type {HTMLInputElement | null} */ (row.querySelector(".lib-pick input"));
+      if (mode && !box) {
+        const name = row.querySelector(".row-name")?.textContent ?? "";
+        box = /** @type {HTMLInputElement} */ (
+          el("input", { type: "checkbox", "aria-label": `Select ${name}`, "data-key": `pick:${id}` })
+        );
+        row.prepend(el("label", { class: "lib-tick lib-pick" }, [box, icon(ICONS.check)]));
+      }
+      if (!mode) row.querySelector(".lib-pick")?.remove();
+      if (box) box.checked = on;
     }
+    const shown = mode || picked.size > 0;
+    bar.hidden = !shown;
+    page.els.body.classList.toggle("is-selecting", shown);
+    page.els.body.classList.toggle("is-selmode", mode);
+    const select = document.getElementById("select");
+    if (select) select.textContent = mode ? "Cancel" : "Select";
     count.textContent = picked.size ? `${picked.size} Selected` : "Select Items";
     move.disabled = trash.disabled = picked.size === 0;
     all.textContent = picked.size === present.size && present.size > 0 ? "Select None" : "Select All";
   }
 
-  /** @param {string} id */
-  const toggle = (id) => {
-    if (!picked.delete(id)) picked.add(id);
-    page.render();
+  /** @param {Iterable<string>} next @param {string | null} [from] */
+  function pick(next, from = anchor) {
+    picked.clear();
+    for (const id of next) picked.add(id);
+    anchor = from;
+    decorate();
+  }
+
+  /** The selection as the two lists the server takes. @param {string[]} [chosen] */
+  const split = (chosen = [...picked]) => {
+    const folders = new Set(page.list()?.folders?.map((/** @type {{id: string}} */ f) => f.id));
+    return { files: chosen.filter((id) => !folders.has(id)), folders: chosen.filter((id) => folders.has(id)) };
   };
 
-  /** The selection as the two lists the server takes. */
-  const split = () => {
-    const ids = [...picked];
-    const folder = (/** @type {string} */ id) =>
-      rows().some((r) => r.getAttribute("data-id") === id && r.hasAttribute("data-folder"));
-    return { files: ids.filter((id) => !folder(id)), folders: ids.filter(folder) };
-  };
-
-  /** A tap on a row or its circle selects it; nothing under the mode opens, ticks or changes. @param {Event} e */
-  const intercept = (e) => {
-    const target = /** @type {Element} */ (e.target);
-    const row = target.closest("#file-list > li[data-id]");
-    if (!row || row.hasAttribute("data-upload")) return;
-    const pickBox = target.closest(".lib-pick");
-    if (e.type === "change" ? !pickBox : !target.closest(".lib-open")) return;
-    e.stopPropagation();
-    e.preventDefault?.();
-    toggle(row.getAttribute("data-id") ?? "");
+  /** The rows a key acts on: the selection, else the row holding focus (an Up Next row too). */
+  const targets = () => {
+    if (picked.size) return [...picked];
+    const row = document.activeElement?.closest("li[data-id]:not([data-upload])");
+    return row ? [idOf(row)] : [];
   };
 
   function end() {
-    if (!bar) return;
-    bar.remove();
-    bar = null;
+    mode = false;
     picked.clear();
-    page.after = null;
-    page.els.body.classList.remove("is-selecting");
-    for (const type of ["click", "change"]) main.removeEventListener(type, intercept, true);
-    for (const circle of main.querySelectorAll(".lib-pick")) circle.remove();
-    if (opener) opener.textContent = "Select";
-    page.render();
+    anchor = null;
+    decorate();
   }
 
-  all.addEventListener("click", () => {
-    const every = rows().map((r) => r.getAttribute("data-id") ?? "");
-    const none = picked.size === every.length;
-    picked.clear();
-    if (!none) for (const id of every) picked.add(id);
-    page.render();
+  /** @param {HTMLElement | null} opener */
+  async function moveSelected(opener) {
+    const { files, folders } = split();
+    (await page.need("folders"))?.moveSheet(files, folders, opener);
+  }
+
+  /** One file keeps trashFile's Undo, which puts it back in its Up Next place; anything else goes as a group. @param {string[]} [chosen] */
+  async function trashSelected(chosen = targets()) {
+    const { files, folders } = split(chosen);
+    const [only] = files;
+    if (only && files.length + folders.length === 1) await page.trashFile(only);
+    else await (await page.need("folders"))?.trashMany(files, folders);
+    if (mode) end();
+  }
+
+  /** The selection's own menu, when a right click lands on a row of several. @param {HTMLElement | null} opener */
+  async function manyMenu(opener) {
+    /** @type {HTMLDialogElement | null} */
+    let dialog = null;
+    /** @param {string} glyph @param {string} label @param {() => void} run @param {string} [cls] */
+    const item = (glyph, label, run, cls = "") => {
+      const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [page.glyph(glyph), label]);
+      button.addEventListener("click", () => {
+        dialog?.close();
+        run();
+      });
+      return button;
+    };
+    dialog = await page.sheet(
+      "many-title",
+      [
+        el("div", { class: "lib-sheet-head" }, [
+          el("h2", { id: "many-title", tabindex: "-1" }, [`${picked.size} Selected`]),
+          page.closer(),
+        ]),
+        el("div", { class: "lib-menu" }, [
+          item("folder-input", "Move to Folder", () => void moveSelected(opener)),
+          item("trash-2", "Move to Trash", () => void trashSelected(), "lib-danger"),
+        ]),
+      ],
+      opener,
+    );
+  }
+
+  // ---- Pointer ------------------------------------------------------------------------------------------------------
+  /** A click on a row's own button, by the model in force: a desk click picks, a phone tap in the mode toggles. @param {MouseEvent} e @param {string} id */
+  function choose(e, id) {
+    const toggled = () => (picked.has(id) ? [...picked].filter((x) => x !== id) : [...picked, id]);
+    if (mode || e.metaKey || e.ctrlKey) return pick(toggled(), id);
+    if (e.shiftKey) return pick(range(ids(), anchor, id), anchor ?? id);
+    pick([id], id);
+  }
+
+  /** @param {Event} e */
+  const intercept = (e) => {
+    const target = /** @type {Element} */ (e.target);
+    const row = target.closest(ROW);
+    if (held && e.type === "click") {
+      held = false;
+      e.stopPropagation();
+      return e.preventDefault();
+    }
+    if (!row) return;
+    const open = target.closest(".lib-open");
+    const circle = target.closest(".lib-pick");
+    if (e.type === "change" ? !circle : !open || !(desk || mode)) return;
+    e.stopPropagation();
+    e.preventDefault?.();
+    choose(/** @type {MouseEvent} */ (e), idOf(row));
+  };
+  for (const type of ["click", "change"]) main.addEventListener(type, intercept, true);
+
+  main.addEventListener("dblclick", (e) => {
+    const target = /** @type {Element} */ (e.target);
+    const row = target.closest(ROW);
+    if (desk && !mode && row && target.closest(".lib-open"))
+      void page.open(idOf(row), /** @type {HTMLElement} */ (target.closest(".lib-open")));
   });
+
+  // Empty space clears the selection, as in Finder.
+  document.addEventListener("click", (e) => {
+    const target = /** @type {Element} */ (e.target);
+    if (desk && !mode && picked.size && !target.closest("button, a, input, label, li, dialog, .lib-selbar, [popover]"))
+      pick([], null);
+  });
+
+  // A long press starts the phone's mode with that row picked; the click that ends the press is swallowed.
+  const cancelHold = () => clearTimeout(timer);
+  main.addEventListener("pointerdown", (e) => {
+    lastType = e.pointerType;
+    held = false;
+    const row = /** @type {Element} */ (e.target).closest(ROW);
+    if (e.pointerType === "mouse" || mode || !row || !(/** @type {Element} */ (e.target).closest(".lib-open"))) return;
+    timer = setTimeout(() => {
+      held = true;
+      mode = true;
+      pick([idOf(row)], idOf(row));
+      navigator.vibrate?.(10);
+    }, HOLD_MS);
+  });
+  for (const type of ["pointerup", "pointercancel", "pointermove", "scroll"])
+    main.addEventListener(type, cancelHold, true);
+
+  main.addEventListener("contextmenu", (e) => {
+    const row = /** @type {Element} */ (e.target).closest("li[data-id]:not([data-upload])");
+    if (!row) return;
+    e.preventDefault();
+    // A long press on a touch screen is the mode's, above; only a mouse's right click is the menu.
+    if (lastType !== "mouse") return;
+    const id = idOf(row);
+    if (row.closest("#file-list") && !picked.has(id)) pick([id], id);
+    const opener = /** @type {HTMLElement | null} */ (row.querySelector(".lib-more") ?? row.querySelector(".lib-open"));
+    if (picked.size > 1 && picked.has(id)) void manyMenu(opener);
+    else void page.openMenu(id, opener);
+  });
+
+  // ---- Keys ---------------------------------------------------------------------------------------------------------
+  /** @param {string} id */
+  const focusRow = (id) =>
+    /** @type {HTMLElement | null} */ (
+      document.querySelector(`#file-list > li[data-id="${CSS.escape(id)}"] .lib-open`)
+    )?.focus();
+
+  /** Arrow keys walk the rows: one selects it, with Shift the range from the anchor grows. @param {KeyboardEvent} e */
+  function walk(e) {
+    const list = ids();
+    const inList = !!document.activeElement?.closest("#file-list");
+    if (!list.length || !(inList || picked.size)) return false;
+    const at = document.activeElement?.closest(ROW);
+    const from = at ? idOf(at) : (anchor ?? list[0] ?? "");
+    const to =
+      list[Math.max(0, Math.min(list.length - 1, list.indexOf(from) + (e.key === "ArrowDown" ? 1 : -1)))] ?? from;
+    if (e.shiftKey) pick(range(list, anchor ?? from, to), anchor ?? from);
+    else pick([to], to);
+    focusRow(to);
+    return true;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const target = /** @type {Element} */ (e.target);
+    if (e.defaultPrevented || target.closest?.(FIELD) || document.querySelector("dialog[open]")) return;
+    const meta = e.metaKey || e.ctrlKey;
+    const key = e.key;
+    const one = targets().length === 1 ? targets()[0] : undefined;
+    const row = target.closest?.(ROW);
+    // The list's keys act when focus is on the page itself, a row, the bar or a crumb: not on the Sort button, say.
+    const scoped = target === document.body || !!target.closest?.("li[data-id], .lib-selbar, .lib-crumbs");
+    if (meta && e.shiftKey && key.toLowerCase() === "n") {
+      // Best effort: a browser may keep this shortcut for itself.
+      e.preventDefault();
+      void page.need("folders").then((/** @type {any} */ f) => f?.create());
+    } else if (!(desk || mode) || !scoped) {
+      return;
+    } else if (meta && key.toLowerCase() === "a") {
+      e.preventDefault();
+      pick(ids(), anchor);
+    } else if (key === "Escape" && (picked.size || mode)) {
+      end();
+    } else if ((key === "ArrowDown" || key === "ArrowUp") && !e.altKey && !(mac && meta && key === "ArrowDown")) {
+      if (walk(e)) e.preventDefault();
+    } else if (key === "Delete" || key === "Backspace") {
+      if (!targets().length) return;
+      e.preventDefault();
+      void trashSelected();
+    } else if (one && (key === "F2" || (mac && key === "Enter" && !!row))) {
+      e.preventDefault();
+      const open = /** @type {HTMLElement | null} */ (
+        document.querySelector(`li[data-id="${CSS.escape(one)}"] .lib-open`)
+      );
+      void page.openMenu(one, open, "rename");
+    } else if (one && ((mac && meta && key === "ArrowDown") || (!mac && key === "Enter" && !!row && desk && !mode))) {
+      e.preventDefault();
+      const open = /** @type {HTMLElement | null} */ (
+        document.querySelector(`li[data-id="${CSS.escape(one)}"] .lib-open`)
+      );
+      void page.open(one, open);
+    }
+  });
+
+  // ---- Drag to move -------------------------------------------------------------------------------------------------
+  /** Where a drag would land: a folder row not being dragged, or a crumb other than the open folder's. @param {DragEvent} e @returns {{node: HTMLElement, to: string | null} | null} */
+  function dropAt(e) {
+    const node = /** @type {HTMLElement | null} */ (
+      /** @type {Element} */ (e.target).closest?.("li[data-folder], [data-drop]")
+    );
+    if (!dragging || !node || node.hasAttribute("aria-current")) return null;
+    const to = node.hasAttribute("data-drop") ? node.getAttribute("data-drop") || null : idOf(node);
+    return to !== null && picked.has(to) ? null : { node, to };
+  }
+  const mark = (/** @type {HTMLElement | null} */ node) => {
+    if (over === node) return;
+    over?.classList.remove("is-drop");
+    over = node;
+    over?.classList.add("is-drop");
+  };
+
+  document.addEventListener("dragstart", (e) => {
+    const row = /** @type {Element} */ (e.target).closest?.(ROW);
+    if (!desk || !row || !e.dataTransfer) return;
+    if (!picked.has(idOf(row))) pick([idOf(row)], idOf(row));
+    dragging = split();
+    e.dataTransfer.setData(MOVE, [...picked].join(","));
+    e.dataTransfer.effectAllowed = "move";
+  });
+  document.addEventListener("dragover", (e) => {
+    const hit = dropAt(e);
+    mark(hit?.node ?? null);
+    if (!hit || !e.dataTransfer) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+  });
+  document.addEventListener("drop", (e) => {
+    const hit = dropAt(e);
+    mark(null);
+    if (!hit || !dragging) return;
+    e.preventDefault();
+    const { files, folders } = dragging;
+    dragging = null;
+    void page.need("folders").then((/** @type {any} */ f) => f?.moveTo(files, folders, hit.to));
+  });
+  document.addEventListener("dragend", () => {
+    mark(null);
+    dragging = null;
+  });
+
+  // ---- The bar ------------------------------------------------------------------------------------------------------
+  all.addEventListener("click", () => pick(picked.size === ids().length ? [] : ids(), anchor));
   done.addEventListener("click", end);
-  move.addEventListener("click", async () => {
-    const { files, folders } = split();
-    (await page.need("folders"))?.moveSheet(files, folders, move);
-  });
-  trash.addEventListener("click", async () => {
-    const { files, folders } = split();
-    const worker = await page.need("folders");
-    if (worker && (await worker.trashMany(files, folders))) end();
-  });
+  move.addEventListener("click", () => void moveSelected(move));
+  trash.addEventListener("click", () => void trashSelected());
 
-  /** The button toggles the mode. @param {HTMLElement} button */
-  function toggleMode(button) {
-    if (bar) return end();
-    opener = button;
-    button.textContent = "Cancel";
-    bar = el("div", { class: "lib-selbar glass", role: "toolbar", "aria-label": "Selection" }, [
-      count,
-      all,
-      move,
-      trash,
-      done,
-    ]);
-    document.body.append(bar);
-    page.els.body.classList.add("is-selecting");
-    for (const type of ["click", "change"]) main.addEventListener(type, intercept, true);
-    page.after = decorate;
-    page.render();
-  }
+  page.after = decorate;
+  decorate();
 
-  return { start: toggleMode, reset: end };
+  /** The Select button toggles the phone's mode. */
+  return {
+    start: () => {
+      if (mode) return end();
+      mode = true;
+      decorate();
+    },
+    reset: end,
+  };
 }

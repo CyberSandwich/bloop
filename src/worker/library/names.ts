@@ -30,6 +30,9 @@ export function suffixed(name: string, taken: ReadonlySet<string>): string {
   }
 }
 
+/** Names in the order a person reads them: digits as numbers ("a2" before "a10"), case ignored. */
+export const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 /** A folder's name: NFC-normalized and trimmed; null when empty or not a valid name (src/shared/name-rule.ts). */
 export function folderName(raw: string): string | null {
   const name = raw.normalize("NFC").trim();

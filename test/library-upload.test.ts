@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { refusedToast, screen, walk } from "../public/js/library/intake.js";
+import { groupByFolder, refusedToast, screen, walk } from "../public/js/library/intake.js";
+import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
 
 const file = (name: string, size = 1) => new File([new Uint8Array(size)], name);
@@ -56,6 +57,61 @@ describe("LIB-02 the quota is checked before any byte leaves", () => {
     ["the extension in any case", file("LOUD.PDF", 1), ""],
   ])("%s", (_name, f, code) => {
     expect(screen([f], room).refused.map((r) => r.code)).toEqual(code ? [code] : []);
+  });
+});
+
+describe("FX-2 a dropped or picked folder keeps its shape under the open folder, within the depth cap", () => {
+  const named = (relative: string) => {
+    const f = file(relative.split("/").at(-1) ?? "");
+    Object.defineProperty(f, "webkitRelativePath", { value: relative });
+    return f;
+  };
+  const shaped = async (sources: Parameters<typeof walk>[0], room: number) =>
+    [...groupByFolder(await walk(sources), room)].map(([key, files]) => [key, files.map((f) => f.name)]);
+
+  it.each([
+    [
+      8,
+      [
+        ["Top/sub", ["a.pdf"]],
+        ["Top", ["b.pdf"]],
+        ["", ["loose.pdf"]],
+      ],
+    ],
+    [
+      1,
+      [
+        ["Top", ["a.pdf", "b.pdf"]],
+        ["", ["loose.pdf"]],
+      ],
+    ],
+    [0, [["", ["a.pdf", "b.pdf", "loose.pdf"]]]],
+  ])("picked files with paths, room %s", async (room, expected) => {
+    const picked = [named("Top/sub/a.pdf"), named("Top/b.pdf"), file("loose.pdf")];
+    expect(await shaped(picked, room)).toEqual(expected);
+  });
+
+  it("a dropped folder gives the same paths as a picked one", async () => {
+    const tree = {
+      ...folder([fileEntry(file("a.pdf")), { ...folder([fileEntry(file("b.pdf"))]), name: "sub" }]),
+      name: "Top",
+    };
+    expect(await shaped([tree], 8)).toEqual([
+      ["Top", ["a.pdf"]],
+      ["Top/sub", ["b.pdf"]],
+    ]);
+  });
+});
+
+describe("FX-8 Shift-click selects every row between the anchor and the click", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  it.each([
+    ["b", "d", ["b", "c", "d"]],
+    ["d", "b", ["b", "c", "d"]],
+    [null, "c", ["c"]],
+    ["gone", "c", ["c"]],
+  ])("anchor %s to %s", (anchor, to, expected) => {
+    expect(range(ids, anchor, to)).toEqual(expected);
   });
 });
 

@@ -68,6 +68,8 @@ const query = z.strictObject({
   sort: z.enum(["updated", "name", "size", "kind"]).default("updated"),
   cursor: z.string().min(1).max(CURSOR_MAX_CHARS).optional(),
   folder: ID.optional(),
+  /** `1`: the sort's other direction. */
+  reverse: z.literal("1").optional(),
 });
 /** D1 binds 100 parameters a statement: a move or a trash names at most 90 ids, files and folders together. */
 const ITEMS_MAX = 90;
@@ -178,12 +180,13 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const parsed = query.safeParse(Object.fromEntries(new URL(ctx.request.url).searchParams));
     if (!parsed.success) return fail("bad_request");
     const { view, sort, cursor } = parsed.data;
+    const reverse = parsed.data.reverse === "1";
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
     const folder = view === "files" ? (parsed.data.folder ?? null) : null;
     const path = folder === null ? [] : await pathOf(db, userId, folder);
     if (folder !== null && path.length === 0) return fail("not_found");
-    const page = await listFiles(db, userId, view, sort, cursor ?? null, folder);
+    const page = await listFiles(db, userId, view, sort, cursor ?? null, folder, reverse);
     if (!page.ok) return fail("bad_request");
     const elsewhere = view === "files" ? await upNextElsewhere(db, userId, new Set(page.files.map((f) => f.id))) : [];
     const preparing = page.files.some((f) => f.derived.state === "preparing");
@@ -195,7 +198,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       view,
       sort,
       path,
-      folders: cursor ? [] : await childFolders(db, userId, folder, view),
+      folders: cursor ? [] : await childFolders(db, userId, folder, view, reverse && sort === "name"),
       files: await Promise.all(page.files.map((f) => wireOf(ctx, f, shared))),
       others: await Promise.all(elsewhere.map((f) => wireOf(ctx, f, shared))),
       next: page.next,

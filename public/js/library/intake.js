@@ -24,6 +24,9 @@ export async function walk(sources, dirs = []) {
   const found = [];
   for (const source of sources) {
     if (source instanceof File) {
+      // A folder chosen in the picker arrives flat, each file with its path (webkitRelativePath: "Top/sub/a.pdf").
+      const relative = /** @type {File & {webkitRelativePath?: string}} */ (source).webkitRelativePath;
+      if (relative) dirsOf.set(source, relative.split("/").slice(0, -1));
       found.push(source);
     } else if (source.isFile && source.file) {
       const file = await new Promise((ok, no) => source.file?.(ok, no)).catch(() => null);
@@ -43,6 +46,21 @@ export async function walk(sources, dirs = []) {
     }
   }
   return found.filter((f) => !f.name.startsWith("."));
+}
+
+/**
+ * The files by the folder path they are recreated in under the open folder ("" for none), one drop and one picked folder
+ * alike. A path deeper than `room` levels is cut there: those files land in the deepest folder the library allows.
+ * @param {File[]} files @param {number} room @returns {Map<string, File[]>}
+ */
+export function groupByFolder(files, room) {
+  /** @type {Map<string, File[]>} */
+  const groups = new Map();
+  for (const file of files) {
+    const key = (dirsOf.get(file) ?? []).slice(0, room).join("/");
+    groups.set(key, [...(groups.get(key) ?? []), file]);
+  }
+  return groups;
 }
 
 /**
@@ -177,18 +195,10 @@ export function start(page) {
     if (take.length === 0) return;
     const up = await page.uploads();
     if (!up) return;
-    // A dropped folder keeps its shape under the open one, as deep as the library allows; what is deeper lands in the
-    // deepest folder made.
-    const room = Math.max(0, list.limits.folderDepth - (list.path?.length ?? 0));
-    /** @type {Map<string, File[]>} */
-    const groups = new Map();
-    for (const file of take) {
-      const key = (dirsOf.get(file) ?? []).slice(0, room).join("/");
-      groups.set(key, [...(groups.get(key) ?? []), file]);
-    }
     /** The folder of each path made so far, so a folder's files share the one. @type {Map<string, string | undefined>} */
     const made = new Map([["", page.folder ?? undefined]]);
-    for (const [key, group] of groups) {
+    const room = Math.max(0, list.limits.folderDepth - (list.path?.length ?? 0));
+    for (const [key, group] of groupByFolder(take, room)) {
       let parent = made.get("");
       let path = "";
       for (const name of key ? key.split("/") : []) {

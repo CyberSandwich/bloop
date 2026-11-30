@@ -129,6 +129,8 @@ describe("library folders", () => {
     expect((await shown(m)).upNext).toEqual([]);
     const trash = await shown(m, "view=trash");
     expect(ids(trash.folders)).toEqual([a]);
+    // The tick went with the trash: it must not come back with the restore.
+    expect((await row("SELECT selected_at FROM library_file WHERE id = ?", deep.id))?.selected_at).toBeNull();
     expect(trash.folders[0].items).toBe(3);
     expect(ids(trash.files)).toEqual([alone.id]);
     expect((await row("SELECT trashed_via FROM library_file WHERE id = ?", deep.id))?.trashed_via).toBe(a);
@@ -189,13 +191,23 @@ describe("library folders", () => {
     expect(await d1("SELECT id FROM library_folder WHERE id = ?", theirs)).toHaveLength(1);
   });
 
-  it("LIB-14 Sort by Kind groups by type, then name", async () => {
+  it.each([
+    ["sort=name", ["a2", "a10", "B"], ["x2.pdf", "x10.pdf", "Y.pdf", "z.pptx"]],
+    ["sort=name&reverse=1", ["B", "a10", "a2"], ["z.pptx", "Y.pdf", "x10.pdf", "x2.pdf"]],
+    ["sort=kind", ["a2", "a10", "B"], ["x2.pdf", "x10.pdf", "Y.pdf", "z.pptx"]],
+  ])("FX-1 %s lists folders first, naturally and case-blind, then the files", async (query, folderNames, fileNames) => {
     const m = await member();
-    const mk = (name: string, ext: string) => libraryFile(m.id, { name, ext });
-    const rows = [await mk("b.pdf", "pdf"), await mk("a.pptx", "pptx"), await mk("a.pdf", "pdf")];
-    const page = await shown(m, "sort=kind");
-    expect(page.files.map((f: { name: string }) => f.name)).toEqual(["a.pdf", "b.pdf", "a.pptx"]);
-    expect(rows).toHaveLength(3);
+    for (const name of ["B", "a10", "a2"]) await folder(m, name);
+    for (const [name, ext] of [
+      ["Y.pdf", "pdf"],
+      ["x10.pdf", "pdf"],
+      ["x2.pdf", "pdf"],
+      ["z.pptx", "pptx"],
+    ] as const)
+      await libraryFile(m.id, { name, ext });
+    const page = await shown(m, query);
+    expect(page.folders.map((f: { name: string }) => f.name)).toEqual(folderNames);
+    expect(page.files.map((f: { name: string }) => f.name)).toEqual(fileNames);
   });
 
   it("LIB-02 a file uploaded in a folder settles into it, and into the root once that folder is in the trash", async () => {

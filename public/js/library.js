@@ -60,6 +60,7 @@ const els = {
   emptyTitle: byId("empty-title"),
   emptyLine: byId("empty-line"),
   pathButton: byId("path"),
+  crumbs: byId("crumbs"),
   upList: byId("up-list"),
   first: byId("first"),
   clear: byId("clear"),
@@ -75,6 +76,8 @@ const els = {
   presentCard: /** @type {HTMLButtonElement} */ (byId("present-card")),
   polite: byId("polite"),
   pick: /** @type {HTMLInputElement} */ (byId("pick")),
+  pickDir: /** @type {HTMLInputElement} */ (byId("pick-dir")),
+  addFolder: byId("add-folder"),
 };
 /** The root's empty tile as the page ships it: a folder says its own, and the root's comes back. */
 const ROOT_EMPTY = [els.emptyTitle.textContent ?? "", els.emptyLine.textContent ?? ""];
@@ -93,6 +96,8 @@ let offline = false;
 let view = "files";
 let sort = prefs?.getItem(SORT_KEY) ?? "updated";
 if (!["updated", "name", "size", "kind"].includes(sort)) sort = "updated";
+/** The sort turned over: choosing the same sort twice flips it, as a Finder column header does. */
+let reverse = prefs?.getItem(`${SORT_KEY}.reverse`) === "1";
 /** The name filter's text (library/folders.js sets it); rows and folders show only the names that hold it. */
 let filterText = "";
 
@@ -322,15 +327,17 @@ function focusAfter(id) {
 const byKey = (key) =>
   key ? /** @type {HTMLElement | null} */ (document.querySelector(`[data-key="${CSS.escape(key)}"]`)) : null;
 
-/** Renames in place; the extension stays the file's. @param {string} id @param {string} base */
-async function rename(id, base) {
+/** Renames in place; the extension stays the file's. @param {string} id @param {string} base @param {boolean} [quiet] an Undo's own rename says nothing */
+async function rename(id, base, quiet = false) {
   const row = fileRow(id);
   if (!list || !row) return false;
+  const was = row.ext && row.name.endsWith(`.${row.ext}`) ? row.name.slice(0, -row.ext.length - 1) : row.name;
   const named = { ...row, name: row.ext ? `${base}.${row.ext}` : base };
   const answer = await optimistic(M.withRow(list, named), "PATCH", path(id), { name: base });
   if (answer && list) {
     list = M.withRow(list, answer);
     paint(list, view);
+    if (!quiet) undoToast(T.renamed, "", () => void rename(id, was, true));
   }
   return !!answer;
 }
@@ -355,7 +362,7 @@ let slowTimer;
 async function load(quiet = false) {
   const cold = !list;
   if (cold && !quiet) slowTimer ??= setTimeout(() => setText(els.note, T.slow), SLOW_MS);
-  const query = `/api/library?sort=${sort}${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`;
+  const query = `/api/library?sort=${sort}${reverse ? "&reverse=1" : ""}${folderId ? `&folder=${encodeURIComponent(folderId)}` : ""}`;
   const mine = ++generation;
   const answer = await net.call("GET", query, undefined, etag && list ? { "If-None-Match": etag } : {});
   if (mine !== generation) return;
@@ -614,6 +621,23 @@ function paint(shown, at) {
     setText(els.title, folder?.name ?? T.title);
     show(els.back, !!folder);
     show(els.pathButton, !!folder);
+    // On a desk the way up is the crumbs, each a drop target for what is dragged (library/select.js).
+    els.crumbs.replaceChildren(
+      ...(folder
+        ? [{ id: "", name: T.title }, ...(shown.path ?? [])].map((step, i, all) =>
+            el(
+              "button",
+              {
+                class: "btn text",
+                type: "button",
+                "data-drop": step.id,
+                ...(i === all.length - 1 ? { "aria-current": "page" } : {}),
+              },
+              [step.name],
+            ),
+          )
+        : []),
+    );
   }
   setText(els.emptyTitle, folder ? T.emptyFolder : (ROOT_EMPTY[0] ?? ""));
   setText(els.emptyLine, folder ? T.emptyFolderLine : (ROOT_EMPTY[1] ?? ""));
@@ -844,7 +868,6 @@ function partOf(target) {
     item,
     up: !!item.closest("#up-list"),
     upload: item.getAttribute("data-upload"),
-    folder: item.hasAttribute("data-folder"),
   };
 }
 
@@ -861,7 +884,7 @@ function intent(e) {
   if (t.closest("#new-folder, #filter-open, #path")) void need("folders");
   if (t.closest("#select")) void need("select");
   if (t.closest("#present, #present-card")) void need("present");
-  if (t.closest("#add, #sample")) void need("intake");
+  if (t.closest("#add, #add-folder, #sample")) void need("intake");
   if (t.closest("#sample")) void need("sample");
 }
 const main = byId("main");
@@ -874,19 +897,22 @@ main.addEventListener("change", (e) => {
   if (box.type === "checkbox" && at) void setTick(at.id, box.checked);
 });
 
+/** Opens a row: a folder in place, a file in the preview (the download when the preview did not load). @param {string} id @param {HTMLElement | null} opener */
+async function openRow(id, opener) {
+  if (list?.folders?.some((f) => f.id === id)) return go(id);
+  const row = fileRow(id);
+  if (!row || row.upload !== undefined || M.pending(row)) return;
+  const preview = await need("preview");
+  if (preview) preview.open(id, opener);
+  else if (!row.disabled) void download(id);
+}
+
 main.addEventListener("click", async (e) => {
   const at = partOf(e.target);
   if (!at) return;
   const opener = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest("button"));
   if (at.part === "more") await openMenu(at.id, opener);
-  if (at.part === "open" && at.folder) go(at.id);
-  else if (at.part === "open" && !at.upload) {
-    const row = fileRow(at.id);
-    if (!row || M.pending(row)) return;
-    const preview = await need("preview");
-    if (preview) preview.open(at.id, opener);
-    else if (!row.disabled) void download(at.id);
-  }
+  if (at.part === "open" && !at.upload) await openRow(at.id, opener);
 });
 
 main.addEventListener("keydown", (e) => {
@@ -897,12 +923,6 @@ main.addEventListener("keydown", (e) => {
   if (e.key === " ") {
     e.preventDefault();
     if (M.canTick(row)) void setTick(row.id, !row.selected);
-  } else if (e.key === "Delete" || e.key === "Backspace") {
-    e.preventDefault();
-    void trashFile(row.id);
-  } else if (e.key === "F2") {
-    e.preventDefault();
-    void openMenu(row.id, /** @type {HTMLElement} */ (e.target), "rename");
   } else if (at.up && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();
     void moveBy(row.id, e.key === "ArrowUp" ? -1 : 1);
@@ -926,6 +946,15 @@ els.pick.addEventListener("change", () => {
   void addFiles(els.pick.files ?? []);
   els.pick.value = "";
 });
+// Upload Folder: a picked folder arrives flat, each file with its path; iOS Safari cannot pick one, so there is no button.
+if ("webkitdirectory" in els.pickDir) {
+  show(els.addFolder, true);
+  els.addFolder.addEventListener("click", () => canAdd() && els.pickDir.click());
+  els.pickDir.addEventListener("change", () => {
+    void addFiles(els.pickDir.files ?? []);
+    els.pickDir.value = "";
+  });
+}
 els.sample.addEventListener("click", async () => {
   if (guard()) (await ready("sample"))?.add();
 });
@@ -1014,10 +1043,17 @@ const PAGE = {
   get sort() {
     return sort;
   },
+  get reverse() {
+    return reverse;
+  },
+  /** The same sort chosen again turns over; another sort starts from its own first direction. @param {string} v */
   set sort(v) {
+    reverse = v === sort && !reverse;
     sort = v;
     prefs?.setItem(SORT_KEY, v);
+    prefs?.setItem(`${SORT_KEY}.reverse`, reverse ? "1" : "0");
   },
+  open: openRow,
   load,
   render,
   need,
@@ -1059,5 +1095,11 @@ const PAGE = {
   },
 };
 
+els.crumbs.addEventListener("click", (e) => {
+  const crumb = /** @type {Element} */ (e.target).closest("[data-drop]");
+  if (crumb) go(crumb.getAttribute("data-drop") || null);
+});
 if (list) render();
 void load();
+// The selection and its keys are the page's on a desk from the first paint, so they load at idle, not on an intent.
+setTimeout(() => void need("select"), 0);

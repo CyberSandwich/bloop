@@ -1,11 +1,12 @@
-// The sort sheet (library.md section 2): Newest First, Name, Size, Kind, remembered on this device; folders always come first.
+// The sort sheet (library.md section 2): Newest First, Name, Size, Kind, remembered on this device; choosing the one in
+// force turns it over. Folders always come first, in natural order.
 import { el } from "../core/ui.js";
 
 const CHOICES = /** @type {const} */ ([
-  ["updated", "Newest First"],
-  ["name", "Name"],
-  ["size", "Size"],
-  ["kind", "Kind"],
+  ["updated", "Newest First", "Oldest First"],
+  ["name", "Name", "Name, Reversed"],
+  ["size", "Size", "Size, Reversed"],
+  ["kind", "Kind", "Kind, Reversed"],
 ]);
 
 /** @param {any} page the page object library.js passes */
@@ -14,15 +15,14 @@ export function start(page) {
   async function open(opener) {
     /** @type {HTMLDialogElement | null} */
     let dialog = null;
-    const choices = CHOICES.map(([key, label]) => {
-      const button = el(
-        "button",
-        { type: "button", role: "menuitemradio", "aria-checked": String(page.sort === key) },
-        [page.glyph("check"), label],
-      );
+    const choices = CHOICES.map(([key, label, turned]) => {
+      const here = page.sort === key;
+      const button = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(here) }, [
+        page.glyph("check"),
+        here && page.reverse ? turned : label,
+      ]);
       button.addEventListener("click", () => {
         dialog?.close();
-        if (page.sort === key) return;
         page.sort = key;
         void page.load();
       });

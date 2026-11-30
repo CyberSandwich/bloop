@@ -8,7 +8,7 @@ import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
 import { base64url, fromBase64url } from "../ids.ts";
-import { renamed, suffixed } from "./names.ts";
+import { natural, renamed, suffixed } from "./names.ts";
 
 export type LibDb = BatchDb;
 export const libDbOf = (binding: unknown): LibDb => binding as LibDb;
@@ -212,18 +212,14 @@ export async function fileRow(db: Db, userId: string, id: string): Promise<FileR
   return row ? rowOf(row) : null;
 }
 
-const collator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-});
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The sort a view uses. Trash is by due time, soonest first; `updated` is newest first, `size` largest first. */
 const orders: Record<Sort, (a: FileRow, b: FileRow) => number> = {
   updated: (a, b) => b.updatedAt - a.updatedAt || byId(b.id, a.id),
-  name: (a, b) => collator.compare(a.name, b.name) || byId(a.id, b.id),
+  name: (a, b) => natural.compare(a.name, b.name) || byId(a.id, b.id),
   size: (a, b) => b.bytes - a.bytes || byId(a.id, b.id),
-  kind: (a, b) => collator.compare(a.ext, b.ext) || collator.compare(a.name, b.name) || byId(a.id, b.id),
+  kind: (a, b) => natural.compare(a.ext, b.ext) || natural.compare(a.name, b.name) || byId(a.id, b.id),
 };
 const trashOrder = (a: FileRow, b: FileRow): number => (a.purgeAfter ?? 0) - (b.purgeAfter ?? 0) || byId(a.id, b.id);
 
@@ -294,6 +290,7 @@ export async function listFiles(
   sort: Sort,
   cursor: string | null,
   folderId: string | null = null,
+  reverse = false,
 ): Promise<Page> {
   const field = keyField(view, sort);
   const after = cursor === null ? null : readCursor(cursor, field);
@@ -307,7 +304,8 @@ export async function listFiles(
     )
     .bind(userId, ...(view === "trash" ? [] : [folderId]))
     .all<DbFile>();
-  const order = view === "trash" ? trashOrder : orders[sort];
+  const base = view === "trash" ? trashOrder : orders[sort];
+  const order = reverse && view !== "trash" ? (a: FileRow, b: FileRow) => base(b, a) : base;
   const sorted = results.map(rowOf).sort(order);
   const rest = after ? sorted.filter((r) => order(r, asRow(after, field)) > 0) : sorted;
   const files = rest.slice(0, PAGE_SIZE);

@@ -6,7 +6,7 @@
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { newRef } from "../ids.ts";
-import { folderName, numbered, suffixed } from "./names.ts";
+import { folderName, natural, numbered, suffixed } from "./names.ts";
 
 /** A restore closes this long before a folder is due, as a file's does (store.ts). */
 const RESTORE_MARGIN_MS = 300_000;
@@ -60,6 +60,7 @@ export async function childFolders(
   userId: string,
   parentId: string | null,
   view: "files" | "trash",
+  reverse = false,
 ): Promise<FolderWire[]> {
   const trash = view === "trash";
   const { results } = await db
@@ -71,11 +72,15 @@ export async function childFolders(
             AND ${trash ? "c.trashed_via = f.id" : "c.parent_id = f.id AND c.trashed_at IS NULL"}) AS items
        FROM library_folder f WHERE f.user_id = ?1 AND ${
          trash ? "f.trashed_at IS NOT NULL AND f.trashed_via IS NULL" : "f.trashed_at IS NULL AND f.parent_id IS ?2"
-       } ORDER BY f.name COLLATE NOCASE, f.id`,
+       }`,
     )
     .bind(userId, ...(trash ? [] : [parentId]))
     .all<{ id: string; name: string; items: number; purgeAfter: number | null }>();
-  return results.map(({ purgeAfter, ...f }) => (trash && purgeAfter !== null ? { ...f, purgeAfter } : f));
+  // Natural order, like the files' name sort; folders stay above the files whatever the sort and its direction.
+  const order = (a: { name: string }, b: { name: string }) => natural.compare(a.name, b.name) * (reverse ? -1 : 1);
+  return results
+    .sort((a, b) => order(a, b) || (a.id < b.id ? -1 : 1))
+    .map(({ purgeAfter, ...f }) => (trash && purgeAfter !== null ? { ...f, purgeAfter } : f));
 }
 
 /** Every live folder, for the move sheet. */

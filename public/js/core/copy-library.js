@@ -176,6 +176,7 @@ export const T = {
   cantShow: "Can't Show Slides",
   unavailable: "Unavailable",
   movedTitle: "Moved to Trash",
+  renamed: "Renamed",
   undo: "Undo",
   cleared: "Up Next Cleared",
   fullTitle: "Up Next Is Full",

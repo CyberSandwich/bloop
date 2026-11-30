@@ -11,18 +11,17 @@ const PER_CALL = 90;
 export function start(page) {
   const url = (/** @type {string} */ id) => `/api/library/folders/${encodeURIComponent(id)}`;
 
-  /** The files and folders named, in calls of at most PER_CALL. @param {string[]} files @param {string[]} folders */
-  const batches = (files, folders) => {
-    const all = [...files.map((id) => ["files", id]), ...folders.map((id) => ["folders", id])];
-    return Array.from({ length: Math.ceil(all.length / PER_CALL) }, (_, i) => ({
-      files: all.slice(i * PER_CALL, (i + 1) * PER_CALL).flatMap(([k, id]) => (k === "files" ? [id] : [])),
-      folders: all.slice(i * PER_CALL, (i + 1) * PER_CALL).flatMap(([k, id]) => (k === "folders" ? [id] : [])),
-    }));
-  };
+  /** @param {string[]} ids */
+  const chunks = (ids) =>
+    Array.from({ length: Math.ceil(ids.length / PER_CALL) }, (_, i) => ids.slice(i * PER_CALL, (i + 1) * PER_CALL));
 
-  /** One call per batch; the first refusal stops the rest. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
+  /** One call per PER_CALL ids; the first refusal stops the rest. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
   async function each(path, files, folders, extra = {}) {
-    for (const part of batches(files, folders)) {
+    const parts = [
+      ...chunks(files).map((part) => ({ files: part, folders: [] })),
+      ...chunks(folders).map((part) => ({ files: [], folders: part })),
+    ];
+    for (const part of parts) {
       const answer = await page.send("POST", path, { ...part, ...extra });
       if (!answer.ok) return answer;
     }
@@ -42,11 +41,13 @@ export function start(page) {
     await page.openMenu(made.value.id, null, "rename");
   }
 
-  /** @param {string} id @param {string} name */
-  async function renameFolder(id, name) {
+  /** @param {string} id @param {string} name @param {boolean} [quiet] an Undo's own rename says nothing */
+  async function renameFolder(id, name, quiet = false) {
     if (!page.guard()) return;
+    const was = page.list()?.folders?.find((/** @type {{id: string}} */ f) => f.id === id)?.name;
     const answer = await page.send("PATCH", url(id), { name });
     if (!answer.ok) return page.refuse(answer);
+    if (!quiet && was) page.undoToast("Renamed", "", () => void renameFolder(id, was, true));
     await page.load(true);
   }
 
@@ -75,22 +76,27 @@ export function start(page) {
     return true;
   }
 
-  /** @param {string[]} files @param {string[]} folders @param {string | null} to */
-  async function moveTo(files, folders, to) {
+  /**
+   * Moves files and folders (all from the open folder) into `to`, with Undo that puts them back.
+   * @param {string[]} files @param {string[]} folders @param {string | null} to @param {boolean} [quiet] an Undo's own move says nothing
+   */
+  async function moveTo(files, folders, to, quiet = false) {
     if (!page.guard()) return false;
+    const from = page.folder;
     const answer = await each("/api/library/move", files, folders, { to });
     if (!answer.ok) {
       if (answer.code === "bad_request")
         page.say({
           title: "Can't Move Here",
-          body: "A folder can't go inside itself, or past the deepest level.",
+          body: `A folder can't go inside itself, and folders go ${page.list()?.limits.folderDepth ?? 8} levels deep.`,
           error: true,
         });
       else page.refuse(answer);
       void page.load(true);
       return false;
     }
-    page.say({ title: "Moved", body: "" });
+    const n = files.length + folders.length;
+    if (!quiet) page.undoToast("Moved", n > 1 ? `${n} items` : "", () => void moveTo(files, folders, from, true));
     await page.load();
     return true;
   }
@@ -247,5 +253,5 @@ export function start(page) {
     box = null;
   }
 
-  return { create, renameFolder, trashMany, moveSheet, pathMenu, filter, reset };
+  return { create, renameFolder, trashMany, moveTo, moveSheet, pathMenu, filter, reset };
 }
