@@ -244,12 +244,34 @@ export class Sessions {
     return (removed?.meta.changes ?? 0) > 0;
   }
 
-  /** Ends every session of the user but `keepHash`. Returns the public ids that ended. TRANSITIONAL(a-7): email change. */
-  destroyOthers(userId: string, keepHash: string): Promise<string[]> {
-    return this.publicIds("DELETE FROM phone_session WHERE user_id = ? AND id_hash != ? RETURNING public_id", [
-      userId,
-      keepHash,
-    ]);
+  /**
+   * Moves the member's address from `from` to `to` (an email change, or its revert) while it is still `from`: the
+   * address, the device epoch and every session but `keepHash` (none when null) change in one batch, so a lost race
+   * ends nothing. Returns the public ids that ended, or null when the move did not happen (the address moved already,
+   * or `to` belongs to someone else, which the unique index refuses).
+   */
+  async changeEmail(userId: string, from: string, to: string, keepHash: string | null): Promise<string[] | null> {
+    const ended = await this.publicIds(
+      "SELECT public_id FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?)",
+      [userId, keepHash, keepHash],
+    );
+    try {
+      const [moved] = await this.db.batch([
+        this.db
+          .prepare("UPDATE app_user SET email = ?, email_norm = ? WHERE id = ? AND tid = 'email' AND email_norm = ?")
+          .bind(to, to, userId, from),
+        this.db.prepare(`${BUMP_DEVICE_EPOCH} AND email_norm = ?`).bind(userId, to),
+        this.db
+          .prepare(
+            `DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?)
+             AND EXISTS (SELECT 1 FROM app_user WHERE id = ? AND email_norm = ?)`,
+          )
+          .bind(userId, keepHash, keepHash, userId, to),
+      ]);
+      return moved?.meta.changes === 1 ? ended : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -273,14 +295,6 @@ export class Sessions {
       .bind(...params)
       .all<{ public_id: string | null }>();
     return results.flatMap((r) => (r.public_id ? [r.public_id] : []));
-  }
-
-  /**
-   * Records a fresh proof on this session without rotating it (passkey registration, which is already C+R).
-   * TRANSITIONAL(a-5): passkey registration calls it, and must record the method with the proof.
-   */
-  async stampReauth(hash: string): Promise<void> {
-    await this.db.prepare("UPDATE phone_session SET reauth_at = ? WHERE id_hash = ?").bind(this.now(), hash).run();
   }
 
   /**

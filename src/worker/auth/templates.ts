@@ -87,10 +87,6 @@ export const signinCode = (v: { code: string }, c: TemplateConfig): Email =>
     ignoreLine,
   ]);
 
-/**
- * TRANSITIONAL(a-4): the reauth code request sends it.
- * @public
- */
 export const reauthCode = (v: { code: string }, c: TemplateConfig): Email =>
   render(c, "Your bloop Confirmation Code", [
     preheader(c),
@@ -98,11 +94,7 @@ export const reauthCode = (v: { code: string }, c: TemplateConfig): Email =>
     `Didn't ask for it? Someone may be using your account. Sign in at ${host(c)}/account and choose Sign Out Everywhere.`,
   ]);
 
-/**
- * TRANSITIONAL(a-7): email change sends it.
- * To the new address.
- * @public
- */
+/** To the new address of an email change. */
 export const emailChangeCode = (v: { code: string }, c: TemplateConfig): Email =>
   render(c, "Confirm Your New Email for bloop", [
     preheader(c),
@@ -113,11 +105,7 @@ export const emailChangeCode = (v: { code: string }, c: TemplateConfig): Email =
     ignoreLine,
   ]);
 
-/**
- * TRANSITIONAL(a-7): email change sends it.
- * To the old address, with the revert link.
- * @public
- */
+/** To the old address of an email change, with the revert link. */
 export const emailChanged = (v: { newMasked: string; token: string; revertDays: number }, c: TemplateConfig): Email =>
   render(c, "Your bloop Email Was Changed", [
     `Your bloop account now signs in with ${oneLine(v.newMasked)}.`,
@@ -126,10 +114,7 @@ export const emailChanged = (v: { newMasked: string; token: string; revertDays: 
     "Changing it back signs out every device.",
   ]);
 
-/**
- * TRANSITIONAL(a-7): the revert sends it.
- * @public
- */
+/** To the old address after a revert. */
 export const emailBack = (_v: Record<string, never>, c: TemplateConfig): Email =>
   render(c, "Your bloop Email Is Back", [
     `Your bloop account signs in with this address again, and every device was signed out. Sign in at ${host(c)}/signin.`,
@@ -153,10 +138,7 @@ export const inviteNotice = (
     `Wasn't you or another admin? Sign in at ${host(c)}/admin and revoke it, and check the sign-in methods on your account.`,
   ]);
 
-/**
- * TRANSITIONAL(a-5): passkey registration sends it. No passkey name: the mail carries nothing the member typed.
- * @public
- */
+/** Passkey registration's notice. No passkey name: the mail carries nothing the member typed. */
 export const passkeyAdded = (v: { label: string; at: number }, c: TemplateConfig): Email =>
   render(c, "A Passkey Was Added to Your bloop Account", [
     `A passkey was added to your bloop account on ${oneLine(v.label)} at ${formatTime(v.at)}.`,

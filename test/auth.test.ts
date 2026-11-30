@@ -14,6 +14,7 @@ import type { Config } from "../src/worker/config.ts";
 import { hmacHex } from "../src/worker/ids.ts";
 import { mintPreview, verifyPreview } from "../src/worker/library/preview.ts";
 import { adminRoutes } from "../src/worker/routes/admin.ts";
+import { type Alg, type Ceremony, type SoftKey, softKey } from "./authenticator.ts";
 import {
   admin,
   api,
@@ -884,6 +885,16 @@ describe("sign-in by code", () => {
     "/api/invite/peek",
     "/api/invite/accept",
     "/api/invite/verify",
+    "/api/auth/passkey/options",
+    "/api/auth/passkey/verify",
+    "/api/email/revert",
+    "/api/me/passkeys/options",
+    "/api/me/passkeys",
+    "/api/me/reauth/code/request",
+    "/api/me/reauth/code/verify",
+    "/api/me/reauth/passkey",
+    "/api/me/email/request",
+    "/api/me/email/verify",
   ])("AUTH-15 csrf: %s refuses a foreign Origin and a form post before Turnstile or D1", async (path) => {
     const foreign = await post(path, {}, { origin: "https://evil.example" });
     const form = await post(path, {}, { contentType: "text/plain" });
@@ -1354,5 +1365,478 @@ describe("invites", () => {
   it("AUTH-10 config: the public Turnstile site key is served, nothing else", async () => {
     const res = await api<J>("/api/auth/config", { vars: VARS, ip: freshIp() });
     expect([res.status, res.body]).toEqual([200, { turnstileSiteKey: VARS.TURNSTILE_SITE_KEY }]);
+  });
+});
+
+const BIND = "__Host-bloop_bind";
+/** The caller's session (when given) and the ceremony's binder cookie, as the browser sends them back. */
+const holding = (res: { headers: Headers }, sid?: string) => ({
+  headers: {
+    Cookie: [...(sid ? [`${SID}=${sid}`] : []), `${BIND}=${jar(res as unknown as Response)[BIND]}`].join("; "),
+  },
+});
+const rejected = { status: 400, code: "passkey_invalid" };
+
+describe("passkeys", () => {
+  beforeEach(() => clearDevMailbox());
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
+
+  const registerWith = async (m: { sid: string }, key: SoftKey, ceremony: Ceremony = {}, extra: object = {}) => {
+    const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
+    const credential = await key.register(opt.body.options, ceremony);
+    return post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential, ...extra }, holding(opt, m.sid));
+  };
+  /** A member with this key registered. */
+  const enrolled = async (alg: Alg = -7) => {
+    const [m, key] = [await member(), await softKey(alg)];
+    expect((await registerWith(m, key)).status).toBe(201);
+    return { m, key };
+  };
+  const signInOptions = () => post("/api/auth/passkey/options", {});
+  const signInWith = async (
+    key: SoftKey,
+    o: Ceremony & { counter?: number; next?: string; sid?: string; noBinder?: boolean; signWith?: SoftKey } = {},
+  ) => {
+    const opt = await signInOptions();
+    const credential = await key.assert(opt.body.options, o);
+    return post(
+      "/api/auth/passkey/verify",
+      { challengeId: opt.body.challengeId, credential, ...(o.next ? { next: o.next } : {}) },
+      o.noBinder ? {} : holding(opt, o.sid),
+    );
+  };
+  const passkeysOf = (id: string) => count("SELECT count(*) AS n FROM passkey WHERE user_id = ?", id);
+  const sessionsOf = (id: string) => count("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", id);
+
+  it("AUTH-11 register: the passkey is stored with its name, the device epoch moves, and the member is mailed", async () => {
+    const m = await member();
+    const res = await registerWith(m, await softKey(), {}, { name: "Work Laptop" });
+    expect([res.status, res.body.name]).toEqual([201, "Work Laptop"]);
+    const listed = await api<J[]>("/api/me/passkeys", { ...as(m.sid), vars: VARS, ip: freshIp() });
+    expect(listed.body.map((p) => p.name)).toEqual(["Work Laptop"]);
+    expect(await deviceEpoch(dbOf(env.DB), m.id)).toBe(1);
+    expect(readDevMailbox(m.email).map((x) => x.subject)).toEqual(["A Passkey Was Added to Your bloop Account"]);
+  });
+
+  it("AUTH-11 register: a stale proof is reauth_required at the options and at the registration, and stores nothing", async () => {
+    const m = await member();
+    const stale = await session(m.id, Date.now() - DAY);
+    expect((await post("/api/me/passkeys/options", {}, as(stale))).body.code).toBe("reauth_required");
+    const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
+    const credential = await (await softKey()).register(opt.body.options);
+    await d1("UPDATE phone_session SET reauth_at = ? WHERE id_hash = ?", Date.now() - DAY, await hex(m.sid));
+    const res = await post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential }, holding(opt, m.sid));
+    expect([res.status, res.body.code, await passkeysOf(m.id)]).toEqual([401, "reauth_required", 0]);
+    expect(readDevMailbox(m.email)).toEqual([]);
+  });
+
+  it("AUTH-12 register: a challenge works once; a second key on the same challenge is refused", async () => {
+    const m = await member();
+    const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
+    const send = async (key: SoftKey) =>
+      post(
+        "/api/me/passkeys",
+        { challengeId: opt.body.challengeId, credential: await key.register(opt.body.options) },
+        holding(opt, m.sid),
+      );
+    const [first, second] = [await send(await softKey()), await send(await softKey())];
+    expect([first.status, second.status, second.body.code, await passkeysOf(m.id)]).toEqual([
+      201,
+      400,
+      "passkey_invalid",
+      1,
+    ]);
+  });
+
+  it.each([
+    ["no binder cookie", false],
+    ["another browser's binder", true],
+  ])("AUTH-12 binder: %s is passkey_invalid", async (_n, foreign) => {
+    const m = await member();
+    const [opt, other] = [
+      await post("/api/me/passkeys/options", {}, as(m.sid)),
+      await post("/api/me/passkeys/options", {}, as(m.sid)),
+    ];
+    const credential = await (await softKey()).register(opt.body.options);
+    const headers = foreign ? holding(other, m.sid) : as(m.sid);
+    const res = await post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential }, headers);
+    expect([res.status, res.body.code, await passkeysOf(m.id)]).toEqual([400, "passkey_invalid", 0]);
+  });
+
+  it("AUTH-12 owner: another member's challenge, and the same member's reauth challenge, cannot register a passkey", async () => {
+    const [{ m: a }, b, key] = [await enrolled(), await member(), await softKey()];
+    const opt = await post("/api/me/passkeys/options", {}, as(a.sid));
+    const credential = await key.register(opt.body.options);
+    const theirs = await post(
+      "/api/me/passkeys",
+      { challengeId: opt.body.challengeId, credential },
+      {
+        headers: { Cookie: `${SID}=${b.sid}; ${BIND}=${jar(opt as unknown as Response)[BIND]}` },
+      },
+    );
+    const reauth = await post("/api/auth/passkey/options", { purpose: "reauth" }, as(a.sid));
+    const wrongPurpose = await post(
+      "/api/me/passkeys",
+      {
+        challengeId: reauth.body.challengeId,
+        credential: await key.register({ challenge: reauth.body.options.challenge, rp: { id: "localhost" } }),
+      },
+      holding(reauth, a.sid),
+    );
+    expect([theirs.body.code, wrongPurpose.body.code, await passkeysOf(a.id), await passkeysOf(b.id)]).toEqual([
+      "passkey_invalid",
+      "passkey_invalid",
+      1,
+      0,
+    ]);
+  });
+
+  it.each([
+    ["another origin", { origin: "https://evil.example" }],
+    ["another local port, as the file origin would be", { origin: "http://localhost:8788" }],
+    ["another rpId", { rpId: "evil.example" }],
+    ["no user verification", { uv: false }],
+    ["a challenge the server did not make", { challenge: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }],
+  ])("AUTH-12 register: %s is passkey_invalid and stores nothing", async (_n, ceremony) => {
+    const m = await member();
+    const res = await registerWith(m, await softKey(), ceremony);
+    expect([res.status, res.body.code, await passkeysOf(m.id)]).toEqual([400, "passkey_invalid", 0]);
+  });
+
+  it.each([
+    [
+      "no extension results and no attachment",
+      { clientExtensionResults: undefined, authenticatorAttachment: undefined },
+    ],
+    ["an empty extension object", { clientExtensionResults: {} }],
+    [
+      "extension results and a roaming attachment",
+      { clientExtensionResults: { credProps: { rk: true } }, authenticatorAttachment: "cross-platform" },
+    ],
+  ])("AUTH-11 lenient: a browser posting %s still registers", async (_n, shape) => {
+    const m = await member();
+    const opt = await post("/api/me/passkeys/options", {}, as(m.sid));
+    const credential = { ...(await (await softKey()).register(opt.body.options)), ...shape };
+    const res = await post("/api/me/passkeys", { challengeId: opt.body.challengeId, credential }, holding(opt, m.sid));
+    expect(res.status).toBe(201);
+  });
+
+  it.each([
+    [-7, 201, 200],
+    [-257, 201, 200],
+    [-35, 400, 400],
+  ] as const)(
+    "AUTH-12 algorithms: COSE %s registers as %s and signs in as %s; only ES256 and RS256 are accepted",
+    async (alg, registered, signed) => {
+      const [m, key] = [await member(), await softKey(alg)];
+      expect((await registerWith(m, key)).status).toBe(registered);
+      expect((await signInWith(key)).status).toBe(signed);
+    },
+  );
+
+  it.each([
+    ["/account", "/account"],
+    ["/admin", "/admin"],
+    ["//evil.example", "/library"],
+    [undefined, "/library"],
+  ])(
+    "AUTH-12 passkey sign-in: replaces the presented session, marks it passkey:<id>, and next=%s goes to %s",
+    async (next, to) => {
+      const { m, key } = await enrolled();
+      const done = await signInWith(key, { ...(next ? { next } : {}), sid: m.sid });
+      expect([done.status, done.body]).toEqual([200, { signedIn: true, next: to }]);
+      const cookies = done.headers.getSetCookie();
+      expect(cookies.some((c) => c.startsWith("__Host-bloop_sid="))).toBe(true);
+      expect(cookies.some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
+      expect(await d1("SELECT 1 FROM phone_session WHERE id_hash = ?", await hex(m.sid))).toEqual([]);
+      const fresh = await d1("SELECT method FROM phone_session WHERE id_hash = ?", await hex(sessionOf(done)));
+      expect(fresh[0]?.method).toBe(`passkey:${key.id}`);
+      const stored = await d1("SELECT sign_count, last_used_at FROM passkey WHERE id = ?", key.id);
+      expect([stored[0]?.sign_count, typeof stored[0]?.last_used_at]).toEqual([1, "number"]);
+    },
+  );
+
+  it("AUTH-12 passkey sign-in: an assertion works once", async () => {
+    const { key } = await enrolled();
+    const opt = await signInOptions();
+    const body = { challengeId: opt.body.challengeId, credential: await key.assert(opt.body.options) };
+    const [first, second] = [
+      await post("/api/auth/passkey/verify", body, holding(opt)),
+      await post("/api/auth/passkey/verify", body, holding(opt)),
+    ];
+    expect([first.status, second.status, second.body.code]).toEqual([200, 400, "passkey_invalid"]);
+  });
+
+  it.each([
+    ["another origin", { origin: "https://evil.example" }],
+    ["another local port, as the file origin would be", { origin: "http://localhost:8788" }],
+    ["another rpId", { rpId: "evil.example" }],
+    ["no user verification", { uv: false }],
+    ["no binder cookie", { noBinder: true }],
+  ])("AUTH-12 passkey sign-in: %s is passkey_invalid, with no session and no cookie", async (_n, ceremony) => {
+    const { m, key } = await enrolled();
+    const res = await signInWith(key, ceremony);
+    expect([res.status, res.body.code, res.headers.getSetCookie(), await sessionsOf(m.id)]).toEqual([
+      400,
+      "passkey_invalid",
+      [],
+      1,
+    ]);
+  });
+
+  it("AUTH-12 passkey sign-in: a key that signs for another credential id, an unregistered key, and a counter that went back are refused", async () => {
+    const [{ key, m }, stranger] = [await enrolled(), await softKey()];
+    expect((await signInWith(key, { counter: 5 })).status).toBe(200);
+    const results = [
+      await signInWith(key, { counter: 3 }),
+      await signInWith(key, { counter: 6, signWith: stranger }),
+      await signInWith(stranger),
+    ];
+    expect(results.map((r) => [r.status, r.body.code])).toEqual(
+      [rejected, rejected, rejected].map((r) => [r.status, r.code]),
+    );
+    expect(await sessionsOf(m.id)).toBe(2);
+  });
+
+  it.each([
+    ["suspended", (id: string) => d1("UPDATE app_user SET suspended_at = 1 WHERE id = ?", id)],
+    ["blocked", async (_id: string, email: string) => void (await block(email))],
+    ["locked out of the preview", () => setLaunchMode("preview", true)],
+  ])("AUTH-12 passkey sign-in: a member who is %s is refused like any bad assertion", async (_n, change) => {
+    const { m, key } = await enrolled();
+    await change(m.id, m.email);
+    const res = await signInWith(key);
+    expect([res.status, res.body.code, res.headers.getSetCookie()]).toEqual([400, "passkey_invalid", []]);
+  });
+
+  it("AUTH-12 reauth by passkey: the member's own credential makes a fresh proof, keeps the public id and marks the method", async () => {
+    const { m, key } = await enrolled();
+    const stale = await session(m.id, Date.now() - DAY);
+    const [before] = await d1("SELECT public_id FROM phone_session WHERE id_hash = ?", await hex(stale));
+    const opt = await post("/api/auth/passkey/options", { purpose: "reauth" }, as(stale));
+    expect(opt.body.options.allowCredentials.map((c: J) => c.id)).toEqual([key.id]);
+    const done = await post(
+      "/api/me/reauth/passkey",
+      { challengeId: opt.body.challengeId, credential: await key.assert(opt.body.options) },
+      holding(opt, stale),
+    );
+    expect([done.status, done.body]).toEqual([200, { reauthed: true }]);
+    const [after] = await d1(
+      "SELECT public_id, method, reauth_at FROM phone_session WHERE id_hash = ?",
+      await hex(sessionOf(done)),
+    );
+    expect([after?.public_id, after?.method, (after?.reauth_at as number) > Date.now() - 60_000]).toEqual([
+      before?.public_id,
+      `passkey:${key.id}`,
+      true,
+    ]);
+    expect(await d1("SELECT 1 FROM phone_session WHERE id_hash = ?", await hex(stale))).toEqual([]);
+  });
+
+  it("AUTH-12 reauth by passkey: another member's credential, even validly signed, proves nothing", async () => {
+    const [{ m: a, key: keyA }, { key: keyB }] = [await enrolled(), await enrolled()];
+    const sid = await session(a.id, Date.now() - DAY);
+    const opt = await post("/api/auth/passkey/options", { purpose: "reauth" }, as(sid));
+    const res = await post(
+      "/api/me/reauth/passkey",
+      { challengeId: opt.body.challengeId, credential: await keyB.assert(opt.body.options) },
+      holding(opt, sid),
+    );
+    const [row] = await d1("SELECT method FROM phone_session WHERE id_hash = ?", await hex(sid));
+    expect([res.status, res.body.code, row?.method]).toEqual([400, "passkey_invalid", "code"]);
+    expect(keyA.id).not.toBe(keyB.id);
+  });
+
+  it("AUTH-12 reauth options: a signed-out caller is auth_required, and a member without a passkey is passkey_invalid", async () => {
+    const [out, none] = [
+      await post("/api/auth/passkey/options", { purpose: "reauth" }),
+      await post("/api/auth/passkey/options", { purpose: "reauth" }, as((await member()).sid)),
+    ];
+    expect([out.body.code, none.body.code]).toEqual(["auth_required", "passkey_invalid"]);
+  });
+
+  it("AUTH-11 reauth by code: a code mailed to the member makes a fresh proof, keeps the public id, and unlocks a C+R write", async () => {
+    const m = await member();
+    const stale = await session(m.id, Date.now() - DAY);
+    const [before] = await d1("SELECT public_id FROM phone_session WHERE id_hash = ?", await hex(stale));
+    const drop = () =>
+      api(`/api/me/passkeys/x`, { method: "DELETE", body: {}, vars: VARS, ip: freshIp(), ...as(stale) });
+    expect((await drop()).body).toMatchObject({ code: "reauth_required" });
+    const asked = await post("/api/me/reauth/code/request", {}, as(stale));
+    expect([asked.status, readDevMailbox(m.email).map((x) => x.subject)]).toEqual([
+      202,
+      ["Your bloop Confirmation Code"],
+    ]);
+    const done = await post(
+      "/api/me/reauth/code/verify",
+      { challengeId: asked.body.challengeId, code: codeOf(m.email) },
+      as(stale),
+    );
+    expect([done.status, done.body]).toEqual([200, { reauthed: true }]);
+    const [after] = await d1(
+      "SELECT public_id, method, reauth_at FROM phone_session WHERE id_hash = ?",
+      await hex(sessionOf(done)),
+    );
+    expect([after?.public_id, after?.method, (after?.reauth_at as number) > Date.now() - 60_000]).toEqual([
+      before?.public_id,
+      "code",
+      true,
+    ]);
+    const fresh = sessionOf(done);
+    const after2 = await api(`/api/me/passkeys/x`, {
+      method: "DELETE",
+      body: {},
+      vars: VARS,
+      ip: freshIp(),
+      ...as(fresh),
+    });
+    expect(after2.status).toBe(404);
+  });
+
+  it("AUTH-11 reauth by code: another member's code does not reauth this session", async () => {
+    const [a, b] = [await member(), await member()];
+    const stale = await session(a.id, Date.now() - DAY);
+    const asked = await post("/api/me/reauth/code/request", {}, as(b.sid));
+    const res = await post(
+      "/api/me/reauth/code/verify",
+      { challengeId: asked.body.challengeId, code: codeOf(b.email) },
+      as(stale),
+    );
+    const [row] = await d1("SELECT reauth_at FROM phone_session WHERE id_hash = ?", await hex(stale));
+    expect([res.status, res.body.code, (row?.reauth_at as number) < Date.now() - HOUR]).toEqual([
+      400,
+      "code_invalid",
+      true,
+    ]);
+  });
+});
+
+describe("AUTH-14 email change", () => {
+  beforeEach(() => clearDevMailbox());
+
+  const ask = (sid: string, email: string) => post("/api/me/email/request", { email }, as(sid));
+  /** The whole change, from the member's session: the answer, and the revert token from the old address's mail. */
+  const change = async (m: { sid: string; email: string }, to: string) => {
+    const asked = await ask(m.sid, to);
+    const done = await post(
+      "/api/me/email/verify",
+      { challengeId: asked.body.challengeId, code: codeOf(to) },
+      as(m.sid),
+    );
+    const token = /#revert=([\w.-]+)/.exec(readDevMailbox(m.email).at(-1)?.text ?? "")?.[1] ?? "";
+    return { done, token };
+  };
+
+  it("AUTH-14 change: the new address gets the code, the account moves, other devices sign out, this one stays, and the old address is told", async () => {
+    const m = await member();
+    const otherDevice = await session(m.id);
+    const to = addr("new");
+    const asked = await ask(m.sid, to);
+    expect([asked.status, Object.keys(asked.body).sort()]).toEqual([202, ["challengeId", "ttlSeconds"]]);
+    expect([readDevMailbox(m.email), readDevMailbox(to).map((x) => x.subject)]).toEqual([
+      [],
+      ["Confirm Your New Email for bloop"],
+    ]);
+    const done = await post(
+      "/api/me/email/verify",
+      { challengeId: asked.body.challengeId, code: codeOf(to) },
+      as(m.sid),
+    );
+    expect([done.status, done.body]).toEqual([200, { email: to }]);
+    expect(done.headers.getSetCookie().some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
+    const [row] = await d1("SELECT email, email_norm, device_epoch FROM app_user WHERE id = ?", m.id);
+    expect(row).toEqual({ email: to, email_norm: to, device_epoch: 1 });
+    expect(
+      [
+        await d1("SELECT 1 FROM phone_session WHERE id_hash = ?", await hex(m.sid)),
+        await d1("SELECT 1 FROM phone_session WHERE id_hash = ?", await hex(otherDevice)),
+      ].map((r) => r.length),
+    ).toEqual([1, 0]);
+    const notice = readDevMailbox(m.email);
+    expect(notice.map((x) => x.subject)).toEqual(["Your bloop Email Was Changed"]);
+    expect(notice[0]?.text).toContain(`${to.slice(0, 1)}•••@example.test`);
+    const [revert] = await d1("SELECT expires_at FROM email_code WHERE user_id = ? AND purpose = 'email_revert'", m.id);
+    expect(Math.abs((revert?.expires_at as number) - (Date.now() + 7 * DAY))).toBeLessThan(HOUR);
+  });
+
+  it.each([
+    ["an address that is a member's", async () => (await member()).email, 0],
+    ["the member's own address", async (m: { email: string }) => m.email, 0],
+    [
+      "a blocked address",
+      async () => {
+        const e = addr();
+        await block(e);
+        return e;
+      },
+      0,
+    ],
+    ["a free address", async () => addr(), 1],
+  ])(
+    "AUTH-14 request: %s gets the same 202 and the same row; mail leaves only for a free address",
+    async (_n, make, mails) => {
+      const m = await member();
+      const to = await make(m);
+      const res = await ask(m.sid, to);
+      expect([res.status, Object.keys(res.body).sort()]).toEqual([202, ["challengeId", "ttlSeconds"]]);
+      expect(readDevMailbox(to)).toHaveLength(mails);
+      expect(
+        await count("SELECT count(*) AS n FROM email_code WHERE user_id = ? AND purpose = 'email_change'", m.id),
+      ).toBe(1);
+    },
+  );
+
+  it("AUTH-14 fresh: request and verify both need a fresh proof, and a refused verify changes nothing", async () => {
+    const m = await member();
+    const to = addr("new");
+    const asked = await ask(m.sid, to);
+    await d1("UPDATE phone_session SET reauth_at = ? WHERE id_hash = ?", Date.now() - DAY, await hex(m.sid));
+    const [again, done] = [
+      await ask(m.sid, addr()),
+      await post("/api/me/email/verify", { challengeId: asked.body.challengeId, code: codeOf(to) }, as(m.sid)),
+    ];
+    expect([again.body.code, done.body.code]).toEqual(["reauth_required", "reauth_required"]);
+    expect((await d1("SELECT email_norm FROM app_user WHERE id = ?", m.id))[0]?.email_norm).toBe(m.email);
+  });
+
+  it("AUTH-14 owner: another member cannot finish this member's change", async () => {
+    const [a, b] = [await member(), await member()];
+    const to = addr("new");
+    const asked = await ask(a.sid, to);
+    const res = await post(
+      "/api/me/email/verify",
+      { challengeId: asked.body.challengeId, code: codeOf(to) },
+      as(b.sid),
+    );
+    expect([res.status, res.body.code]).toEqual([400, "code_invalid"]);
+    expect((await d1("SELECT email_norm FROM app_user WHERE id = ?", a.id))[0]?.email_norm).toBe(a.email);
+  });
+
+  it("AUTH-14 revert: the old address's link puts the address back, signs every device out, mails the old address, and works once", async () => {
+    const m = await member();
+    const to = addr("new");
+    const { token } = await change(m, to);
+    expect(token).not.toBe("");
+    const back = await post("/api/email/revert", { token });
+    expect([back.status, back.body]).toEqual([200, { reverted: true }]);
+    expect((await d1("SELECT email_norm FROM app_user WHERE id = ?", m.id))[0]?.email_norm).toBe(m.email);
+    expect(await count("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", m.id)).toBe(0);
+    expect(readDevMailbox(m.email).map((x) => x.subject)).toEqual([
+      "Your bloop Email Was Changed",
+      "Your bloop Email Is Back",
+    ]);
+    const again = await post("/api/email/revert", { token });
+    expect([again.status, again.body.code]).toEqual([400, "code_invalid"]);
+  });
+
+  it("AUTH-14 revert: a sign-in code is not a revert token, and a wrong code is code_invalid", async () => {
+    const m = await member();
+    const { token } = await change(m, addr("new"));
+    const [id = ""] = token.split(".");
+    const wrong = await post("/api/email/revert", { token: `${id}.${token.endsWith("000000") ? "111111" : "000000"}` });
+    const signin = await requestCode(m.email);
+    const asSignin = await post("/api/email/revert", { token: `${signin.body.challengeId}.${codeOf(m.email)}` });
+    expect([wrong.body.code, asSignin.body.code]).toEqual(["code_invalid", "code_invalid"]);
+    expect((await d1("SELECT email_norm FROM app_user WHERE id = ?", m.id))[0]?.email_norm).not.toBe(m.email);
   });
 });

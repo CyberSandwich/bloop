@@ -11,19 +11,12 @@ export const OAUTH_COOKIE = "__Host-bloop_oauth";
 const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
 export const DEVICE_COOKIE = "__Host-bloop_dev";
-/**
- * The WebAuthn ceremony binder, SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
- * @public
- */
+/** The WebAuthn ceremony binder, SameSite=Strict. */
 export const BIND_COOKIE = "__Host-bloop_bind";
 /** `open` while an admin previews the open site; the page still checks the admin session per request. */
 export const VIEW_COOKIE = "__Host-bloop_view";
 
-/**
- * TRANSITIONAL(a-5): the passkey routes set the binder with it.
- * @public
- */
-export const BIND_MAX_AGE_SECONDS = 600;
+const BIND_MAX_AGE_SECONDS = 600;
 /** The longest Max-Age a browser keeps (Chrome caps a cookie at 400 days). */
 const DEVICE_MAX_AGE_SECONDS = 400 * 86_400;
 /** One working session: a forgotten preview ends by itself the same day. */
@@ -42,14 +35,11 @@ export const setCookie = (name: string, value: string, maxAgeSeconds: number): s
 
 export const clearCookie = (name: string): string => setCookie(name, "", 0);
 
-/**
- * The same format with SameSite=Strict: a cross-site navigation never carries it. TRANSITIONAL(a-5): the binder.
- * @public
- */
-export const setStrict = (name: string, value: string, maxAgeSeconds: number): string =>
-  `${name}=${value}; Max-Age=${maxAgeSeconds}; Path=/; Secure; HttpOnly; SameSite=Strict`;
+/** The binder cookie: the same format with SameSite=Strict, so a cross-site navigation never carries it. */
+export const binderCookie = (value: string): string =>
+  `${BIND_COOKIE}=${value}; Max-Age=${BIND_MAX_AGE_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict`;
 
-const deviceCookie = (value: string): string => setCookie(DEVICE_COOKIE, value, DEVICE_MAX_AGE_SECONDS);
+export const deviceCookie = (value: string): string => setCookie(DEVICE_COOKIE, value, DEVICE_MAX_AGE_SECONDS);
 
 /** Every cookie a member sign-in sets, in one place. `deviceValue` is null when the device cookie stays as it is. */
 export const signedInCookies = (session: string, deviceValue: string | null): string[] => [

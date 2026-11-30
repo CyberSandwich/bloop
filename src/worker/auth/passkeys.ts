@@ -1,6 +1,6 @@
 // A member's passkeys (ADR 0014): the account page's list, rename and remove, and the age the admin step-up reads.
 // Every statement is scoped by user_id, so one member can never name another's credential.
-import { bumpDeviceEpochIf } from "./codes.ts";
+import { BUMP_DEVICE_EPOCH, bumpDeviceEpochIf } from "./codes.ts";
 import type { BatchDb, Db } from "./db.ts";
 
 /** The epoch bump while the user still has the passkey the removal names. Binds: user, passkey id, user. */
@@ -46,6 +46,90 @@ export async function deletePasskey(db: BatchDb, userId: string, id: string): Pr
     db.prepare("DELETE FROM passkey WHERE id = ? AND user_id = ?").bind(id, userId),
   ]);
   return removed?.meta.changes === 1;
+}
+
+export interface StoredPasskey {
+  id: string;
+  userId: string;
+  /** A BLOB as D1 returns it; `bytes()` normalizes. */
+  publicKey: unknown;
+  signCount: number;
+  transports: string[] | null;
+}
+
+const STORED = "SELECT id, user_id, public_key, sign_count, transports FROM passkey";
+
+interface StoredRow {
+  id: string;
+  user_id: string;
+  public_key: unknown;
+  sign_count: number;
+  transports: string | null;
+}
+
+const storedOf = (r: StoredRow): StoredPasskey => ({
+  id: r.id,
+  userId: r.user_id,
+  publicKey: r.public_key,
+  signCount: r.sign_count,
+  transports: r.transports ? (JSON.parse(r.transports) as string[]) : null,
+});
+
+export async function passkeyById(db: Db, id: string): Promise<StoredPasskey | null> {
+  const row = await db.prepare(`${STORED} WHERE id = ?`).bind(id).first<StoredRow>();
+  return row ? storedOf(row) : null;
+}
+
+export async function passkeysOf(db: Db, userId: string): Promise<StoredPasskey[]> {
+  const { results } = await db.prepare(`${STORED} WHERE user_id = ?`).bind(userId).all<StoredRow>();
+  return results.map(storedOf);
+}
+
+/**
+ * Stores a registered passkey and moves the device epoch in one batch (a new passkey refuses every earlier
+ * known-device value). Throws when the credential id is already taken.
+ */
+export async function addPasskey(
+  db: BatchDb,
+  userId: string,
+  p: {
+    id: string;
+    publicKey: ArrayBuffer;
+    counter: number;
+    transports: string[] | null;
+    aaguid: string;
+    backedUp: boolean;
+  },
+  name: string,
+  now: number,
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO passkey (id, user_id, public_key, sign_count, transports, aaguid, backed_up, name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        p.id,
+        userId,
+        p.publicKey,
+        p.counter,
+        p.transports ? JSON.stringify(p.transports) : null,
+        p.aaguid,
+        p.backedUp ? 1 : 0,
+        name,
+        now,
+      ),
+    db.prepare(BUMP_DEVICE_EPOCH).bind(userId),
+  ]);
+}
+
+/** After a verified assertion: the counter, backup state and use time. */
+export async function usedPasskey(db: Db, id: string, counter: number, backedUp: boolean, now: number): Promise<void> {
+  await db
+    .prepare("UPDATE passkey SET sign_count = ?, backed_up = ?, last_used_at = ? WHERE id = ?")
+    .bind(counter, backedUp ? 1 : 0, now, id)
+    .run();
 }
 
 /** Whether the user holds a passkey registered at or before `cutoff` (epoch ms). */

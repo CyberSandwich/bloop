@@ -1,5 +1,5 @@
-// Sign-in by emailed code and the invite flow (seam: auth; AUTH-10, AUTH-20, INV-01 to INV-05, MODE-01). Every route
-// here is public: write checks, the platform limit, Turnstile where mail leaves, then D1.
+// Sign-in by emailed code or passkey and the invite flow (seam: auth; AUTH-10, AUTH-12, AUTH-20, INV-01 to INV-05,
+// MODE-01). Every route here is public: write checks, the platform limit, Turnstile where mail leaves, then D1.
 import { z } from "zod";
 import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
 import { DEVICE_COOKIE, readCookie, SESSION_COOKIE, withCookies } from "../auth/cookies.ts";
@@ -7,17 +7,19 @@ import { dbOf, isConstraintError } from "../auth/db.ts";
 import { mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
 import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/invites.ts";
+import { resolveMember } from "../auth/member.ts";
+import { passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { servicesFor } from "../auth/services.ts";
 import { PUBLIC_ID } from "../auth/sessions.ts";
-import { safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
+import { admits, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
 import { signinCode } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
+import { assertionCeremony, consumeChallenge, credentialShape, verifyAssertion } from "../auth/webauthn.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
 import { newRef } from "../ids.ts";
-import { admitted, launchState } from "../mode.ts";
-import { isEmailBlocked } from "../moderation/blocks.ts";
+import { launchState } from "../mode.ts";
 import { type Route, route } from "../router.ts";
 import { ipHash, limited, withConfig, write } from "./common.ts";
 
@@ -139,12 +141,6 @@ const invitePeek = withConfig(async (request, env, config) => {
   return live ? json({ valid: true, hint: maskEmail(live.emailNorm) }) : fail("invite_dead");
 });
 
-/** Whether this address may be a member now: not blocked, and admitted by the mode and the lockout (MODE-01). */
-async function admits(env: Env, config: Config, pepper: string, emailNorm: string): Promise<boolean> {
-  const state = await launchState(env, { fresh: true });
-  return admitted(state, config.account, emailNorm) && !(await isEmailBlocked(dbOf(env.DB), pepper, emailNorm));
-}
-
 /** The invitee must not be signed in as someone else: verify would replace that session. Checked at accept and at verify. */
 async function signedInAsAnother(request: Request, env: Env, config: Config, emailNorm: string): Promise<boolean> {
   const cookie = readCookie(request, SESSION_COOKIE);
@@ -211,7 +207,63 @@ const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   }
 });
 
+const passkeyOptionsBody = z.object({ purpose: z.enum(["signin", "reauth"]).default("signin") }).strict();
+const passkeyVerifyBody = z
+  .object({ challengeId, credential: credentialShape, next: z.string().max(64).optional() })
+  .strict();
+
+/** AUTH-12: the options of an assertion ceremony. Sign-in is open to anyone; reauth names a live member's own credentials. */
+const passkeyOptions = withConfig(async (request, env, config) => {
+  const body = await write(request, config, passkeyOptionsBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_PASSKEY", request, config);
+  if (tooMany) return tooMany;
+  const db = dbOf(env.DB);
+  let who: Parameters<typeof assertionCeremony>[2] = { purpose: "signin" };
+  if (body.value.purpose === "reauth") {
+    const member = await resolveMember(request, env, config);
+    if (!member.ok) return member.response;
+    const credentials = await passkeysOf(db, member.member.userId);
+    if (credentials.length === 0) return fail("passkey_invalid");
+    who = { purpose: "reauth", userId: member.member.userId, credentials };
+  }
+  const { options, challengeId: id, cookie } = await assertionCeremony(db, config, who, Date.now());
+  return withCookies(json({ options, challengeId: id }), [cookie]);
+});
+
+const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
+  const body = await write(request, config, passkeyVerifyBody);
+  if (!body.ok) return body.response;
+  const tooMany = await limited(env, "RL_PASSKEY", request, config);
+  if (tooMany) return tooMany;
+  const db = dbOf(env.DB);
+  const now = Date.now();
+  const challenge = await consumeChallenge(
+    db,
+    request,
+    { id: body.value.challengeId, purpose: "signin", userId: null },
+    now,
+  );
+  const stored = challenge ? await passkeyById(db, body.value.credential.id) : null;
+  const verified = challenge && stored ? await verifyAssertion(config, challenge, body.value.credential, stored) : null;
+  if (!stored || !verified) return fail("passkey_invalid");
+  // Eligibility is read again, fresh, as for a code: a passkey of a suspended, blocked or locked-out member signs nobody in.
+  const owner = await db
+    .prepare("SELECT email_norm FROM app_user WHERE id = ?")
+    .bind(stored.userId)
+    .first<{ email_norm: string }>();
+  const who = owner
+    ? await signInWho(env, config, pepper, owner.email_norm, await launchState(env, { fresh: true }))
+    : null;
+  if (who?.kind !== "member") return fail("passkey_invalid");
+  await usedPasskey(db, stored.id, verified.counter, verified.backedUp, now);
+  const cookies = await startSession(env, config, pepper, request, who, `passkey:${stored.id}`);
+  return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
+});
+
 export const signinRoutes: readonly Route[] = [
+  route(["POST"], "/api/auth/passkey/options", "api", passkeyOptions),
+  route(["POST"], "/api/auth/passkey/verify", "api", passkeyVerify),
   route(["POST"], "/api/auth/code/request", "api", codeRequest),
   route(["POST"], "/api/auth/code/verify", "api", codeVerify),
   route(["POST"], "/api/invite/peek", "api", invitePeek),

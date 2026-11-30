@@ -2,7 +2,7 @@
 // invite, passkey) rotates the presented session and sets the same cookies, so none can forget one.
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
-import { admitted, type LaunchState } from "../mode.ts";
+import { admitted, type LaunchState, launchState } from "../mode.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
 import { newDeviceValue } from "./codes.ts";
 import { readCookie, SESSION_COOKIE, signedInCookies } from "./cookies.ts";
@@ -40,6 +40,12 @@ export async function signInWho(
   return live && admitted(state, config.account, emailNorm)
     ? { kind: "member", userId: row.id, epoch: row.device_epoch }
     : null;
+}
+
+/** Whether this address may be a member now: not blocked, and admitted by the mode and the lockout (MODE-01). */
+export async function admits(env: Env, config: Config, pepper: string, emailNorm: string): Promise<boolean> {
+  const state = await launchState(env, { fresh: true });
+  return admitted(state, config.account, emailNorm) && !(await isEmailBlocked(dbOf(env.DB), pepper, emailNorm));
 }
 
 /**

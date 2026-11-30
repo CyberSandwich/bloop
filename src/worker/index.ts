@@ -28,6 +28,7 @@ import { noteRoutes } from "./routes/notes.ts";
 import { logFetch, openRoutes } from "./routes/open.ts";
 import { pairingRoutes } from "./routes/pairing.ts";
 import { reportRoutes } from "./routes/reports.ts";
+import { securityRoutes } from "./routes/security.ts";
 import { signinRoutes } from "./routes/signin.ts";
 import { thumbRoutes } from "./routes/thumb.ts";
 import { uploadRoutes } from "./routes/uploads.ts";
@@ -48,6 +49,7 @@ const routes: readonly Route[] = [
   ...openRoutes,
   ...exportRoutes,
   ...accountRoutes,
+  ...securityRoutes,
   ...adminRoutes,
   ...hookRoutes,
   ...reportRoutes,
