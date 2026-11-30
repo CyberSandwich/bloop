@@ -5,12 +5,13 @@ import { createScheduledController, runDurableObjectAlarm, runInDurableObject } 
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
+import { STAGE_TIMEOUT_S } from "../src/worker/convert/contract.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { claimRun, readRun, startAttempt } from "../src/worker/convert/results.ts";
 import { startConversion } from "../src/worker/convert/start.ts";
 import worker from "../src/worker/index.ts";
 import { type Alert, runBreaker, type SwitchStore } from "../src/worker/spend/breaker.ts";
-import { resolveCaps } from "../src/worker/spend/caps.ts";
+import { CAPS, CONVERT_LEASE_FLOOR_SECONDS, resolveCaps } from "../src/worker/spend/caps.ts";
 import { IsolateCounts, refusal, SpendClient, type SpendRpc } from "../src/worker/spend/client.ts";
 import { spendStub } from "../src/worker/spend/guard.ts";
 import { Ledger } from "../src/worker/spend/meters.ts";
@@ -230,6 +231,12 @@ describe("pools, leases and the breaker", () => {
     expect(b.rows.get("convert")).toBe("off");
     expect((await g.snapshot()).leasesDroppedToday).toBe(1);
     expect(b.sent.map((a) => `${a.kind}:${a.rule}`)).toContain("trip:leases_overdue");
+  });
+
+  it("COST-02 the longest conversion chain (inspect, video, 300 s of transfers) fits the default conversion lease and its floor", () => {
+    const chain = STAGE_TIMEOUT_S.inspect + STAGE_TIMEOUT_S.video + 300;
+    expect(chain).toBeLessThanOrEqual(CAPS.lease_max_convert_seconds.default);
+    expect(chain).toBeLessThanOrEqual(CONVERT_LEASE_FLOOR_SECONDS);
   });
 
   it("COST-03 failed conversions trip convert=off only past 20 percent of at least 10", async () => {
