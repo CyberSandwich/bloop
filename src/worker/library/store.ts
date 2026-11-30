@@ -20,8 +20,9 @@ const RESTORE_MARGIN_MS = 300_000;
 /** D1 binds at most 100 parameters a statement; an id list stays under it with room for the fixed ones. */
 const IDS_PER_STATEMENT = 90;
 
-const marks = (from: number, n: number): string => Array.from({ length: n }, (_, i) => `?${from + i}`).join(", ");
-const chunks = <T>(list: readonly T[]): T[][] =>
+export const marks = (from: number, n: number): string =>
+  Array.from({ length: n }, (_, i) => `?${from + i}`).join(", ");
+export const chunks = <T>(list: readonly T[]): T[][] =>
   Array.from({ length: Math.ceil(list.length / IDS_PER_STATEMENT) }, (_, i) =>
     list.slice(i * IDS_PER_STATEMENT, (i + 1) * IDS_PER_STATEMENT),
   );
@@ -509,11 +510,13 @@ export async function setUpNext(db: LibDb, userId: string, ids: readonly string[
 }
 
 /** Into the trash, due `trashDays` on. The tick stays, so a restore puts the file back in its Up Next place. */
-export async function trash(db: Db, userId: string, id: string, now: number, trashDays: number): Promise<Change> {
-  const done = await db
+export const trashStatement = (db: Db, userId: string, id: string, now: number, trashDays: number): Statement =>
+  db
     .prepare(`UPDATE library_file SET trashed_at = ?3, purge_after = ?4 WHERE ${OWNED} AND trashed_at IS NULL`)
-    .bind(userId, id, now, now + trashDays * DAY_MS)
-    .run();
+    .bind(userId, id, now, now + trashDays * DAY_MS);
+
+export async function trash(db: Db, userId: string, id: string, now: number, trashDays: number): Promise<Change> {
+  const done = await trashStatement(db, userId, id, now, trashDays).run();
   return done.meta.changes === 1 ? "ok" : "not_found";
 }
 
@@ -521,8 +524,8 @@ export async function trash(db: Db, userId: string, id: string, now: number, tra
  * Back from the trash while it is more than the margin from due. A file whose tick would be the 13th loses the tick in
  * the same statement. The purge takes `purge_after <= now`, so the two sets never meet.
  */
-export async function restore(db: Db, userId: string, id: string, now: number): Promise<Change> {
-  const done = await db
+export const restoreStatement = (db: Db, userId: string, id: string, now: number): Statement =>
+  db
     .prepare(
       // A file whose folder is itself in the trash (or gone) comes back to the root, where it can be seen.
       `UPDATE library_file SET trashed_at = NULL, purge_after = NULL,
@@ -531,8 +534,10 @@ export async function restore(db: Db, userId: string, id: string, now: number): 
          selected_at = CASE WHEN selected_at IS NOT NULL AND ${SELECTED_COUNT} >= ${UP_NEXT_MAX} THEN NULL ELSE selected_at END
        WHERE ${OWNED} AND trashed_at IS NOT NULL AND trashed_via IS NULL AND purge_after > ?3`,
     )
-    .bind(userId, id, now + RESTORE_MARGIN_MS)
-    .run();
+    .bind(userId, id, now + RESTORE_MARGIN_MS);
+
+export async function restore(db: Db, userId: string, id: string, now: number): Promise<Change> {
+  const done = await restoreStatement(db, userId, id, now).run();
   return done.meta.changes === 1 ? "ok" : "not_found";
 }
 

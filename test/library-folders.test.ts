@@ -68,6 +68,33 @@ describe("library folders", () => {
   });
 
   it.each([
+    ["trash", "/api/library/trash", false],
+    ["move", "/api/library/move", true],
+  ])("LIB-01 a bulk %s that names one foreign id is refused whole and applies nothing", async (_name, path, moves) => {
+    const [mine, theirs] = [await member(), await member()];
+    const target = await folder(mine, "Target");
+    const keep = await folder(mine, "Keep");
+    const [a, b] = [await libraryFile(mine.id), await libraryFile(mine.id)];
+    const foreign = await libraryFile(theirs.id);
+    const res = await call(mine, path, {
+      files: [a.id, b.id, foreign.id],
+      folders: [keep],
+      ...(moves ? { to: target } : {}),
+    });
+    expect(res.status).toBe(404);
+    const left = await d1(
+      "SELECT id FROM library_file WHERE id IN (?, ?) AND trashed_at IS NULL AND folder_id IS NULL",
+      a.id,
+      b.id,
+    );
+    expect(left).toHaveLength(2);
+    expect(await row("SELECT trashed_at, parent_id FROM library_folder WHERE id = ?", keep)).toEqual({
+      trashed_at: null,
+      parent_id: null,
+    });
+  });
+
+  it.each([
     ["into itself", (a: string, _b: string, _c: string) => [a, a]],
     ["into its child", (a: string, b: string, _c: string) => [a, b]],
     ["into its grandchild", (a: string, _b: string, c: string) => [a, c]],

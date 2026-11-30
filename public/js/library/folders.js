@@ -4,28 +4,24 @@
 import { el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
 
-/** The server takes at most this many ids a call (src/worker/routes/library.ts ITEMS_MAX). */
-const PER_CALL = 90;
+/** What one bulk request takes (src/worker/routes/library.ts): it is one action, applied whole or not at all. */
+const FILES_MAX = 400;
+const FOLDERS_MAX = 90;
 
 /** @param {any} page the page object library.js passes */
 export function start(page) {
   const url = (/** @type {string} */ id) => `/api/library/folders/${encodeURIComponent(id)}`;
 
-  /** @param {string[]} ids */
-  const chunks = (ids) =>
-    Array.from({ length: Math.ceil(ids.length / PER_CALL) }, (_, i) => ids.slice(i * PER_CALL, (i + 1) * PER_CALL));
-
-  /** One call per PER_CALL ids; the first refusal stops the rest. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
+  /** One request for the whole selection; a selection past the caps is told, and nothing is sent. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
   async function each(path, files, folders, extra = {}) {
-    const parts = [
-      ...chunks(files).map((part) => ({ files: part, folders: [] })),
-      ...chunks(folders).map((part) => ({ files: [], folders: part })),
-    ];
-    for (const part of parts) {
-      const answer = await page.send("POST", path, { ...part, ...extra });
-      if (!answer.ok) return answer;
-    }
-    return { ok: true };
+    if (files.length <= FILES_MAX && folders.length <= FOLDERS_MAX)
+      return page.send("POST", path, { files, folders, ...extra });
+    page.say({
+      title: "Too Many Selected",
+      body: `Choose up to ${FILES_MAX} files and ${FOLDERS_MAX} folders at once.`,
+      error: true,
+    });
+    return { ok: false, code: "handled" };
   }
 
   /** A new folder in the open one, then its name field, as iOS Files does. */

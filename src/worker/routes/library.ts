@@ -15,8 +15,8 @@ import {
   moveItems,
   pathOf,
   renameFolder,
-  restoreFolders,
-  trashFolders,
+  restoreItems,
+  trashItems,
 } from "../library/folders.ts";
 import { type Member, type Resolved, resolveMember } from "../library/member.ts";
 import { mintPreview } from "../library/preview.ts";
@@ -71,15 +71,20 @@ const query = z.strictObject({
   /** `1`: the sort's other direction. */
   reverse: z.literal("1").optional(),
 });
-/** D1 binds 100 parameters a statement: a move or a trash names at most 90 ids, files and folders together. */
-const ITEMS_MAX = 90;
+/**
+ * One request is one bulk action, applied in one batch or not at all. Folders are capped at one D1 statement's binds (each
+ * costs several statements and a recursive walk), files at what a batch of single-row statements keeps well under D1's
+ * 1000 queries a request. The body cap is raised to fit the ids (25 characters each).
+ */
+const FOLDERS_MAX = 90;
+const FILES_MAX = 400;
+const ITEMS_BODY_BYTES = 16 * 1024;
 const items = {
-  files: z.array(ID).max(ITEMS_MAX).default([]),
-  folders: z.array(ID).max(ITEMS_MAX).default([]),
+  files: z.array(ID).max(FILES_MAX).default([]),
+  folders: z.array(ID).max(FOLDERS_MAX).default([]),
 };
-const withinMax = (b: { files: unknown[]; folders: unknown[] }) => b.files.length + b.folders.length <= ITEMS_MAX;
-const itemsBody = z.strictObject(items).refine((b) => withinMax(b) && b.files.length + b.folders.length > 0);
-const moveBody = z.strictObject({ ...items, to: ID.nullable() }).refine(withinMax);
+const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length > 0);
+const moveBody = z.strictObject({ ...items, to: ID.nullable() });
 const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.nullable().default(null) });
 const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
@@ -87,7 +92,7 @@ const upNextBody = z.strictObject({ ids: z.array(ID).max(UP_NEXT_MAX) });
 /** 150 ids at 25 characters each stay under the body cap that every JSON route shares. */
 const deleteBody = z.union([
   z
-    .strictObject({ ids: z.array(ID).max(150).default([]), folders: z.array(ID).max(ITEMS_MAX).default([]) })
+    .strictObject({ ids: z.array(ID).max(150).default([]), folders: z.array(ID).max(FOLDERS_MAX).default([]) })
     .refine((b) => b.ids.length + b.folders.length > 0),
   z.strictObject({ all: z.literal(true) }),
 ]);
@@ -339,7 +344,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   };
 
   const move: Handler = async (ctx) => {
-    const parsed = await readJson(ctx.request, moveBody);
+    const parsed = await readJson(ctx.request, moveBody, ITEMS_BODY_BYTES);
     if (!parsed.ok) return parsed.response;
     const changed = await moveItems(
       libDbOf(ctx.env.DB),
@@ -355,22 +360,14 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   const manyToTrash =
     (back: boolean): Handler =>
     async (ctx) => {
-      const parsed = await readJson(ctx.request, itemsBody);
+      const parsed = await readJson(ctx.request, itemsBody, ITEMS_BODY_BYTES);
       if (!parsed.ok) return parsed.response;
       const { userId } = ctx.member;
       const db = libDbOf(ctx.env.DB);
-      const { trashDays } = ctx.config.library;
-      const { files, folders } = parsed.value;
       const changed = back
-        ? await restoreFolders(db, userId, folders, ctx.now)
-        : await trashFolders(db, userId, folders, ctx.now, trashDays);
-      if (changed !== "ok") return fail(changed);
-      let missing = false;
-      for (const id of new Set(files)) {
-        const one = back ? await restore(db, userId, id, ctx.now) : await trash(db, userId, id, ctx.now, trashDays);
-        missing ||= one !== "ok";
-      }
-      return missing ? fail("not_found") : json({});
+        ? await restoreItems(db, userId, parsed.value, ctx.now)
+        : await trashItems(db, userId, parsed.value, ctx.now, ctx.config.library.trashDays);
+      return changed === "ok" ? json({}) : fail(changed);
     };
 
   const preview: Handler = async (ctx, match) => {

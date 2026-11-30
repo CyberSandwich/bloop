@@ -216,6 +216,7 @@ async function send(method, path, body, extra) {
 
 /** A refused write as its toast; the row was already put back, and focus stays. @param {{code: string}} answer */
 function refuse(answer) {
+  if (answer.code === "handled") return; // the caller already said why
   if (answer.code === "offline") return sayOffline();
   if (answer.code === "auth_required") return toSignIn();
   if (answer.code === "account_deleting") return void load();
