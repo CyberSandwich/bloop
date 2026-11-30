@@ -2,6 +2,7 @@
 // menu, Empty Trash by the title. Deleting asks first in a sheet, since nothing undoes it.
 /** @import {List, Row} from "./model.js" */
 import { deletesIn, emptyTrashLine, quotaLine, T, trashEmptyLine, trashRule, trashUses } from "../core/copy-library.js";
+import { rowBody } from "../core/rows.js";
 import { el, focusTitle, setText, show } from "../core/ui.js";
 import { nameParts } from "./model.js";
 
@@ -32,7 +33,6 @@ export function start(page) {
 
   /** @param {Row} row */
   function rowItem(row) {
-    const [head, tail] = nameParts(row.name);
     const left = deletesIn(row.purgeAfter ?? Date.now(), Date.now());
     const more = el(
       "button",
@@ -42,14 +42,11 @@ export function start(page) {
     more.addEventListener("click", () => void menu(row, more));
     return el("li", { class: "lib-item", "data-trash": row.id }, [
       el("span", { class: "row" }, [
-        page.tile({ ...row, thumb: undefined }),
-        el("span", { class: "row-text" }, [
-          el("span", { class: "row-name" }, [
-            el("span", { class: "head" }, [head]),
-            el("span", { class: "tail" }, [tail]),
-          ]),
+        ...rowBody(
+          page.tile({ ...row, thumb: undefined }),
+          nameParts(row.name),
           el("span", { class: `small${left.soon ? " lib-danger" : ""}` }, [left.text]),
-        ]),
+        ),
       ]),
       more,
     ]);

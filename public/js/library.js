@@ -5,6 +5,7 @@
 import { deletingLine, fullLine, isPaged, positionText, quotaLine, quotaShare, T } from "./core/copy-library.js";
 import { ICONS } from "./core/icons.js";
 import { loader } from "./core/loader.js";
+import { rowBody } from "./core/rows.js";
 import { sessionStore } from "./core/store.js";
 import { createToaster } from "./core/toast.js";
 import { byId, el, focusTitle, icon, lostFocus, setText, show } from "./core/ui.js";
@@ -451,15 +452,10 @@ function line(row) {
  * @param {Row} row @param {"up" | "all"} where @param {number} [n] the Up Next number
  */
 function rowItem(row, where, n) {
-  const [head, tail] = M.nameParts(row.name);
   const key = `${where}:${row.id}`;
   const open = el("button", { class: "row lib-open", type: "button", "data-key": `${key}:open` }, [
     ...(n ? [el("span", { class: "lib-n", "aria-hidden": "true" }, [String(n)])] : []),
-    tile(row),
-    el("span", { class: "row-text" }, [
-      el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
-      line(row),
-    ]),
+    ...rowBody(tile(row), M.nameParts(row.name), line(row)),
   ]);
   const tickSlot = M.canTick(row)
     ? el("label", { class: "lib-tick" }, [

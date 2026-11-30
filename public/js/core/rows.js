@@ -22,13 +22,25 @@ export const linkRow = (/** @type {string} */ url, /** @type {string} */ cls, fa
 export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 
 /**
+ * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
+ * @param {Node} pic @param {[string, string]} name @param {Node} line
+ * @returns {Node[]}
+ */
+export const rowBody = (pic, [head, tail], line) => [
+  pic,
+  el("span", { class: "row-text" }, [
+    el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
+    line,
+  ]),
+];
+
+/**
  * @param {Item} item
  * @param {string | null} thumb a same-origin picture, or null for the type tile
  * @param {string | null} [date]
  * @returns {Node[]}
  */
 export function rowFace(item, thumb, date = null) {
-  const [head, tail] = splitName(itemName(item));
   // A page is shown whole on the tile (contained); a photo or a link's preview fills it (cover).
   const pic = thumb
     ? el("img", {
@@ -39,11 +51,9 @@ export function rowFace(item, thumb, date = null) {
     : null;
   // A picture that fails to load gives way to the type tile.
   pic?.addEventListener("error", () => pic.replaceWith(tile(itemIcon(item))), { once: true });
-  return [
+  return rowBody(
     pic ?? tile(itemIcon(item)),
-    el("span", { class: "row-text" }, [
-      el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
-      el("span", { class: "small" }, [itemLine(item, date)]),
-    ]),
-  ];
+    splitName(itemName(item)),
+    el("span", { class: "small" }, [itemLine(item, date)]),
+  );
 }
