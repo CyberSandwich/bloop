@@ -17,11 +17,11 @@ import { sha } from "../shapes.ts";
 import { uploadContext } from "../uploads/deps.ts";
 import * as pipeline from "../uploads/pipeline.ts";
 import * as store from "../uploads/store.ts";
-import { limited, withConfig } from "./common.ts";
+import { limited, type screenFor, withConfig } from "./common.ts";
 
 /** An ETag as R2 hands it back: hex in production, URL-safe base64 in the local emulator; quotes optional. */
 const ETAG = /^"?[A-Za-z0-9_=+/-]{16,200}"?$/;
-const createBody = z.strictObject({
+export const createBody = z.strictObject({
   name: z.string().min(1),
   bytes: z.number().int().min(1),
   fingerprint: sha,
@@ -62,7 +62,7 @@ const reply = <T>(out: pipeline.Out<T>, status = 200, map: (value: T) => unknown
 const MAX_JSON_BYTES = 4096;
 
 /** A write's checks on its headers alone, before any D1 read or rate limit (CSRF first). */
-function guard(request: Request, config: Config, kind: "json" | "raw"): Response | null {
+export function guard(request: Request, config: Config, kind: "json" | "raw"): Response | null {
   if (kind === "raw") return checkOrigin(request, config.origin);
   const refused = checkWrite(request, config.origin);
   if (refused) return refused;
@@ -77,7 +77,7 @@ async function load(
   env: Env,
   config: Config,
   rate: "RL_LIBRARY" | "RL_UPLOAD_PART",
-): Promise<{ ok: true; row: store.UploadRow; n: number } | { ok: false; response: Response }> {
+): Promise<Loaded> {
   const caller = await memberOf(request, env, config);
   if (!caller.ok) return caller;
   const { userId } = caller;
@@ -86,35 +86,44 @@ async function load(
   const segments = new URL(request.url).pathname.split("/");
   const row = await store.get(dbOf(env.DB), segments[3] ?? "");
   if (!row || row.userId !== userId) return { ok: false, response: fail("not_found") };
-  return { ok: true, row, n: Number(segments[5]) };
+  return { ok: true, row, n: Number(segments[5]), screen: null };
 }
+
+/** The Screen object a guest's upload belongs to, and the phone's credential for it. */
+type GuestScreen = NonNullable<ReturnType<typeof screenFor>>;
+/** The caller's upload as the path names it, or the answer to send; a guest's also names its screen (routes/stage.ts). */
+type Loaded =
+  | { ok: true; row: store.UploadRow; n: number; screen: GuestScreen | null }
+  | { ok: false; response: Response };
+export type Loader = (request: Request, env: Env, config: Config, rate: Rate) => Promise<Loaded>;
+type Rate = "RL_LIBRARY" | "RL_UPLOAD_PART";
 
 interface Call {
   request: Request;
   config: Config;
+  env: Env;
   row: store.UploadRow;
   n: number;
   d: pipeline.Deps;
   uploads: string;
+  screen: GuestScreen | null;
 }
-type Handler = (c: Call) => Promise<Response>;
+export type Handler = (c: Call) => Promise<Response>;
 
 /** A write on one upload: the guard, the caller and the row, then the switch (`off` refuses all but `always`). */
-const owned = (
-  rate: "RL_LIBRARY" | "RL_UPLOAD_PART",
-  kind: "json" | "raw",
-  handler: Handler,
-  options: { always?: boolean } = {},
-) =>
-  withConfig(async (request, env, config, ctx) => {
-    const refused = guard(request, config, kind);
-    if (refused) return refused;
-    const loaded = await load(request, env, config, rate);
-    if (!loaded.ok) return loaded.response;
-    const { d, uploads } = await uploadContext(env, config, ctx);
-    if (!options.always && uploads === "off") return fail("service_busy");
-    return handler({ request, config, row: loaded.row, n: loaded.n, d, uploads });
-  });
+export const ownedBy =
+  (loader: Loader) =>
+  (rate: Rate, kind: "json" | "raw", handler: Handler, options: { always?: boolean } = {}) =>
+    withConfig(async (request, env, config, ctx) => {
+      const refused = guard(request, config, kind);
+      if (refused) return refused;
+      const loaded = await loader(request, env, config, rate);
+      if (!loaded.ok) return loaded.response;
+      const { d, uploads } = await uploadContext(env, config, ctx);
+      if (!options.always && uploads === "off") return fail("service_busy");
+      return handler({ request, config, env, row: loaded.row, n: loaded.n, d, uploads, screen: loaded.screen });
+    });
+const owned = ownedBy(load);
 
 /** The create body as the key's first request and a replay both rebuild it: the cleaned name, the size, the fingerprint. */
 const canonical = (name: string, bytes: number, fingerprint: string): string =>
@@ -172,7 +181,7 @@ const create = withConfig(async (request, env, config, ctx) => {
   return reply(made, made.ok && made.value.created ? 201 : 200, (v) => v.answer);
 });
 
-const urls: Handler = async ({ request, config, row, d, uploads }) => {
+export const urls: Handler = async ({ request, config, row, d, uploads }) => {
   const body = await readJson(request, urlsBody);
   if (!body.ok) return body.response;
   if (uploads !== "on") return fail("service_busy");
@@ -183,7 +192,7 @@ const urls: Handler = async ({ request, config, row, d, uploads }) => {
   }));
 };
 
-const putPart: Handler = async ({ request, row, n, d }) => {
+export const putPart: Handler = async ({ request, row, n, d }) => {
   const declared = request.headers.get("Content-Length") ?? "";
   if (!/^\d{1,12}$/.test(declared) || request.body === null) return fail("length_required");
   return reply(await pipeline.putPart(d, row, n, request.body, Number(declared)));
@@ -203,11 +212,13 @@ const complete: Handler = async ({ request, row, d }) => {
 };
 
 /** A pure read of D1: no settings read, no R2, no charge, so it needs no switch. */
-const read = withConfig(async (request, env, config) => {
-  const loaded = await load(request, env, config, "RL_UPLOAD_PART");
-  if (!loaded.ok) return loaded.response;
-  return json(await pipeline.stateOf({ db: dbOf(env.DB), now: Date.now }, loaded.row));
-});
+export const readBy = (loader: Loader) =>
+  withConfig(async (request, env, config) => {
+    const loaded = await loader(request, env, config, "RL_UPLOAD_PART");
+    if (!loaded.ok) return loaded.response;
+    return json(await pipeline.stateOf({ db: dbOf(env.DB), now: Date.now }, loaded.row));
+  });
+const read = readBy(load);
 
 const cancel: Handler = async ({ row, d }) => {
   const out = await pipeline.abortLibrary(d, row);

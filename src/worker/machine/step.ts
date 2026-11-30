@@ -52,10 +52,11 @@ export function codeRemovals(codes: Machine["codes"]): Effect[] {
 
 /**
  * Residue.server for a guest object: by key once the session holds the file, by session id while an upload is
- * in flight (no ref yet). An owner session never stored anything, so it purges nothing.
+ * in flight (no ref yet) or a file is staged (an upload still going has no row in `staged` and is closed by the same
+ * purge). A session that never held a guest file purges nothing.
  */
 export function purgeEffects(m: Machine): Effect[] {
-  if (m.state === "uploading") return [{ fx: "purge", file: null }];
+  if (m.state === "uploading" || m.pairing?.staged?.length) return [{ fx: "purge", file: null }];
   const guest = m.session?.items.find((i): i is FileItemRef => i.kind === "file" && i.source === "guest");
   if (!guest) return [];
   const { kind: _, id: __, ...file } = guest;
@@ -75,7 +76,7 @@ export function endSession(m: Machine, now: number, cfg: MachineConfig, reason: 
     ...m,
     state: "ended",
     codes: { current: null, previous: null },
-    pairing: { ...m.pairing, listed: [], userId: null, phoneSession: null, passHash: null },
+    pairing: { ...m.pairing, listed: [], staged: [], userId: null, phoneSession: null, passHash: null },
     session: null,
     upload: null,
     uploadAt: null,

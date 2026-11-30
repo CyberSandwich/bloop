@@ -3,6 +3,7 @@ import type {
   ClaimResponse,
   CodeView,
   ErrorCode,
+  FileType,
   Kind,
   LinkPurpose,
   LinkResponse,
@@ -16,7 +17,7 @@ import type {
   ShownCommand,
 } from "../../shared/protocol.ts";
 import type { ItemDraft } from "../items.ts";
-import type { FileRef } from "../machine.ts";
+import type { FileRef, StagedRow } from "../machine.ts";
 import type { ClientClass } from "./open-path/links.ts";
 import type { NotesTarget, Pinned } from "./open-path/lookups.ts";
 
@@ -95,7 +96,19 @@ export interface PairingStore {
     items: ItemDraft[],
     cookieUser: string | null,
     extra?: Record<string, PhoneItemExtra>,
+    staged?: string[],
   ): Promise<Result<PhoneView>>;
+  /**
+   * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
+   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses.
+   */
+  stageSession(pid: string): Promise<Result<{ sessionId: string; maxBytes: number }>>;
+  /** A file the phone started adding, ready or not; the object refuses more than MAX_ITEMS (`session_full`). */
+  stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>>;
+  /** The bytes are whole and checked: the row takes the server's type and size and may be approved. */
+  stageReady(pid: string, id: string, type: FileType, size: number): Promise<Result<PhoneView>>;
+  /** The phone cancels a file it added; its object is deleted. An unknown id changes nothing. */
+  stageRemove(pid: string, id: string): Promise<Result<PhoneView>>;
   /** A guest upload's bytes so far, for the screen's pill; monotonic (a lower count changes nothing). */
   uploadProgress(pid: string, bytes: number, total: number): Promise<Result<PhoneView>>;
   /** Where an item's notes live, for the paired phone only, or null for any miss (NOTES-01). */

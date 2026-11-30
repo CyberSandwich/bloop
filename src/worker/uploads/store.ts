@@ -1,6 +1,6 @@
 // Every statement on `upload` and `upload_part` (migration 0005). Pure SQL over `Db`, no R2, no policy.
 // Claim rule: complete's claim (`completing_at`) holds for `CLAIM_MS`; abort and the sweeps skip a younger one.
-import type { Db } from "../auth/db.ts";
+import type { BatchDb, Db } from "../auth/db.ts";
 
 export const CLAIM_MS = 120_000;
 /** The share of one upload's part URLs that may be minted: three per part (cost-plan W7). */
@@ -273,13 +273,20 @@ export async function deleteClosed(db: Db, before: number, limit: number): Promi
 export const claimFree = (claimParam: number, staleParam: number): string =>
   `(completing_at IS NULL OR completing_at = ?${claimParam} OR completing_at < ?${staleParam})`;
 
-/** A guest upload has no quota to settle: it closes as aborted by abort, or the sweep, or after its object is deleted. */
-export async function closeGuest(db: Db, id: string, now: number, claimToken = -1): Promise<boolean> {
-  const res = await db
-    .prepare(
-      `UPDATE upload SET aborted_at = ?1 WHERE id = ?2 AND owner_kind = 'guest' AND ${OPEN} AND ${claimFree(3, 4)}`,
-    )
-    .bind(now, id, claimToken, now - CLAIM_MS)
-    .run();
-  return res.meta.changes > 0;
+/**
+ * A guest upload has no quota to settle: its `guest_item` row (the reserved bytes) closes with it, as aborted by abort,
+ * a refusal or the sweep. Both statements are guarded by the same open, unclaimed upload.
+ */
+export async function closeGuest(db: BatchDb, id: string, now: number, claimToken = -1): Promise<boolean> {
+  const held = `owner_kind = 'guest' AND ${OPEN} AND ${claimFree(3, 4)}`;
+  const [, closed] = await db.batch([
+    db
+      .prepare(
+        `UPDATE guest_item SET deleted_at = ?1 WHERE deleted_at IS NULL
+           AND id = (SELECT file_id FROM upload WHERE id = ?2 AND ${held})`,
+      )
+      .bind(now, id, claimToken, now - CLAIM_MS),
+    db.prepare(`UPDATE upload SET aborted_at = ?1 WHERE id = ?2 AND ${held}`).bind(now, id, claimToken, now - CLAIM_MS),
+  ]);
+  return (closed?.meta.changes ?? 0) > 0;
 }

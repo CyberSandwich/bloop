@@ -1,9 +1,40 @@
 // A library file that turns `ready` starts its conversion (seam: convert): after the response when there is a
 // request (`ctx`), inline in the sweep. Nothing here can fail the upload: the file is already ready.
+import { dbOf } from "../auth/db.ts";
 import { convertDepsFor } from "../convert/deps.ts";
 import { startConversion } from "../convert/start.ts";
 import type { Env } from "../env.ts";
 import type { Deps } from "./pipeline.ts";
+
+/**
+ * The approved guest decks (Add a File) ask to start, after the response. A guest's deck converts only where the
+ * convert switch allows it: otherwise `startConversion` records the refusal on the file's row (`account_only`) and the
+ * session shows the deck as the original. `scope` is what the per-day take counts (the caller's IP hash).
+ */
+export async function convertGuestDecks(
+  env: Env,
+  ctx: Pick<ExecutionContext, "waitUntil">,
+  a: { ids: readonly string[]; screenRef: string; scope: string },
+): Promise<void> {
+  const { results } = await dbOf(env.DB)
+    .prepare(
+      "SELECT id FROM guest_item WHERE type = 'pptx' AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(JSON.stringify(a.ids))
+    .all<{ id: string }>();
+  for (const { id } of results) {
+    const start = (async () =>
+      startConversion(convertDepsFor(env), {
+        ownerKind: "guest",
+        fileId: id,
+        version: 1,
+        profile: "full",
+        scope: a.scope,
+        target: { kind: "guest", screenRef: a.screenRef },
+      }))().catch((e) => console.error(JSON.stringify({ evt: "convert_start_error", error: String(e) })));
+    ctx.waitUntil(start);
+  }
+}
 
 /** A new library file is version 1. The owner comes from the file's row, so `scope` and `target` only fill the type. */
 export const convertWhenReady =

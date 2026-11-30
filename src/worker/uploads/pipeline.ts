@@ -4,8 +4,9 @@
 //
 // Order of every create: refusals that cost nothing, then the D1 reserve (a quota refusal is never masked by a spend
 // one), then the spend takes, then R2; a failure after the reserve releases it and refunds the takes, so a refused
-// request leaves no reservation, no take and no R2 upload (W10). A library upload and (with the guest owner) a guest's
-// differ only in what reserve and settle do. Every R2 delete and abort goes through reclaim.ts (the ordering rule).
+// request leaves no reservation, no take and no R2 upload (W10). A library upload and a guest's (Add a File) differ
+// in what reserve and settle do and in the bucket (`mpOf`). Every R2 delete and abort goes through reclaim.ts (the
+// ordering rule).
 
 import { HOUR_MS } from "../../../public/js/shared/units.js";
 import type { AppError, ErrorCode } from "../../shared/protocol.ts";
@@ -17,6 +18,7 @@ import type { FormatType } from "../seams/guest-drop/formats.ts";
 import type { Spend } from "../spend/client.ts";
 import { refusal } from "../spend/client.ts";
 import { checkStored } from "./check.ts";
+import { readyFile } from "./guest.ts";
 import { type Multipart, PartFailed } from "./multipart.ts";
 import { claimCheck, markReady, refuseLibrary, releaseLibrary, reserveLibrary, settleLibrary } from "./quota.ts";
 import { reclaim } from "./reclaim.ts";
@@ -26,21 +28,21 @@ import { libraryTypeOf } from "./types.ts";
 /** Most part URLs one request mints, and the most create answers with (O5). */
 export const MINT_BATCH = 8;
 /** The database wall: R2's own limit on parts in one multipart upload. */
-const MAX_PARTS = 10_000;
+export const MAX_PARTS = 10_000;
 /** A library upload expires under the bucket lifecycle's one-day abort (R4). */
 const LIBRARY_EXPIRY_MS = 20 * HOUR_MS;
 /** The check ends this long after complete's claim, before the claim goes stale. */
-const CHECK_WALL_MS = 90_000;
+export const CHECK_WALL_MS = 90_000;
 
 export type Out<T> =
   | { ok: true; value: T }
   | { ok: false; error: ErrorCode | AppError; retryAfter?: number | undefined };
-const no = (error: ErrorCode | AppError, retryAfter?: number): Out<never> => ({
+export const no = (error: ErrorCode | AppError, retryAfter?: number): Out<never> => ({
   ok: false,
   error,
   retryAfter,
 });
-const yes = <T>(value: T): Out<T> => ({ ok: true, value });
+export const yes = <T>(value: T): Out<T> => ({ ok: true, value });
 
 export interface Presigner {
   part(row: store.UploadRow, n: number, bytes: number): Promise<{ url: string; expiresAt: number }>;
@@ -48,7 +50,10 @@ export interface Presigner {
 
 export interface Deps {
   db: BatchDb;
+  /** The library bucket's multipart. */
   mp: Multipart;
+  /** The guest bucket's: a guest upload's object, parts and check live there (`mpOf`). */
+  guestMp: Multipart;
   spend: Pick<Spend, "take" | "charge" | "refund">;
   config: Config;
   now: () => number;
@@ -77,7 +82,7 @@ export interface CreateAnswer {
   ttlMs: number;
 }
 
-interface FileState {
+export interface FileState {
   id: string;
   status: "checking" | "ready" | "refused";
   refusal?: string;
@@ -87,11 +92,15 @@ export interface CompleteAnswer {
   file: FileState;
 }
 
+/** The multipart of the bucket a row's object lives in. */
+export const mpOf = (d: Pick<Deps, "mp" | "guestMp">, row: Pick<store.UploadRow, "bucket">): Multipart =>
+  row.bucket === "guest" ? d.guestMp : d.mp;
+
 const modeOf = (d: Deps): "direct" | "proxy" => (d.presigner ? d.config.library.uploadMode : "proxy");
 const ttlMs = (d: Deps): number => d.config.library.urlTtlSeconds * 1000;
 
 /** The size of part `n`: every part is `partBytes` but the last, which holds the remainder. */
-const partSize = (u: Pick<store.UploadRow, "bytes" | "partBytes" | "parts">, n: number): number =>
+export const partSize = (u: Pick<store.UploadRow, "bytes" | "partBytes" | "parts">, n: number): number =>
   n < u.parts ? u.partBytes : u.bytes - u.partBytes * (u.parts - 1);
 
 const validPart = (u: Pick<store.UploadRow, "parts">, n: number): boolean =>
@@ -101,7 +110,7 @@ const validPart = (u: Pick<store.UploadRow, "parts">, n: number): boolean =>
 const cleanEtag = (etag: string): string => etag.replaceAll('"', "");
 
 /** A refused spend take or charge as the error the route answers. */
-function spendFailure(result: Parameters<typeof refusal>[0]): Out<never> {
+export function spendFailure(result: Parameters<typeof refusal>[0]): Out<never> {
   const r = refusal(result);
   return no(r.code, r.retryAfterSeconds);
 }
@@ -135,7 +144,7 @@ export async function answerFor(d: Deps, row: store.UploadRow): Promise<Out<Crea
   });
 }
 
-type Created = Out<{ created: boolean; answer: CreateAnswer }>;
+export type Created = Out<{ created: boolean; answer: CreateAnswer }>;
 
 /** Creates a library upload, or resumes the live one of the same file. */
 export async function createLibrary(d: Deps, userId: string, req: CreateRequest): Promise<Created> {
@@ -255,7 +264,7 @@ async function afterThrownReserve(
  * The live upload of the same file, answered as it stands; null when there is none. The fingerprint is the file's
  * key, so one of another name or size is the client's mistake: `bad_request`, before any reserve or take.
  */
-async function resume(d: Deps, owner: store.Owner, req: CreateRequest): Promise<Created | null> {
+export async function resume(d: Deps, owner: store.Owner, req: CreateRequest): Promise<Created | null> {
   const found = await store.findOpen(d.db, owner, req.fingerprint, d.now());
   if (!found) return null;
   if (found.bytes !== req.bytes || found.name !== req.name) return no("bad_request");
@@ -270,7 +279,8 @@ async function resume(d: Deps, owner: store.Owner, req: CreateRequest): Promise<
 async function mint(d: Deps, row: store.UploadRow, parts: number[]): Promise<Out<PartUrl[]>> {
   if (parts.length === 0) return yes([]);
   if (!d.presigner || d.config.library.uploadMode === "proxy") {
-    return yes(parts.map((n) => ({ n, url: `/api/uploads/${row.id}/parts/${n}` })));
+    const base = row.bucket === "guest" ? "/api/stage" : "/api/uploads";
+    return yes(parts.map((n) => ({ n, url: `${base}/${row.id}/parts/${n}` })));
   }
   const now = d.now();
   const ttl = ttlMs(d);
@@ -322,7 +332,7 @@ export async function putPart(
   if (!classA.ok) return spendFailure(classA);
   let etag: string;
   try {
-    etag = cleanEtag(await d.mp.part(row.r2Key, row.r2UploadId, n, body, length));
+    etag = cleanEtag(await mpOf(d, row).part(row.r2Key, row.r2UploadId, n, body, length));
   } catch (error) {
     return no(PART_ERRORS[error instanceof PartFailed ? error.why : "fault"]);
   }
@@ -522,7 +532,14 @@ export async function stateOf(d: Pick<Deps, "db" | "now">, row: store.UploadRow)
         : row.completingAt !== null && d.now() - row.completingAt < store.CLAIM_MS
           ? "completing"
           : "open";
-  const file = state === "completed" ? await fileState(d, row.fileId, row.userId as string) : null;
+  const file =
+    state !== "completed"
+      ? null
+      : row.bucket === "guest"
+        ? (await readyFile(d.db, row.fileId))
+          ? { id: row.fileId, status: "ready" as const }
+          : null
+        : await fileState(d, row.fileId, row.userId as string);
   return {
     id: row.id,
     name: row.name,

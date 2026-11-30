@@ -41,6 +41,7 @@ export const ERRORS = {
   bad_structure: { status: 422, phone: "guest_refused", screen: null },
   macro_content: { status: 422, phone: "guest_refused", screen: null },
   storage_full: { status: 507, phone: "busy", screen: null },
+  session_full: { status: 409, phone: "guest_refused", screen: null },
   upload_aborted: { status: 400, phone: "error", screen: null },
   already_uploaded: { status: 409, phone: "taken", screen: null },
   // http

@@ -23,18 +23,21 @@ export async function uploadContext(
   env: Env,
   config: Config,
   ctx: Pick<ExecutionContext, "waitUntil"> | null,
-): Promise<{ d: Deps; uploads: string }> {
+): Promise<{ d: Deps; uploads: string; guestFiles: string }> {
   const settings = await readSettings(env);
+  const switches = effectiveAll(env as unknown as Record<string, unknown>, settings);
   return {
     d: {
       db: dbOf(env.DB),
       mp: multipartOver(bucketFor(env, "library")),
+      guestMp: multipartOver(bucketFor(env, "guest")),
       spend: spendFor(env, () => capOverridesOf(settings)),
       config,
       now: Date.now,
       afterReady: convertWhenReady(env, ctx),
     },
-    uploads: effectiveAll(env as unknown as Record<string, unknown>, settings).uploads,
+    uploads: switches.uploads,
+    guestFiles: switches.guest_files,
   };
 }
 

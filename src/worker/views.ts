@@ -70,6 +70,9 @@ export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number)
     endReason: m.state === "ended" || m.state === "waiting" ? m.endReason : null,
     upload: m.state === "uploading" ? (m.upload ?? null) : null,
     choiceBytes: cfg.library.largeFileChoiceBytes,
+    // The one thing the screen learns of a guest's added files (DROP-17); an owner's phone approves its own.
+    stagedCount:
+      m.pairing?.kind === "guest" && m.state === "claimed" ? m.pairing.staged.filter((r) => r.ready).length : 0,
     seq: m.session?.seq.screen ?? 0,
     v: m.v,
     now,
@@ -79,6 +82,7 @@ export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number)
 /** The per-mode limits a phone shows: the largest drop and the longest session. */
 export interface PhoneLimits {
   dropMaxBytes: number;
+  sessionMaxBytes: number;
   maxMinutes: number;
 }
 
@@ -103,12 +107,18 @@ export function phoneView(meta: Meta, m: Machine, now: number, limits: PhoneLimi
         const view = itemView(i);
         return Object.hasOwn(extra, i.id) ? { ...view, extra: extra[i.id] } : view;
       }) ?? [],
+    // Before approval only: from then on the approved ones are items. Named field by field, so no key or digest leaks.
+    staged:
+      m.state === "claimed" || m.state === "choosing"
+        ? pairing.staged.map(({ id, name, type, size, ready }) => ({ id, name, type, size, ready }))
+        : [],
     shown: session?.shown ?? null,
     ...(session?.linkOpen ? { linkOpen: session.linkOpen } : {}),
     openMode: session?.openMode ?? null,
     endsAt: session?.endsAt ?? null,
     endReason: m.state === "ended" ? m.endReason : null,
     dropMaxBytes: limits.dropMaxBytes,
+    sessionMaxBytes: limits.sessionMaxBytes,
     maxMinutes: limits.maxMinutes,
     latestEnd: session?.approvedAt == null ? null : session.approvedAt + limits.maxMinutes * MINUTE_MS,
     seq: session?.seq.phone ?? 0,

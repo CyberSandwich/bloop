@@ -147,6 +147,7 @@ export interface Config {
   /** How long a demo screen holds one of the concurrent slots: a claim window plus the longest demo session. */
   demoHoldMs: number;
   guestStorageBudgetBytes: number;
+  guestSessionMaxBytes: number;
   r2ClassAMonthlyCap: number;
   r2ClassBMonthlyCap: number;
   /** Test only: the platform rate-limit bindings are skipped; the exact limits in the objects stay on. */
@@ -230,6 +231,7 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
       demoMaxPerIp: v.DEMO_MAX_PER_IP,
       demoHoldMs: (v.CLAIM_TIMEOUT_SECONDS + v.DEMO_MAX_MINUTES * 60) * 1000,
       guestStorageBudgetBytes: v.GUEST_STORAGE_BUDGET_BYTES,
+      guestSessionMaxBytes: v.GUEST_SESSION_MAX_BYTES,
       r2ClassAMonthlyCap: v.R2_CLASS_A_MONTHLY_CAP,
       r2ClassBMonthlyCap: v.R2_CLASS_B_MONTHLY_CAP,
       testTiming: v.TEST_TIMING === "1",

@@ -129,11 +129,29 @@ export interface ScreenView {
   upload: UploadView | null;
   /** LARGE_FILE_CHOICE_BYTES, for the choice sheet. */
   choiceBytes: number;
+  /**
+   * Files a guest phone added and nobody approved yet: a count and nothing else (DROP-17), so the screen's tap can
+   * approve them. Always 0 for an owner pairing, whose phone approves its own.
+   */
+  stagedCount: number;
   /** The last `control` seq applied from this screen (0 before any). */
   seq: number;
   /** Applied changes so far: of two views, the one with the larger `v` is the newer; equal ones are one state. */
   v: number;
   now: number;
+}
+
+/**
+ * A staged file as its own phone sees it: no key, no digest, no thumbnail (DROP-18). A client's own preview stays on
+ * the client; any other party sees a type tile until the server derives one.
+ */
+interface StagedView {
+  id: string;
+  name: string;
+  type: FileType;
+  size: number;
+  /** False while the bytes are still arriving or being checked; Approve waits for every ticked row (D10). */
+  ready: boolean;
 }
 
 export interface PhoneView {
@@ -149,6 +167,8 @@ export interface PhoneView {
   /** Server epoch ms the first item was shown, so the elapsed time survives a reload. */
   firstShownAt: number | null;
   items: (Item & { extra?: PhoneItemExtra | undefined })[]; // as in ScreenView, plus the phone-only extras
+  /** Files this phone added that finished uploading and checking, before approval; empty from approval on. */
+  staged: StagedView[];
   shown: Shown | null; // as in ScreenView
   linkOpen?: LinkOpen | null | undefined; // as in ScreenView
   openMode: OpenMode | null;
@@ -157,6 +177,8 @@ export interface PhoneView {
   endReason: EndReason | null;
   /** The largest guest file this screen takes (GUEST_MAX_BYTES, or the demo cap). */
   dropMaxBytes: number;
+  /** The most bytes one session's added files may total (GUEST_SESSION_MAX_BYTES). */
+  sessionMaxBytes: number;
   /** The mode's cap (SESSION_MAX_MINUTES or DEMO_MAX_MINUTES): the longest length the phone offers. */
   maxMinutes: number;
   /** Epoch ms the server will not move the end past (approval plus the cap); null before approval. */

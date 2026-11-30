@@ -20,7 +20,13 @@ export interface Located {
   userId: string | null;
 }
 
-export const GUEST_SERVABLE = "g.deleted_at IS NULL";
+/**
+ * SQL true when a live guest file has the id `col` holds: an added file's `guest_item.id` (Add a File), or the session
+ * id of a single-file drop's `guest_file` row. Both are read until `guest_file` is contracted away.
+ */
+export const guestServable = (col: string): string =>
+  `(EXISTS (SELECT 1 FROM guest_item i WHERE i.id = ${col} AND i.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM guest_file g WHERE g.session_id = ${col} AND g.deleted_at IS NULL))`;
 
 /** The original's key without its `/orig` leaf; a guest object has no leaf and is its own prefix. */
 export const prefixOf = (originalKey: string): string =>
@@ -51,7 +57,8 @@ export async function locate(db: Db, ownerKind: OwnerKind, fileId: string, versi
   }
   const row = await db
     .prepare(
-      `SELECT g.r2_key, g.name, g.bytes, g.sha256 FROM guest_file g WHERE g.session_id = ? AND ${GUEST_SERVABLE}`,
+      `SELECT r2_key, name, bytes, sha256 FROM guest_item WHERE id = ?1 AND deleted_at IS NULL
+       UNION ALL SELECT r2_key, name, bytes, sha256 FROM guest_file WHERE session_id = ?1 AND deleted_at IS NULL LIMIT 1`,
     )
     .bind(fileId)
     .first<{ r2_key: string; name: string; bytes: number; sha256: string }>();

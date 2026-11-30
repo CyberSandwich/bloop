@@ -4,14 +4,14 @@ import type { EventOf, Machine, MachineConfig, Step } from "../machine.ts";
 import { fail, newSession, ok, SECOND, unconfirmed } from "./step.ts";
 
 export function uploadStart(m: Machine, ev: EventOf<"upload.start">): Step {
-  // A scan does not say what the phone will do. A phone that claimed as an owner and now sends a file
-  // becomes a guest here, and gives up its list and account.
+  // A phone stays what it claimed as (D13): only a guest sends a file this way; an owner's added files join its list
+  // (machine/stage.ts), and a pairing already holding added files does not also send one.
   const { pairing } = m;
-  if (!pairing || (m.state !== "claimed" && m.state !== "choosing")) return fail("wrong_state");
-  if (m.state === "choosing" && pairing.kind !== "owner") return fail("wrong_state");
+  if (!pairing || m.state !== "claimed" || pairing.kind !== "guest" || pairing.staged.length > 0) {
+    return fail("wrong_state");
+  }
   if (unconfirmed(m)) return fail("match_required");
-  const guest = { ...pairing, kind: "guest" as const, listed: [], userId: null, phoneSession: null };
-  return ok({ ...m, pairing: guest, state: "uploading", upload: null, uploadAt: ev.now + ev.timeoutSeconds * SECOND }, [
+  return ok({ ...m, state: "uploading", upload: null, uploadAt: ev.now + ev.timeoutSeconds * SECOND }, [
     { fx: "push", to: "both" },
   ]);
 }

@@ -334,7 +334,7 @@ describe("R2 caps and range metering", () => {
   it("DROP-10 at the class B cap a /f/ guest read is 502 upstream_failed; at class A a new drop is storage_full; both recover", async () => {
     const { sock, url } = await opened(validDeck(), "Talk.pptx", { mode: "demo", contentType: PPTX });
     const other = await screen("demo");
-    const { pid } = await pair(other.code);
+    const { pid } = await pair(other.code, "guest");
     try {
       await setOps("B", 5_000_000);
       const read = await fetchLink(url);

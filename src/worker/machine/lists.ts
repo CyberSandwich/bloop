@@ -63,9 +63,50 @@ function approveItems(
   ]);
 }
 
-/** One to MAX_ITEMS items with distinct refs. */
-const validItems = (items: readonly ItemDraft[]): boolean =>
-  items.length >= 1 && items.length <= MAX_ITEMS && new Set(items.map((i) => i.ref)).size === items.length;
+type Pairing = NonNullable<Machine["pairing"]>;
+
+/** The listed items and the staged ids together: one to MAX_ITEMS, the listed refs and the staged ids each distinct. */
+const validItems = (items: readonly ItemDraft[], staged: readonly string[]): boolean =>
+  items.length + staged.length >= 1 &&
+  items.length + staged.length <= MAX_ITEMS &&
+  new Set(items.map((i) => i.ref)).size === items.length &&
+  new Set(staged).size === staged.length;
+
+/**
+ * The guest items the staged rows `ids` become, from the server's own findings. An id that names no row is
+ * `file_not_found`; a row still uploading is `wrong_state`, so no set is approved half made (D10).
+ */
+function stagedDrafts(
+  p: Pairing,
+  ids: readonly string[],
+): { ok: true; drafts: ItemDraft[] } | { ok: false; error: "file_not_found" | "wrong_state" } {
+  const drafts: ItemDraft[] = [];
+  for (const id of ids) {
+    const row = p.staged.find((r) => r.id === id);
+    if (!row) return { ok: false, error: "file_not_found" };
+    if (!row.ready) return { ok: false, error: "wrong_state" };
+    drafts.push({ kind: "file", source: "guest", ref: row.ref, name: row.name, type: row.type, size: row.size });
+  }
+  return { ok: true, drafts };
+}
+
+/**
+ * approveItems with the pairing's staged rows: the named ones join the session as items and stay in `staged` (a retried
+ * approve finds them there), every other row is deleted at once (D11).
+ */
+function approveStaged(
+  m: Machine,
+  p: Pairing,
+  a: { now: number; listed: readonly ItemDraft[]; ids: readonly string[]; minutes: number; actor: Actor },
+  drafts: readonly ItemDraft[],
+  extra?: Readonly<Record<string, PhoneItemExtra>>,
+): Step {
+  const step = approveItems(m, a.now, [...a.listed, ...drafts], a.minutes, a.actor, extra);
+  if (!step.ok) return step;
+  const dropped = p.staged.filter((r) => !a.ids.includes(r.id)).map((r) => r.id);
+  const next = { ...step.next, pairing: { ...p, staged: p.staged.filter((r) => a.ids.includes(r.id)) } };
+  return ok(next, dropped.length === 0 ? step.effects : [...step.effects, { fx: "purge", file: null, items: dropped }]);
+}
 
 export function listed(m: Machine, ev: EventOf<"listed">): Step {
   if ((m.state !== "claimed" && m.state !== "choosing") || m.pairing?.kind !== "owner") return fail("wrong_state");
@@ -74,31 +115,50 @@ export function listed(m: Machine, ev: EventOf<"listed">): Step {
 }
 
 export function approve(m: Machine, ev: EventOf<"approve">): Step {
-  if (!validItems(ev.items)) return fail("bad_request");
+  const ids = ev.staged ?? [];
+  if (!validItems(ev.items, ids)) return fail("bad_request");
   if (IN_SESSION.includes(m.state)) {
-    return m.session && sameRefs(m.session.items, orderItems(ev.items)) ? ok(m) : fail("wrong_state");
+    const replay = m.pairing && stagedDrafts(m.pairing, ids);
+    return m.session && replay?.ok && sameRefs(m.session.items, orderItems([...ev.items, ...replay.drafts]))
+      ? ok(m)
+      : fail("wrong_state");
   }
   if (m.state === "ended") return fail("session_ended");
-  if ((m.state !== "claimed" && m.state !== "choosing") || m.pairing?.kind !== "owner") return fail("wrong_state");
+  // Only an owner's phone approves (DROP-06): a guest's staged files wait for the screen's tap.
+  const p = m.pairing;
+  if ((m.state !== "claimed" && m.state !== "choosing") || p?.kind !== "owner") return fail("wrong_state");
   if (unconfirmed(m)) return fail("match_required");
   if (ev.extra && !Object.values(ev.extra).every(validExtra)) return fail("bad_request");
+  const staged = stagedDrafts(p, ids);
+  if (!staged.ok) return fail(staged.error);
   // A live list is files the phone was just shown: the route checked each against the source's serving predicate, and
   // the machine, which holds no library, checks they are the ones it was told. This lifts the one-item rule for mock
   // too: harmless, since every item still has to be one the source just listed.
   if (m.mode === "live") {
-    const { listed } = m.pairing;
+    const { listed } = p;
     if (ev.items.some((i) => i.kind !== "file")) return fail("bad_request");
     if (!ev.items.every((i) => listed.includes(i.ref))) return fail("file_not_found");
     if (isUpNext(ev.items)) {
       // A library file is read as the pinned user: with none pinned, no one may read it.
-      if (m.pairing.userId === null) return fail("auth_required");
+      if (p.userId === null) return fail("auth_required");
       if (!ev.items.every((i) => validLibraryRef(i.ref))) return fail("bad_request");
     }
   }
-  return approveItems(m, ev.now, ev.items, ev.minutes, "phone", ev.extra);
+  const approval = { now: ev.now, listed: ev.items, ids, minutes: ev.minutes, actor: "phone" } as const;
+  return approveStaged(m, p, approval, staged.drafts, ev.extra);
 }
 
 export function openClick(m: Machine, ev: EventOf<"open.click">): Step {
+  const p = m.pairing;
+  // A guest's added files, with no owner paired: the screen's tap approves the ones that are ready (D7), and a file
+  // still uploading is deleted with the rest of the unchosen (D11).
+  if (m.state === "claimed" && p?.kind === "guest" && p.staged.length > 0) {
+    const ids = p.staged.filter((r) => r.ready).map((r) => r.id);
+    const staged = stagedDrafts(p, ids);
+    if (ids.length === 0 || !staged.ok) return fail("wrong_state");
+    const approval = { now: ev.now, listed: [], ids, minutes: ev.minutes, actor: "screen" } as const;
+    return approveStaged(m, p, approval, staged.drafts);
+  }
   if (m.state !== "offered" || !m.session) {
     if (IN_SESSION.includes(m.state)) return ok(m);
     return fail(m.state === "ended" ? "session_ended" : "wrong_state");

@@ -87,11 +87,10 @@ export async function runRetention(
     demoDays: config.demoRetentionDays,
   });
   const metricEvents = await new D1Metrics(db, null).purge(now, config.metricsRetentionDays);
-  const guestFileRows = await changes(
-    db,
-    "DELETE FROM guest_file WHERE deleted_at IS NOT NULL AND deleted_at < ?",
-    now - GUEST_ROW_DAYS * DAY_MS,
-  );
+  const guestBefore = now - GUEST_ROW_DAYS * DAY_MS;
+  const guestFileRows =
+    (await changes(db, "DELETE FROM guest_file WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore)) +
+    (await changes(db, "DELETE FROM guest_item WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore));
   const guestPasses = await changes(db, "DELETE FROM guest_pass WHERE expires_at < ?", now);
   const r2OpRows = await changes(db, "DELETE FROM r2_ops WHERE month < ?", monthsBefore(now, R2_OPS_MONTHS));
   let records = 0;

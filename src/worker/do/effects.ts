@@ -19,8 +19,15 @@ export interface SessionSeams {
   /** Mints a link for the session's item at `item`, sends `open` to the screen (not for a bundle), and answers it (null: nothing minted). */
   mint(purpose: LinkPurpose, item: number): Promise<LinkResponse | null>;
   revokeLinks(): Promise<void>;
-  /** Deletes a guest object and drops any in-memory access token. `file` is null when none was stored yet. */
-  purge(input: { sessionId: string | null; file: FileRef | null }): Promise<void>;
+  /**
+   * Deletes a guest object and drops any in-memory access token. `file` is null when none was stored yet; `items`
+   * limits it to those added files (`guest_item` ids), none named: everything of the session.
+   */
+  purge(input: {
+    sessionId: string | null;
+    file: FileRef | null;
+    items?: readonly string[] | undefined;
+  }): Promise<void>;
   /** One start data point (REL-16): the mode, ok and a cause, nothing that names a person. R's writer fills it (R9). */
   start(input: { mode: Meta["mode"]; ok: boolean; cause: StartCause | null }): Promise<void>;
 }
@@ -183,7 +190,7 @@ export async function runEffects(
         await deps.seams.revokeLinks();
         break;
       case "purge":
-        await deps.seams.purge({ sessionId: pairing?.sessionId ?? null, file: fx.file });
+        await deps.seams.purge({ sessionId: pairing?.sessionId ?? null, file: fx.file, items: fx.items });
         break;
       case "audit":
         if (pairing) {

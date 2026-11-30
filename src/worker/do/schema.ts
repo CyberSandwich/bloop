@@ -17,7 +17,7 @@ import {
 } from "../items.ts";
 import { validChoices } from "../machine/pairing.ts";
 import { codeRemovals, PRE_APPROVAL, purgeEffects } from "../machine/step.ts";
-import type { Effect, FileRef, Machine } from "../machine.ts";
+import type { Effect, FileRef, Machine, StagedRow } from "../machine.ts";
 import type { LinkRecord } from "../seams/open-path/links.ts";
 import { idemRepair } from "../seams/pairing/idem.ts";
 import type { Meta } from "../views.ts";
@@ -25,7 +25,7 @@ import type { Kv } from "./ledger.ts";
 
 export const SCHEMA_KEY = "schemaVersion";
 /** Version 1 had no key: a session held one `file`, and a link record had no `item`. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 type Session = NonNullable<Machine["session"]>;
 type V1Session = Omit<Session, "items" | "minted"> & { file: FileRef; mints: number };
@@ -41,7 +41,8 @@ type PreRemote = Omit<Session, "items" | "shown" | "seq"> & {
 /** One numbered step: `now` is the wake's clock, for a step that has to stamp a change. */
 type Step = (kv: Kv, now: number) => void;
 
-const STEPS: Record<number, Step> = {
+/** Exported for the rollback test, which runs the steps of the version before over a newer object. */
+export const STEPS: Record<number, Step> = {
   // 1 to 2: the session holds a list; the one file becomes a one-item list, and every link served item 0.
   2: (kv) => {
     const m = kv.get<Omit<Machine, "session"> & { session: V1Session | Machine["session"] }>("machine");
@@ -145,6 +146,31 @@ const STEPS: Record<number, Step> = {
     };
     kv.put("machine", { ...m, codes: { current: strip(held.current), previous: strip(held.previous) } });
   },
+  // 9 to 10: a pairing holds the files its phone added, `staged`. A pairing from before has none; a list that is not an
+  // array of whole rows keeps only its whole rows (a dropped row's object is left to the hourly sweep).
+  10: (kv) => {
+    const m = kv.get<Machine>("machine");
+    const p = m?.pairing;
+    if (!m || !p) return;
+    const held: unknown = p.staged;
+    if (Array.isArray(held) && held.every(validStaged)) return;
+    kv.put("machine", { ...m, pairing: { ...p, staged: Array.isArray(held) ? held.filter(validStaged) : [] } });
+  },
+};
+
+const validStaged = (r: unknown): r is StagedRow => {
+  const row = r as Partial<StagedRow> | null;
+  return (
+    typeof row === "object" &&
+    row !== null &&
+    typeof row.id === "string" &&
+    typeof row.ref === "string" &&
+    typeof row.name === "string" &&
+    typeof row.type === "string" &&
+    kindOf(row.type) !== null &&
+    Number.isSafeInteger(row.size) &&
+    typeof row.ready === "boolean"
+  );
 };
 
 const isNullableInt = (v: unknown): boolean => v === null || Number.isSafeInteger(v);
@@ -267,6 +293,7 @@ const endCorrupt = (m: Machine, now: number): Machine => ({
   pairing: m.pairing && {
     ...m.pairing,
     listed: [],
+    staged: [],
     userId: null,
     phoneSession: null,
     passHash: null,

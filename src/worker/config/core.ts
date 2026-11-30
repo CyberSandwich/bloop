@@ -155,6 +155,11 @@ export const coreVars = {
   DEMO_MAX_PER_IP: int(1, 10_000)
     .default(12)
     .describe("Demo screens one IP hash may hold at once, so one address cannot fill the cap."),
+  GUEST_SESSION_MAX_BYTES: int(1, Number.MAX_SAFE_INTEGER)
+    .default(104_857_600)
+    .describe(
+      "Live guest bytes one session may hold at once, staged files included; past it an add gets session_full.",
+    ),
   GUEST_STORAGE_BUDGET_BYTES: int(1, Number.MAX_SAFE_INTEGER)
     .default(5_368_709_120)
     .describe("Live guest bytes allowed in R2 at once; past it a drop gets storage_full."),

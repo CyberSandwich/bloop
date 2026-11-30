@@ -47,6 +47,10 @@ declare const crypto: Crypto & {
 const PREFIX = "g/";
 const MAX_SWEEP_PAGES = 20;
 
+/** The live guest bytes of both ledgers, `guest_file` and `guest_item`: the one number every budget compares (D9). */
+export const LIVE_GUEST_BYTES = `((SELECT COALESCE(SUM(bytes), 0) FROM guest_file WHERE deleted_at IS NULL)
+  + (SELECT COALESCE(SUM(bytes), 0) FROM guest_item WHERE deleted_at IS NULL))`;
+
 export class R2GuestDrop implements GuestDrop {
   constructor(
     private readonly bucket: Bucket,
@@ -75,7 +79,7 @@ export class R2GuestDrop implements GuestDrop {
       .prepare(
         `INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at, deleted_at)
          SELECT ?1, ?2, ?3, ?4, '', ?5, ?6, NULL
-         WHERE (SELECT COALESCE(SUM(bytes), 0) FROM guest_file WHERE deleted_at IS NULL) + ?3 <= ?7
+         WHERE ${LIVE_GUEST_BYTES} + ?3 <= ?7
          ON CONFLICT (session_id) DO UPDATE SET r2_key = excluded.r2_key, bytes = excluded.bytes, type = excluded.type,
            sha256 = excluded.sha256, name = excluded.name, created_at = excluded.created_at, deleted_at = NULL
            WHERE guest_file.deleted_at IS NOT NULL`,
@@ -164,14 +168,33 @@ export class R2GuestDrop implements GuestDrop {
     await this.bucket.delete(r2Key);
   }
 
-  async purge(sessionId: string | null, r2Key: string | null): Promise<boolean> {
-    const row = sessionId
-      ? await this.db
-          .prepare("SELECT r2_key FROM guest_file WHERE session_id = ? AND deleted_at IS NULL")
-          .bind(sessionId)
-          .first<{ r2_key: string }>()
-      : null;
-    const keys = [...new Set([r2Key, row?.r2_key].filter((k): k is string => !!k))];
+  /** Some of a session's `guest_item` ids, or all of them with none named: the rows still live. */
+  private liveItems(sessionId: string, items?: readonly string[]): Promise<{ id: string; r2_key: string }[]> {
+    return this.db
+      .prepare(
+        `SELECT id, r2_key FROM guest_item WHERE session_id = ?1 AND deleted_at IS NULL
+           AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))`,
+      )
+      .bind(sessionId, items ? JSON.stringify(items) : null)
+      .all<{ id: string; r2_key: string }>()
+      .then((r) => r.results);
+  }
+
+  async itemIds(sessionId: string, items?: readonly string[]): Promise<string[]> {
+    return (await this.liveItems(sessionId, items)).map((r) => r.id);
+  }
+
+  async purge(sessionId: string | null, r2Key: string | null, items?: readonly string[]): Promise<boolean> {
+    // `items` names the files of one decision (Cancel, an unticked row); the single-file ledger belongs to the session.
+    const row =
+      sessionId && !items
+        ? await this.db
+            .prepare("SELECT r2_key FROM guest_file WHERE session_id = ? AND deleted_at IS NULL")
+            .bind(sessionId)
+            .first<{ r2_key: string }>()
+        : null;
+    const added = sessionId ? await this.liveItems(sessionId, items) : [];
+    const keys = [...new Set([r2Key, row?.r2_key, ...added.map((r) => r.r2_key)].filter((k): k is string => !!k))];
     // The existence check only feeds the audit: past the cap, or when the count fails, the (free) delete still runs.
     const heads = await Promise.all(
       keys.map(async (k) => (await this.meter.charge("B").catch(() => false)) && (await this.bucket.head(k)) !== null),
@@ -183,13 +206,21 @@ export class R2GuestDrop implements GuestDrop {
       await this.deleteConverted(k);
     }
     // Marked only after the delete returned: a failed delete leaves the row for the sweep (DROP-07).
-    if (sessionId) {
+    if (sessionId && !items) {
       await this.db
         .prepare("UPDATE guest_file SET deleted_at = ? WHERE session_id = ? AND deleted_at IS NULL")
         .bind(this.now(), sessionId)
         .run();
     }
-    return found || row !== null;
+    if (added.length > 0) {
+      await this.db
+        .prepare(
+          "UPDATE guest_item SET deleted_at = ?1 WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?2))",
+        )
+        .bind(this.now(), JSON.stringify(added.map((r) => r.id)))
+        .run();
+    }
+    return found || row !== null || added.length > 0;
   }
 
   /** The converter's outputs sit under `<key>/` (d/, n/); a list past the op cap leaves them to the lifecycle rule. */
@@ -219,12 +250,7 @@ export class R2GuestDrop implements GuestDrop {
         if (!(await this.meter.charge("A"))) return deleted;
         await this.bucket.delete(old);
         deleted += old.length;
-        await this.db
-          .prepare(
-            "UPDATE guest_file SET deleted_at = ? WHERE deleted_at IS NULL AND r2_key IN (SELECT value FROM json_each(?))",
-          )
-          .bind(this.now(), JSON.stringify(old))
-          .run();
+        await this.closeRows("deleted_at IS NULL AND r2_key IN (SELECT value FROM json_each(?2))", JSON.stringify(old));
       }
       if (!listed.truncated) {
         listedAll = true;
@@ -234,12 +260,14 @@ export class R2GuestDrop implements GuestDrop {
     }
     // Only a complete listing proves the rest are gone: rows of the same age are then done too, including a
     // reservation whose upload never landed. A cut-off listing leaves them for the next run.
-    if (listedAll) {
-      await this.db
-        .prepare("UPDATE guest_file SET deleted_at = ? WHERE deleted_at IS NULL AND created_at < ?")
-        .bind(this.now(), cutoff)
-        .run();
-    }
+    if (listedAll) await this.closeRows("deleted_at IS NULL AND created_at < ?2", cutoff);
     return deleted;
+  }
+
+  /** The sweep's one close of both ledgers: `where` binds the time as ?1 and its own value as ?2. */
+  private async closeRows(where: string, bound: string | number): Promise<void> {
+    for (const table of ["guest_file", "guest_item"]) {
+      await this.db.prepare(`UPDATE ${table} SET deleted_at = ?1 WHERE ${where}`).bind(this.now(), bound).run();
+    }
   }
 }

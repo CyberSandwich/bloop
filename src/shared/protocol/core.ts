@@ -67,6 +67,7 @@ export type DropError =
   | "bad_structure"
   | "macro_content"
   | "storage_full"
+  | "session_full"
   | "upload_aborted"
   | "already_uploaded";
 type HttpError =

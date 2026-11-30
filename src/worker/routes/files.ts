@@ -9,18 +9,20 @@ import { MAX_ITEMS } from "../items.ts";
 import { prepareItems, stampPresented, startMissing } from "../library/present.ts";
 import { type Route, route } from "../router.ts";
 import { type Access, accessFor, listEntries, resolveListed } from "../source-access.ts";
-import { limited, respond, screenFor, withConfig, write } from "./common.ts";
+import { convertGuestDecks } from "../uploads/convert-ready.ts";
+import { ipHash, limited, respond, screenFor, withConfig, write } from "./common.ts";
 
-// Distinct ids, checked here so a repeat costs no source listing before the machine would refuse it.
+const distinct = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
+
+// The listed ids and the phone's own staged ones, distinct and 1 to MAX_ITEMS together; checked here so a repeat costs
+// no source listing before the machine would refuse it.
 const approveBody = z
   .object({
-    ids: z
-      .array(z.string().min(1).max(256))
-      .min(1)
-      .max(MAX_ITEMS)
-      .refine((ids) => new Set(ids).size === ids.length),
+    ids: z.array(z.string().min(1).max(256)).max(MAX_ITEMS).refine(distinct).default([]),
+    staged: z.array(z.string().min(1).max(64)).max(MAX_ITEMS).refine(distinct).default([]),
   })
-  .strict();
+  .strict()
+  .refine((b) => b.ids.length + b.staged.length >= 1 && b.ids.length + b.staged.length <= MAX_ITEMS);
 
 type Phone = {
   ok: true;
@@ -84,19 +86,28 @@ export const fileRoutes: readonly Route[] = [
       if (!body.ok) return body.response;
       const phone = await phoneAccess(request, env, config);
       if (!phone.ok) return phone.response;
-      const resolved = await resolveListed(phone.access, body.value.ids);
+      const { ids, staged } = body.value;
+      // A set of only the phone's own added files lists nothing, so the source is not asked.
+      const resolved = ids.length === 0 ? { ok: true as const, items: [] } : await resolveListed(phone.access, ids);
       if (!resolved.ok) return fail(resolved.error);
       const { userId } = phone.access.ctx;
+      const { stub, credential, ref } = phone.screen;
+      const approveStaged = async (result: Awaited<ReturnType<typeof stub.approve>>) => {
+        if (result.ok && staged.length > 0) {
+          await convertGuestDecks(env, ctx, { ids: staged, screenRef: ref, scope: await ipHash(request, config) });
+        }
+        return respond(result);
+      };
       if (phone.access.source.kind !== "library" || userId === null) {
-        return respond(await phone.screen.stub.approve(phone.screen.credential, resolved.items, userId));
+        return approveStaged(await stub.approve(credential, resolved.items, userId, undefined, staged));
       }
       const prepared = await prepareItems(env, resolved.items);
-      const result = await phone.screen.stub.approve(phone.screen.credential, prepared.items, userId, prepared.extra);
+      const result = await stub.approve(credential, prepared.items, userId, prepared.extra, staged);
       if (result.ok) {
         startMissing(env, ctx, userId, prepared.missing);
         ctx.waitUntil(stampPresented(env, userId, prepared.items, Date.now()));
       }
-      return respond(result);
+      return approveStaged(result);
     }),
   ),
 ];

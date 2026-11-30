@@ -30,6 +30,7 @@ import { pairingRoutes } from "./routes/pairing.ts";
 import { reportRoutes } from "./routes/reports.ts";
 import { securityRoutes } from "./routes/security.ts";
 import { signinRoutes } from "./routes/signin.ts";
+import { stageRoutes } from "./routes/stage.ts";
 import { thumbRoutes } from "./routes/thumb.ts";
 import { uploadRoutes } from "./routes/uploads.ts";
 import { SpendGuard } from "./spend/guard.ts";
@@ -58,6 +59,7 @@ const routes: readonly Route[] = [
   ...reportRoutes,
   ...devMailRoutes,
   ...uploadRoutes,
+  ...stageRoutes,
   ...devR2Routes,
   ...libraryRoutes,
   ...fileOriginRoutes,

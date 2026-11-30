@@ -110,6 +110,7 @@ export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Ste
       userId: ev.userId,
       phoneSession: ev.userId === null ? null : (ev.phoneSession ?? null),
       passHash: ev.passHash,
+      staged: [],
       confirmed: choices === null,
       choices,
     },

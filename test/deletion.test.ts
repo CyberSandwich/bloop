@@ -110,7 +110,7 @@ describe("guest files", () => {
   async function drop(open: boolean) {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
-    const { pid } = await pair(scr.code);
+    const { pid } = await pair(scr.code, "guest");
     expect((await putDrop(pid, validDeck())).status).toBe(200);
     const row = await one("SELECT r2_key, session_id FROM guest_file ORDER BY rowid DESC LIMIT 1");
     const key = String(row?.r2_key);
@@ -171,6 +171,7 @@ describe("guest files", () => {
           order.push("purge");
           return guest.purge(s, ref);
         },
+        itemIds: (s: string) => guest.itemIds(s),
       },
       audit: { record: async () => {} },
       now: () => 5,

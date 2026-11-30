@@ -57,8 +57,13 @@ export interface GuestDrop {
   read(r2Key: string, range?: ByteRange): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
   /** Idempotent. */
   delete(r2Key: string): Promise<void>;
-  /** Deletes the session's object and ledger row: by its key when known, else by session. Returns whether an object existed. */
-  purge(sessionId: string | null, r2Key: string | null): Promise<boolean>;
+  /**
+   * Deletes the session's objects and ledger rows (`guest_file` and `guest_item`): by the key when known, else by
+   * session. `items` limits it to those `guest_item` ids. Returns whether an object existed.
+   */
+  purge(sessionId: string | null, r2Key: string | null, items?: readonly string[]): Promise<boolean>;
+  /** The live `guest_item` ids of a session, or of those named that belong to it. */
+  itemIds(sessionId: string, items?: readonly string[]): Promise<string[]>;
   /** Picks the object key and reserves budget for one session's file before any byte is stored: `storage_full` when it would pass the budget or the month's R2 operation caps are reached. */
   reserve(sessionId: string, bytes: number, name: string, type: FileType): Promise<Reservation>;
   /** Hourly backstop: deletes objects older than the given age. Returns the count. */

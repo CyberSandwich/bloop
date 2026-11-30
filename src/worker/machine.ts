@@ -23,6 +23,7 @@ import { control, end, fetched, launched, length, started } from "./machine/cont
 import { linkOpen, linkOpened } from "./machine/link.ts";
 import { approve, derivedReady, fallback, listed, openClick } from "./machine/lists.ts";
 import { cancel, claim, codeNext, match, restart, socket, timer } from "./machine/pairing.ts";
+import { stageAdd, stageReady, stageRemove } from "./machine/stage.ts";
 import { closeAtFor, fail, SECOND } from "./machine/step.ts";
 import { uploadDone, uploadFailed, uploadProgress, uploadStart } from "./machine/upload.ts";
 
@@ -43,6 +44,20 @@ export interface FileRef {
   show?: ItemKind;
   /** What conversion produced, set by `derivedReady`; absent or null until then. */
   derived?: DerivedFlags | null;
+}
+
+/**
+ * A file Add a File is storing or has stored: `id` is its `guest_item` row, `ref` its R2 key, which becomes the item's
+ * ref at approval and is never sent to a phone or a screen. Until `ready` the type is the name's and the size the
+ * declared one; `stage.ready` replaces them with the server's own findings once the bytes are whole and checked.
+ */
+export interface StagedRow {
+  id: string;
+  ref: string;
+  name: string;
+  type: FileType;
+  size: number;
+  ready: boolean;
 }
 
 /** Why an approved session never started (REL-16): the last cause seen before its start deadline. */
@@ -73,6 +88,8 @@ export interface Machine {
     choices?: string[] | null;
     /** The claiming sign-in's `phone_session.public_id`, pinned with `userId`; null with no user. */
     phoneSession?: string | null;
+    /** Files this phone added that are whole and checked, awaiting approval; never in a screen's view (DROP-17). */
+    staged: StagedRow[];
   } | null;
   /** The approved items, in `orderItems` order. Exists from `offered` (guest) or from approval; approvedAt and endsAt are null while offered. */
   session: {
@@ -138,7 +155,18 @@ export type Event =
   | { e: "match"; now: number; choice: string } // the phone's pick of the number on the screen
   | { e: "listed"; now: number; ids: string[] }
   // minutes: the starting length; extra: the phone-only data of files already converted, by ref
-  | { e: "approve"; now: number; items: ItemDraft[]; minutes: number; extra?: Record<string, PhoneItemExtra> }
+  // staged: ids of the phone's own staged files, approved with the listed ones
+  | {
+      e: "approve";
+      now: number;
+      items: ItemDraft[];
+      minutes: number;
+      extra?: Record<string, PhoneItemExtra>;
+      staged?: string[];
+    }
+  | { e: "stage.add"; now: number; row: StagedRow }
+  | { e: "stage.ready"; now: number; id: string; type: FileType; size: number }
+  | { e: "stage.remove"; now: number; id: string }
   | { e: "upload.start"; now: number; timeoutSeconds: number }
   | { e: "upload.progress"; now: number; bytes: number; total: number }
   | { e: "derivedReady"; now: number; ref: string; derived: DerivedFlags; extra: PhoneItemExtra }
@@ -179,7 +207,8 @@ export type Effect =
   | { fx: "push"; to: "screen" | "phone" | "both" }
   | { fx: "mint"; purpose: LinkPurpose; item: number }
   | { fx: "revokeLinks" }
-  | { fx: "purge"; file: FileRef | null } // Residue.server
+  // Residue.server: the session's guest files, or only those of `items` (guest_item ids) when it is given
+  | { fx: "purge"; file: FileRef | null; items?: string[] }
   | { fx: "audit"; type: AuditType; actor: "screen" | "phone" | "system"; cause?: MachineError }
   | { fx: "metric"; name: MetricName; ms?: number; cause?: ErrorCode }
   | { fx: "start"; ok: boolean; cause: StartCause | null } // one data point per session (REL-16): no name, email or IP
@@ -246,6 +275,12 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
       return listed(m, ev);
     case "approve":
       return approve(m, ev);
+    case "stage.add":
+      return stageAdd(m, ev);
+    case "stage.ready":
+      return stageReady(m, ev);
+    case "stage.remove":
+      return stageRemove(m, ev);
     case "open.click":
       return openClick(m, ev);
     case "fallback":

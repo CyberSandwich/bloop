@@ -449,6 +449,7 @@ describe("what a view holds and who may set it", () => {
     "room",
     "seq",
     "shown",
+    "stagedCount",
     "state",
     "upload",
     "v",

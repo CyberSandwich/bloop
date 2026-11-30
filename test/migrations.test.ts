@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { migrateDirectory } from "../src/worker/do/directory-schema.ts";
-import { applySteps, migrate } from "../src/worker/do/schema.ts";
+import { applySteps, migrate, STEPS } from "../src/worker/do/schema.ts";
 import { initUserLibraryStorage } from "../src/worker/do/user-library-schema.ts";
 import { screenObject } from "./harness.ts";
 
@@ -102,7 +102,7 @@ describe("D1 migrations", () => {
   });
 });
 
-describe("Screen schema 9", () => {
+describe("Screen schema 10", () => {
   const REF = "Fq7Zr2Kd9Lm4Np6Tx8Vb1W:3";
   const LINK = {
     tokenHash: "h",
@@ -119,10 +119,12 @@ describe("Screen schema 9", () => {
   type Rec = Record<string, unknown>;
   const T0 = 1_000_000;
 
-  /** A live open session in the version 9 shape: nothing for steps 8 and 9 to do. */
+  const ROW = { id: "g1", ref: "g/abc", name: "Photo.jpg", type: "jpg", size: 12, ready: true };
+
+  /** A live open session in the version 10 shape: nothing for steps 8 to 10 to do. */
   const current = (): Rec => ({
     meta: { mode: "live", linkOrigin: "file" },
-    schemaVersion: 9,
+    schemaVersion: 10,
     links: [LINK],
     machine: {
       state: "open",
@@ -136,6 +138,7 @@ describe("Screen schema 9", () => {
         userId: "u1",
         phoneSession: "ps1",
         listed: [],
+        staged: [],
         passHash: null,
         confirmed: true,
         choices: null,
@@ -199,6 +202,12 @@ describe("Screen schema 9", () => {
       [P, "choices", ["42", "42", "17"], null],
       [P, "choices", ["1", "42", "ab"], null],
       [P, "phoneSession", 3, null],
+      [P, "staged", undefined, []],
+      [P, "staged", "g1", []],
+      [P, "staged", [ROW, { id: "g2" }], [ROW]],
+      [P, "staged", [{ ...ROW, type: "constructor" }], []],
+      [P, "staged", [{ ...ROW, size: 1.5 }], []],
+      [P, "staged", [{ ...ROW, ready: "yes" }], []],
       [["machine"], "upload", undefined, null],
       [["machine"], "upload", { bytes: 5, total: 4 }, null],
       [["machine"], "upload", { bytes: 1.5, total: 4 }, null],
@@ -231,9 +240,32 @@ describe("Screen schema 9", () => {
       entries.schemaVersion = version;
       const r = await wake(entries);
       expect(r.machine.codes, String(version)).toEqual({ current: code, previous: { ...code, value: "654321" } });
-      expect(r.after.schemaVersion, String(version)).toBe(9);
+      expect(r.after.schemaVersion, String(version)).toBe(10);
       expect(r.again, `${version}: second run`).toEqual([]);
     }
+  });
+
+  it("a rollback to the version 9 build leaves the staged rows whole, and the next deploy finds nothing to write", async () => {
+    const { 10: _step10, ...previous } = STEPS;
+    const entries = current();
+    (entries.machine as { pairing: { staged: unknown[] } }).pairing.staged = [ROW, { ...ROW, id: "g2", ready: false }];
+    const r = await inScreen((_sql, kv) => {
+      for (const [k, v] of Object.entries(entries)) kv.put(k, v);
+      applySteps(kv as never, previous, 9, T0);
+      const rolledBack = Object.fromEntries(kv.list());
+      const writes: string[] = [];
+      const spy = {
+        get: (k: string) => kv.get(k),
+        put: (k: string, v: unknown) => {
+          writes.push(k);
+          kv.put(k, v);
+        },
+      };
+      migrate(spy as never, T0);
+      return { rolledBack, writes };
+    });
+    expect(r.rolledBack).toEqual(entries);
+    expect(r.writes).toEqual([]);
   });
 
   it("a version 7 store is upgraded, and a store at 8 holding old-shape data is repaired", async () => {
@@ -262,8 +294,13 @@ describe("Screen schema 9", () => {
     });
     for (const version of [7, 8]) {
       const r = await wake(v7(version), T0);
-      expect(r.after.schemaVersion, String(version)).toBe(9);
-      expect(r.machine.pairing, String(version)).toMatchObject({ confirmed: true, choices: null, phoneSession: null });
+      expect(r.after.schemaVersion, String(version)).toBe(10);
+      expect(r.machine.pairing, String(version)).toMatchObject({
+        confirmed: true,
+        choices: null,
+        phoneSession: null,
+        staged: [],
+      });
       expect(r.machine.upload, String(version)).toBeNull();
       expect(at(r.machine, "session", "items"), String(version)).toMatchObject({ show: "deck", derived: null });
       expect(r.machine.session, String(version)).toMatchObject({

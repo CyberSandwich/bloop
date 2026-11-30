@@ -5,7 +5,7 @@ import type { Db } from "../auth/db.ts";
 import { SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
 import { MAX_ATTEMPTS, RETRYABLE } from "./codes.ts";
-import { GUEST_SERVABLE, type OwnerKind } from "./keys.ts";
+import { guestServable, type OwnerKind } from "./keys.ts";
 
 /** `ready720`: a video's 720p mp4 is stored and playable; the full encode is still running (the row has a stage) or has
  * ended without one (no stage), in which case the 720p is the final output. */
@@ -142,7 +142,7 @@ export async function publishDone(
       `UPDATE derived SET status = ?, stage = ?, error = NULL, pages = ?, has_notes = ?, has_motion = ?, fonts_missing = ?, outputs = ?, bytes = ?, updated_at = ?
        WHERE ${GUARD} AND (status = 'running' OR (status = 'ready720' AND stage IS NOT NULL)) AND (
          (owner_kind = 'library' AND EXISTS (SELECT 1 FROM ${SERVABLE_FROM} WHERE f.id = derived.file_id AND f.version = derived.version AND ${SERVABLE_WHERE}))
-         OR (owner_kind = 'guest' AND EXISTS (SELECT 1 FROM guest_file g WHERE g.session_id = derived.file_id AND ${GUEST_SERVABLE})))`,
+         OR (owner_kind = 'guest' AND ${guestServable("derived.file_id")}))`,
     )
     .bind(
       as.status,

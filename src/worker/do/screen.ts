@@ -11,6 +11,7 @@ import type {
   CodeView,
   DerivedFlags,
   ErrorCode,
+  FileType,
   LinkPurpose,
   LinkResponse,
   LinkSet,
@@ -22,6 +23,7 @@ import type {
   ShownCommand,
 } from "../../shared/protocol.ts";
 import type { AuditEvent } from "../audit.ts";
+import { dbOf } from "../auth/db.ts";
 import { type Config, configFor } from "../config.ts";
 import { cancelConversion } from "../convert/cancel.ts";
 import { convertDepsFor } from "../convert/deps.ts";
@@ -36,6 +38,7 @@ import {
   type Machine,
   type MachineError,
   nextDeadline,
+  type StagedRow,
   transition,
 } from "../machine.ts";
 import { ipHash, netHash } from "../routes/common.ts";
@@ -83,6 +86,8 @@ import {
 } from "../seams/pairing.ts";
 import { auditFor, metricsFor } from "../stores.ts";
 import { directoryStub, userLibraryStub } from "../stubs.ts";
+import { closeSessionUploads } from "../uploads/guest.ts";
+import { multipartOver, type UploadBucket } from "../uploads/multipart.ts";
 import { type Meta, phoneView, roomView, screenView } from "../views.ts";
 import {
   bestEffort,
@@ -378,12 +383,49 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     items: ItemDraft[],
     cookieUser: string | null,
     extra?: Record<string, PhoneItemExtra>,
+    staged?: string[],
   ): Promise<Result<PhoneView>> {
     return this.phoneEvent(
       pid,
-      () => ({ e: "approve", now: Date.now(), items, minutes: this.sessionMinutes(), ...(extra ? { extra } : {}) }),
+      () => ({
+        e: "approve",
+        now: Date.now(),
+        items,
+        minutes: this.sessionMinutes(),
+        ...(extra ? { extra } : {}),
+        ...(staged ? { staged } : {}),
+      }),
       () => (cookieMismatch(this.m, cookieUser) ? "pairing_invalid" : null),
     );
+  }
+
+  async stageSession(pid: string): Promise<Result<{ sessionId: string; maxBytes: number }>> {
+    const auth = await this.phoneAuth(pid);
+    if (!auth.ok) return auth;
+    const { m, meta } = this;
+    if (!m || !meta) return fail("screen_gone");
+    const p = m.pairing;
+    if (!p || !this.phoneMatches(auth.hash)) return fail("pairing_invalid");
+    if (m.state === "ended") return fail("session_ended");
+    if (m.state !== "claimed" && m.state !== "choosing") return fail("wrong_state");
+    if (m.mode === "live" && p.confirmed === false) return { ok: false, error: "match_required" };
+    // The policy governs guests only: an owner adds files to its own list.
+    const policy = effectivePolicy(null, meta.mode, this.config().guestDrop);
+    if (p.kind === "guest" && policy === "off") return fail("drop_disabled");
+    if (p.kind === "guest" && policy === "pass" && !p.passHash) return fail("pass_required");
+    return { ok: true, value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes() } };
+  }
+
+  async stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>> {
+    return this.phoneEvent(pid, () => ({ e: "stage.add", now: Date.now(), row }));
+  }
+
+  async stageReady(pid: string, id: string, type: FileType, size: number): Promise<Result<PhoneView>> {
+    return this.phoneEvent(pid, () => ({ e: "stage.ready", now: Date.now(), id, type, size }));
+  }
+
+  async stageRemove(pid: string, id: string): Promise<Result<PhoneView>> {
+    return this.phoneEvent(pid, () => ({ e: "stage.remove", now: Date.now(), id }));
   }
 
   /** A guest upload's progress for the screen's pill (U's caller). Absolute, so a repeat or a late report is a no-op. */
@@ -711,7 +753,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   private phoneViewOf(m: Machine): PhoneView | null {
-    const limits = { dropMaxBytes: this.dropMaxBytes(), maxMinutes: this.maxMinutes() };
+    const limits = {
+      dropMaxBytes: this.dropMaxBytes(),
+      sessionMaxBytes: this.config().guestSessionMaxBytes,
+      maxMinutes: this.maxMinutes(),
+    };
     return phoneView(this.meta as Meta, m, Date.now(), limits);
   }
 
@@ -1055,7 +1101,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
             drop: guestDropFor(this.env, this.config()),
             audit: auditFor(this.env),
             now: Date.now,
-            cancelConversion: (sessionId) => cancelConversion(convertDepsFor(this.env), sessionId, 1, "guest_end"),
+            cancelConversion: (fileId) => cancelConversion(convertDepsFor(this.env), fileId, 1, "guest_end"),
+            closeUploads: (sessionId, items) =>
+              closeSessionUploads(
+                dbOf(this.env.DB),
+                multipartOver(this.env.GUEST_FILES as unknown as UploadBucket),
+                sessionId,
+                items,
+                Date.now(),
+              ),
           },
           input,
         ),

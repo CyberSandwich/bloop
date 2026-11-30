@@ -56,13 +56,17 @@ async function sourcesOf(
         });
         continue;
       }
+      // A guest file is named by its `guest_item.id`, or by the session id of a single-file drop (`guest_file`).
       const guest = await db
-        .prepare("SELECT session_id, r2_key, sha256 FROM guest_file WHERE session_id = ?1 AND deleted_at IS NULL")
+        .prepare(
+          `SELECT id, r2_key, sha256 FROM guest_item WHERE id = ?1 AND deleted_at IS NULL
+           UNION ALL SELECT session_id, r2_key, sha256 FROM guest_file WHERE session_id = ?1 AND deleted_at IS NULL LIMIT 1`,
+        )
         .bind(id)
-        .first<{ session_id: string; r2_key: string; sha256: string }>();
+        .first<{ id: string; r2_key: string; sha256: string }>();
       if (guest) {
         found.push({
-          fileId: guest.session_id,
+          fileId: guest.id,
           ownerId: null,
           bucket: "guest",
           key: guest.r2_key,

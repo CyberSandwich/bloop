@@ -252,7 +252,7 @@ export async function approvePolled(ids = [DEMO_ITEMS.deck.id]) {
   return { scr, pid, approved };
 }
 
-/** A screen with `bytes` dropped and opened: the drop, the screen's Open click and the first `open` frame. A live screen takes a guest, a demo one the owner. */
+/** A screen with `bytes` dropped by a guest phone and opened: the drop, the screen's Open click and the first `open` frame. */
 export async function opened(
   bytes: Uint8Array,
   name: string,
@@ -260,7 +260,7 @@ export async function opened(
 ) {
   const scr = await screen(o.mode ?? "live");
   const sock = await screenSocket(scr.sid);
-  const { pid } = await pair(scr.code, o.mode === "demo" ? "owner" : "guest");
+  const { pid } = await pair(scr.code, "guest");
   const res = await putDrop(pid, bytes, { name, ...(o.contentType ? { contentType: o.contentType } : {}) });
   expect(res.status, await res.clone().text()).toBe(200);
   await res.text();
