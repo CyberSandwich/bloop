@@ -27,7 +27,7 @@ const folder = (...batches: Entry[][]): Entry => ({
 });
 
 describe("UP-14 a dropped folder gives every file inside it", () => {
-  it("reads the reader until it is empty, through nested folders, and leaves dot files out", async () => {
+  it("UP-14 reads the reader until it is empty, through nested folders, and leaves dot files out", async () => {
     const tree = folder(
       [fileEntry(file("a.pdf")), fileEntry(file(".DS_Store"))],
       [folder([fileEntry(file("b.pptx"))]), fileEntry(file("c.png"))],
@@ -60,14 +60,14 @@ describe("LIB-02 the quota is checked before any byte leaves", () => {
 });
 
 describe("UP-15 what is not added is told once, as a group", () => {
-  it("one file keeps its own toast", () => {
+  it("UP-15 one file keeps its own toast", () => {
     expect(refusedToast([{ name: "run.exe", code: "bad_type" }], 500)).toMatchObject({
       title: "This File Type Isn't Supported",
       error: true,
     });
   });
 
-  it("several make one counted toast, with every name in its accessible name", () => {
+  it("UP-15 several make one counted toast, with every name in its accessible name", () => {
     const toast = refusedToast(
       [
         { name: "a.zip", code: "bad_type" },
