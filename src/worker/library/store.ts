@@ -275,13 +275,25 @@ export type Page = { ok: true; files: FileRow[]; next: string | null } | { ok: f
  * LIBRARY_MAX_FILES bounds, so every sort is in memory and the cursor is keyset over (sort key, id). `ok: false` is a
  * cursor that is not ours.
  */
-export async function listFiles(db: Db, userId: string, view: View, sort: Sort, cursor: string | null): Promise<Page> {
+export async function listFiles(
+  db: Db,
+  userId: string,
+  view: View,
+  sort: Sort,
+  cursor: string | null,
+  folderId: string | null = null,
+): Promise<Page> {
   const field = keyField(view, sort);
   const after = cursor === null ? null : readCursor(cursor, field);
   if (cursor !== null && !after) return { ok: false };
+  // The trash lists a file the user trashed itself; one a trashed folder took is part of that folder's row.
   const { results } = await db
-    .prepare(`${ROW_SQL} AND f.trashed_at IS ${view === "trash" ? "NOT " : ""}NULL`)
-    .bind(userId)
+    .prepare(
+      view === "trash"
+        ? `${ROW_SQL} AND f.trashed_at IS NOT NULL AND f.trashed_via IS NULL`
+        : `${ROW_SQL} AND f.trashed_at IS NULL AND f.folder_id IS ?2`,
+    )
+    .bind(userId, ...(view === "trash" ? [] : [folderId]))
     .all<DbFile>();
   const order = view === "trash" ? trashOrder : orders[sort];
   const sorted = results.map(rowOf).sort(order);
@@ -298,6 +310,15 @@ export async function listFiles(db: Db, userId: string, view: View, sort: Sort, 
 /** Up Next as ids, in tick order, trashed rows left out. */
 const SELECTED_SQL = "user_id = ?1 AND selected_at IS NOT NULL AND trashed_at IS NULL AND status != 'purged'";
 const SELECTED_COUNT = `(SELECT count(*) FROM library_file WHERE ${SELECTED_SQL})`;
+
+/** Up Next's rows whose id is not in `shown`: the files ticked in other folders, which the Up Next card still lists. */
+export async function upNextElsewhere(db: Db, userId: string, shown: ReadonlySet<string>): Promise<FileRow[]> {
+  const { results } = await db
+    .prepare(`${ROW_SQL} AND f.selected_at IS NOT NULL AND f.trashed_at IS NULL ORDER BY f.selected_at, f.id`)
+    .bind(userId)
+    .all<DbFile>();
+  return results.filter((r) => !shown.has(r.id)).map(rowOf);
+}
 
 export async function upNext(db: Db, userId: string): Promise<string[]> {
   const { results } = await db
@@ -323,7 +344,10 @@ export async function overview(db: Db, userId: string, defaultQuota: number): Pr
     }>();
   const trash = await db
     .prepare(
-      `SELECT count(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM library_file
+      // The count is the trash's rows: a file a trashed folder took is part of that folder's row; the bytes are all of them.
+      `SELECT COALESCE(SUM(trashed_via IS NULL), 0)
+           + (SELECT count(*) FROM library_folder WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL) AS n,
+         COALESCE(SUM(bytes), 0) AS b FROM library_file
        WHERE user_id = ?1 AND trashed_at IS NOT NULL AND status != 'purged'`,
     )
     .bind(userId)
@@ -378,13 +402,13 @@ const OWNED = "user_id = ?1 AND id = ?2 AND status != 'purged'";
 /** The base name replaces the stem and the extension stays; a rename is not a content change, so `updated_at` stays. */
 export async function rename(db: Db, userId: string, id: string, base: string): Promise<Change> {
   const row = await db
-    .prepare(`SELECT ext FROM library_file WHERE ${OWNED} AND trashed_at IS NULL`)
+    .prepare(`SELECT ext, folder_id FROM library_file WHERE ${OWNED} AND trashed_at IS NULL`)
     .bind(userId, id)
-    .first<{ ext: string }>();
+    .first<{ ext: string; folder_id: string | null }>();
   if (!row) return "not_found";
   const wanted = renamed(base, row.ext);
   if (wanted === null) return "bad_request";
-  const name = await freeName(db, userId, wanted, id);
+  const name = await freeName(db, userId, wanted, id, row.folder_id);
   const done = await db
     .prepare(`UPDATE library_file SET name = ?3 WHERE ${OWNED} AND trashed_at IS NULL AND ext = ?4`)
     .bind(userId, id, name, row.ext)
@@ -393,17 +417,24 @@ export async function rename(db: Db, userId: string, id: string, base: string): 
 }
 
 /**
- * The name a new or renamed file keeps (D20): `wanted`, or with ` (2)`, ` (3)` when another of the owner's files that
- * is not in the trash already has it, compared without case. `exceptId` is the file being renamed. A race between two
- * writers can still leave a twin; both files are kept either way.
+ * The name a new or renamed file keeps (D20): `wanted`, or with ` (2)`, ` (3)` when another of the owner's files in
+ * the same folder (null: the root) that is not in the trash already has it, compared without case. `exceptId` is the
+ * file being renamed. A race between two writers can still leave a twin; both files are kept either way.
  */
-export async function freeName(db: Db, userId: string, wanted: string, exceptId: string | null): Promise<string> {
+export async function freeName(
+  db: Db,
+  userId: string,
+  wanted: string,
+  exceptId: string | null,
+  folderId: string | null,
+): Promise<string> {
   // Folded in JS, not SQL: SQLite's lower() is ASCII-only, so "Été" and "été" would not collide.
   const { results } = await db
     .prepare(
-      "SELECT name FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2",
+      `SELECT name FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2
+         AND folder_id IS ?3`,
     )
-    .bind(userId, exceptId ?? "")
+    .bind(userId, exceptId ?? "", folderId)
     .all<{ name: string }>();
   return suffixed(wanted, new Set(results.map((r) => r.name.toLowerCase())));
 }
@@ -483,9 +514,12 @@ export async function trash(db: Db, userId: string, id: string, now: number, tra
 export async function restore(db: Db, userId: string, id: string, now: number): Promise<Change> {
   const done = await db
     .prepare(
+      // A file whose folder is itself in the trash (or gone) comes back to the root, where it can be seen.
       `UPDATE library_file SET trashed_at = NULL, purge_after = NULL,
+         folder_id = CASE WHEN folder_id IS NULL OR EXISTS (
+           SELECT 1 FROM library_folder g WHERE g.id = library_file.folder_id AND g.trashed_at IS NULL) THEN folder_id END,
          selected_at = CASE WHEN selected_at IS NOT NULL AND ${SELECTED_COUNT} >= ${UP_NEXT_MAX} THEN NULL ELSE selected_at END
-       WHERE ${OWNED} AND trashed_at IS NOT NULL AND purge_after > ?3`,
+       WHERE ${OWNED} AND trashed_at IS NOT NULL AND trashed_via IS NULL AND purge_after > ?3`,
     )
     .bind(userId, id, now + RESTORE_MARGIN_MS)
     .run();

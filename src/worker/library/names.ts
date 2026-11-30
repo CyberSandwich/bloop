@@ -30,6 +30,24 @@ export function suffixed(name: string, taken: ReadonlySet<string>): string {
   }
 }
 
+/** A folder's name: NFC-normalized and trimmed; null when empty or not a valid name (src/shared/name-rule.ts). */
+export function folderName(raw: string): string | null {
+  const name = raw.normalize("NFC").trim();
+  return isValidName(name) ? name : null;
+}
+
+/** `name`, or the first of `name 2`, `name 3` not in `taken` (lower-cased); a long name is cut on a code point. */
+export function numbered(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name.toLowerCase())) return name;
+  for (let n = 2; ; n++) {
+    const tail = ` ${n}`;
+    const candidate = `${Array.from(name)
+      .slice(0, NAME_MAX - tail.length)
+      .join("")}${tail}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 /** Characters Windows refuses in a file name, besides the ones `refused` covers. */
 const WINDOWS_NAME_CHARS = new Set([":", "<", ">", '"', "|", "?", "*"]);
 /** Windows reads the part before the first dot as the device name, so `CON.tar.gz` is one too. */

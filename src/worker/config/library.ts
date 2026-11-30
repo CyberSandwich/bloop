@@ -33,6 +33,12 @@ export const libraryVars = {
   LIBRARY_MAX_FILES: int(1, 100_000)
     .default(2000)
     .describe("Library rows one user may hold; bounds the in-memory sorts and the count."),
+  LIBRARY_FOLDER_DEPTH: int(1, 32)
+    .default(8)
+    .describe("How deep library folders nest; a move or a new folder past it is refused."),
+  LIBRARY_MAX_FOLDERS: int(1, 10_000)
+    .default(500)
+    .describe("Folders one user may hold, trashed ones included; bounds the tree the move sheet reads."),
   TRASH_DAYS: int(1, 365).default(30).describe("A trashed library file is purged after this many days."),
   LARGE_FILE_CHOICE_BYTES: int(1, Number.MAX_SAFE_INTEGER)
     .default(31_457_280)
@@ -68,6 +74,8 @@ export interface LibraryConfig {
   quotaBytes: number;
   maxFileBytes: number;
   maxFiles: number;
+  folderDepth: number;
+  maxFolders: number;
   trashDays: number;
   largeFileChoiceBytes: number;
   convertMode: "off" | "stub" | "on";

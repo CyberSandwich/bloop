@@ -246,6 +246,8 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
         quotaBytes: v.LIBRARY_QUOTA_BYTES,
         maxFileBytes: v.LIBRARY_MAX_FILE_BYTES,
         maxFiles: v.LIBRARY_MAX_FILES,
+        folderDepth: v.LIBRARY_FOLDER_DEPTH,
+        maxFolders: v.LIBRARY_MAX_FOLDERS,
         trashDays: v.TRASH_DAYS,
         largeFileChoiceBytes: v.LARGE_FILE_CHOICE_BYTES,
         convertMode: v.CONVERT_MODE,

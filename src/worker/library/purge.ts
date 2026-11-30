@@ -1,6 +1,7 @@
 // Due files, purged in two passes (LIB-08). The R2 prefix is listed and emptied, never read back from D1, so
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
+import { dropDueFolders } from "./folders.ts";
 import { libDbOf } from "./store.ts";
 
 /** The longest a conversion can still write after it was cancelled: its lease plus a minute. Pass 2 waits this long. */
@@ -170,5 +171,7 @@ export async function purgeDueFiles(
     if (await deletePrefix(bucketOf(env.LIBRARY), filePrefix(row.user_id, row.id), options.budget))
       return { ...report, more: true };
   }
+  // A folder goes once the files it held are gone; a run that ran out of budget leaves them to the next.
+  await dropDueFolders(db, now, options.userId);
   return report;
 }

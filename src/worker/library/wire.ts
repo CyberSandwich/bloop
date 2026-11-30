@@ -81,8 +81,16 @@ export function wireRow(
 }
 
 /** The limits the page shows and enforces; they travel in the answer so the client restates no number. */
-export const limitsWire = (config: { trashDays: number; maxFileBytes: number; largeFileChoiceBytes: number }) => ({
+export const limitsWire = (config: {
+  trashDays: number;
+  maxFileBytes: number;
+  largeFileChoiceBytes: number;
+  folderDepth: number;
+  maxFolders: number;
+}) => ({
   upNext: UP_NEXT_MAX,
+  folderDepth: config.folderDepth,
+  maxFolders: config.maxFolders,
   trashDays: config.trashDays,
   maxFileBytes: config.maxFileBytes,
   largeFileChoiceBytes: config.largeFileChoiceBytes,

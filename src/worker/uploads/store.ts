@@ -222,6 +222,10 @@ export async function setUploadId(db: Db, id: string, r2UploadId: string): Promi
   return res.meta.changes > 0;
 }
 
+/** The folder a just-reserved upload settles into; the settle re-checks it, so this only names it. */
+export const setFolder = (db: Db, id: string, folderId: string) =>
+  db.prepare("UPDATE upload SET folder_id = ?2 WHERE id = ?1").bind(id, folderId).run();
+
 /** Gives the claim back when complete found it could not go on yet (parts missing, a cap refused its R2 call). */
 export async function unclaim(db: Db, id: string, claimToken: number): Promise<void> {
   await db

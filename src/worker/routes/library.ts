@@ -7,6 +7,17 @@ import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
 import { idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
+import {
+  childFolders,
+  createFolder,
+  folderTree,
+  makeFoldersDue,
+  moveItems,
+  pathOf,
+  renameFolder,
+  restoreFolders,
+  trashFolders,
+} from "../library/folders.ts";
 import { type Member, type Resolved, resolveMember } from "../library/member.ts";
 import { mintPreview } from "../library/preview.ts";
 import { addSample } from "../library/sample.ts";
@@ -28,6 +39,7 @@ import {
   trash,
   UP_NEXT_MAX,
   upNext,
+  upNextElsewhere,
 } from "../library/store.ts";
 import { limitsWire, wireRow } from "../library/wire.ts";
 import { type Route, route } from "../router.ts";
@@ -55,12 +67,26 @@ const query = z.strictObject({
   view: z.enum(["files", "trash"]).default("files"),
   sort: z.enum(["updated", "name", "size"]).default("updated"),
   cursor: z.string().min(1).max(CURSOR_MAX_CHARS).optional(),
+  folder: ID.optional(),
 });
+/** D1 binds 100 parameters a statement: a move or a trash names at most 90 ids, files and folders together. */
+const ITEMS_MAX = 90;
+const items = {
+  files: z.array(ID).max(ITEMS_MAX).default([]),
+  folders: z.array(ID).max(ITEMS_MAX).default([]),
+};
+const withinMax = (b: { files: unknown[]; folders: unknown[] }) => b.files.length + b.folders.length <= ITEMS_MAX;
+const itemsBody = z.strictObject(items).refine((b) => withinMax(b) && b.files.length + b.folders.length > 0);
+const moveBody = z.strictObject({ ...items, to: ID.nullable() }).refine(withinMax);
+const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.nullable().default(null) });
+const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
 const upNextBody = z.strictObject({ ids: z.array(ID).max(UP_NEXT_MAX) });
 /** 150 ids at 25 characters each stay under the body cap that every JSON route shares. */
 const deleteBody = z.union([
-  z.strictObject({ ids: z.array(ID).min(1).max(150) }),
+  z
+    .strictObject({ ids: z.array(ID).max(150).default([]), folders: z.array(ID).max(ITEMS_MAX).default([]) })
+    .refine((b) => b.ids.length + b.folders.length > 0),
   z.strictObject({ all: z.literal(true) }),
 ]);
 const previewBody = z.strictObject({ asset: z.enum(["bundle", "original"]) });
@@ -154,8 +180,12 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const { view, sort, cursor } = parsed.data;
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
-    const page = await listFiles(db, userId, view, sort, cursor ?? null);
+    const folder = view === "files" ? (parsed.data.folder ?? null) : null;
+    const path = folder === null ? [] : await pathOf(db, userId, folder);
+    if (folder !== null && path.length === 0) return fail("not_found");
+    const page = await listFiles(db, userId, view, sort, cursor ?? null, folder);
     if (!page.ok) return fail("bad_request");
+    const elsewhere = view === "files" ? await upNextElsewhere(db, userId, new Set(page.files.map((f) => f.id))) : [];
     const preparing = page.files.some((f) => f.derived.state === "preparing");
     const live = preparing ? await userLibraryStub(ctx.env, userId).currentProgress() : [];
     const { quota, trash: trashed } = await overview(db, userId, ctx.config.library.quotaBytes);
@@ -164,13 +194,18 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const answer = {
       view,
       sort,
+      path,
+      folders: cursor ? [] : await childFolders(db, userId, folder, view),
       files: await Promise.all(page.files.map((f) => wireOf(ctx, f, shared))),
+      others: await Promise.all(elsewhere.map((f) => wireOf(ctx, f, shared))),
       next: page.next,
       uploads: await openUploads(db, userId, ctx.now),
       upNext: await upNext(db, userId),
       quota,
       trash: trashed,
       limits: limitsWire(ctx.config.library),
+      // The folder being shown, for the title and the back step; the path's last entry is the folder itself.
+      folder: path.at(-1) ?? null,
       switches,
       account: { state: "active" },
     };
@@ -265,11 +300,74 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const parsed = await readJson(ctx.request, deleteBody);
     if (!parsed.ok) return parsed.response;
     const { userId } = ctx.member;
-    const due = await makeDue(libDbOf(ctx.env.DB), userId, "all" in parsed.value ? "all" : parsed.value.ids, ctx.now);
+    const db = libDbOf(ctx.env.DB);
+    const body = parsed.value;
+    const due =
+      (await makeDue(db, userId, "all" in body ? "all" : body.ids, ctx.now)) +
+      (await makeFoldersDue(db, userId, "all" in body ? "all" : body.folders, ctx.now));
     // A retry finds its files already due (due 0) and may still need the purge started, so the kick never depends on it.
     await userLibraryStub(ctx.env, userId).kickPurge(userId);
     return json({ due }, 202);
   };
+
+  const folderList: Handler = async (ctx) => json({ folders: await folderTree(libDbOf(ctx.env.DB), ctx.member.userId) });
+
+  const newFolder: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, folderBody);
+    if (!parsed.ok) return parsed.response;
+    const { folderDepth: depth, maxFolders: max } = ctx.config.library;
+    const made = await createFolder(
+      libDbOf(ctx.env.DB),
+      ctx.member.userId,
+      parsed.value.name,
+      parsed.value.parentId,
+      ctx.now,
+      { depth, max },
+    );
+    return made.change === "ok" ? json({ id: made.id }, 201) : fail(made.change);
+  };
+
+  const patchFolder: Handler = async (ctx, match) => {
+    const parsed = await readJson(ctx.request, folderRename);
+    if (!parsed.ok) return parsed.response;
+    const changed = await renameFolder(libDbOf(ctx.env.DB), ctx.member.userId, fileId(match), parsed.value.name);
+    return changed === "ok" ? json({}) : fail(changed);
+  };
+
+  const move: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, moveBody);
+    if (!parsed.ok) return parsed.response;
+    const changed = await moveItems(
+      libDbOf(ctx.env.DB),
+      ctx.member.userId,
+      parsed.value,
+      ctx.now,
+      ctx.config.library.folderDepth,
+    );
+    return changed === "ok" ? json({}) : fail(changed);
+  };
+
+  /** Many files and folders into the trash (or, by `back`, out of it) in one call: the select bar's Trash and its Undo. */
+  const manyToTrash =
+    (back: boolean): Handler =>
+    async (ctx) => {
+      const parsed = await readJson(ctx.request, itemsBody);
+      if (!parsed.ok) return parsed.response;
+      const { userId } = ctx.member;
+      const db = libDbOf(ctx.env.DB);
+      const { trashDays } = ctx.config.library;
+      const { files, folders } = parsed.value;
+      const changed = back
+        ? await restoreFolders(db, userId, folders, ctx.now)
+        : await trashFolders(db, userId, folders, ctx.now, trashDays);
+      if (changed !== "ok") return fail(changed);
+      let missing = false;
+      for (const id of new Set(files)) {
+        const one = back ? await restore(db, userId, id, ctx.now) : await trash(db, userId, id, ctx.now, trashDays);
+        missing ||= one !== "ok";
+      }
+      return missing ? fail("not_found") : json({});
+    };
 
   const preview: Handler = async (ctx, match) => {
     const parsed = await readJson(ctx.request, previewBody);
@@ -330,6 +428,12 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     route(["PUT"], "/api/library/up-next", "api", member(putUpNext, "write")),
     route(["POST"], "/api/library/trash/delete", "api", member(deleteNow, "write")),
     route(["POST"], "/api/library/sample", "api", member(sample, "write")),
+    route(["GET"], "/api/library/folders", "api", member(folderList, "read")),
+    route(["POST"], "/api/library/folders", "api", member(newFolder, "write")),
+    route(["PATCH"], "/api/library/folders/:id", "api", member(patchFolder, "write")),
+    route(["POST"], "/api/library/move", "api", member(move, "write")),
+    route(["POST"], "/api/library/trash", "api", member(manyToTrash(false), "write")),
+    route(["POST"], "/api/library/restore", "api", member(manyToTrash(true), "write")),
     route(["PATCH"], "/api/library/:id", "api", member(patch, "write")),
     route(["POST"], "/api/library/:id/trash", "api", member(moveToTrash, "write")),
     route(["POST"], "/api/library/:id/restore", "api", member(restoreFile, "write")),

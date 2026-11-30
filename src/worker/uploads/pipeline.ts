@@ -14,6 +14,7 @@ import type { BatchDb } from "../auth/db.ts";
 import type { Config } from "../config.ts";
 import { IDEM_WINDOW_MS } from "../idem.ts";
 import { newRef } from "../ids.ts";
+import { liveFolder } from "../library/folders.ts";
 import type { FormatType } from "../seams/guest-drop/formats.ts";
 import type { Spend } from "../spend/client.ts";
 import { refusal } from "../spend/client.ts";
@@ -123,6 +124,8 @@ export interface CreateRequest {
   fingerprint: string;
   /** SHA-256 of the Idempotency-Key header, when the client sent one. */
   idemKey: string | null;
+  /** The folder the file lands in once it settles; null: the root. */
+  folderId?: string | null;
 }
 
 /** The answer for an upload that already exists (a resume, an idempotent replay): no take, no R2 call, no write. */
@@ -155,6 +158,7 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
   if (req.bytes > library.maxFileBytes) return no("too_large");
   const parts = Math.ceil(req.bytes / library.partBytes);
   if (parts > MAX_PARTS) return no("too_large");
+  if (req.folderId && !(await liveFolder(d.db, userId, req.folderId))) return no("not_found");
 
   const resumed = await resume(d, owner, req);
   if (resumed) return resumed;
@@ -191,6 +195,7 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
   }
   if (refused === "twin") return (await resume(d, owner, req)) ?? no("upload_busy");
   if (refused) return no(refused);
+  if (req.folderId) await store.setFolder(d.db, row.id, req.folderId);
   const release = () => releaseLibrary(d.db, { id: row.id, userId, bytes: req.bytes }, d.now());
 
   const bytesTake = await d.spend.take("upload_user_bytes", req.bytes, userId);

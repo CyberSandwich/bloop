@@ -25,6 +25,7 @@ export const createBody = z.strictObject({
   name: z.string().min(1),
   bytes: z.number().int().min(1),
   fingerprint: sha,
+  folderId: z.string().min(1).max(64).optional(),
 });
 const urlsBody = z.strictObject({
   parts: z.array(z.number().int().min(1)).min(1).max(pipeline.MINT_BATCH),
@@ -176,6 +177,7 @@ const create = withConfig(async (request, env, config, ctx) => {
     name,
     bytes,
     fingerprint,
+    folderId: body.value.folderId ?? null,
     idemKey: idem.kind === "fresh" ? idem.keyHash : null,
   });
   return reply(made, made.ok && made.value.created ? 201 : 200, (v) => v.answer);
