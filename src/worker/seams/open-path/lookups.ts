@@ -2,9 +2,11 @@
 import { fileById } from "../../items.ts";
 import type { Effect, Event, Machine } from "../../machine.ts";
 
-/** The end an owner's account action asks for: only when `userId` holds this screen's pairing and it has not ended. */
-export const ownerEnd = (m: Machine | null, userId: string, now: number): Event | null =>
-  m?.pairing && m.pairing.userId === userId && m.state !== "ended" ? { e: "end", now, by: "account" } : null;
+/** The end an owner's account action asks for: only the session `sessionId` of `userId`'s pairing, and only while it lives. */
+export const ownerEnd = (m: Machine | null, userId: string, sessionId: string, now: number): Event | null =>
+  m?.pairing && m.pairing.userId === userId && m.pairing.sessionId === sessionId && m.state !== "ended"
+    ? { e: "end", now, by: "account" }
+    : null;
 
 /**
  * An account end is committed before its effects run, so a revoke that threw is retried by calling again. The end

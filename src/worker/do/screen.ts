@@ -436,10 +436,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
    * library's endScreens): no route or frame reaches it, since the caller holds no credential of this screen.
    * Idempotent: no pairing, another owner or an ended session changes nothing.
    */
-  async endFromOwner(userId: string): Promise<Result<null>> {
+  async endFromOwner(userId: string, sessionId: string): Promise<Result<null>> {
     const { m, meta } = this;
     const now = Date.now();
-    const ev = ownerEnd(m, userId, now);
+    const ev = ownerEnd(m, userId, sessionId, now);
     if (ev) {
       const applied = await this.apply(ev);
       return applied.ok ? { ok: true, value: null } : applied;
@@ -565,7 +565,8 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         ...via,
       });
     }
-    await this.apply({ e: "fetched", now });
+    // A viewer's read of a bundle is not the app opening the file: only the other links move the session to open.
+    if (used.record.purpose !== "bundle") await this.apply({ e: "fetched", now });
     return {
       ok: true,
       value: {

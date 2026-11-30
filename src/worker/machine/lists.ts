@@ -121,9 +121,10 @@ export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
   if (!file) return fail("file_not_found");
   // A bundle exists once conversion has finished (the item's flags): until its `derivedReady` push it is not asked for.
   if (mode === "bundle" && !file.derived) return fail("wrong_state");
-  // Every item's first link is free; `maxMints` counts the links after it.
-  if ((m.session.minted[item] ?? 0) >= 1 + ev.maxMints) return fail("mint_limit");
-  const minted = m.session.minted.map((n, i) => (i === item ? n + 1 : n));
+  // Every item's first link is free; `maxMints` counts the links after it. A bundle is the viewer's own read, with no
+  // budget here, so a reload never costs the item its download or PDF link (the control routes' rate limit bounds it).
+  if (mode !== "bundle" && (m.session.minted[item] ?? 0) >= 1 + ev.maxMints) return fail("mint_limit");
+  const minted = m.session.minted.map((n, i) => (i === item && mode !== "bundle" ? n + 1 : n));
   // openMode is how the launched item is served: another item's fallback leaves it, and it records what the
   // link serves for the type (a deck's view is its PDF), not what was asked. A bundle launches no app.
   const served =

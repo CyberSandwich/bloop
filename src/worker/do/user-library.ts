@@ -176,7 +176,7 @@ export class UserLibrary extends DurableObject<Env> {
       this.ctx.storage.sql,
       rows,
       async (row) => {
-        const ended = await screenStub(this.env, row.screenRef).endFromOwner(userId);
+        const ended = await screenStub(this.env, row.screenRef).endFromOwner(userId, row.sessionId);
         if (!ended.ok) console.error(JSON.stringify({ evt: "end_screen_failed", error: ended.error }));
         return ended.ok;
       },

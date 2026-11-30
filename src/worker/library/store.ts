@@ -44,7 +44,7 @@ const SERVABLE_SQL = `f.user_id = ?1 AND ${SERVABLE_WHERE}`;
  */
 const PINNED_SQL = `EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = f.user_id AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * DAY_MS} > ?3)`;
 
-/** `null` leaves the session out: only a `/p/` fetch, which carries no session and whose token lives 300 s. */
+/** The phone session a read is made on behalf of; `null` leaves the session out, for a read the member's own request makes. */
 export interface Pinned {
   publicId: string;
   now: number;

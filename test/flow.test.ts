@@ -513,11 +513,25 @@ describe("a converted deck from the file origin", () => {
     expect((await bundle()).status).toBe(200);
   });
 
-  it("LIB-04 signing the phone out ends the session and its bundle link is revoked", async () => {
-    const { m, bundle } = await presentedDeck();
+  it.each([
+    ["the phone ends the session", (m: { sid: string }, pid: string) => api("/api/end", { body: {}, auth: pid })],
+    ["the member signs out", (m: { sid: string }) => api("/api/me/signout", as(m.sid, { body: {} }))],
+  ])("LIB-04 OPEN-01 %s: the bundle link is revoked", async (_name, end) => {
+    const { m, pid, bundle } = await presentedDeck();
     expect((await onHost(`${bundle}t.webp`)).status).toBe(200);
-    expect((await api("/api/me/signout", as(m.sid, { body: {} }))).status).toBe(200);
+    expect((await end(m, pid)).status).toBe(200);
     expect((await onHost(`${bundle}t.webp`)).status).toBe(410);
-    expect((await api("/api/me/screens", as(m.sid))).status).toBe(401);
+  });
+
+  it("a bundle token opens only /b/, a protocol token never does, and any number of bundle mints leaves the item's other links", async () => {
+    const { scr, bundle } = await presentedDeck();
+    for (let i = 0; i < 8; i++) {
+      const again = await api("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+      expect(again.status, String(i)).toBe(200);
+    }
+    const protocol = await linkUrl(scr.sid, 0);
+    const token = protocol.split("/f/")[1]?.split("/")[0] ?? "";
+    expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
+    expect((await onHost(`${FILE_HOST}/f/${bundle.split("/b/")[1]}`)).status).toBe(404);
   });
 });
