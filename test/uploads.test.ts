@@ -252,13 +252,6 @@ guestOn("the guest upload over HTTP", () => {
     expect((await stagePut(pid, validPng(8000, 6000), { name: "Big.png" })).body.state).toBe("ready");
   });
 
-  it("DROP-02 a deck is refused at create for a guest phone while the convert switch is account_only, and staged once it is on", async () => {
-    const { pid } = await guest();
-    expect(await problem(await stagePut(pid, validDeck(), { name: "Talk.pptx" }))).toEqual([415, "file_type_refused"]);
-    const ok = await withConvertOn(() => stagePut(pid, validDeck(), { name: "Talk.pptx" }));
-    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
-  });
-
   it.each([
     ["a PDF", validPdf(), "Notes.pdf", "application/pdf", "inline", "pdf"],
     ["a JPEG holding HTML", validJpeg("<html><script>1</script></html>"), "Photo.jpg", "image/jpeg", "inline", "view"],

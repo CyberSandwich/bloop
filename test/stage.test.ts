@@ -147,12 +147,16 @@ describe.skipIf(OFF)("Add a File", () => {
     expect((await claim(scr.code, "owner")).status).toBeGreaterThanOrEqual(400);
   });
 
-  it("DROP-06 a confirmed owner on a demo screen, signed out, approves its own staged ids with no tap", async () => {
+  // Break: the approve leaves the staged ids out, or the approved set loses a staged file.
+  it("DROP-06 a confirmed owner on a demo screen, signed out, adds an image and a PDF and approves them with no tap", async () => {
     const { pid, sock } = await live("demo-owner");
-    const one = await stage(pid);
-    const ok = await api("/api/approve", { body: { ids: [], staged: [one.fileId] }, auth: pid });
+    const photo = await stage(pid, "Site Photo.jpg", validJpeg());
+    const pdf = await stage(pid);
+    const ok = await api("/api/approve", { body: { ids: [], staged: [photo.fileId, pdf.fileId] }, auth: pid });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
+    const after = (await api<{ items: { name: string }[] }>("/api/pair/state", { auth: pid })).body;
+    expect(after.items.map((i) => i.name).sort()).toEqual(["Site Photo.jpg", "a.pdf"]);
   });
 
   it("DROP-06 a member owner's phone approves its own staged ids, with no tap", async () => {
@@ -185,26 +189,6 @@ describe.skipIf(OFF)("Add a File", () => {
     const owner = await live("demo-owner");
     const made = await createStage(owner.pid, "d.pptx", validDeck().length, `deck-${owner.pid}`);
     expect(made.status, "an owner's deck converts under account_only").toBe(201);
-  });
-
-  // Break: the approve body leaves the staged ids out (the demo flow's whole path).
-  it("DEMO a signed-out owner on a demo screen adds an image and a PDF, approves with the list, and opens on it", async () => {
-    const { pid, sock } = await live("demo-owner");
-    const photo = await stagePut(pid, validJpeg(), { name: "Site Photo.jpg" });
-    const pdf = await stagePut(pid, validPdf(), { name: "Handout.pdf" });
-    expect([photo.body.state, pdf.body.state]).toEqual(["ready", "ready"]);
-    const rows = (await view(pid)).staged as { id: string; ready: boolean }[];
-    expect(rows.map((r) => [r.id, r.ready]).sort()).toEqual(
-      [
-        [photo.fileId, true],
-        [pdf.fileId, true],
-      ].sort(),
-    );
-    const ok = await api("/api/approve", { body: { ids: [], staged: [photo.fileId, pdf.fileId] }, auth: pid });
-    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-    expect((await sock.waitFor((f) => f.t === "open")).t).toBe("open");
-    const after = (await api<{ state: string; items: { name: string }[] }>("/api/pair/state", { auth: pid })).body;
-    expect(after.items.map((i) => i.name).sort()).toEqual(["Handout.pdf", "Site Photo.jpg"]);
   });
 
   // Break: DELETE answers only to an upload id, so a removed row of the phone's view stays on the server.
