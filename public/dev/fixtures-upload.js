@@ -89,6 +89,13 @@ export function uploadStates({ library, listed }) {
       reply: nearFull,
       steps: [{ paste: [["Big Deck.pptx", 600_000]] }],
     }),
+    state("l-upload-duplicate", "Upload: already in the library", {
+      steps: [{ paste: [FILES[0]] }],
+      api: {
+        ...routes(0),
+        "POST /api/uploads": () => ok({ duplicate: { fileId: "gf0", name: "Quarterly Review.pptx" } }),
+      },
+    }),
     state("l-upload-done", "Upload: saved", { steps: [{ paste: [FILES[0]] }], api: routes(1), parts: "ok" }),
   ];
 }
