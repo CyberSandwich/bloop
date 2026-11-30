@@ -33,7 +33,10 @@
       <div class="narrow">
         <p class="narrow-title">Use the Room's Screen</p>
         <p class="line">Open this page there, then scan its code with your phone.</p>
-        <a class="btn secondary" href="/code">Enter the Code</a>
+        <div class="narrow-actions">
+          <a class="btn primary" href="/demo">Try the Demo</a>
+          <a class="btn secondary" href="/code">Enter the Code</a>
+        </div>
       </div>
       <div class="side glass" id="side" popover hidden>
         <ul class="items" id="items" aria-label="Items"></ul>
@@ -66,7 +69,7 @@
           <p class="parked" id="parked" hidden></p>
           <button type="button" class="btn glass" id="b-stop" hidden>Stop Presenting</button>
           <button type="button" class="btn glass" id="b-link" hidden></button>
-          <button type="button" class="btn glass" id="b-sound" hidden>Tap for Sound</button>
+          <button type="button" class="btn glass" id="b-sound" aria-label="Tap for Sound" hidden><span class="label">Tap for Sound</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg></button>
           <button type="button" class="zone" id="prev" aria-label="Previous Slide"><span class="edge"><svg class="icon glass dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg></span></button>
           <button type="button" class="zone" id="next" aria-label="Next Slide"><span class="edge"><svg class="icon glass dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></span></button>
         </div>

@@ -138,6 +138,13 @@ export function createViewer(deps) {
   /** @type {DOMRect | null} where the controls were last drawn */
   let drawn = null;
   let drawnIn = 0;
+  /** The badge shows its label where the label fits the clip, else the glyph alone (its accessible name stays). */
+  const fitSound = () => {
+    const clip = /** @type {HTMLElement | null} */ (frame.querySelector(STAGED));
+    if (!clip || tapSound.hidden) return;
+    tapSound.classList.remove("is-icon");
+    tapSound.classList.toggle("is-icon", tapSound.offsetWidth > clip.offsetWidth - 16);
+  };
   const fit = () => {
     const win = innerWidth * 1e5 + innerHeight;
     const resized = drawnIn > 0 && drawnIn !== win;
@@ -216,6 +223,7 @@ export function createViewer(deps) {
         { duration: 300, easing: easeOut() },
       );
     if (!img) return;
+    fitSound();
     const box = { left: img.offsetLeft, top: img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
     for (const [i, part] of halves(box).entries()) {
       const zone = i ? next : prev;
@@ -556,6 +564,7 @@ export function createViewer(deps) {
   function play() {
     const set = staged()?.tune;
     show(tapSound, !!set && tune.sound === "blocked");
+    fitSound();
     const key = set ? keyOf(at) + tune.play + tune.sound : "";
     if (key === tuned) return;
     tuned = key;

@@ -182,12 +182,12 @@
   text-align: center;
 }
 .pane h1 {
-  font-size: var(--fs-28);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  font-size: var(--display);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
   overflow-wrap: anywhere;
 }
-:is([data-mode="waiting"], [data-mode="scanned"], [data-mode="ended"]) h1,
+:is([data-mode="waiting"], [data-mode="scanned"]) h1,
 .is-ended .title,
 .narrow-title,
 .title {
@@ -362,8 +362,7 @@ main:has(> .side:not([hidden])) #stage {
   grid-area: stage;
   align-self: center;
 }
-.is-beside h1,
-[data-mode="ended"] h1 {
+.is-beside h1 {
   font-size: var(--display);
 }
 /* Session Ended sits at the true center of the viewport, whatever the bar and footer take. */
@@ -415,7 +414,11 @@ main:has(> .side:not([hidden])) #stage {
 .narrow .line {
   margin-top: 16px;
 }
-.narrow .btn {
+.narrow-actions {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: 8px;
   margin-top: 24px;
 }
 @media (max-width: 599.98px) {
@@ -456,6 +459,8 @@ main:has(> .side:not([hidden])) #stage {
 [data-mode="viewer"] .pane h1 {
   max-width: 100%;
   font-size: var(--fs-22);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -625,6 +630,21 @@ main:has(> .side:not([hidden])) #stage {
   z-index: 6;
   translate: -50% -50%;
   min-height: 44px;
+  white-space: nowrap;
+}
+/* viewer.js swaps the label for the glyph when the label is wider than the clip. */
+#b-sound .icon {
+  display: none;
+}
+#b-sound.is-icon {
+  width: 44px;
+  padding: 0;
+}
+#b-sound.is-icon .label {
+  display: none;
+}
+#b-sound.is-icon .icon {
+  display: block;
 }
 .is-presenting .view.is-idle {
   cursor: none;
