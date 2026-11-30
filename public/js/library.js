@@ -11,8 +11,8 @@ import { byId, el, focusTitle, icon, lostFocus, setText, show } from "./core/ui.
 import { GLYPHS } from "./library/glyphs.js";
 import * as M from "./library/model.js";
 import { createNet } from "./library/net.js";
+import { MIB } from "./shared/units.js";
 
-const MB = 1024 * 1024;
 const CACHE = "bloop.library";
 const CACHE_TAG = "bloop.library.etag";
 const SORT_KEY = "bloop.library.sort";
@@ -685,7 +685,7 @@ const closer = () =>
 let pill = null;
 function uploads() {
   if (!list) return Promise.resolve(null);
-  const maxMB = Math.floor(list.limits.maxFileBytes / MB);
+  const maxMB = Math.floor(list.limits.maxFileBytes / MIB);
   pill ??= import("./core/upload-pill.js")
     .then((m) => m.mountUploads({ maxMB, upNext: (/** @type {string} */ id) => setTick(id, true) }))
     .catch(() => {

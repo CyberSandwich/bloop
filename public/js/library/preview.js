@@ -5,12 +5,13 @@
 import { fontSentence, kindOf, pagesWord, reasonOf, sizeText, T } from "../core/copy-library.js";
 import { loader } from "../core/loader.js";
 import { el, setText } from "../core/ui.js";
+import { MINUTE_MS } from "../shared/units.js";
 import { canTick, glyphOf } from "./model.js";
 
 /** A link refreshes this long before it lapses, so a step never fetches with a dead one. */
 const EARLY_MS = 15_000;
 /** "Preparing" this long reads as slow (states.md section 3). */
-const LONG_MS = 5 * 60_000;
+const LONG_MS = 5 * MINUTE_MS;
 const SWIPE_PX = 50;
 
 /**

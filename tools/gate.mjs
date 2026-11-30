@@ -54,8 +54,6 @@ const LITERAL_RULES = [
   { re: /\{ v: 1, (?:t:|\.\.\.)/, owner: "public/js/shared/frame.js", use: "encodeFrame" },
   { re: /MAX_FRAME_BYTES\s*=\s*\d/, owner: "public/js/shared/frame.js", use: "MAX_FRAME_BYTES" },
 ];
-// TRANSITIONAL: the library page's own copy, until its lane imports the owners.
-const LITERAL_ALLOWED = new Set(["public/js/library.js", "public/js/library/preview.js"]);
 /** @param {string} line @returns {string} the line without comment text */
 const code = (line) =>
   /^\s*(?:\/\*|\*)/.test(line) ? "" : line.replace(/\/\*.*?\*\//g, "").replace(/(?<!:)\/\/.*$/, "");
@@ -319,7 +317,7 @@ function literals() {
   /** @type {string[]} */
   const bad = [];
   const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
-    (f) => /\.(?:js|ts)$/.test(f) && !LITERAL_ALLOWED.has(f) && existsSync(`${ROOT}${f}`),
+    (f) => /\.(?:js|ts)$/.test(f) && existsSync(`${ROOT}${f}`),
   );
   for (const f of files) {
     const rules = LITERAL_RULES.filter((r) => r.owner !== f);
