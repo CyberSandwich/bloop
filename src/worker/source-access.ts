@@ -34,7 +34,10 @@ export async function phoneIdentity(
 ): Promise<(Who & { sessionPublicId: string }) | null> {
   const cookie = readCookie(request, SESSION_COOKIE);
   const view = cookie ? await servicesFor(env, config).sessions.lookup(cookie) : null;
-  return view?.publicId ? { userId: view.userId, sessionPublicId: view.publicId } : null;
+  // A suspended or deleting member is no one's phone: a suspension that ends screens must not be undone by re-pairing.
+  return view?.publicId && view.status === "active" && view.suspendedAt === null
+    ? { userId: view.userId, sessionPublicId: view.publicId }
+    : null;
 }
 
 /**

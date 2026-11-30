@@ -498,6 +498,15 @@ describe("the library", () => {
       expect(await keysUnder(env.LIBRARY, `u/${m.id}/`)).toEqual([]);
       expect(subjects(m.email)).toContain("Your bloop Account Was Deleted");
     });
+
+    it("LIB-08 two purges of one account at once mail the farewell once", async () => {
+      clearDevMailbox();
+      const m = await member();
+      await d1("UPDATE app_user SET status = 'purging' WHERE id = ?", m.id);
+      const deps = await retentionDepsFor(env, config());
+      await Promise.all([purgeUser(env, m.id, budget(), deps), purgeUser(env, m.id, budget(), deps)]);
+      expect(subjects(m.email).filter((s) => s === "Your bloop Account Was Deleted")).toHaveLength(1);
+    });
   });
 
   it("LIB-03 a disabled file is refused at fetch time with file_disabled, a trashed one is not_found, and a signed-out session cannot mint", async () => {
@@ -683,6 +692,20 @@ describe("presenting from the library", () => {
     // A resolved report is closed: a second answer finds nothing to act on.
     expect((await resolve("dismiss")).status).toBe(404);
   });
+
+  it.each([
+    ["suspended", "UPDATE app_user SET suspended_at = 1 WHERE id = ?"],
+    ["deleting", "UPDATE app_user SET status = 'deleting' WHERE id = ?"],
+  ])(
+    "OSA-05 LIB-03 a %s member's phone is no one's: the paired screen's file list answers auth_required",
+    async (_name, sql) => {
+      const { m, pid } = await pairedMember();
+      expect((await listed(pid, m.sid)).status).toBe(200);
+      await d1(sql, m.id);
+      const res = await listed(pid, m.sid);
+      expect([res.status, (res.body as unknown as { code?: string }).code]).toEqual([401, "auth_required"]);
+    },
+  );
 
   it("LIB-03 a signed-out phone stops serving the screen's links at the next fetch", async () => {
     const { m, fetch } = await approvedOne();

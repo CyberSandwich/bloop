@@ -1,6 +1,7 @@
 // Invites (seam: auth). The token is 256 bits that live in the link's fragment; the row holds its SHA-256 only. A dead
 // token (accepted, revoked, expired or never issued) is one answer: null.
 import { base64url, hmacHex, SECRET_SHAPE, sha256Hex } from "../ids.ts";
+import { loggedBatch } from "../moderation/actions.ts";
 import type { BatchDb, Db, Statement } from "./db.ts";
 import { userInsert } from "./signin.ts";
 
@@ -222,13 +223,31 @@ export async function resendInvite(
   return open ? "cap" : null;
 }
 
-/** Null when no open invite has this id. */
-export async function revokeInvite(db: Db, id: string, now: number): Promise<{ email: string } | null> {
-  const row = await db
-    .prepare(`UPDATE invite SET revoked_at = ? WHERE id = ? AND ${OPEN} RETURNING email`)
-    .bind(now, id)
-    .first<{ email: string }>();
-  if (row) await killCodes(db, id, now);
+/** Null when no open invite has this id. The revoke and its log row are one batch (OSA-05). */
+export async function revokeInvite(
+  db: BatchDb,
+  id: string,
+  now: number,
+  adminId: string,
+): Promise<{ email: string } | null> {
+  const row = await db.prepare(`SELECT email FROM invite WHERE id = ? AND ${OPEN}`).bind(id).first<{ email: string }>();
+  if (!row) return null;
+  const open = { sql: `EXISTS (SELECT 1 FROM invite WHERE id = ? AND ${OPEN})`, binds: [id] };
+  const revoked = await loggedBatch(
+    db,
+    {
+      at: now,
+      adminUserId: adminId,
+      action: "invite.revoke",
+      targetKind: "invite",
+      targetId: id,
+      reason: "invite.revoke",
+      when: open,
+    },
+    [db.prepare(`UPDATE invite SET revoked_at = ? WHERE id = ? AND ${OPEN}`).bind(now, id)],
+  );
+  if (!revoked) return null;
+  await killCodes(db, id, now);
   return row;
 }
 
@@ -236,7 +255,7 @@ export async function revokeInvite(db: Db, id: string, now: number): Promise<{ e
 export const logInviteAction = (
   db: Db,
   adminId: string,
-  action: "invite.create" | "invite.resend" | "invite.revoke",
+  action: "invite.create" | "invite.resend",
   inviteId: string,
   now: number,
 ): Promise<unknown> =>

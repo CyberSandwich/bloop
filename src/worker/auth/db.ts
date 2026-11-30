@@ -13,7 +13,7 @@ export interface Db {
 
 /** D1's `batch`: the statements run in order as one transaction, so no other request sees a partial result. */
 export interface BatchDb extends Db {
-  batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]>;
+  batch(statements: Statement[]): Promise<{ meta: { changes: number }; results?: unknown[] }[]>;
 }
 
 /** Whether a failed write lost to a UNIQUE or FOREIGN KEY constraint; any other failure (an outage) is not this. */

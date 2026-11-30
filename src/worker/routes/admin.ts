@@ -206,9 +206,8 @@ export const adminRoutes: readonly Route[] = [
       if (!PUBLIC_ID.test(id)) return fail("not_found");
       const now = Date.now();
       const db = dbOf(env.DB);
-      const row = await revokeInvite(db, id, now);
+      const row = await revokeInvite(db, id, now, member.userId);
       if (!row) return fail("not_found");
-      await logInviteAction(db, member.userId, "invite.revoke", id, now);
       const mailer = await mailerFor(env, config, ctx);
       void mailAdmins(
         mailer,

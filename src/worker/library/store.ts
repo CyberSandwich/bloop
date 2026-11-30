@@ -5,15 +5,12 @@
 
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
-import type { Db, Statement } from "../auth/db.ts";
+import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
 import { base64url, fromBase64url } from "../ids.ts";
 import { renamed, suffixed } from "./names.ts";
 
-/** D1's atomic batch, which the plain `Db` slice leaves out. */
-export interface LibDb extends Db {
-  batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]>;
-}
+export type LibDb = BatchDb;
 export const libDbOf = (binding: unknown): LibDb => binding as LibDb;
 
 export const UP_NEXT_MAX = 12;

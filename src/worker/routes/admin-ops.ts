@@ -17,7 +17,7 @@ import type { Route } from "../router.ts";
 import { readSettings } from "../settings.ts";
 import { d1SwitchStore, resetAllBreakers } from "../spend/breaker.ts";
 import { spendReportFor, spendStub } from "../spend/guard.ts";
-import { effectiveAll, isAllowedValue, SWITCHES, type SwitchName } from "../spend/switches.ts";
+import { effectiveAll, isAllowedValue, isSwitchName, SWITCHES, type SwitchName } from "../spend/switches.ts";
 import { type MemberCall, memberRoute } from "./account.ts";
 
 export const ADMIN = { admin: true, limit: "RL_ADMIN", fresh: true } as const;
@@ -27,8 +27,8 @@ export const reason = z.string().transform(stripControls).pipe(z.string().trim()
 const reasonBody = z.object({ reason }).strict();
 
 /** The settings an admin sets besides the switches: the launch mode, the preview lockout and the three gates. */
-const FLAGS = ["preview_lockout", "gate.ico", "gate.osa", "gate.legal"] as const;
 const GATES = ["gate.ico", "gate.osa", "gate.legal"] as const;
+const FLAGS = ["preview_lockout", ...GATES] as const;
 const settingBody = z.object({ value: z.string().max(16), reason }).strict();
 /** What Stop All sets: the switches that bear cost or take files in. Mail, sign-in and invites stay, so an admin keeps a way in. */
 const STOP_ALL: Readonly<Partial<Record<SwitchName, string>>> = {
@@ -50,15 +50,14 @@ const upsert = (db: BatchDb, key: string, value: string, at: number, by: string)
     .bind(key, value, at, by);
 
 const isFlag = (key: string): key is (typeof FLAGS)[number] => (FLAGS as readonly string[]).includes(key);
-const isSwitch = (key: string): key is SwitchName => Object.hasOwn(SWITCHES, key);
 
-const logged = (call: Pick<MemberCall<unknown>, "member">, action: string, targetKind: string, targetId: string) => ({
-  at: Date.now(),
-  adminUserId: call.member.userId,
-  action,
-  targetKind,
-  targetId,
-});
+const logged = (
+  call: Pick<MemberCall<unknown>, "member">,
+  action: string,
+  targetKind: string,
+  targetId: string,
+  reason: string,
+) => ({ at: Date.now(), adminUserId: call.member.userId, action, targetKind, targetId, reason });
 
 /** The settings, switches and trips as the panel reads them. */
 async function status(call: MemberCall<unknown>) {
@@ -105,11 +104,9 @@ async function settingWrite(call: MemberCall<{ value: string }>, key: string) {
       ? upsert(db, key, "1", at, by)
       : db.prepare("DELETE FROM setting WHERE key = ?").bind(key);
   }
-  if (isSwitch(key) && isAllowedValue(key, body.value)) return upsert(db, key, body.value, at, by);
+  if (isSwitchName(key) && isAllowedValue(key, body.value)) return upsert(db, key, body.value, at, by);
   return fail("bad_request");
 }
-
-const MEMBER_ID = PUBLIC_ID;
 
 export const adminOpsRoutes: readonly Route[] = [
   memberRoute(["GET"], "/api/admin/status", ADMIN, status),
@@ -123,7 +120,7 @@ export const adminOpsRoutes: readonly Route[] = [
     const { body } = call;
     await loggedBatch(
       dbOf(call.env.DB),
-      { ...logged(call, "setting.set", "setting", key), reason: `${key}=${body.value}: ${body.reason}` },
+      logged(call, "setting.set", "setting", key, `${key}=${body.value}: ${body.reason}`),
       [write],
     );
     return json({ key, value: body.value });
@@ -135,11 +132,7 @@ export const adminOpsRoutes: readonly Route[] = [
     const writes = Object.entries(STOP_ALL).map(([name, value]) =>
       upsert(db, name, value ?? "", at, call.member.userId),
     );
-    await loggedBatch(
-      db,
-      { ...logged(call, "switch.stop_all", "setting", "switches"), reason: call.body.reason },
-      writes,
-    );
+    await loggedBatch(db, logged(call, "switch.stop_all", "setting", "switches", call.body.reason), writes);
     return json({ stopped: Object.keys(STOP_ALL) });
   }),
 
@@ -147,7 +140,7 @@ export const adminOpsRoutes: readonly Route[] = [
   memberRoute(["POST"], "/api/admin/breakers/reset", { ...ADMIN, body: reasonBody }, async (call) => {
     const { env, member, body } = call;
     const db = dbOf(env.DB);
-    await loggedBatch(db, { ...logged(call, "breakers.reset", "setting", "breaker"), reason: body.reason }, []);
+    await loggedBatch(db, logged(call, "breakers.reset", "setting", "breaker", body.reason), []);
     const guard = spendStub(env);
     const reset = await resetAllBreakers(
       { guard, store: d1SwitchStore(db, Date.now), notify: cronNotify(env, (key) => guard.alertOnce(key)) },
@@ -179,7 +172,7 @@ export const adminOpsRoutes: readonly Route[] = [
   memberRoute(["POST"], "/api/admin/members/:id/suspend", { ...ADMIN, body: reasonBody }, async (call) => {
     const { env, config, match, body } = call;
     const id = match.pathname.groups.id ?? "";
-    if (!MEMBER_ID.test(id)) return fail("not_found");
+    if (!PUBLIC_ID.test(id)) return fail("not_found");
     const db = dbOf(env.DB);
     const target = await db
       .prepare("SELECT email_norm FROM app_user WHERE id = ? AND email_norm IS NOT NULL")
@@ -192,8 +185,7 @@ export const adminOpsRoutes: readonly Route[] = [
     const applied = await loggedBatch(
       db,
       {
-        ...logged(call, "member.suspend", "user", id),
-        reason: body.reason,
+        ...logged(call, "member.suspend", "user", id, body.reason),
         when: { sql: "EXISTS (SELECT 1 FROM app_user WHERE id = ? AND suspended_at IS NULL)", binds: [id] },
       },
       [
@@ -203,7 +195,7 @@ export const adminOpsRoutes: readonly Route[] = [
       ],
     );
     if (!applied) return fail("bad_request");
-    // The sessions stay (suspension is reversible; every route refuses them), but live screens and sockets end now.
+    // The sessions stay (suspension is reversible; the member and phone checks refuse them), but live screens and sockets end now.
     const { results } = await db
       .prepare("SELECT public_id FROM phone_session WHERE user_id = ? AND public_id IS NOT NULL")
       .bind(id)
@@ -220,14 +212,13 @@ export const adminOpsRoutes: readonly Route[] = [
   memberRoute(["POST"], "/api/admin/members/:id/unsuspend", { ...ADMIN, body: reasonBody }, async (call) => {
     const { env, match, body } = call;
     const id = match.pathname.groups.id ?? "";
-    if (!MEMBER_ID.test(id)) return fail("not_found");
+    if (!PUBLIC_ID.test(id)) return fail("not_found");
     const db = dbOf(env.DB);
     const at = Date.now();
     const applied = await loggedBatch(
       db,
       {
-        ...logged(call, "member.unsuspend", "user", id),
-        reason: body.reason,
+        ...logged(call, "member.unsuspend", "user", id, body.reason),
         when: { sql: "EXISTS (SELECT 1 FROM app_user WHERE id = ? AND suspended_at IS NOT NULL)", binds: [id] },
       },
       [
@@ -290,8 +281,7 @@ export const adminOpsRoutes: readonly Route[] = [
       const applied = await loggedBatch(
         db,
         {
-          ...logged(call, `report.${resolution}`, "report", id),
-          reason: body.reason,
+          ...logged(call, `report.${resolution}`, "report", id, body.reason),
           reportId: id,
           when: { sql: "EXISTS (SELECT 1 FROM report WHERE id = ? AND status = 'open')", binds: [id] },
         },

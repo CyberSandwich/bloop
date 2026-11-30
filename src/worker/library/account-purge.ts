@@ -93,13 +93,10 @@ export async function purgeUser(
   await deps.eraseObject(userId);
 
   // Step 5: the tombstone first (a repeat rewrites it), then invite and waitlist rows by address and the user row.
-  // The address is read before its row goes: it is the one place the farewell can still find it.
-  const address = await db
-    .prepare("SELECT email_norm FROM app_user WHERE id = ?1 AND status = 'purging'")
-    .bind(userId)
-    .first<{ email_norm: string | null }>();
+  // The user row's delete returns the address, the one place the farewell can still find it: only the run whose delete
+  // removed the row gets it, so overlapping runs mail once.
   await bucket.put(tombstone(userId), JSON.stringify({ purgedAt: now, resweepAfter: now + LATE_WRITE_WINDOW_MS }));
-  await db.batch([
+  const [, , removed] = await db.batch([
     db
       .prepare(
         "DELETE FROM invite WHERE email_norm = (SELECT email_norm FROM app_user WHERE id = ?1 AND status = 'purging')",
@@ -110,9 +107,10 @@ export async function purgeUser(
         "DELETE FROM waitlist WHERE email_norm = (SELECT email_norm FROM app_user WHERE id = ?1 AND status = 'purging')",
       )
       .bind(userId),
-    db.prepare("DELETE FROM app_user WHERE id = ?1 AND status = 'purging'").bind(userId),
+    db.prepare("DELETE FROM app_user WHERE id = ?1 AND status = 'purging' RETURNING email_norm").bind(userId),
   ]);
-  if (address?.email_norm) await deps.farewell(address.email_norm, now).catch(() => {});
+  const address = (removed?.results?.[0] as { email_norm: string | null } | undefined)?.email_norm;
+  if (address) await deps.farewell(address, now).catch(() => {});
   return "purged";
 }
 
