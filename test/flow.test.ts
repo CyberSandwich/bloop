@@ -23,7 +23,6 @@ import {
   type View,
 } from "./harness.ts";
 
-const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const MINUTE = 60_000;
 
 afterEach(() => {
@@ -114,27 +113,6 @@ describe("the demo and live round trips", () => {
     expect(minted.status).toBe(200);
     expect(minted.body.links.protocol).toMatch(/^ms-powerpoint:ofv\|u\|/);
     expect((await fetchLink(urlOf(minted.body.links))).status).toBe(200);
-  });
-});
-
-describe("what a fetch answers", () => {
-  it("serves the deck with no-store, nosniff, no-referrer, attachment and a sandbox, whatever the query", async () => {
-    const { screenSock, url } = await approveDemo();
-    const res = await fetchLink(`${url}?OR=ProtocolHandler&CID=abc`, {
-      headers: { "User-Agent": "Microsoft Office PowerPoint/16.0" },
-    });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe(PPTX);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
-    expect(res.headers.get("Content-Disposition")).toBe("attachment");
-    expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    expect([...bytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
-    expect(Number(res.headers.get("Content-Length"))).toBe(bytes.length);
-    expect(bytes.length).toBeGreaterThan(0);
-    screenSock.close();
   });
 });
 

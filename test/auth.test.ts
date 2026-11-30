@@ -156,9 +156,14 @@ describe("sign-in: /auth/start and /auth/callback", () => {
         cookie: `${s.oauth.slice(0, -2)}${s.oauth.endsWith("AA") ? "BB" : "AA"}`,
       }),
     ],
+    [
+      "a sign-in started over 10 minutes ago",
+      (s: Started) => ({ query: `code=x&state=${s.state}`, cookie: s.oauth, ms: 601_000 }),
+    ],
   ])("AUTH-03 state: %s gives 400, sets no cookie and never reaches the token endpoint", async (_name, build) => {
     const s = await start();
-    const { query, cookie: sealed } = build(s);
+    const { query, cookie: sealed, ms = 0 } = build(s) as { query: string; cookie: string | null; ms?: number };
+    if (ms) later(ms);
     const res = await hit(`/auth/callback?${query}`, sealed ? { Cookie: `${OAUTH}=${sealed}` } : {});
     expect(res.status).toBe(400);
     expect(res.headers.getSetCookie()).toEqual([]);

@@ -11,7 +11,7 @@ import { startConversion } from "../src/worker/convert/start.ts";
 import worker from "../src/worker/index.ts";
 import { type Alert, runBreaker, type SwitchStore } from "../src/worker/spend/breaker.ts";
 import { resolveCaps } from "../src/worker/spend/caps.ts";
-import { IsolateCounts, SpendClient, type SpendRpc } from "../src/worker/spend/client.ts";
+import { IsolateCounts, refusal, SpendClient, type SpendRpc } from "../src/worker/spend/client.ts";
 import { spendStub } from "../src/worker/spend/guard.ts";
 import { Ledger } from "../src/worker/spend/meters.ts";
 import type { SwitchName } from "../src/worker/spend/switches.ts";
@@ -136,6 +136,8 @@ describe("exact counters and pools", () => {
       expect(await c.acquire(pool, 60, "u"), pool).toEqual(down);
     expect(await c.charge("A", 1)).toEqual(down);
     expect(await c.charge("B", 64)).toEqual(down);
+    // Every caller answers through refusal: unreachable is a 503, never a pass.
+    expect(refusal(down as never)).toEqual({ status: 503, code: "service_busy", retryAfterSeconds: 30 });
     // A caller bug throws before any RPC, also on a meter that fails open while the guard is down.
     await expect(c.take("export_user", 1)).rejects.toThrow();
     await expect(c.take("email", 0)).rejects.toThrow();

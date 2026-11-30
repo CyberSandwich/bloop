@@ -214,6 +214,8 @@ guestOn("the guest drop over HTTP", () => {
     expect(await problem(await putDrop(pid, big, { name: "Big.pptx" }))).toEqual([413, "too_large"]);
     const image = await putDrop(pid, big, { name: "Big.jpg", contentType: "image/jpeg" });
     expect(await problem(image)).toEqual([413, "too_large"]);
+    // Refused at the edge, before the Screen object is asked: a credential it would refuse gets the same 413.
+    expect(await problem(await putDrop(`${pid.split(".")[0]}.${"A".repeat(43)}`, big))).toEqual([413, "too_large"]);
     const ok = await putDrop(pid, validDeck());
     expect(ok.status).toBe(200);
     await ok.text();
@@ -243,12 +245,12 @@ guestOn("the guest drop over HTTP", () => {
 
   it.each([
     ["a deck", validDeck(), "Talk.pptx", PPTX, "attachment", "protocol"],
-    ["a JPEG", validJpeg(), "Photo.jpg", "image/jpeg", "inline", "view"],
+    ["a JPEG holding HTML", validJpeg("<html><script>1</script></html>"), "Photo.jpg", "image/jpeg", "inline", "view"],
     ["a PDF", validPdf(), "Notes.pdf", "application/pdf", "inline", "pdf"],
     ["an MP4", validVideo("isom", 3000), "Clip.mp4", "video/mp4", "inline", "view"],
     ["a MOV", validVideo("qt  ", 3000), "Clip.MOV", "video/mp4", "inline", "view"],
   ] as const)(
-    "DROP-02 and VID-01 %s round-trips and is served as its detected type",
+    "DROP-02 DROP-11 and VID-01 %s round-trips and is served as its detected type, nosniff",
     async (_label, bytes, name, type, disposition, link) => {
       const { links, sock } = await opened(bytes, name);
       const url = (links[link] as string).replace("ms-powerpoint:ofv|u|", "");
@@ -262,18 +264,6 @@ guestOn("the guest drop over HTTP", () => {
       sock.close();
     },
   );
-
-  it("DROP-11 a JPEG holding HTML is accepted and served as image/jpeg, nosniff, under a sandbox CSP", async () => {
-    const { links, sock } = await opened(validJpeg("<html><script>1</script></html>"), "Photo.jpg");
-    const res = await fetchLink(links.view as string);
-    await res.arrayBuffer();
-    expect([res.headers.get("Content-Type"), res.headers.get("X-Content-Type-Options")]).toEqual([
-      "image/jpeg",
-      "nosniff",
-    ]);
-    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
-    sock.close();
-  });
 
   it("DROP-05 a drop past the live-bytes budget is storage_full and lands once space is freed", async () => {
     const { pid } = await guest();

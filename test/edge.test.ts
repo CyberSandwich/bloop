@@ -11,7 +11,6 @@ import { testRelaxed } from "../src/worker/auth/local.ts";
 import { configFor } from "../src/worker/config.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
-import handout from "./fixtures/decks/sample-handout.pdf";
 import foreignHost from "./fixtures/graph/item-foreign-host.json";
 import thumb from "./fixtures/media/yt-thumb.jpg";
 import {
@@ -31,6 +30,7 @@ import {
   screen,
   screenObject,
 } from "./harness.ts";
+import { powerpoint } from "./pdf-corpus.ts";
 import { validDeck } from "./zip-builder.ts";
 
 afterEach(() => {
@@ -77,15 +77,7 @@ describe("headers on real responses", () => {
     expect(LANDING_CSP).not.toMatch(/connect-src|manifest-src/);
   });
 
-  it("SITE-01 every response is unframeable: frame-ancestors 'none' and X-Frame-Options DENY", async () => {
-    for (const path of ["/", "/a", "/s", "/no-such-page", "/api/health", "/api/no-such-route"]) {
-      const res = await api(path);
-      expect(res.headers.get("Content-Security-Policy"), path).toContain("frame-ancestors 'none'");
-      expect(res.headers.get("X-Frame-Options"), path).toBe("DENY");
-    }
-  });
-
-  it("SITE-08 and OPEN-05 HSTS for two years and no Referer on every policy, the 404 page and API problems included", async () => {
+  it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
     const unknownApi = await api("/api/no-such-route");
     expect(unknownApi.status).toBe(404);
     expect(unknownApi.headers.get("Content-Security-Policy")).toBe(API_CSP);
@@ -96,24 +88,31 @@ describe("headers on real responses", () => {
     expect(unknownPage.headers.get("Content-Security-Policy")).toBe(LANDING_CSP);
     for (const path of ["/", "/a", "/s", "/no-such-page", "/api/health", "/api/no-such-route", "/yt/nope.jpg"]) {
       const res = await api(path);
+      expect(res.headers.get("Content-Security-Policy"), path).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("X-Frame-Options"), path).toBe("DENY");
       expect(res.headers.get("Strict-Transport-Security"), path).toBe("max-age=63072000; includeSubDomains");
       expect(res.headers.get("Referrer-Policy"), path).toBe("no-referrer");
     }
   });
 
-  it("OPEN-08 a deck is an attachment under a sandbox, a PDF view inline under object-src 'self', both with CORP same-origin", async () => {
+  it("OPEN-08 a deck is a no-store, nosniff attachment under a sandbox whatever the query, a PDF view inline under object-src 'self', both CORP same-origin", async () => {
     const { url } = await approved();
-    const deck = await fetchLink(url);
+    const deck = await fetchLink(`${url}?OR=ProtocolHandler&CID=abc`);
+    expect(deck.status).toBe(200);
     expect(deck.headers.get("Content-Type")).toBe(PPTX);
     expect(deck.headers.get("Content-Disposition")).toBe("attachment");
     expect(deck.headers.get("Content-Security-Policy")).toContain("sandbox");
     expect(deck.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
-    await deck.arrayBuffer();
+    expect(deck.headers.get("Cache-Control")).toBe("no-store");
+    expect(deck.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const deckBytes = new Uint8Array(await deck.arrayBuffer());
+    expect([...deckBytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect(Number(deck.headers.get("Content-Length"))).toBe(deckBytes.length);
 
     // A guest PDF, offered and then clicked open: the view link serves it inline.
     const scr = await screen("live");
     const { pid } = await pair(scr.code, "guest");
-    const bytes = new Uint8Array(handout);
+    const bytes = powerpoint();
     expect((await putDrop(pid, bytes, { name: "Notes.pdf" })).status).toBe(200);
     await runInDurableObject(screenObject(scr.ref), (screenObj) =>
       (screenObj as unknown as { apply(e: unknown): Promise<unknown> }).apply({

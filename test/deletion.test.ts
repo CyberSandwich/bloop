@@ -168,6 +168,24 @@ describe("guest files", () => {
     expect(await env.GUEST_FILES.head(`${r.r2Key}x`)).not.toBeNull();
     expect(await env.GUEST_FILES.head(other)).not.toBeNull();
   });
+
+  it("DROP-07 the hourly sweep keeps an object inside its window, then deletes it past the window and closes its row", async () => {
+    const key = `g/sweep-${tag()}`;
+    await env.GUEST_FILES.put(key, "x");
+    await d1(
+      "INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at) VALUES (?, ?, 1, 'pdf', 'h', 'n', ?)",
+      `sw-${tag()}`,
+      key,
+      Date.now(),
+    );
+    const sweepAt = (now: number) =>
+      new R2GuestDrop(bucketOf(env.GUEST_FILES), dbOf(env.DB), 1e9, () => now).sweep(10 * HOUR);
+    await sweepAt(Date.now() + 9 * HOUR);
+    expect(await env.GUEST_FILES.head(key)).not.toBeNull();
+    expect(await sweepAt(Date.now() + 11 * HOUR)).toBeGreaterThanOrEqual(1);
+    expect(await env.GUEST_FILES.head(key)).toBeNull();
+    expect((await one("SELECT deleted_at FROM guest_file WHERE r2_key = ?", key))?.deleted_at).not.toBeNull();
+  });
 });
 
 describe("what a Screen keeps", () => {
