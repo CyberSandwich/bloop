@@ -111,7 +111,7 @@ const STEPS: Record<number, Step> = {
     if (m && !Number.isSafeInteger(m.v)) kv.put("machine", { ...m, v: 0 });
   },
   // 7 to 8: the live pick, kinds and conversion flags, upload progress, the start clock and the link origin.
-  // transitional: removed in P1 commit 6 (step 9: openMode "pdf" becomes "view", and "pdf" links are revoked)
+  // transitional: removed in P1 commit 6 (step 10: openMode "pdf" becomes "view", and "pdf" links are revoked)
   8: (kv, now) => {
     const meta = kv.get<Omit<Meta, "linkOrigin"> & { linkOrigin?: unknown }>("meta");
     if (meta && meta.linkOrigin !== "file" && meta.linkOrigin !== "main")
