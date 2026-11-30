@@ -109,6 +109,7 @@ const STAGES = [
     { name: "typecheck", fn: npm("typecheck") },
     { name: "unit", fn: npm("test") },
     { name: "integration", fn: npm("test:int") },
+    { name: "new suite", fn: npm("test:new") },
     { name: "html-validate", fn: npm("html-validate") },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
