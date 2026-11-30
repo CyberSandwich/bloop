@@ -6,6 +6,7 @@ import { DEMO_IDS } from "../src/shared/demo-catalog.ts";
 import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
+import { acceptStatements } from "../src/worker/auth/invites.ts";
 import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
 import { Sessions } from "../src/worker/auth/sessions.ts";
 import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
@@ -1119,6 +1120,23 @@ describe("invites", () => {
     await api(`/api/admin/invites/${made.body.id}`, { method: "DELETE", body: {}, vars: VARS, ...as(owner) });
     const verified = await post("/api/invite/verify", { challengeId: accepted.body.challengeId, code });
     expect([verified.status, verified.body.code]).toEqual([410, "invite_dead"]);
+    expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
+  });
+
+  // The in-batch guard is the only control for a revoke that lands between verify's read and its write; the route
+  // cannot be paused there, so the accept statements run on an invite that is already dead.
+  it("INV-04 guard: the accept batch on an invite revoked mid-verify throws and writes no member", async () => {
+    const email = addr("guard");
+    const made = await makeInvite(owner, email);
+    await d1("UPDATE invite SET revoked_at = 1 WHERE id = ?", made.body.id);
+    const db = dbOf(env.DB);
+    const batch = new Sessions(db).create(
+      "guard-user",
+      null,
+      { method: "code", label: null, reauthAt: 1 },
+      acceptStatements(db, { id: made.body.id, email, emailNorm: email }, "guard-user", Date.now()),
+    );
+    await expect(batch).rejects.toThrow();
     expect(await count("SELECT count(*) AS n FROM app_user WHERE email_norm = ?", email)).toBe(0);
   });
 
