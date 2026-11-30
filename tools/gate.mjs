@@ -262,7 +262,14 @@ for (const stage of STAGES) {
   const results = await Promise.all(
     stage.map(async ({ name, fn }) => {
       const t = Date.now();
-      const result = await fn();
+      /** @type {{ code: number, out: string, show?: boolean }} */
+      let result;
+      try {
+        result = await fn();
+      } catch (e) {
+        // A step that throws fails by name, so the last line still lists it.
+        result = { code: 1, out: `${name} threw: ${e}\n` };
+      }
       return { name, ...result, s: (Date.now() - t) / 1000 };
     }),
   );
