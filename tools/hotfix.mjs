@@ -16,6 +16,8 @@ A range touching migrations/, wrangler.jsonc or a schema file is refused: roll f
 --dry-run prints the refusal, or the commands it would run. Push to main afterwards; CI runs then.`);
   process.exit(0);
 }
+// wrangler deploy runs the build command, which adds public/dev/ and public/proto/ to dist/ when DEV_BUILD is set.
+if (process.env.DEV_BUILD) fail("DEV_BUILD is set: unset it, a deploy must not ship the local dev trees.");
 
 const sh = (/** @type {string} */ cmd, /** @type {string[]} */ args, stdio = "pipe") =>
   spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", stdio: /** @type {any} */ (stdio) });

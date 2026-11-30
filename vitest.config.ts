@@ -29,6 +29,8 @@ const BASE = {
   HASH_PEPPER: PEPPER,
   DEMO_MAX_PER_IP: "1000",
   DEV_MAILBOX: "1",
+  // A local .dev.vars turns it on; the suite pins it off and each case that needs it sets it.
+  DEV_LOCAL: "0",
   UPLOAD_MODE: "proxy",
   CONVERT_MODE: "stub",
   FILE_TOKEN_KEY: KEY,
@@ -69,7 +71,7 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          include: ["test/upload-engine.test.ts", "test/machine.property.test.ts"],
+          include: ["test/upload-engine.test.ts", "test/machine.property.test.ts", "test/dev-build.test.ts"],
         },
       },
       worker("worker", ["test/{deletion,uploads,spend,edge,migrations}.test.ts"]),

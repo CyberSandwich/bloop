@@ -58,6 +58,8 @@ export const mayBuild = (args) => !NEVER_BUILDS.includes(args[0] ?? "");
 if (process.argv[1]?.endsWith("pinned-wrangler.mjs")) {
   const args = process.argv.slice(2);
   const token = holdsToken(process.env);
+  if (process.env.DEV_BUILD && mayBuild(args))
+    throw new Error("DEV_BUILD is set: a deploy must not ship the local dev trees");
   // With the token, wrangler.jsonc's build command (third-party code) must not run: PREBUILT_DIST makes it a no-op.
   if (token && mayBuild(args) && !process.env.PREBUILT_DIST)
     throw new Error("a token run that may build needs PREBUILT_DIST=1 and the check job's dist/");
