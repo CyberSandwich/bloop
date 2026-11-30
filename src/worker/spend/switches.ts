@@ -67,7 +67,11 @@ export function effectiveSwitch(name: SwitchName, varValue: string | undefined, 
 export const isStricter = (name: SwitchName, candidate: string, current: string): boolean =>
   restrictiveness(name, candidate) > restrictiveness(name, current);
 
-/** What /admin may write: an allowed value for a known switch. */
+/**
+ * TRANSITIONAL(admin): the /admin panel calls it.
+ * What /admin may write: an allowed value for a known switch.
+ * @public
+ */
 export const isAllowedValue = (name: string, value: string): boolean =>
   isSwitchName(name) && restrictiveness(name, value) >= 0;
 

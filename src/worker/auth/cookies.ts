@@ -11,12 +11,18 @@ export const OAUTH_COOKIE = "__Host-bloop_oauth";
 export const HINT_COOKIE = "__Host-bloop_in";
 /** The known-device value (codes.ts `newDeviceValue`): kept across a plain sign-out, cleared by sign out everywhere. */
 export const DEVICE_COOKIE = "__Host-bloop_dev";
-/** The WebAuthn ceremony binder (ADR 0014), SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it. */
+/**
+ * The WebAuthn ceremony binder (ADR 0014), SameSite=Strict. TRANSITIONAL(a-5): the passkey routes set it.
+ * @public
+ */
 export const BIND_COOKIE = "__Host-bloop_bind";
 /** `open` while an admin previews the open site (ADR 0026); the page still checks the admin session per request. */
 export const VIEW_COOKIE = "__Host-bloop_view";
 
-/** TRANSITIONAL(a-5): the passkey routes set the binder with it. */
+/**
+ * TRANSITIONAL(a-5): the passkey routes set the binder with it.
+ * @public
+ */
 export const BIND_MAX_AGE_SECONDS = 600;
 /** The longest Max-Age a browser keeps (Chrome caps a cookie at 400 days). */
 export const DEVICE_MAX_AGE_SECONDS = 400 * 86_400;
@@ -36,13 +42,17 @@ export const setCookie = (name: string, value: string, maxAgeSeconds: number): s
 
 export const clearCookie = (name: string): string => setCookie(name, "", 0);
 
-/** The same format with SameSite=Strict: a cross-site navigation never carries it. TRANSITIONAL(a-5): the binder. */
+/**
+ * The same format with SameSite=Strict: a cross-site navigation never carries it. TRANSITIONAL(a-5): the binder.
+ * @public
+ */
 export const setStrict = (name: string, value: string, maxAgeSeconds: number): string =>
   `${name}=${value}; Max-Age=${maxAgeSeconds}; Path=/; Secure; HttpOnly; SameSite=Strict`;
 
 /**
  * Every cookie a member sign-in sets, in one place. `deviceValue` is null when the device cookie stays as it is.
  * TRANSITIONAL(a-4): code verify is the first caller.
+ * @public
  */
 export const signedInCookies = (session: string, deviceValue: string | null): string[] => [
   setCookie(SESSION_COOKIE, session, SESSION_MAX_AGE_SECONDS),

@@ -100,6 +100,7 @@ async function deliver(account: MailDeps["account"], sender: Sender | undefined,
  * Queues one email. Resolves to whether it was admitted (a valid address, the switch and spend), never to whether it
  * was delivered, so a caller may await it (an invite's `mailed`) or ignore it (a code request, which must not wait).
  * A refusal sends nothing and is not an error.
+ * @public
  */
 export function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: number = Date.now()): Promise<boolean> {
   const admitted = admit(deps, message).catch(() => {

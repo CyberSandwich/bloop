@@ -55,4 +55,8 @@ type UnlistedRateLimit = Exclude<
   { [K in keyof Env]-?: Env[K] extends RateLimit ? K : never }[keyof Env],
   RateLimitName
 >;
+/**
+ * Read by no one: the compile-time check itself.
+ * @public
+ */
 export const everyRateLimitListed: [UnlistedRateLimit] extends [never] ? true : UnlistedRateLimit = true;

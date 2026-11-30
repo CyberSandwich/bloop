@@ -612,7 +612,11 @@ export async function resetBreaker(
   return was;
 }
 
-/** Resets every latched trip: what the owner does after raising the budget or a ceiling. Checks no auth: see `resetBreaker`. */
+/**
+ * TRANSITIONAL(admin): the /admin panel calls it.
+ * Resets every latched trip: what the owner does after raising the budget or a ceiling. Checks no auth: see `resetBreaker`.
+ * @public
+ */
 export async function resetAllBreakers(
   d: Pick<BreakerDeps, "guard" | "store" | "notify">,
   actor: string,

@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["public/js/*.js", "tools/*.mjs", "test/**/*.test.ts"],
-  "ignore": ["container/**", "public/js/vendor/**"],
+  "ignore": ["container/**", "public/js/vendor/**", "public/js/core/tt.js", "src/worker/auth/turnstile.ts"],
   "exclude": ["duplicates"],
   "tags": ["-@public"]
 }
