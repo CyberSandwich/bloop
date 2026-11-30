@@ -90,18 +90,21 @@ const requireAdmin = (member: Member): Response | null => (member.admin ? null :
 /**
  * A+R in one call: admin, a fresh proof, and that proof a passkey assertion (`passkey:<credentialId>`, written only
  * after a UV-checked assertion) by a passkey of this member registered at least a day ago. An email code never
- * counts (NIST 800-63B-4 3.1.3.1). Every admin route calls it.
+ * counts (NIST 800-63B-4 3.1.3.1). Every admin route calls it. `relaxAge` (DEV_LOCAL, `devRelaxed`) drops only the
+ * passkey's age: a passkey registered a moment ago still has to be this member's and the proof still fresh.
  */
 export async function requireStepUp(
   member: Member,
   db: Db,
   config: Config,
   now: number = Date.now(),
+  relaxAge = false,
 ): Promise<Response | null> {
   const refused = requireAdmin(member) ?? requireFresh(member, config, now);
   if (refused) return refused;
   const method = member.session.method ?? "";
   const credentialId = method.startsWith("passkey:") ? method.slice("passkey:".length) : "";
   const createdAt = credentialId ? await passkeyCreatedAt(db, member.userId, credentialId) : null;
-  return createdAt !== null && now - createdAt >= STEP_UP_PASSKEY_AGE_MS ? null : fail("reauth_required");
+  const minAge = relaxAge ? 0 : STEP_UP_PASSKEY_AGE_MS;
+  return createdAt !== null && now - createdAt >= minAge ? null : fail("reauth_required");
 }

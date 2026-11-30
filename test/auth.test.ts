@@ -513,6 +513,32 @@ describe("admin", () => {
     expect([res.status, (res.body as { code?: string }).code ?? null]).toEqual([status, code]);
   });
 
+  it.each([
+    ["off", {}, "reauth_required"],
+    ["on and local", { vars: { DEV_LOCAL: "1" } }, null],
+    ["on and a non-loopback client", { vars: { DEV_LOCAL: "1" }, ip: "203.0.113.7" }, "reauth_required"],
+  ])("SITE-10 step-up: DEV_LOCAL %s answers a passkey registered a minute ago with %s", async (_name, ask, code) => {
+    const res = await view((await admin({ passkeyAge: 60_000 })).sid, ask);
+    expect((res.body as { code?: string }).code ?? null).toBe(code);
+  });
+
+  it("SITE-10 step-up: the relaxed age still needs this member's passkey, a passkey proof and a fresh one", async () => {
+    const NOW = 1_800_000_000_000;
+    const config = { account: { reauthSeconds: 600 } } as Config;
+    const owner = (await admin()).id;
+    const young = crypto.randomUUID();
+    await d1(PASSKEY, young, owner, NOW - 1000);
+    const step = async (method: string, reauthAt = NOW) => {
+      const who = { userId: owner, admin: true, session: { hash: "h", publicId: null, reauthAt, method } };
+      const res = await requireStepUp(who as Member, dbOf(env.DB), config, NOW, true);
+      return res ? (await problemOf(res)).code : null;
+    };
+    expect(await step(`passkey:${young}`)).toBeNull();
+    expect(await step("code")).toBe("reauth_required");
+    expect(await step(`passkey:${crypto.randomUUID()}`)).toBe("reauth_required");
+    expect(await step(`passkey:${young}`, NOW - 601_000)).toBe("reauth_required");
+  });
+
   it("AUTH-16 step-up: a non-admin with a fresh passkey proof is not_found on an admin route", async () => {
     const plain = await member();
     const id = crypto.randomUUID();

@@ -4,7 +4,7 @@ import { type ZodType, z } from "zod";
 import { accountEvent } from "../audit.ts";
 import { readCookie, SESSION_COOKIE, signedOutCookies, withCookies } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
-import { isLocalRequest } from "../auth/local.ts";
+import { devRelaxed, isLocalRequest } from "../auth/local.ts";
 import {
   type Member,
   type MemberOptions,
@@ -107,7 +107,7 @@ export function memberRoute<T = Record<string, never>>(
       const who = await resolveMember(req, e, config, options);
       const hidden = options.admin
         ? who.ok
-          ? await requireStepUp(who.member, dbOf(e.DB), config)
+          ? await requireStepUp(who.member, dbOf(e.DB), config, Date.now(), devRelaxed(req, config))
           : fail("not_found")
         : null;
       if (hidden) return hidden;
