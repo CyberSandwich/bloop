@@ -107,9 +107,9 @@
     "PUBLIC_ORIGIN": "https://bloop.here",
     // The workers.dev host is a separate site, so a file served there never shares an origin or a cookie with the app (ADR 0018).
     "FILE_ORIGIN": "https://bloop.dsap.workers.dev",
-    // proxy until the direct-upload change lands; convert off until the converter lands. Both are read per request.
+    // proxy until the direct-upload change lands; convert runs the real converter. Both are read per request.
     "UPLOAD_MODE": "proxy",
-    "CONVERT_MODE": "off",
+    "CONVERT_MODE": "on",
     "UPLOAD_PART_BYTES": "16777216",
     "UPLOAD_URL_TTL_SECONDS": "300",
     "LIBRARY_QUOTA_BYTES": "5368709120",
