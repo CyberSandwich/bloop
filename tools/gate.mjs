@@ -1,7 +1,7 @@
 // The one command before pushing, also the pre-push hook, the Claude Code Stop hook and CI's check job:
 //   node tools/gate.mjs
 // Prints each step's time and the total. Exit 1 when a blocking step fails; WARN lines never fail.
-// Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the venture's decisions) skip when the file is
+// Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the repo's decisions) skip when the file is
 // absent, as it always is in CI. The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -31,7 +31,7 @@ const COPY = [
 /** @param {string[]} args @returns {string} */
 const git = (args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout.trim();
 // The venture folder sits beside the main checkout, which a lane worktree reaches through the common git dir.
-const DECISIONS = `${git(["rev-parse", "--path-format=absolute", "--git-common-dir"])}/../../context/decisions.md`;
+const DECISIONS = `${git(["rev-parse", "--path-format=absolute", "--git-common-dir"])}/../../context/repo-decisions.md`;
 const lines = (/** @type {string} */ s) => (s ? s.split("\n") : []);
 const bin = (/** @type {string} */ name) => `${ROOT}node_modules/.bin/${name}`;
 
@@ -153,7 +153,7 @@ function threatIds() {
   return Promise.resolve({ code: missing.length ? 1 : 0, out: [...missing, ...note].join("\n") });
 }
 
-/** A runtime dependency needs a line in the venture's decisions file, read only where that folder exists. */
+/** A runtime dependency needs a line in the repo's decisions file, read only where that folder exists. */
 function dependencies() {
   if (!existsSync(DECISIONS)) return Promise.resolve({ code: 0, out: "" });
   const decisions = readFileSync(DECISIONS, "utf8");
@@ -161,7 +161,7 @@ function dependencies() {
   const bad = deps.filter((d) => !decisions.includes(d));
   return Promise.resolve({
     code: bad.length ? 1 : 0,
-    out: bad.map((d) => `runtime dependency ${d} has no line in the venture's context/decisions.md`).join("\n"),
+    out: bad.map((d) => `runtime dependency ${d} has no line in the venture's context/repo-decisions.md`).join("\n"),
   });
 }
 
