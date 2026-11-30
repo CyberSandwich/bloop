@@ -14,7 +14,8 @@ const TURNSTILE = {
 };
 const siteverify = { action: "report", calls: 0 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await d1("DELETE FROM report");
   clearDevMailbox();
   siteverify.action = "report";
   siteverify.calls = 0;
@@ -130,6 +131,12 @@ describe("reports", () => {
     ]);
   });
 
+  it("OSA-06 flood: reports sent inside one window mail the admins once", async () => {
+    for (let i = 0; i < 3; i++) expect((await send({ detail: `flood ${i}` })).status).toBe(201);
+    expect(await count("SELECT count(*) AS n FROM report")).toBe(3);
+    expect(readDevMailbox("admin@example.test")).toHaveLength(1);
+  });
+
   it("a resent form with the same key is the same report: one row, one mail", async () => {
     const key = crypto.randomUUID();
     const detail = `once ${key}`;
@@ -231,6 +238,16 @@ describe("Tally webhook", () => {
     const body = payload(email, { at });
     const res = await hook(body, await sign(SECRET, body));
     expect([res.status, await waiting(email)]).toEqual([400, []]);
+  });
+
+  it("WAIT-01 replay: a signed body sent again after its row was deleted does not bring the row back", async () => {
+    const email = addr();
+    const body = payload(email);
+    const signature = await sign(SECRET, body);
+    expect((await hook(body, signature)).status).toBe(200);
+    await d1("DELETE FROM waitlist WHERE email_norm = ?", email);
+    expect((await hook(body, signature)).status).toBe(200);
+    expect(await waiting(email)).toEqual([]);
   });
 
   it("WAIT-01 blocked: a blocked address is acknowledged so Tally does not retry, and is not stored", async () => {

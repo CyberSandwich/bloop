@@ -50,11 +50,17 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
 }
 
 /** HMAC-SHA-256 hex, used to pseudonymize an IP with HASH_PEPPER. IPs are never stored raw. */
-export async function hmacHex(key: string, text: string): Promise<string> {
+export async function hmacHex(key: string, text: string | Uint8Array): Promise<string> {
   const k = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
   ]);
-  return toHex(await crypto.subtle.sign("HMAC", k, encoder.encode(text)));
+  return toHex(
+    await crypto.subtle.sign(
+      "HMAC",
+      k,
+      typeof text === "string" ? encoder.encode(text) : (text as Uint8Array<ArrayBuffer>),
+    ),
+  );
 }
 
 /** Compares two strings without an early exit on the first differing character. */

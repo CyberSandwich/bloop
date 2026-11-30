@@ -26,6 +26,7 @@ const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
   ["DELETE FROM invite WHERE COALESCE(accepted_at, revoked_at, expires_at) < ?1", 90],
   ["DELETE FROM email_code WHERE expires_at < ?1", 1],
   ["DELETE FROM waitlist WHERE COALESCE(invited_at, dismissed_at) < ?1", 90],
+  ["DELETE FROM webhook_event WHERE at < ?1", 3],
 ];
 
 /** The 'YYYY-MM' that is `n` calendar months before `now` (UTC); r2_ops rows older than it are dropped. */

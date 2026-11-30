@@ -167,9 +167,9 @@ export const accountDeleted = (v: { deletedAt: number; backupDays: number }, c: 
   ]);
 
 /** To the admin, when a report arrives: no detail and no file name, so the alert holds nothing the reporter typed. */
-export const newReport = (v: { category: string; at: number }, c: TemplateConfig): Email =>
+export const newReport = (v: { category: string; at: number; open: number }, c: TemplateConfig): Email =>
   render(c, "New bloop Report", [
-    `A ${oneLine(v.category)} report arrived at ${formatTime(v.at)}. Open ${c.origin}/admin#reports.`,
+    `A ${oneLine(v.category)} report arrived at ${formatTime(v.at)}. ${v.open} open in all; more arriving in the next 10 minutes will not be mailed. Open ${c.origin}/admin#reports.`,
   ]);
 
 const numberLines = (v: Record<string, unknown>): string[] =>

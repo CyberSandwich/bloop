@@ -92,10 +92,16 @@ const MAX_BODY_BYTES = 4096;
  * The body as text, or null past `max` bytes: a declared length over it is refused unread, and a body without one
  * is read only until it passes the cap, so an oversized body is never buffered whole.
  */
-export async function boundedText(request: Request, max: number = MAX_BODY_BYTES): Promise<string | null> {
+const boundedText = async (request: Request, max: number = MAX_BODY_BYTES): Promise<string | null> => {
+  const bytes = await boundedBytes(request, max);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
+};
+
+/** The same, as the bytes sent: a signature is over these, never over a decoded string. */
+export async function boundedBytes(request: Request, max: number = MAX_BODY_BYTES): Promise<Uint8Array | null> {
   if (Number(request.headers.get("Content-Length") ?? 0) > max) return null;
   const reader = request.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return new Uint8Array();
   const body = new Uint8Array(max);
   let size = 0;
   for (;;) {
@@ -108,7 +114,7 @@ export async function boundedText(request: Request, max: number = MAX_BODY_BYTES
     body.set(value, size);
     size += value.byteLength;
   }
-  return new TextDecoder().decode(body.subarray(0, size));
+  return body.subarray(0, size);
 }
 
 /**

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
-import { boundedText, fail, json } from "../http.ts";
+import { boundedBytes, fail, json } from "../http.ts";
 import { hmacHex, newRef, safeEqual } from "../ids.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
 import { type Route, route } from "../router.ts";
@@ -18,6 +18,7 @@ const MAX_SKEW_MS = 5 * MINUTE_MS;
 const MAX_ANSWERS_CHARS = 4000;
 
 const payload = z.object({
+  eventId: z.string().min(1).max(100),
   eventType: z.literal("FORM_RESPONSE"),
   createdAt: z.string(),
   data: z.object({
@@ -59,13 +60,13 @@ const parseJson = (text: string): unknown => {
 const tally = withConfig(async (request, env, config) => {
   const secret = config.secrets.tallySecret;
   if (!secret) return fail("unauthorized");
-  const text = await boundedText(request, MAX_BODY_BYTES);
-  if (text === null) return fail("bad_request");
+  const bytes = await boundedBytes(request, MAX_BODY_BYTES);
+  if (bytes === null) return fail("bad_request");
   // Tally's `Tally-Signature`: base64 of HMAC-SHA256(secret, body).
   const given = hexOfBase64(request.headers.get("Tally-Signature") ?? "");
-  if (!given || !safeEqual(given, await hmacHex(secret, text))) return fail("unauthorized");
+  if (!given || !safeEqual(given, await hmacHex(secret, bytes))) return fail("unauthorized");
 
-  const parsed = payload.safeParse(parseJson(text));
+  const parsed = payload.safeParse(parseJson(new TextDecoder().decode(bytes)));
   if (!parsed.success) return fail("bad_request");
   const { fields } = parsed.data.data;
   const age = Date.now() - Date.parse(parsed.data.createdAt);
@@ -76,22 +77,20 @@ const tally = withConfig(async (request, env, config) => {
 
   // A blocked address is acknowledged and dropped, so Tally does not retry it.
   const db = dbOf(env.DB);
-  if (!(await isEmailBlocked(db, config.secrets.codePepper, email))) {
+  // An event already applied is acknowledged and ignored: a replay never recreates a row deleted since.
+  const seen = await db.prepare("SELECT 1 AS hit FROM webhook_event WHERE id = ?").bind(parsed.data.eventId).first();
+  if (!seen && !(await isEmailBlocked(db, config.secrets.codePepper, email))) {
     const source = fields.find((f) => f.type === "HIDDEN_FIELDS" && f.label === "source")?.value;
-    await db
-      .prepare(
-        `INSERT INTO waitlist (id, email_norm, email, source, answers, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    const now = Date.now();
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO webhook_event (id, at) VALUES (?, ?)").bind(parsed.data.eventId, now),
+      db
+        .prepare(
+          `INSERT INTO waitlist (id, email_norm, email, source, answers, created_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (email_norm) DO UPDATE SET source = excluded.source, answers = excluded.answers`,
-      )
-      .bind(
-        newRef(),
-        email,
-        email,
-        typeof source === "string" ? source.slice(0, 64) : null,
-        answersOf(fields),
-        Date.now(),
-      )
-      .run();
+        )
+        .bind(newRef(), email, email, typeof source === "string" ? source.slice(0, 64) : null, answersOf(fields), now),
+    ]);
   }
   return json({ received: true });
 });

@@ -323,6 +323,7 @@ describe("retention", () => {
       "INSERT INTO waitlist (id, email_norm, email, created_at, invited_at) VALUES (?1, ?1, ?1, 0, ?2)",
       90,
     ],
+    ["webhook_event", "id", "INSERT INTO webhook_event (id, at) VALUES (?1, ?2)", 3],
   ])(
     "DATA-02 %s: a record is deleted once its stated period has passed, and kept inside it (%#)",
     async (table, key, insert, days) => {

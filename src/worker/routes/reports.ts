@@ -1,6 +1,7 @@
 // Abuse reports (seam: moderation; OSA-06): public in both launch modes. The page never sends a file id or name: a
 // screen ref (`?s=`) is mapped to its latest session here. Write checks, the platform limit, Turnstile, then D1.
 import { z } from "zod";
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
 import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
@@ -13,6 +14,8 @@ import { type Route, route } from "../router.ts";
 import { limited, withConfig, write } from "./common.ts";
 
 const CATEGORIES = ["child_safety", "intimate_image", "illegal_content", "copyright", "other"] as const;
+/** At most one admin mail in this window. */
+const MAIL_WINDOW_MS = 10 * MINUTE_MS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Room for 1,000 characters of any script plus a Turnstile token. */
 const MAX_BODY_BYTES = 16_384;
@@ -49,17 +52,30 @@ const createReport = withConfig(async (request, env, config, ctx) => {
   // A retry with the same key is the same row: the insert is ignored and nobody is mailed twice.
   const id = key ? await keyedId(key) : newRef();
   const now = Date.now();
-  const inserted = await dbOf(env.DB)
+  const db = dbOf(env.DB);
+  const inserted = await db
     .prepare(
       `INSERT OR IGNORE INTO report (id, created_at, channel, session_id, reporter_email, category, detail)
        VALUES (?1, ?2, ?3, (SELECT id FROM session WHERE screen_ref = ?4 ORDER BY claimed_at DESC LIMIT 1), ?5, ?6, ?7)`,
     )
     .bind(id, now, s ? "screen" : "site", s ?? null, email, category, detail)
     .run();
+  // One admin mail per quiet window, whatever is sent: the first report mails, the rest wait in the Reports tab.
   if (inserted.meta.changes === 1) {
-    const mailer = await mailerFor(env, config, ctx);
-    const notice = newReport({ category: category.replace("_", " "), at: now }, templateConfig(config));
-    void mailAdmins(mailer, config, notice);
+    const window = await db
+      .prepare(
+        "SELECT (SELECT count(*) FROM report WHERE created_at > ?1) AS recent, (SELECT count(*) FROM report WHERE status = 'open') AS open",
+      )
+      .bind(now - MAIL_WINDOW_MS)
+      .first<{ recent: number; open: number }>();
+    if (window?.recent === 1) {
+      const mailer = await mailerFor(env, config, ctx);
+      const notice = newReport(
+        { category: category.replaceAll("_", " "), at: now, open: window.open },
+        templateConfig(config),
+      );
+      void mailAdmins(mailer, config, notice);
+    }
   }
   return json({ received: true }, 201);
 });
