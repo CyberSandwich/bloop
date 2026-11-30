@@ -1,7 +1,72 @@
-/* The presenter's notes on /a (core/notes.js, design.md section 7, Phone page): a phone held upright only, as the script is. */
+/* The presenter's notes on /a (core/notes.js, design.md section 7, Phone page). The box shows wherever remote-ui.js's slot
+   check finds room (under the slide, over the panel); the fold of the list is for a phone held upright only. */
+/* The box: its own height where the page flows (it scrolls inside itself); the bands below let it take what is left. */
+.notes {
+  position: relative;
+  z-index: 1;
+  margin: 16px 0 0;
+  padding: 16px 20px;
+  height: clamp(6em, 28dvh, 14em);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  box-shadow: var(--sh-frame);
+  font-size: var(--fs-17);
+  animation: notes-in 240ms var(--ease-out);
+}
+/* The box rises and fades in where it is placed; a new note fades in over the box, which never resizes. Transform and
+   opacity only, so nothing reflows and the slide above holds still. Reduced motion is base.css's global rule. */
+@keyframes notes-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes notes-swap {
+  from {
+    opacity: 0;
+  }
+}
+.is-swap > * {
+  animation: notes-swap 140ms var(--ease-out);
+}
+.notes-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A page with no note: the pill sits in the middle of the box, which keeps its size. */
+.notes-blank {
+  display: grid;
+  place-items: center;
+}
+.notes-none {
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  box-shadow: var(--glass-edge), var(--sh-pill);
+  font-weight: 600;
+}
+@media (min-width: 900px) {
+  .column > .notes {
+    grid-area: notes;
+  }
+}
+/* The band (remote.css): the page is the window, so the box takes what is left above the panel, from under the slide down
+   to 16 above the floating panel, the gap the slide leaves above it. The slide's shadow falls on the page, so the box
+   stacks over it. */
+@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
+  .notes {
+    order: 2;
+    flex: 1 1 0;
+    min-height: 6em;
+    height: auto;
+    margin: 0 0 16px;
+  }
+}
 @media (max-width: 639.98px) {
-  /* The page is at least the window, and grows past it only where the box's minimum does not fit: the box takes what
-     is left above the panel. */
+  /* The page is at least the window, and grows past it only where the box's minimum does not fit. */
   .column:has(> .actions > .bubbles):has(> .notes) {
     height: auto;
     min-height: 100dvh;
@@ -27,56 +92,5 @@
   }
   .column > .preview:has(+ .notes) {
     margin-bottom: 16px;
-  }
-  /* From under the slide down to 16 above the floating panel, the gap the slide leaves above it; the slide's shadow
-     falls on the page, so the box stacks over it. The panel's radius is the box's. */
-  .notes {
-    position: relative;
-    z-index: 1;
-    order: 2;
-    flex: 1 1 0;
-    min-height: 6em;
-    margin: 0 0 16px;
-    padding: 16px 20px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-radius: var(--r-panel);
-    background: var(--surface);
-    box-shadow: var(--sh-frame);
-    font-size: var(--fs-17);
-    animation: notes-in 240ms var(--ease-out);
-  }
-  /* The box rises and fades in where it is placed; a new note fades in over the box, which never resizes. Transform and
-     opacity only, so nothing reflows and the slide above holds still. Reduced motion is base.css's global rule. */
-  @keyframes notes-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-  }
-  @keyframes notes-swap {
-    from {
-      opacity: 0;
-    }
-  }
-  .is-swap > * {
-    animation: notes-swap 140ms var(--ease-out);
-  }
-  .notes-text {
-    margin: 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  /* A page with no note: the pill sits in the middle of what shows above the panel, and the box keeps its size. */
-  .notes-blank {
-    display: grid;
-    place-items: center;
-  }
-  .notes-none {
-    margin: 0;
-    padding: 8px 16px;
-    border-radius: var(--r-pill);
-    box-shadow: var(--glass-edge), var(--sh-pill);
-    font-weight: 600;
   }
 }

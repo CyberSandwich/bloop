@@ -1,6 +1,6 @@
 // The presenter's notes on the phone (design.md section 7, Phone page): one component, its box, its scrolling and its
 // empty state, loaded by the remote (core/remote-ui.js) on the first Present of a paged item, with its stylesheet. The
-// layout that places it is `mount`; a wider layout can place `createBox().box` itself. The text is only ever set as text.
+// layout that places it is `mount`. The text is only ever set as text.
 /** @import {Shown} from "../../../src/shared/protocol.ts" */
 /** @import {PhonePage} from "../types.js" */
 /** @import {Api} from "./api.js" */
@@ -12,7 +12,7 @@ import { el, icon } from "./ui.js";
 
 await styled("/css/notes.css");
 
-/** A phone held upright: a wider window keeps the plain list and preview. Keep in step with notes.css. */
+/** A phone held upright: the list folds to the row on screen there only. Keep in step with notes.css. */
 const NARROW = "(max-width: 639.98px)";
 
 /** One page's note, "" when it has none: a note of only blanks is none. @param {string[]} notes @param {number} page 1-based */
@@ -66,15 +66,14 @@ function createBox() {
 }
 
 /**
- * Places the box under the preview, over the panel, and folds the list to the row on screen. Returns the function the
- * remote calls on every paint.
+ * Places the box over the panel (the remote puts the preview above it, and takes either away where the column has no
+ * room) and, upright, folds the list to the row on screen. Returns the function the remote calls on every paint.
  * @param {PhonePage} c
  * @param {() => Shown | null | false} at the slide on screen; false while the remote is away
- * @param {HTMLElement} preview
  * @param {() => void} place the remote's own: the fold changes the column, so a tap runs it like a paint does
  * @returns {() => void}
  */
-export function mount(c, at, preview, place) {
+export function mount(c, at, place) {
   const api = createApi();
   const list = /** @type {HTMLElement} */ (document.getElementById("file-list"));
   const panel = /** @type {HTMLElement} */ (document.querySelector(".column > .actions"));
@@ -105,14 +104,14 @@ export function mount(c, at, preview, place) {
     const view = c.view;
     if (!now?.present) asked.clear();
     const it = now && now.present ? view?.items.find((x) => x.id === now.item) : undefined;
-    const paged = !!it && !!view && narrow.matches && !!pagesOf(it, view);
+    const paged = !!it && !!view && !!pagesOf(it, view);
     const key = it ? `${c.pid}:${it.id}` : "";
     const notes = it && paged ? held.get(key) : undefined;
     if (it && paged && !notes && !asked.has(key)) {
       asked.add(key);
       loadNotes(api, c.pid, it.id).then((got) => {
         if (got) held.set(key, got);
-        update();
+        place();
       });
     }
     if (!now || !it || !notes || !hasNotes(notes)) return release();
@@ -121,11 +120,12 @@ export function mount(c, at, preview, place) {
       item = it.id;
       folded = true;
     }
+    const folds = narrow.matches;
     const row = list.querySelector("[aria-current]");
-    list.classList.toggle("notes-folded", folded);
-    for (const x of list.querySelectorAll(".notes-chevron")) if (!row?.contains(x)) x.remove();
+    list.classList.toggle("notes-folded", folds && folded);
+    for (const x of list.querySelectorAll(".notes-chevron")) if (!folds || !row?.contains(x)) x.remove();
     for (const x of list.querySelectorAll("[aria-expanded]")) x.removeAttribute("aria-expanded");
-    if (row) {
+    if (row && folds) {
       row.setAttribute("aria-expanded", String(!folded));
       if (!row.querySelector(".notes-chevron")) {
         const chevron = icon(ICONS["chevron-up"], true);
@@ -133,9 +133,9 @@ export function mount(c, at, preview, place) {
         row.append(chevron);
       }
     }
-    if (folded) {
+    if (!folds || folded) {
       show(noteFor(notes, now.page), `${it.id}:${now.page}`);
-      if (!box.isConnected || preview.nextElementSibling !== box) panel.before(preview, box);
+      if (!box.isConnected) panel.before(box);
     } else box.remove();
   }
 
@@ -143,7 +143,7 @@ export function mount(c, at, preview, place) {
   list.addEventListener(
     "click",
     (e) => {
-      if (!on || !(e.target instanceof Element) || !e.target.closest("[aria-current]")) return;
+      if (!on || !narrow.matches || !(e.target instanceof Element) || !e.target.closest("[aria-current]")) return;
       e.stopPropagation();
       folded = !folded;
       place();

@@ -48,12 +48,16 @@ export function mount(c, onView) {
    */
   let notes;
 
-  // The preview sits over the panel only where the list above it keeps two rows (remote.css holds the list at two):
-  // where the column would then overflow, it gives way, and Previous and Next still step.
+  // The slide and the notes sit over the panel only where the list above them keeps two rows (remote.css holds the list
+  // at two): where the column would then overflow, the slide gives way first, then the notes, and Previous and Next
+  // still step. The slot check measures the column; no viewport width decides.
   const place = async () => {
-    if (paged && !preview.isConnected) panel.before(preview);
-    if (!paged || column.scrollHeight > column.clientHeight) preview.remove();
     (await notes)?.();
+    const box = column.querySelector(":scope > .notes");
+    if (paged && !preview.isConnected) (box ?? panel).before(preview);
+    const full = () => column.scrollHeight > column.clientHeight;
+    if (!paged || full()) preview.remove();
+    if (full()) box?.remove();
   };
   addEventListener("resize", place);
 
@@ -115,7 +119,7 @@ export function mount(c, onView) {
     paged = !!pages;
     if (at.present && pages)
       notes ??= import("./notes.js").then(
-        (m) => m.mount(c, () => on && remote.at(), preview, place),
+        (m) => m.mount(c, () => on && remote.at(), place),
         () => {},
       );
     // The screen holds sound until a tap there: the phone says so under the list.
