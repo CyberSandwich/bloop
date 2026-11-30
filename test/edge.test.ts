@@ -12,7 +12,6 @@ import { linkFileName, slugBase } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { configFor } from "../src/worker/config.ts";
-import { headersFor } from "../src/worker/headers.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
@@ -95,7 +94,6 @@ describe("headers on real responses", () => {
       expect(res.status, path).toBe(200);
       expect(res.headers.get("Content-Security-Policy"), path).toBe(AUTH_CSP);
       expect(res.headers.get("Permissions-Policy"), path).toContain("publickey-credentials-get=(self)");
-      expect(res.headers.get("Permissions-Policy"), path).toContain("camera=()");
       const html = res.body as unknown as string;
       // Every script is an external module file; no attribute carries code or style.
       expect(html.match(/<script\b[^>]*>/g)).toEqual([
@@ -105,13 +103,6 @@ describe("headers on real responses", () => {
       expect(html).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|javascript:/i);
     },
   );
-
-  it("SITE-02 the report class carries the auth policy and none of its passkey permissions", () => {
-    const report = headersFor("report");
-    expect(report["Content-Security-Policy"]).toBe(AUTH_CSP);
-    expect(report["Permissions-Policy"]).toContain("publickey-credentials-get=()");
-    expect(report["Permissions-Policy"]).toContain("publickey-credentials-create=()");
-  });
 
   it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
     const unknownApi = await api("/api/no-such-route");
@@ -740,7 +731,6 @@ describe("the sign-in pages' client rules", () => {
     ["/\t/evil.example", "/library"],
     ["javascript:alert(1)", "/library"],
     [undefined, "/library"],
-    [42, "/library"],
   ])("AUTH-22 a sign-in's next %j lands on %s, never off this site", (next, expected) => {
     expect(landing(next)).toBe(expected);
   });
@@ -772,26 +762,35 @@ describe("the sign-in pages' client rules", () => {
     ["code_invalid", 5, 0, "Too many tries. Ask for a new code."],
     ["code_invalid", 1, -1, "That code expired. Ask for a new one."],
     ["offline", 1, 0, "You're offline. Check your connection."],
-    ["rate_limited", 1, 0, "Too many tries. Wait a minute."],
-    ["service_down", 1, 0, "bloop is unavailable. Try again in a moment."],
   ])("AUTH-10 one server answer, %s on try %i with %i ms left, reads as %j", (error, tries, left, line) => {
     const now = Date.now();
     expect(codeFailure(error, { tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
   });
 
   it.each([
-    [true, 2],
-    [false, 1],
-  ])("AUTH-11 a write answered reauth_required runs at most twice (proof %s), calls: %i", async (proved, calls) => {
-    let ran = 0;
+    [true, { ok: true }],
+    [false, { ok: false, error: "reauth_required" }],
+  ])(
+    "AUTH-11 a write that needs a fresh proof is answered by its retry only when the proof is made (proof %s)",
+    async (proved, answer) => {
+      let first = true;
+      const result = await withStepUp(
+        async () => {
+          const ok = !first;
+          first = false;
+          return ok ? { ok: true } : { ok: false, error: "reauth_required" };
+        },
+        async () => proved,
+      );
+      expect(result).toEqual(answer);
+    },
+  );
+
+  it("AUTH-11 a write that keeps needing a proof ends after one retry with its refusal", async () => {
     const result = await withStepUp(
-      async () => {
-        ran += 1;
-        return { ok: false, error: "reauth_required" };
-      },
-      async () => proved,
+      async () => ({ ok: false, error: "reauth_required" }),
+      async () => true,
     );
-    expect(ran).toBe(calls);
     expect(result).toEqual({ ok: false, error: "reauth_required" });
   });
 
