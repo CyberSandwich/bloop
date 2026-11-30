@@ -25,11 +25,12 @@ export type Idem<A> =
   | { kind: "fresh"; keyHash: string; bodyHash: string }
   /** Same key and same body inside the window: answer from `stored`, with no work, no spend and no write. */
   | { kind: "replay"; stored: A }
-  /** Same key, different body: answer `bad_request`. */
+  /** Same key, different body: answer `idempotency_key_reused`. */
   | { kind: "conflict" };
 
-/** The digest of a request body as the client sent it; adapters that rebuild a body from a row use the same function. */
-export const bodyDigest = (bodyText: string): Promise<string> => sha256Hex(bodyText);
+/** The refusal for a key the route may not act on: a different body under a used key is 422, anything else 400. */
+export const idemError = (idem: { kind: string }): "bad_request" | "idempotency_key_reused" =>
+  idem.kind === "conflict" ? "idempotency_key_reused" : "bad_request";
 
 /**
  * `owner` scopes the key to one person (an account, a device nonce's keyed hash, or a pairing), so one person's key
@@ -47,7 +48,7 @@ export async function idempotency<A>(
   if (header === null) return { kind: "off" };
   if (!UUID.test(header)) return { kind: "bad" };
   const keyHash = await sha256Hex(header.toLowerCase());
-  const bodyHash = await bodyDigest(bodyText);
+  const bodyHash = await sha256Hex(bodyText);
   const first = await store.find(owner, keyHash, now - IDEM_WINDOW_MS);
   if (!first) return { kind: "fresh", keyHash, bodyHash };
   return first.bodyHash === bodyHash ? { kind: "replay", stored: first.stored } : { kind: "conflict" };

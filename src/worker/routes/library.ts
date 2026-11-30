@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
-import { idempotency } from "../idem.ts";
+import { idemError, idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
 import {
   childFolders,
@@ -232,7 +232,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       },
       ctx.now,
     );
-    if (idem.kind === "bad" || idem.kind === "conflict") return fail("bad_request");
+    if (idem.kind === "bad" || idem.kind === "conflict") return fail(idemError(idem));
     if (idem.kind === "replay") {
       const again = await fileRow(db, userId, idem.stored);
       return again ? json(await wireOf(ctx, again)) : fail("not_found");

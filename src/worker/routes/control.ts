@@ -12,7 +12,7 @@ import { MIN_LENGTH_SECONDS } from "../../../public/js/shared/length.js";
 import type { ShownCommand } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import { checkWrite, json, readJson } from "../http.ts";
-import { idempotency } from "../idem.ts";
+import { idemError, idempotency } from "../idem.ts";
 import { sha256Hex } from "../ids.ts";
 import { shownSchema } from "../items.ts";
 import { type Route, route } from "../router.ts";
@@ -110,7 +110,7 @@ export const controlRoutes: readonly Route[] = [
       const idem = await idempotency(request, text, "pairing", {
         find: (_owner, keyHash, since) => stub.matchIdemFind(pid, keyHash, since),
       });
-      if (idem.kind === "bad" || idem.kind === "conflict") return { ok: false, error: "bad_request" };
+      if (idem.kind === "bad" || idem.kind === "conflict") return { ok: false, error: idemError(idem) };
       if (idem.kind === "replay") return { ok: true, value: idem.stored };
       const fresh = idem.kind === "fresh" ? { keyHash: idem.keyHash, bodyHash: idem.bodyHash } : undefined;
       return stub.match(pid, choice, fresh);

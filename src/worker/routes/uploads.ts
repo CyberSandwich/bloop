@@ -5,12 +5,14 @@
 // whose declared length must equal the part's before a byte is read.
 import { z } from "zod";
 import { cleanName } from "../../../public/js/shared/file-name.js";
+import { secToMs } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
 import { resolveMember } from "../auth/member.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
-import { checkOrigin, checkWrite, fail, json, readJson } from "../http.ts";
-import { bodyDigest, type IdemStore, idempotency } from "../idem.ts";
+import { checkOrigin, checkWrite, fail, json, noContent, readJson } from "../http.ts";
+import { type IdemStore, idemError, idempotency } from "../idem.ts";
+import { sha256Hex } from "../ids.ts";
 import type { Route } from "../router.ts";
 import { route } from "../router.ts";
 import { sha } from "../shapes.ts";
@@ -135,7 +137,7 @@ const idemStore = (d: pipeline.Deps): IdemStore<store.UploadRow> => ({
     const row = await store.findByIdem(d.db, owner, keyHash, since);
     return row
       ? {
-          bodyHash: await bodyDigest(canonical(row.name, row.bytes, row.fingerprint)),
+          bodyHash: await sha256Hex(canonical(row.name, row.bytes, row.fingerprint)),
           stored: row,
         }
       : null;
@@ -169,7 +171,7 @@ const create = withConfig(async (request, env, config, ctx) => {
   if (name === "") return fail("bad_request");
   const { bytes, fingerprint } = body.value;
   const idem = await idempotency(request, canonical(name, bytes, fingerprint), userId, idemStore(d), d.now());
-  if (idem.kind === "bad" || idem.kind === "conflict") return fail("bad_request");
+  if (idem.kind === "bad" || idem.kind === "conflict") return fail(idemError(idem));
   if (idem.kind === "replay") {
     return store.isOpen(idem.stored) ? reply(await pipeline.answerFor(d, idem.stored)) : fail("upload_gone");
   }
@@ -190,7 +192,7 @@ export const urls: Handler = async ({ request, config, row, d, uploads }) => {
   if (new Set(body.value.parts).size !== body.value.parts.length) return fail("bad_request");
   return reply(await pipeline.urlsFor(d, row, body.value.parts), 200, (list) => ({
     urls: list,
-    ttlMs: config.library.urlTtlSeconds * 1000,
+    ttlMs: secToMs(config.library.urlTtlSeconds),
   }));
 };
 
@@ -224,7 +226,7 @@ const read = readBy(load);
 
 const cancel: Handler = async ({ row, d }) => {
   const out = await pipeline.abortLibrary(d, row);
-  return out.ok ? new Response(null, { status: 204 }) : fail(out.error);
+  return out.ok ? noContent() : fail(out.error);
 };
 
 export const uploadRoutes: readonly Route[] = [

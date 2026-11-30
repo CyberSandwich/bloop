@@ -39,4 +39,6 @@ export const APP_ERRORS = {
   match_required: { status: 409 },
   match_wrong: { status: 409 },
   service_busy: { status: 503 },
+  // every route that honors Idempotency-Key
+  idempotency_key_reused: { status: 422 },
 };

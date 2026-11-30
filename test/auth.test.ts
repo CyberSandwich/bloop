@@ -1285,7 +1285,7 @@ describe("invites", () => {
     const first = await post("/api/admin/invites", { email }, headers);
     const again = await post("/api/admin/invites", { email }, headers);
     expect([again.status, again.body.link, again.body.mailed]).toEqual([201, first.body.link, false]);
-    expect((await post("/api/admin/invites", { email: addr() }, headers)).body.code).toBe("bad_request");
+    expect((await post("/api/admin/invites", { email: addr() }, headers)).status).toBe(422);
     expect(readDevMailbox(email)).toHaveLength(1);
     expect(await count("SELECT sends AS n FROM invite WHERE id = ?", first.body.id)).toBe(1);
     await post(`/api/admin/invites/${first.body.id}/resend`, {}, as(owner));
@@ -1382,6 +1382,16 @@ describe("invites", () => {
     const again = await post("/api/admin/invites", { email }, keyed(owner, key));
     expect([again.status, again.body.link === first.body.link]).toEqual([201, false]);
     expect((await post("/api/invite/peek", { token: tokenOf(first.body.link) })).body.code).toBe("invite_dead");
+  });
+
+  it.each([
+    ["another address", (email: string) => ({ email: `other-${email}` })],
+    ["the same address with a note", (email: string) => ({ email, note: "changed" })],
+  ])("INV-05 reuse: a key sent again with %s answers 422, not the first reply", async (_name, changed) => {
+    const [email, key] = [addr("reuse"), crypto.randomUUID()];
+    expect((await post("/api/admin/invites", { email }, keyed(owner, key))).status).toBe(201);
+    const again = await post("/api/admin/invites", changed(email), keyed(owner, key));
+    expect([again.status, again.body.code]).toEqual([422, "idempotency_key_reused"]);
   });
 
   it("INV-05 replay: K1, then K2 for the same address, then K1 again never brings the first link back", async () => {
