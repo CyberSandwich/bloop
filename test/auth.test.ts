@@ -569,6 +569,8 @@ describe("AUTH-19 meter", () => {
 });
 
 describe("MODE-01 gate", () => {
+  // The launch mode is one shared row: a lockout left on would sign out every later case of the file.
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
   const byEmail = async (email: string) => {
     const [row] = await d1("SELECT id FROM app_user WHERE email_norm = ?", email);
     return row ? session(row.id as string) : (await member(email)).sid;
