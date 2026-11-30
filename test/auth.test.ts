@@ -815,7 +815,7 @@ describe("accounts and the screens", () => {
 
   it("LIB-04 hmac: a preview token verifies for its file and version only; a flipped byte, wrong key, unknown kid, changed version or expiry refuses; rotation accepts the previous key", async () => {
     const NOW = 1_700_000_000_000;
-    const claims = { f: "file1", v: 1, a: "bundle" } as const;
+    const claims = { f: "file1", v: 1, a: "bundle", s: "session1" } as const;
     const good = (await mintPreview("k".repeat(32), claims, NOW)).token;
     const parts = good.split(".");
     const swap = (i: number, v: string) => parts.map((p, n) => (n === i ? v : p)).join(".");

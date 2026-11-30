@@ -1,12 +1,15 @@
 // The acceptance test of every phase: the core handover on live and demo (pair by code, pick, list, approve, open, view,
 // revoke, expiry), plus OPEN-01, RES-01, PAIR-12 (server half) and REL-14. Project `sockets`: real WebSockets, fake Date.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import { userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
   approve,
   approveDemo,
+  call,
   claim,
   d1,
   fetchLink,
@@ -25,7 +28,19 @@ import {
   urlOf,
   type View,
 } from "./harness.ts";
-import { approveAs, as, fetchOnLibrary, LIBRARY, libraryFile, linkUrl, listed, pairedMember } from "./library-live.ts";
+import {
+  approveAs,
+  as,
+  converted,
+  fetchOnLibrary,
+  HOSTILE,
+  LIBRARY,
+  libraryFile,
+  linkUrl,
+  listed,
+  pairedMember,
+  presentedDeck,
+} from "./library-live.ts";
 
 const MINUTE = 60_000;
 
@@ -396,5 +411,113 @@ describe("present from the library", () => {
     const refs = made.map((f) => f.ref);
     expect((await approveAs(pid, m.sid, refs)).body).toMatchObject({ code: "bad_request" });
     expect((await approveAs(pid, m.sid, refs.slice(0, 12))).status).toBe(200);
+  });
+});
+
+describe("a converted deck from the file origin", () => {
+  const FILE_HOST = "https://files.example.test";
+  const onHost = (url: string, headers: Record<string, string> = {}) =>
+    call(new Request(url, { headers, redirect: "manual" }), LIBRARY);
+
+  it("OPEN-08 the screen reads each stored asset from the file origin with a fixed type, sandbox and nosniff, no cookie, and notes.json is not one", async () => {
+    const { bundle } = await presentedDeck(["", "Say hello"]);
+    expect(bundle.startsWith(`${FILE_HOST}/b/`)).toBe(true);
+    expect(bundle.endsWith("/")).toBe(true);
+    for (const [name, type] of [
+      ["t.webp", "image/webp"],
+      ["slides.json", "application/json"],
+      ["doc.pdf", "application/pdf"],
+      ["s/1/480.webp", "image/webp"],
+      ["s/480.pack", "application/octet-stream"],
+    ]) {
+      const res = await onHost(`${bundle}${name}`);
+      expect(res.status, name).toBe(200);
+      expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(HOSTILE);
+      expect(res.headers.get("content-type"), name).toBe(type);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("content-security-policy")).toContain("sandbox");
+      expect(res.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+      expect(res.headers.get("access-control-allow-origin")).toBe("http://localhost:8787");
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    const range = await onHost(`${bundle}s/480.pack`, { Range: "bytes=2-9" });
+    expect(range.status).toBe(206);
+    expect(range.headers.get("content-range")).toBe(`bytes 2-9/${HOSTILE.length}`);
+    expect(new TextDecoder().decode(await range.arrayBuffer())).toBe(HOSTILE.slice(2, 10));
+    for (const name of ["notes.json", "m/0.mp4", "nope.webp", "../t.webp", ""]) {
+      expect((await onHost(`${bundle}${name}`)).status, name).toBe(404);
+    }
+    const token = bundle.split("/b/")[1] ?? "";
+    expect((await onHost(`${FILE_HOST}/f/${token}`)).status).toBe(404);
+  });
+
+  it("OPEN-08 a member's preview token reads the bundle's page images from the file origin, and the app's own origin serves none", async () => {
+    const { m, file } = await presentedDeck();
+    const minted = await api<{ base: string }>(
+      `/api/library/${file.id}/preview`,
+      as(m.sid, { body: { asset: "bundle" } }),
+    );
+    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
+    expect(minted.body.base.startsWith(`${FILE_HOST}/p/`)).toBe(true);
+    for (const name of ["t.webp", "s/1/480.webp"]) {
+      const res = await onHost(`${minted.body.base}/${name}`);
+      expect(res.status, name).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/webp");
+      expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    }
+    expect((await onHost(`${minted.body.base.replace(FILE_HOST, "http://localhost:8787")}/t.webp`)).status).toBe(404);
+  });
+
+  it("NOTES-01 the phone reads a converted deck's notes from /api/notes, and the bundle never carries them", async () => {
+    const { pid } = await presentedDeck(["", "Say hello"]);
+    const notes = await api("/api/notes?item=i1", { auth: pid, vars: LIBRARY });
+    expect(notes.body).toEqual({ notes: ["", "Say hello"] });
+  });
+
+  it("PAIR-13 REL-13 the confirmed owner's phone commands a converted deck within its pages, the screen cannot, and an equal seq changes nothing", async () => {
+    const { scr, pid } = await presentedDeck();
+    const cmd = (page: number, seq: number) => ({ item: "i1", page, present: false, seq });
+    const state = async () =>
+      (await api<{ shown: { page: number } }>("/api/screen/state", { auth: scr.sid })).body.shown;
+    expect((await api("/api/control", { body: cmd(2, 5), auth: pid })).status).toBe(200);
+    expect(await state()).toEqual({ item: "i1", page: 2, present: false });
+    expect((await api("/api/control", { body: cmd(3, 6), auth: pid })).body).toMatchObject({ code: "bad_request" });
+    expect((await api("/api/control", { body: cmd(1, 7), auth: scr.sid })).body).toMatchObject({
+      code: "pairing_invalid",
+    });
+    expect((await api("/api/screen/shown", { body: cmd(1, 8), auth: scr.sid })).status).toBe(200);
+    expect(await state()).toEqual({ item: "i1", page: 1, present: false });
+    await api("/api/screen/shown", { body: cmd(2, 8), auth: scr.sid });
+    expect(await state()).toEqual({ item: "i1", page: 1, present: false });
+    await api("/api/screen/shown", { body: cmd(2, 9), auth: scr.sid });
+    expect(await state()).toEqual({ item: "i1", page: 2, present: false });
+  });
+
+  it("an approve before the conversion lists the screen, asks no bundle until the file is converted, and the push then opens it", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const file = await libraryFile(m.id);
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+    const bundle = () =>
+      api<{ links: { bundle?: string } }>("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+    expect((await bundle()).body).toMatchObject({ code: "wrong_state" });
+    const screens = await api<{ screens: { fileIds: string[]; label: string }[] }>("/api/me/screens", as(m.sid));
+    expect(screens.body.screens).toMatchObject([{ fileIds: [file.id], label: "a screen" }]);
+
+    await converted(m.id, file);
+    await userLibraryStub(env, m.id).derivedReady(file.id, 1);
+    const view = await api<{ items: { derived: { pages: number } | null }[] }>("/api/screen/state", {
+      auth: scr.sid,
+    });
+    expect(view.body.items[0]?.derived).toMatchObject({ pages: 2 });
+    expect((await bundle()).status).toBe(200);
+  });
+
+  it("LIB-04 signing the phone out ends the session and its bundle link is revoked", async () => {
+    const { m, bundle } = await presentedDeck();
+    expect((await onHost(`${bundle}t.webp`)).status).toBe(200);
+    expect((await api("/api/me/signout", as(m.sid, { body: {} }))).status).toBe(200);
+    expect((await onHost(`${bundle}t.webp`)).status).toBe(410);
+    expect((await api("/api/me/screens", as(m.sid))).status).toBe(401);
   });
 });

@@ -88,7 +88,7 @@ export default defineConfig({
       worker(
         "sockets",
         ["test/{flow,pairing-abuse}.test.ts"],
-        { LINK_BINDING_DEFAULT: "enforce" },
+        { LINK_BINDING_DEFAULT: "enforce", FILE_ORIGIN: "https://files.example.test" },
         { isolate: false, maxWorkers: 1, fileParallelism: false, sequence: { groupOrder: 1 } },
       ),
       worker("strict", ["test/uploads.test.ts"], { GUEST_DROP: "off" }),

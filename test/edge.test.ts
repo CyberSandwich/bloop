@@ -22,10 +22,13 @@ import {
   approve,
   call,
   claim,
+  cookie,
+  d1,
   fetchLink,
   files,
   links,
   logs,
+  member,
   ORIGIN,
   PROTOCOL_PREFIX,
   pair,
@@ -35,6 +38,7 @@ import {
   screenObject,
   setLaunchMode,
 } from "./harness.ts";
+import { converted, libraryFile } from "./library-live.ts";
 import { powerpoint } from "./pdf-corpus.ts";
 import { validDeck } from "./zip-builder.ts";
 
@@ -263,7 +267,7 @@ describe("origins", () => {
     expect(upgrade.status).toBe(403);
   });
 
-  it("FO-01 the file origin answers only /fo/ping; every other path on it moves to PUBLIC_ORIGIN", async () => {
+  it("FO-01 the file origin answers only /fo/ping and its file paths; every other path on it moves to PUBLIC_ORIGIN", async () => {
     const vars = { FILE_ORIGIN: "https://files.example.test" };
     const ping = await call(new Request("https://files.example.test/fo/ping"), vars);
     expect(ping.status).toBe(204);
@@ -273,6 +277,61 @@ describe("origins", () => {
     expect(other.headers.get("Location")).toBe(`${ORIGIN}/privacy?x=1`);
     // On PUBLIC_ORIGIN the path is as unknown as any other.
     expect((await api("/fo/ping", { vars })).status).toBe(404);
+  });
+});
+
+describe("a member's preview on the file origin", () => {
+  const HOST = "https://files.example.test";
+  const vars = { FILE_ORIGIN: HOST };
+  const get = (url: string, headers: Record<string, string> = {}) => call(new Request(url, { headers }), vars);
+
+  async function previewBase() {
+    const m = await member();
+    const file = await libraryFile(m.id);
+    await converted(m.id, file);
+    const minted = await api<{ base: string }>(`/api/library/${file.id}/preview`, {
+      ...cookie(m.sid),
+      body: { asset: "bundle" },
+      vars,
+    });
+    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
+    return { m, file, base: minted.body.base };
+  }
+
+  it("OPEN-08 a request that carries a Service-Worker header is refused on the file origin, the same request without it is served", async () => {
+    const { base } = await previewBase();
+    const refused = await get(`${base}/t.webp`, { "Service-Worker": "script" });
+    expect(refused.status).toBe(403);
+    expect(await problemOf(refused)).toMatchObject({ code: "forbidden_origin" });
+    expect((await get(`${base}/t.webp`)).status).toBe(200);
+  });
+
+  it("LIB-04 a preview serves only the version it was minted for and only while its minting session lives", async () => {
+    const { m, file, base } = await previewBase();
+    const served = async () => (await get(`${base}/t.webp`)).status;
+    expect(await served()).toBe(200);
+    await d1("UPDATE library_file SET version = 2 WHERE id = ?", file.id);
+    expect(await served()).toBe(404);
+    await d1("UPDATE library_file SET version = 1 WHERE id = ?", file.id);
+    expect(await served()).toBe(200);
+    await d1("DELETE FROM phone_session WHERE user_id = ?", m.id);
+    expect(await served()).toBe(404);
+  });
+
+  it("LIB-05 the file origin reads no cookie and sets none, and the app's own origin serves no preview", async () => {
+    const { m, base } = await previewBase();
+    const stale = Date.now() - 2 * 3_600_000;
+    const seen = async () =>
+      (await d1("SELECT last_seen_at FROM phone_session WHERE user_id = ?", m.id))[0]?.last_seen_at;
+    await d1("UPDATE phone_session SET last_seen_at = ? WHERE user_id = ?", stale, m.id);
+    const res = await get(`${base}/t.webp`, cookie(m.sid).headers);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await seen()).toBe(stale);
+    // The same cookie on the app's own origin is read and touches the session: the check above can see a read.
+    expect((await api("/api/me", { ...cookie(m.sid), vars })).status).toBe(200);
+    expect(Number(await seen())).toBeGreaterThan(stale);
+    expect((await get(base.replace(HOST, ORIGIN) + "/t.webp")).status).toBe(404);
   });
 });
 

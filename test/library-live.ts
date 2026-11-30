@@ -97,3 +97,51 @@ export async function linkUrl(sid: string, index: number, purpose: "protocol" | 
   expect(minted.status, JSON.stringify(minted.body)).toBe(200);
   return purpose === "download" ? (minted.body.links.download ?? "") : urlOf(minted.body.links);
 }
+
+/** The names a conversion stores for a deck's bundle, plus its notes: each object below holds the same bytes. */
+const BUNDLE_FILES = ["t.webp", "slides.json", "doc.pdf", "s/1/480.webp", "s/480.pack"];
+/** Bytes a browser would run as a page if it trusted them: a served type must come from the name alone. */
+export const HOSTILE = "<html><script>alert(document.cookie)</script></html>";
+
+/**
+ * What a finished conversion of `file` leaves: its `derived` row (done, `pages` pages) and the objects under `d/`
+ * and `n/` (the notes, one per page given). Every bundle object is `HOSTILE`, so a test reads ranges by offset.
+ */
+export async function converted(userId: string, file: LibraryFile, pages = 2, notes: string[] = []): Promise<void> {
+  const prefix = `u/${userId}/${file.id}/v1`;
+  await Promise.all(BUNDLE_FILES.map((name) => env.LIBRARY.put(`${prefix}/d/${name}`, HOSTILE)));
+  const body = JSON.stringify({ v: 1, notes: notes.map((text, i) => ({ n: i + 1, text })).filter((n) => n.text) });
+  await env.LIBRARY.put(`${prefix}/n/notes.json`, body);
+  const outputs = JSON.stringify({
+    v: 1,
+    groups: { slides: true, pdf: true, notes: true, media: false, image: false },
+    total: pages,
+    rendered: pages,
+    files: BUNDLE_FILES.map((path) => ({ path, size: HOSTILE.length, sha256: "a".repeat(64) })),
+    packs: { "480": { size: HOSTILE.length } },
+  });
+  await d1(
+    `INSERT INTO derived (file_id, version, owner_kind, status, pages, has_notes, has_motion, fonts_missing, outputs, bytes, attempts, run_id, created_at, updated_at)
+     VALUES (?1, 1, 'library', 'done', ?2, ?3, 0, '[]', ?4, 1, 0, 'seeded', 1, 1)
+     ON CONFLICT (file_id, version) DO UPDATE SET status = 'done', pages = ?2, has_notes = ?3, has_motion = 0, fonts_missing = '[]', outputs = ?4`,
+    file.id,
+    pages,
+    notes.length > 0 ? 1 : 0,
+    outputs,
+  );
+}
+
+/** A live screen and its member's phone, the converted deck approved, and the item's bundle link. */
+export async function presentedDeck(notes: string[] = []) {
+  const { m, scr, pid } = await pairedMember();
+  const file = await libraryFile(m.id);
+  await converted(m.id, file, 2, notes);
+  await listed(pid, m.sid);
+  expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+  const minted = await api<{ links: { bundle?: string } }>("/api/screen/link", {
+    body: { purpose: "bundle", item: 0 },
+    auth: scr.sid,
+  });
+  expect(minted.status, JSON.stringify(minted.body)).toBe(200);
+  return { m, scr, pid, file, bundle: minted.body.links.bundle ?? "" };
+}
