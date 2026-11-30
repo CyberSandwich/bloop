@@ -76,7 +76,7 @@ export default defineConfig({
         "sockets",
         ["test/{flow,pairing-abuse}.test.ts"],
         { LINK_BINDING_DEFAULT: "enforce" },
-        { isolate: false, maxWorkers: 1, fileParallelism: false },
+        { isolate: false, maxWorkers: 1, fileParallelism: false, sequence: { groupOrder: 1 } },
       ),
       worker("strict", ["test/uploads.test.ts"], { GUEST_DROP: "off" }),
     ],

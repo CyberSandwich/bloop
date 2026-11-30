@@ -4,6 +4,7 @@
     "types": ["node"]
   },
   "include": ["test", "tools", "*.ts", "src/shared", "src/worker/headers.ts", "public/js/shared"],
+  "files": ["test/upload-engine.test.ts", "test/machine.property.test.ts"],
   "exclude": [
     "test/fixtures",
     "test/harness.ts",

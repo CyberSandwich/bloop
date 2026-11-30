@@ -1,0 +1,527 @@
+// What every response and every request at the edge must hold: headers on real responses, origin and file-origin
+// isolation, the export endpoint, logs, the deploy token, the thumbnail proxy, the incident switches and the guards on
+// the test relaxations. Project `worker`: no socket, so a screen is driven over its poll path.
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import fc from "fast-check";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { linkFileName, slugBase } from "../public/js/shared/names.js";
+import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
+import { testRelaxed } from "../src/worker/auth/local.ts";
+import { configFor } from "../src/worker/config.ts";
+import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
+import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
+import handout from "./fixtures/decks/sample-handout.pdf";
+import foreignHost from "./fixtures/graph/item-foreign-host.json";
+import thumb from "./fixtures/media/yt-thumb.jpg";
+import {
+  api,
+  approve,
+  call,
+  claim,
+  fetchLink,
+  files,
+  links,
+  logs,
+  ORIGIN,
+  PROTOCOL_PREFIX,
+  pair,
+  problemOf,
+  putDrop,
+  screen,
+  screenObject,
+} from "./harness.ts";
+import { validDeck } from "./zip-builder.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// Written out in full, not derived from headers.ts, so a drifting policy fails here.
+const LANDING_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
+const APP_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
+const SCREEN_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types bloop-worker; upgrade-insecure-requests";
+const API_CSP = "default-src 'none'; frame-ancestors 'none'";
+const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+/** A demo screen with its first item approved, and the first link minted over the poll path. */
+async function approved(purpose = "protocol", ids = [DEMO_ITEMS.deck.id], item = 0) {
+  const scr = await screen("demo");
+  const { pid } = await pair(scr.code);
+  await files(pid);
+  expect((await approve(pid, ids)).status).toBe(200);
+  const mint = await links(scr.sid, purpose, item);
+  expect(mint.status, JSON.stringify(mint.body)).toBe(200);
+  const minted = mint.body.links;
+  const url = (minted.protocol?.replace(PROTOCOL_PREFIX, "") ?? minted.download ?? minted.view ?? minted.pdf) as string;
+  return { scr, pid, url };
+}
+
+describe("headers on real responses", () => {
+  const PAGES: [string, string][] = [
+    ["/", LANDING_CSP],
+    ["/a", APP_CSP],
+    ["/s", SCREEN_CSP],
+  ];
+
+  it("SITE-02 every page policy forbids inline and eval script, and a Trusted Types policy beyond the screen's worker one", async () => {
+    for (const [path, csp] of PAGES) {
+      const res = await api(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Content-Security-Policy"), path).toBe(csp);
+      expect(csp).not.toMatch(/unsafe-(inline|eval)/);
+    }
+    expect(LANDING_CSP).not.toMatch(/connect-src|manifest-src/);
+  });
+
+  it("SITE-01 every response is unframeable: frame-ancestors 'none' and X-Frame-Options DENY", async () => {
+    for (const path of ["/", "/a", "/s", "/no-such-page", "/api/health", "/api/no-such-route"]) {
+      const res = await api(path);
+      expect(res.headers.get("Content-Security-Policy"), path).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("X-Frame-Options"), path).toBe("DENY");
+    }
+  });
+
+  it("SITE-08 and OPEN-05 HSTS for two years and no Referer on every policy, the 404 page and API problems included", async () => {
+    const unknownApi = await api("/api/no-such-route");
+    expect(unknownApi.status).toBe(404);
+    expect(unknownApi.headers.get("Content-Security-Policy")).toBe(API_CSP);
+    expect(unknownApi.headers.get("Cache-Control")).toBe("no-store");
+    const unknownPage = await api("/no-such-page");
+    expect(unknownPage.status).toBe(404);
+    expect(unknownPage.body).toContain("This Page Isn't Here");
+    expect(unknownPage.headers.get("Content-Security-Policy")).toBe(LANDING_CSP);
+    for (const path of ["/", "/a", "/s", "/no-such-page", "/api/health", "/api/no-such-route", "/yt/nope.jpg"]) {
+      const res = await api(path);
+      expect(res.headers.get("Strict-Transport-Security"), path).toBe("max-age=63072000; includeSubDomains");
+      expect(res.headers.get("Referrer-Policy"), path).toBe("no-referrer");
+    }
+  });
+
+  it("OPEN-08 a deck is an attachment under a sandbox, a PDF view inline under object-src 'self', both with CORP same-origin", async () => {
+    const { url } = await approved();
+    const deck = await fetchLink(url);
+    expect(deck.headers.get("Content-Type")).toBe(PPTX);
+    expect(deck.headers.get("Content-Disposition")).toBe("attachment");
+    expect(deck.headers.get("Content-Security-Policy")).toContain("sandbox");
+    expect(deck.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    await deck.arrayBuffer();
+
+    // A guest PDF, offered and then clicked open: the view link serves it inline.
+    const scr = await screen("live");
+    const { pid } = await pair(scr.code, "guest");
+    const bytes = new Uint8Array(handout);
+    expect((await putDrop(pid, bytes, { name: "Notes.pdf" })).status).toBe(200);
+    await runInDurableObject(screenObject(scr.ref), (screenObj) =>
+      (screenObj as unknown as { apply(e: unknown): Promise<unknown> }).apply({
+        e: "open.click",
+        now: Date.now(),
+        minutes: 60,
+      }),
+    );
+    const minted = await links(scr.sid, "protocol", 0);
+    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
+    const view = minted.body.links;
+    const pdf = await fetchLink(view.pdf as string);
+    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
+    expect(pdf.headers.get("Content-Disposition")).toBe("inline");
+    expect(pdf.headers.get("Content-Security-Policy")).toBe(
+      "default-src 'none'; object-src 'self'; frame-ancestors 'none'",
+    );
+    expect(pdf.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("IMG-01 the demo photo's view link is its fixed image/jpeg, inline, nosniff, no-store, under a sandbox", async () => {
+    const { url } = await approved("protocol", [DEMO_ITEMS.horizontal.id]);
+    const image = await fetchLink(url);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(image.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(image.headers.get("Content-Disposition")).toBe("inline");
+    expect(image.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
+    expect(image.headers.get("Cache-Control")).toBe("no-store");
+    expect([...new Uint8Array(await image.arrayBuffer()).slice(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  });
+});
+
+describe("the /f/ path", () => {
+  it("OPEN-07 OPTIONS, PROPFIND and every write are 405 with Allow: GET, HEAD, and cost no fetch", async () => {
+    const { url } = await approved();
+    for (const method of ["OPTIONS", "PROPFIND", "PUT", "POST", "DELETE", "PATCH", "MKCOL"]) {
+      const res = await fetchLink(url, { method, ...(method === "POST" || method === "PUT" ? { body: "x" } : {}) });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("Allow"), method).toBe("GET, HEAD");
+      expect((await problemOf(res)).code).toBe("method_not_allowed");
+    }
+    for (let i = 1; i <= 10; i++) expect((await fetchLink(url)).status, `fetch ${i}`).toBe(200);
+  });
+
+  it("OPEN-04 a crafted path or query never yields a Location", async () => {
+    const { url } = await approved();
+    const crafted = [
+      url.replace(/\/[^/]+$/, "/..%2F..%2Fhttps:%2F%2Fevil.example"),
+      `${url}?next=https://evil.example&url=//evil.example&redirect=https://evil.example`,
+      `${ORIGIN}/f//evil.example/x`,
+      `${ORIGIN}/f/https:%2F%2Fevil.example/x.pptx`,
+      `${ORIGIN}/f/${url.split("/f/")[1]}/extra/segment`,
+    ];
+    for (const target of crafted) {
+      const res = await fetchLink(target);
+      expect(res.headers.get("Location"), target).toBeNull();
+      expect([200, 404], target).toContain(res.status);
+      await res.arrayBuffer();
+    }
+  });
+
+  it("OPEN-04 a download host off GRAPH_DOWNLOAD_HOSTS is dropped, leaving streaming as the only way", async () => {
+    const source = new GraphFileSource({
+      fetch: async () => new Response(JSON.stringify(foreignHost)),
+      downloadHosts: ["*.sharepoint.com"],
+    });
+    const res = await source.resolve(
+      { mode: "live", userId: "u1", folderId: null, accessToken: async () => ({ ok: true, token: "tok" }) },
+      "01SYNTHETICNEWDECK",
+    );
+    expect(res.ok && res.file.url).toBeNull();
+  });
+
+  it("OPEN-06 every name slug is 1 to 60 characters of [A-Za-z0-9-], and the longest link stays under 200 and the Office URI under 256", async () => {
+    const origin = `https://${"a".repeat(112)}`;
+    const names = fc.string({ unit: "binary", maxLength: 300 });
+    fc.assert(
+      fc.property(names, (name) => {
+        expect(slugBase(name)).toMatch(/^[A-Za-z0-9-]{1,60}$/);
+      }),
+      { numRuns: 200 },
+    );
+    expect(linkFileName("Lecture 4.PPTX", "pptx")).toBe("Lecture-4.pptx");
+    const longest = `${"Ünïcode name | with * every ? bad : char ".repeat(30)}.pptx`;
+    for (const purpose of ["protocol", "download", "pdf"] as const) {
+      const link = await mintLink(
+        "AAAAAAAAAAAAAAAAAAAAAA",
+        { source: "mock", ref: "x", name: longest, type: "pptx" },
+        purpose,
+        origin,
+      );
+      expect(link.url.length).toBeLessThanOrEqual(MAX_LINK_CHARS);
+      expect(MAX_LINK_CHARS).toBe(200);
+      expect(protocolUri(link.url).length).toBeLessThanOrEqual(256);
+    }
+  });
+});
+
+describe("origins", () => {
+  const OLD = "https://bloop.dsap.workers.dev";
+  const SITE = { PUBLIC_ORIGIN: "https://bloop.here" };
+
+  it("a workers.dev GET is 301 to PUBLIC_ORIGIN, a secret path no-store; a POST is 403 with no Location", async () => {
+    const moved = await call(new Request(`${OLD}/a?c=ABC123`), SITE);
+    expect(moved.status).toBe(301);
+    expect(moved.headers.get("Location")).toBe("https://bloop.here/a?c=ABC123");
+    expect(moved.headers.get("Cache-Control")).toBe("max-age=3600");
+    expect(await moved.text()).toBe("");
+    for (const path of ["/f/token/name.pdf?x=1", "/b/token", "/p/token", "/fo/other"]) {
+      const secret = await call(new Request(`${OLD}${path}`), SITE);
+      expect(secret.status, path).toBe(301);
+      expect(secret.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+    const post = await call(new Request(`${OLD}/api/screens`, { method: "POST", body: "{}" }), SITE);
+    expect(post.status).toBe(403);
+    expect(post.headers.get("Location")).toBeNull();
+    expect(await problemOf(post)).toMatchObject({ code: "forbidden_origin" });
+    const upgrade = await call(new Request(`${OLD}/api/screen/ws?ref=x`, { headers: { Upgrade: "websocket" } }), SITE);
+    expect(upgrade.status).toBe(403);
+  });
+
+  it("FO-01 the file origin answers only /fo/ping; every other path on it moves to PUBLIC_ORIGIN", async () => {
+    const vars = { FILE_ORIGIN: "https://files.example.test" };
+    const ping = await call(new Request("https://files.example.test/fo/ping"), vars);
+    expect(ping.status).toBe(204);
+    expect(ping.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    const other = await call(new Request("https://files.example.test/privacy?x=1"), vars);
+    expect(other.status).toBe(301);
+    expect(other.headers.get("Location")).toBe(`${ORIGIN}/privacy?x=1`);
+    // On PUBLIC_ORIGIN the path is as unknown as any other.
+    expect((await api("/fo/ping", { vars })).status).toBe(404);
+  });
+});
+
+describe("guards on the test relaxations", () => {
+  it("a deployed PUBLIC_ORIGIN refuses TEST_TIMING and DEV_MAILBOX, and a deployed request relaxes no limit", () => {
+    for (const flag of ["TEST_TIMING", "DEV_MAILBOX"]) {
+      const parsed = configFor({ ...env, PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "", [flag]: "1" });
+      expect(parsed.ok, flag).toBe(false);
+      expect(!parsed.ok && parsed.problems.join(), flag).toContain(flag);
+    }
+    for (const r of [
+      new Request("https://bloop.here/x"),
+      new Request("https://bloop.here/x", { headers: { "CF-Connecting-IP": "127.0.0.1" } }),
+      new Request("http://localhost:8787/x", { headers: { "CF-Connecting-IP": "203.0.113.7" } }),
+    ]) {
+      expect(testRelaxed(r, { testTiming: true }), r.url).toBe(false);
+    }
+    expect(testRelaxed(new Request("http://localhost:8787/x"), { testTiming: true })).toBe(true);
+  });
+});
+
+describe("logs, export and the deploy token", () => {
+  it("SITE-03 a demo pair, approve, fetch and end log no sid, pid, code, link token, pepper or raw IP", async () => {
+    const out = logs();
+    const ip = "198.51.100.77";
+    const scr = await screen("demo", ip);
+    const claimed = await claim(scr.code, "owner", { ip });
+    const { pid } = claimed.body;
+    await files(pid);
+    await approve(pid, [DEMO_ITEMS.deck.id]);
+    const url = ((await links(scr.sid, "protocol")).body.links.protocol as string).replace(PROTOCOL_PREFIX, "");
+    expect((await fetchLink(url)).status).toBe(200);
+    await api("/api/end", { body: {}, auth: pid });
+    const secrets = [
+      scr.sid,
+      pid,
+      scr.sid.split(".")[1],
+      pid.split(".")[1],
+      scr.code,
+      url.split("/")[4],
+      ip,
+      "fake-test-pepper",
+    ];
+    for (const secret of secrets) expect(out.text(), String(secret)).not.toContain(secret as string);
+  });
+
+  const TOKEN = (env as unknown as { IT_EXPORT_TOKEN: string }).IT_EXPORT_TOKEN;
+  const exportAt = <T = unknown>(
+    query = "",
+    token: string | null = TOKEN,
+    o: { ip?: string; vars?: Record<string, string> } = {},
+  ) => api<T>(`/api/it/export${query}`, { ...(token === null ? {} : { auth: token }), ...o });
+  type Row = Record<string, string | number | null>;
+
+  it("SITE-06 a guest file named =HYPERLINK(1).pptx reaches the CSV as '=HYPERLINK(1).pptx, and no line starts with a formula character", async () => {
+    const scr = await screen("live");
+    const { pid } = await pair(scr.code, "guest");
+    expect((await putDrop(pid, validDeck(), { name: "=HYPERLINK(1).pptx" })).status).toBe(200);
+    await api("/api/end", { body: {}, auth: pid });
+    const csv = await vi.waitFor(async () => {
+      const text = (await exportAt<string>("?format=csv")).body;
+      expect(text).toContain("HYPERLINK");
+      return text;
+    });
+    expect(csv.split("\r\n").find((l) => l.includes("HYPERLINK"))).toContain(
+      ",guest.uploaded,,'=HYPERLINK(1).pptx,guest,",
+    );
+    expect(csv.split("\r\n").some((l) => /^[=+\-@]/.test(l))).toBe(false);
+  });
+
+  it("SITE-07 no, wrong and short tokens are 401, and so is any token when none is set", async () => {
+    for (const token of [null, "wrong-token-wrong-token-wrong-token-00", "x"]) {
+      const res = await exportAt("?format=json", token);
+      expect(res.status, String(token)).toBe(401);
+      expect(res.body).toEqual({ type: "about:blank", status: 401, code: "unauthorized" });
+    }
+    expect((await exportAt("", TOKEN, { vars: { IT_EXPORT_TOKEN: "" } })).status).toBe(401);
+  });
+
+  it("SITE-07 the right token gets strict headers and no caching; every run writes an export.run row; a bad range is 400", async () => {
+    const res = await exportAt("?format=csv");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="bloop-audit-.*\.csv"$/);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe(API_CSP);
+    await exportAt("?format=json&from=2026-01-01&to=2026-01-31");
+    const rows = (await exportAt<Row[]>("?format=json")).body;
+    expect(rows.find((e) => e.type === "export.run" && e.reason === "2026-01-01..2026-01-31")).toMatchObject({
+      actor: "it",
+      purpose: "audit.json",
+    });
+    for (const q of [
+      "?format=xml",
+      "?format=__proto__",
+      "?data=files",
+      "?from=nope",
+      "?from=2026-02-01&to=2026-01-01",
+    ]) {
+      expect((await exportAt(q)).status, q).toBe(400);
+    }
+    expect((await api("/api/it/export", { method: "POST", auth: TOKEN, body: {} })).status).toBe(405);
+  });
+
+  it("SITE-05 the deploy token is named only by a step of a job in the production environment, behind the check job", () => {
+    interface Job {
+      environment?: string;
+      needs?: string | string[];
+      env?: Record<string, unknown>;
+      steps?: { env?: Record<string, unknown> }[];
+    }
+    const workflows = env.TEST_WORKFLOWS as Record<
+      string,
+      { env?: Record<string, unknown>; jobs: Record<string, Job> }
+    >;
+    const TOKEN_NAME = "CLOUDFLARE_API_TOKEN";
+    let stepsWithToken = 0;
+    for (const [file, wf] of Object.entries(workflows)) {
+      expect(wf.env?.[TOKEN_NAME], `${file}: workflow env`).toBeUndefined();
+      for (const [name, job] of Object.entries(wf.jobs)) {
+        expect(job.env?.[TOKEN_NAME], `${file} ${name}: job env`).toBeUndefined();
+        for (const step of job.steps ?? []) {
+          if (step.env?.[TOKEN_NAME] === undefined) continue;
+          stepsWithToken++;
+          expect(job.environment, `${file} ${name}`).toBe("production");
+        }
+      }
+    }
+    expect(stepsWithToken).toBeGreaterThan(0);
+    const ci = workflows["ci.yml"]?.jobs.deploy;
+    expect(ci?.environment).toBe("production");
+    expect([ci?.needs].flat()).toContain("check");
+  });
+
+  it("CONV-06 the Converter's image is the one placeholder the deploy fills with the digest in container/digest.txt", () => {
+    const { digest, wrangler } = env.TEST_PIN;
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(digest).not.toBe(`sha256:${"0".repeat(64)}`);
+    const placeholder = `registry.cloudflare.com/${"0".repeat(32)}/bloop-converter@sha256:${"0".repeat(64)}`;
+    expect(wrangler.split(placeholder)).toHaveLength(2);
+    expect(wrangler).toContain('"class_name": "Converter"');
+    expect(wrangler).not.toMatch(/bloop-converter:[a-z0-9.-]+"/);
+  });
+});
+
+describe("the thumbnail proxy", () => {
+  const PATH = `/yt/${DEMO_VIDEO_ID}.jpg`;
+  let port = 9000;
+  type Mode = "ok" | "redirect" | "status" | "png" | "html" | "no-type" | "bad-magic" | "big" | "throw";
+
+  /** The upstream, answering as `mode` says; every request it gets is kept. */
+  function upstream(mode: Mode = "ok") {
+    const seen: { url: string; init: RequestInit | undefined }[] = [];
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!String(input).startsWith("https://i.ytimg.com/")) return real(input, init);
+      seen.push({ url: String(input), init });
+      const type = (t: string) => ({ headers: { "Content-Type": t } });
+      const answers: Record<Mode, () => Response> = {
+        ok: () => new Response(thumb, type("image/jpeg")),
+        redirect: () => new Response(null, { status: 302, headers: { Location: "https://evil.example/x" } }),
+        status: () => new Response("no", { status: 500, ...type("image/jpeg") }),
+        png: () => new Response(thumb, type("image/png")),
+        html: () => new Response("<html>", type("text/html")),
+        "no-type": () => new Response(thumb),
+        "bad-magic": () => new Response("GIF89a", type("image/jpeg")),
+        big: () => new Response(new Uint8Array(300_000), type("image/jpeg")),
+        throw: () => {
+          throw new TypeError("network");
+        },
+      };
+      return answers[mode]();
+    });
+    return seen;
+  }
+  /** Each case its own PUBLIC_ORIGIN, so the cache entry one case writes is never read by another. */
+  const site = () => {
+    const origin = `http://localhost:${++port}`;
+    return {
+      get: (path: string, init: RequestInit = {}) =>
+        call(new Request(`${origin}${path}`, { redirect: "manual", ...init }), { PUBLIC_ORIGIN: origin }),
+    };
+  };
+
+  it("PREVIEW-01 a good answer is image/jpeg, nosniff, a day of cache and under the api policy; a repeat is served from the cache", async () => {
+    const seen = upstream();
+    const s = site();
+    const res = await s.get(PATH);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    expect(res.headers.get("Content-Security-Policy")).toBe(API_CSP);
+    expect(res.headers.get("Set-Cookie")).toBeNull();
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(thumb));
+    for (let i = 0; i < 3; i++) expect((await (await s.get(PATH)).arrayBuffer()).byteLength).toBe(thumb.byteLength);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("PREVIEW-01 every bad upstream answer is a 404 no-store problem with no detail, and the next good one is served", async () => {
+    const s = site();
+    for (const mode of ["redirect", "status", "png", "html", "no-type", "bad-magic", "big", "throw"] as const) {
+      const seen = upstream(mode);
+      const res = await s.get(PATH);
+      expect(res.status, mode).toBe(404);
+      expect(res.headers.get("Cache-Control"), mode).toBe("no-store");
+      expect(res.headers.get("Content-Type"), mode).toBe("application/problem+json");
+      const body = await res.text();
+      expect(JSON.parse(body), mode).toEqual({ type: "about:blank", status: 404, code: "not_found" });
+      expect(body).not.toMatch(/ytimg|evil|upstream/i);
+      expect(seen, mode).toHaveLength(1);
+      vi.restoreAllMocks();
+    }
+    upstream();
+    expect((await s.get(PATH)).status).toBe(200);
+  });
+
+  it("PREVIEW-01 one fixed upstream request carries nothing of the client's", async () => {
+    const seen = upstream();
+    const res = await site().get(`${PATH}?cb=1&next=https://evil.example`, {
+      headers: {
+        Cookie: "__Host-bloop_sid=secret",
+        Authorization: "Bearer secret",
+        Referer: "https://elsewhere.example/",
+      },
+    });
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe(`https://i.ytimg.com/vi/${DEMO_VIDEO_ID}/hqdefault.jpg`);
+    expect(seen[0]?.init?.redirect).toBe("manual");
+    const sent = JSON.stringify(seen[0]?.init?.headers).toLowerCase();
+    for (const secret of ["secret", "evil", "elsewhere", "cookie", "authorization", "referer"]) {
+      expect(sent, secret).not.toContain(secret);
+    }
+  });
+
+  it("PREVIEW-01 only the catalog's ids are served, only GET reaches it, and none of the refusals fetches", async () => {
+    const seen = upstream();
+    const s = site();
+    for (const path of [
+      "/yt/ZZZZZZZZZZZ.jpg",
+      "/yt/short.jpg",
+      `/yt/${DEMO_VIDEO_ID}x.jpg`,
+      `/yt/${DEMO_VIDEO_ID}.png`,
+      `/yt/${DEMO_VIDEO_ID}`,
+      `/yt/${DEMO_VIDEO_ID}.JPG`,
+      "/yt/..%2F..%2Fapi%2Fhealth.jpg",
+      "/yt/http%3A%2F%2Fevil.example%2Fx.jpg",
+    ]) {
+      const res = await s.get(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+      await res.text();
+    }
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const res = await s.get(PATH, { method });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("Allow"), method).toBe("GET");
+      await res.text();
+    }
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe("incident switches", () => {
+  it("DEMO-03 with DEMO_ENABLED=false a demo create and a demo claim are 404 not_found; live works; /s?mode=demo still serves", async () => {
+    const vars = { DEMO_ENABLED: "false" };
+    const demo = await screen("demo");
+    const create = await api("/api/screens", { body: { mode: "demo" }, vars });
+    expect(create.status).toBe(404);
+    expect(create.body).toEqual({ type: "about:blank", status: 404, code: "not_found" });
+    expect((await claim(demo.code, "owner", { vars })).status).toBe(404);
+    expect((await api("/api/screens", { body: { mode: "live" }, vars })).status).toBe(201);
+    expect((await api("/s?mode=demo", { vars })).status).toBe(200);
+  });
+});
