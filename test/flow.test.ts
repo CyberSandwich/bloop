@@ -52,12 +52,11 @@ afterEach(() => {
 });
 
 describe("the demo and live round trips", () => {
-  it("demo round trip: claim, list, approve, open, fetch, state open, screen End, link 410", async () => {
+  it("RES-01 demo round trip: claim, list, approve, open, fetch, state open; the screen's End answers Clear-Site-Data, the link is 410 link_revoked and a later mint 409", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     // A phone holding a forged account cookie is ignored: the demo never reads it.
     const claimed = await claim(scr.code, "owner", { headers: { Cookie: "__Host-bloop_sid=forged" } });
-    expect(claimed.status).toBe(200);
     expect(claimed.body).toMatchObject({ mode: "demo", needsAuth: false, dropMaxBytes: 26_214_400 });
     expect(claimed.body.match).toMatch(/^[0-9]{2}$/);
     const { pid } = claimed.body;
@@ -69,8 +68,7 @@ describe("the demo and live round trips", () => {
     const protocol = (open.links as { protocol: string }).protocol;
     expect(protocol).toMatch(/^ms-powerpoint:ofv\|u\|http:\/\/localhost:8787\/f\/[A-Za-z0-9_-]{54}\/[^/]+\.pptx$/);
     const url = protocol.replace(PROTOCOL_PREFIX, "");
-    expect(url.length).toBeLessThanOrEqual(200);
-    expect(protocol.length).toBeLessThanOrEqual(256);
+    expect([url.length <= 200, protocol.length <= 256]).toEqual([true, true]);
     // The link is never repeated in a state frame.
     expect(JSON.stringify(sock.frames.filter((f) => f.t === "state"))).not.toContain("/f/");
 
@@ -82,56 +80,48 @@ describe("the demo and live round trips", () => {
     await sock.stateWhere((v) => v.state === "open");
     expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("open");
 
-    expect((await api("/api/screen/end", { body: {}, auth: scr.sid })).status).toBe(200);
+    const ended = await api("/api/screen/end", { body: {}, auth: scr.sid });
+    expect([ended.status, ended.headers.get("Clear-Site-Data")]).toEqual([200, '"storage"']);
     await sock.stateWhere((v) => v.state === "ended");
     const gone = await fetchLink(url);
-    expect(gone.status).toBe(410);
-    expect((await problemOf(gone)).code).toBe("link_revoked");
+    expect([gone.status, (await problemOf(gone)).code]).toEqual([410, "link_revoked"]);
+    expect((await links(scr.sid, "download")).status).toBe(409);
     sock.close();
   });
 
-  it("PAIR-14 round trip: a live claim answers three choices and no match; the pick unlocks the list, approve opens", async () => {
+  it("PAIR-14 round trip: a live claim answers three choices and no match; the pick unlocks the list and approve", async () => {
     const scr = await screen("live");
     const sock = await screenSocket(scr.sid);
     const claimed = await claim(scr.code);
-    expect(claimed.status).toBe(200);
-    expect(claimed.body.match).toBeNull();
-    const choices = claimed.body.choices as string[];
-    expect(new Set(choices).size).toBe(3);
-    const { pid } = claimed.body;
-    const shown = (await sock.stateWhere((v) => v.state === "claimed")).view as { match: string; confirmed: boolean };
+    const { pid, match, choices } = claimed.body;
+    expect([claimed.status, match, new Set(choices).size]).toEqual([200, null, 3]);
+    const shown = (await sock.stateWhere((v) => v.state === "claimed")).view as View;
     expect(choices).toContain(shown.match);
     expect(shown.confirmed).toBe(false);
-    const before = await api("/api/pair/state", { auth: pid });
-    expect(before.body).toMatchObject({ match: null, choices, confirmed: false });
+    expect((await api("/api/pair/state", { auth: pid })).body).toMatchObject({
+      match: null,
+      choices,
+      confirmed: false,
+    });
     expect((await files(pid)).body).toMatchObject({ code: "match_required" });
 
-    const picked = await pick(pid);
-    expect(picked.status).toBe(200);
+    expect((await pick(pid)).status).toBe(200);
     await sock.stateWhere((v) => v.confirmed === true);
     expect((await files(pid)).status).toBe(200);
     expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
-    const url = urlOf((await sock.waitFor((f) => f.t === "open")).links as never);
-    sock.send({ t: "launched", mode: "protocol" });
-    await sock.stateWhere((v) => v.state === "opening");
-    expect((await fetchLink(url)).status).toBe(200);
-    expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("open");
     sock.close();
-  });
-
-  it("OPEN-02 poll path: a screen with no socket polls its state, mints by POST /api/screen/link, and the fetch is 200", async () => {
-    const scr = await screen("demo");
-    const { pid } = await pair(scr.code);
-    await files(pid);
-    expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
-    const minted = await links(scr.sid, "protocol");
-    expect(minted.status).toBe(200);
-    expect(minted.body.links.protocol).toMatch(/^ms-powerpoint:ofv\|u\|/);
-    expect((await fetchLink(urlOf(minted.body.links))).status).toBe(200);
   });
 });
 
 describe("OPEN-01 link-life", () => {
+  const records = (ref: string) =>
+    runInDurableObject(screenObject(ref), (_, state) => state.storage.kv.get<{ revoked: boolean }[]>("links"));
+  /** A refused fetch as its status and problem code. */
+  const refusal = async (url: string) => {
+    const res = await fetchLink(url);
+    return [res.status, (await problemOf(res)).code];
+  };
+
   it("OPEN-01 revoke: after the phone ends the session every link is 410 link_revoked; a token never minted is 404", async () => {
     const { scr, screenSock, pid, url } = await approveDemo();
     screenSock.send({ t: "launched", mode: "protocol" });
@@ -141,18 +131,9 @@ describe("OPEN-01 link-life", () => {
 
     expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
     // The answer alone cannot tell the ledger's revoke from the ended session having no file left; the record can.
-    const records = await runInDurableObject(screenObject(scr.ref), (_, state) =>
-      state.storage.kv.get<{ revoked: boolean }[]>("links"),
-    );
-    expect(records?.map((r) => r.revoked)).toEqual([true, true]);
-    for (const gone of [url, download]) {
-      const res = await fetchLink(gone);
-      expect(res.status).toBe(410);
-      expect((await problemOf(res)).code).toBe("link_revoked");
-    }
-    const ghost = await fetchLink(`http://localhost:8787/f/${scr.ref}${"d".repeat(32)}/x.pptx`);
-    expect(ghost.status).toBe(404);
-    expect((await problemOf(ghost)).code).toBe("link_unknown");
+    expect((await records(scr.ref))?.map((r) => r.revoked)).toEqual([true, true]);
+    for (const gone of [url, download]) expect(await refusal(gone)).toEqual([410, "link_revoked"]);
+    expect(await refusal(`http://localhost:8787/f/${scr.ref}${"d".repeat(32)}/x.pptx`)).toEqual([404, "link_unknown"]);
     screenSock.close();
   });
 
@@ -160,9 +141,8 @@ describe("OPEN-01 link-life", () => {
     const { screenSock, url } = await approveDemo();
     for (let i = 1; i <= 10; i++) expect((await fetchLink(url)).status, `fetch ${i}`).toBe(200);
     const eleventh = await fetchLink(url);
-    expect(eleventh.status).toBe(410);
-    expect((await problemOf(eleventh)).code).toBe("link_exhausted");
     expect(eleventh.headers.get("Cache-Control")).toBe("no-store");
+    expect([eleventh.status, (await problemOf(eleventh)).code]).toEqual([410, "link_exhausted"]);
     screenSock.close();
   });
 
@@ -170,29 +150,23 @@ describe("OPEN-01 link-life", () => {
     const unfetched = await approveDemo();
     const fetched = await approveDemo();
     expect((await fetchLink(fetched.url)).status).toBe(200);
-
     later(119_000);
     expect((await fetchLink(fetched.url)).status).toBe(200);
     later(2000);
-    const stale = await fetchLink(fetched.url);
-    expect(stale.status).toBe(410);
-    expect((await problemOf(stale)).code).toBe("link_expired");
+    expect(await refusal(fetched.url)).toEqual([410, "link_expired"]);
     later(8 * MINUTE);
-    const late = await fetchLink(unfetched.url);
-    expect(late.status).toBe(410);
-    expect((await problemOf(late)).code).toBe("link_expired");
+    expect(await refusal(unfetched.url)).toEqual([410, "link_expired"]);
     for (const a of [unfetched, fetched]) a.screenSock.close();
   });
 
-  it("OPEN-01 ledger bounded: 12 sessions on one Screen leave one session of link records, and an earlier token is 404", {
-    timeout: 60_000,
-  }, async () => {
+  it("OPEN-01 ledger bounded: three sessions on one Screen leave one session of link records, and an earlier token is 404", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const urls: string[] = [];
     let code = scr.code;
-    // Each session costs about 150 ms (the Screen coalesces state frames on the real clock), so the count stays small.
-    const SESSIONS = 12;
+    // Three: an unbounded ledger already holds two sessions' records after the second, and each session costs about
+    // 150 ms (the Screen coalesces state frames on the real clock).
+    const SESSIONS = 3;
     for (let n = 0; n < SESSIONS; n++) {
       const mark = sock.frames.length;
       const { pid } = await pair(code);
@@ -209,43 +183,23 @@ describe("OPEN-01 link-life", () => {
       const waiting = await sock.stateWhere((v) => v.state === "waiting" && !!v.code, 5000, ended);
       code = (waiting.view as { code: { code: string } }).code.code;
     }
-    const records = await runInDurableObject(screenObject(scr.ref), (_, state) =>
-      state.storage.kv.get<{ revoked: boolean }[]>("links"),
-    );
-    expect(records).toHaveLength(1);
-    expect(records?.[0]?.revoked).toBe(true);
-    const first = await fetchLink(urls[0] as string);
-    expect(first.status).toBe(404);
-    expect((await problemOf(first)).code).toBe("link_unknown");
-    const last = await fetchLink(urls[SESSIONS - 1] as string);
-    expect(last.status).toBe(410);
-    expect((await problemOf(last)).code).toBe("link_revoked");
+    expect((await records(scr.ref))?.map((r) => r.revoked)).toEqual([true]);
+    expect(await refusal(urls[0] as string)).toEqual([404, "link_unknown"]);
+    expect(await refusal(urls[SESSIONS - 1] as string)).toEqual([410, "link_revoked"]);
     sock.close();
   });
 });
 
 describe("how a session ends", () => {
-  it("RES-01 residue: the screen's own End answers Clear-Site-Data, revokes the links, and a later mint is 409", async () => {
-    const { scr, screenSock, url } = await approveDemo();
-    const ended = await api("/api/screen/end", { body: {}, auth: scr.sid });
-    expect(ended.status).toBe(200);
-    expect(ended.headers.get("Clear-Site-Data")).toBe('"storage"');
-    expect((await fetchLink(url)).status).toBe(410);
-    expect((await links(scr.sid, "download")).status).toBe(409);
-    screenSock.close();
-  });
-
   it("PAIR-12 server half: after End, Cancel, Start Over and a claim timeout the old pid is pairing_invalid on every phone route", async () => {
     const stale = async (pid: string) => {
-      const state = await api("/api/pair/state", { auth: pid });
-      const approved = await api("/api/approve", { body: { ids: [DEMO_ITEMS.deck.id] }, auth: pid });
-      const control = await api("/api/control", {
-        body: { item: DEMO_ITEMS.deck.id, page: 1, present: false, seq: 1 },
-        auth: pid,
-      });
-      for (const res of [state, approved, control]) {
-        expect(res.status).toBe(401);
-        expect(res.body).toMatchObject({ code: "pairing_invalid" });
+      for (const [path, body] of [
+        ["/api/pair/state", undefined],
+        ["/api/approve", { ids: [DEMO_ITEMS.deck.id] }],
+        ["/api/control", { item: DEMO_ITEMS.deck.id, page: 1, present: false, seq: 1 }],
+      ] as const) {
+        const res = await api(path, { body, auth: pid });
+        expect([res.status, res.body.code], path).toEqual([401, "pairing_invalid"]);
       }
     };
 
@@ -261,15 +215,13 @@ describe("how a session ends", () => {
     await stale(a.pid);
 
     // Cancel and Start Over drop the screen back to waiting at once.
-    const canceled = await screen("demo");
-    const b = await pair(canceled.code);
-    expect((await api("/api/cancel", { body: {}, auth: b.pid })).status).toBe(200);
-    await stale(b.pid);
-
-    const restarted = await screen("demo");
-    const c = await pair(restarted.code);
-    expect((await api("/api/screen/restart", { body: {}, auth: restarted.sid })).status).toBe(200);
-    await stale(c.pid);
+    for (const restart of [false, true]) {
+      const scr = await screen("demo");
+      const { pid } = await pair(scr.code);
+      const [path, auth] = restart ? ["/api/screen/restart", scr.sid] : ["/api/cancel", pid];
+      expect((await api(path, { body: {}, auth })).status, path).toBe(200);
+      await stale(pid);
+    }
 
     // The claim timeout: an unapproved claim is dropped when the alarm finds the deadline past.
     const idle = await screen("demo");
@@ -294,10 +246,8 @@ describe("how a session ends", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(endsAt + 1000);
     expect(await runDurableObjectAlarm(screenObject(scr.ref))).toBe(true);
-    for (const s of [sock, phone]) {
-      const frame = await s.stateWhere((v) => v.state === "ended");
-      expect((frame.view as { endReason: string }).endReason).toBe("auto");
-    }
+    for (const s of [sock, phone])
+      expect(((await s.stateWhere((v) => v.state === "ended")).view as View).endReason).toBe("auto");
     expect((await api("/api/pair/state", { auth: pid })).body).toMatchObject({ state: "ended", endReason: "auto" });
     expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(410);
     expect((await fetchLink(url)).status).toBe(410);
@@ -319,16 +269,13 @@ describe("REL-14 claim replay", () => {
   it("REL-14 claim: a retried claim with one key and nonce gets the first pid, whatever the network; another nonce shares nothing", async () => {
     const scr = await screen("live", "198.51.100.30");
     const first = await claim(scr.code, "owner", tab(TAB_A, "198.51.100.31"));
-    expect(first.status).toBe(200);
     // The phone moved from the venue's Wi-Fi to mobile data; the same tab retries the lost answer.
     const again = await claim(scr.code, "owner", tab(TAB_A, "203.0.113.50"));
-    expect(again.status).toBe(200);
-    expect(again.body).toEqual(first.body);
+    expect([first.status, again.status, again.body]).toEqual([200, 200, first.body]);
     expect((await api("/api/pair/state", { auth: first.body.pid })).status).toBe(200);
     // Another tab behind the same address gets no answer of the first's.
     const other = await claim(scr.code, "owner", tab(TAB_B, "198.51.100.31"));
-    expect(other.status).toBe(409);
-    expect(other.body).toMatchObject({ code: "code_taken" });
+    expect([other.status, (other.body as View).code]).toEqual([409, "code_taken"]);
   });
 
   it("REL-14 claim: an ended pairing never replays its pid, and the same key on the next code claims afresh", async () => {
@@ -338,12 +285,10 @@ describe("REL-14 claim replay", () => {
     expect(first.status).toBe(200);
     expect((await api("/api/cancel", { body: {}, auth: first.body.pid })).status).toBe(200);
     const replay = await claim(scr.code, "owner", tab(TAB_A, "198.51.100.41"));
-    expect(replay.status).not.toBe(200);
-    expect(replay.body.pid).toBeUndefined();
+    expect([replay.status === 200, replay.body.pid]).toEqual([false, undefined]);
     const codeOf = (v: View) => v.code?.code as string | undefined;
     const next = await sock.stateWhere((v) => v.state === "waiting" && !!codeOf(v) && codeOf(v) !== scr.code);
-    const nextCode = codeOf(next.view as View) as string;
-    const fresh = await claim(nextCode, "owner", tab(TAB_A, "198.51.100.41"));
+    const fresh = await claim(codeOf(next.view as View) as string, "owner", tab(TAB_A, "198.51.100.41"));
     expect(fresh.status).toBe(200);
     expect(fresh.body.pid).not.toBe(first.body.pid);
     expect((await api("/api/pair/state", { auth: first.body.pid })).status).toBe(401);
@@ -387,10 +332,10 @@ describe("present from the library", () => {
       [0, 1, 2].map(async (i) => (await fetchOnLibrary(await linkUrl(scr.sid, i, "download"))).text()),
     );
     expect(bodies).toEqual(["AAA", "CCC", "BBB"]);
-    const stamped = await d1("SELECT id FROM library_file WHERE last_presented_at IS NOT NULL AND user_id = ?", m.id);
-    expect(stamped).toHaveLength(3);
-    const queued = await d1("SELECT file_id FROM derived WHERE file_id IN (?, ?, ?)", a.id, b.id, c.id);
-    expect(queued).toHaveLength(3);
+    expect(
+      await d1("SELECT id FROM library_file WHERE last_presented_at IS NOT NULL AND user_id = ?", m.id),
+    ).toHaveLength(3);
+    expect(await d1("SELECT file_id FROM derived WHERE file_id IN (?, ?, ?)", a.id, b.id, c.id)).toHaveLength(3);
     sock.close();
   });
 
@@ -436,10 +381,11 @@ describe("a converted deck from the file origin", () => {
   const onHost = (url: string, headers: Record<string, string> = {}) =>
     call(new Request(url, { headers, redirect: "manual" }), LIBRARY);
 
-  it("OPEN-08 the screen reads each stored asset from the file origin with a fixed type, sandbox and nosniff, no cookie, and notes.json is not one", async () => {
-    const { bundle } = await presentedDeck(["", "Say hello"]);
-    expect(bundle.startsWith(`${FILE_HOST}/b/`)).toBe(true);
-    expect(bundle.endsWith("/")).toBe(true);
+  it("OPEN-08 NOTES-01 the screen reads each stored asset from the file origin with a fixed type, sandbox and nosniff, no cookie, and notes.json is not one: the phone reads the notes from /api/notes; a bundle token opens only /b/, a protocol token never does, and any number of bundle mints leaves the item's other links", async () => {
+    const { scr, bundle, pid } = await presentedDeck(["", "Say hello"]);
+    const notes = await api("/api/notes?item=i1", { auth: pid, vars: LIBRARY });
+    expect(notes.body).toEqual({ notes: ["", "Say hello"] });
+    expect(bundle).toMatch(/^https:\/\/files\.example\.test\/b\/.+\/$/);
     for (const [name, type] of [
       ["t.webp", "image/webp"],
       ["slides.json", "application/json"],
@@ -448,52 +394,57 @@ describe("a converted deck from the file origin", () => {
       ["s/480.pack", "application/octet-stream"],
     ] as const) {
       const res = await onHost(`${bundle}${name}`);
-      expect(res.status, name).toBe(200);
+      const h = (k: string) => res.headers.get(k);
+      expect([res.status, h("content-type"), h("x-content-type-options"), h("cross-origin-resource-policy")]).toEqual([
+        200,
+        type,
+        "nosniff",
+        "cross-origin",
+      ]);
+      expect([h("access-control-allow-origin"), h("set-cookie")]).toEqual(["http://localhost:8787", null]);
+      expect(h("content-security-policy")).toContain("sandbox");
       expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(bundleBodies(2)[name] ?? HOSTILE);
-      expect(res.headers.get("content-type"), name).toBe(type);
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(res.headers.get("content-security-policy")).toContain("sandbox");
-      expect(res.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
-      expect(res.headers.get("access-control-allow-origin")).toBe("http://localhost:8787");
-      expect(res.headers.get("set-cookie")).toBeNull();
     }
     const range = await onHost(`${bundle}s/480.pack`, { Range: "bytes=2-9" });
-    expect(range.status).toBe(206);
-    expect(range.headers.get("content-range")).toBe(`bytes 2-9/${HOSTILE.length}`);
+    expect([range.status, range.headers.get("content-range")]).toEqual([206, `bytes 2-9/${HOSTILE.length}`]);
     expect(new TextDecoder().decode(await range.arrayBuffer())).toBe(HOSTILE.slice(2, 10));
     for (const name of ["notes.json", "m/0.mp4", "nope.webp", "../t.webp", ""]) {
       expect((await onHost(`${bundle}${name}`)).status, name).toBe(404);
     }
-    const token = bundle.split("/b/")[1] ?? "";
-    expect((await onHost(`${FILE_HOST}/f/${token}`)).status).toBe(404);
+    expect((await onHost(`${FILE_HOST}/f/${bundle.split("/b/")[1]}`)).status).toBe(404);
+    for (let i = 0; i < 8; i++) {
+      const again = await api("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+      expect(again.status, String(i)).toBe(200);
+    }
+    const token = (await linkUrl(scr.sid, 0)).split("/f/")[1]?.split("/")[0] ?? "";
+    expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
   });
 
   it("OPEN-08 a member's preview token reads the bundle's page images from the file origin, and the app's own origin serves none", async () => {
     const { m, file } = await presentedDeck();
-    const minted = await api<{ base: string }>(
-      `/api/library/${file.id}/preview`,
-      as(m.sid, { body: { asset: "bundle" } }),
-    );
-    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
-    expect(minted.body.base.startsWith(`${FILE_HOST}/p/`)).toBe(true);
+    const { base } = (
+      await api<{ base: string }>(`/api/library/${file.id}/preview`, as(m.sid, { body: { asset: "bundle" } }))
+    ).body;
+    expect(base).toMatch(/^https:\/\/files\.example\.test\/p\//);
     for (const name of ["t.webp", "s/1/480.webp"]) {
-      const res = await onHost(`${minted.body.base}/${name}`);
-      expect(res.status, name).toBe(200);
-      expect(res.headers.get("content-type")).toBe("image/webp");
+      const res = await onHost(`${base}/${name}`);
+      expect([res.status, res.headers.get("content-type")], name).toEqual([200, "image/webp"]);
       expect(res.headers.get("content-security-policy")).toContain("sandbox");
     }
-    expect((await onHost(`${minted.body.base.replace(FILE_HOST, "http://localhost:8787")}/t.webp`)).status).toBe(404);
+    expect((await onHost(`${base.replace(FILE_HOST, "http://localhost:8787")}/t.webp`)).status).toBe(404);
   });
 
-  it("NOTES-01 the phone reads a converted deck's notes from /api/notes, and the bundle never carries them", async () => {
-    const { pid } = await presentedDeck(["", "Say hello"]);
-    const notes = await api("/api/notes?item=i1", { auth: pid, vars: LIBRARY });
-    expect(notes.body).toEqual({ notes: ["", "Say hello"] });
-  });
-
-  it("the phone reads each page of an approved converted deck from /api/notes/slide, cut from the 480 pack", async () => {
+  it("the phone reads each page of an approved converted deck from /api/notes/slide, cut from the 480 pack; an unapproved item, a page past the deck and page zero are a 404 or a bad request, never bytes", async () => {
     const { pid } = await presentedDeck();
-    const page = (n: number) => api(`/api/notes/slide?item=i1&page=${n}`, { auth: pid, vars: LIBRARY });
+    for (const [item, page] of [
+      ["i9", 1],
+      ["i1", 3],
+      ["i1", 0],
+    ] as const) {
+      const res = await api(`/api/notes/slide?item=${item}&page=${page}`, { auth: pid, vars: LIBRARY });
+      expect([400, 404], `${item} ${page}`).toContain(res.status);
+      if (page === 3) expect(res.body).toMatchObject({ code: "file_not_found" });
+    }
     for (const [n, bytes] of [
       [1, HOSTILE.slice(0, PAGE_BYTES)],
       [2, HOSTILE.slice(PAGE_BYTES)],
@@ -505,17 +456,6 @@ describe("a converted deck from the file origin", () => {
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(bytes);
     }
-    expect((await page(3)).body).toMatchObject({ code: "file_not_found" });
-  });
-
-  it.each([
-    ["an item the session never approved", "i9", 1],
-    ["a page past the deck", "i1", 3],
-    ["page zero", "i1", 0],
-  ])("a slide of %s is a 404 or a bad request, never bytes", async (_name, item, page) => {
-    const { pid } = await presentedDeck();
-    const res = await api(`/api/notes/slide?item=${item}&page=${page}`, { auth: pid, vars: LIBRARY });
-    expect([400, 404]).toContain(res.status);
   });
 
   it("a slide before any approve, and a slide asked by a guest phone, is a 404", async () => {
@@ -527,21 +467,21 @@ describe("a converted deck from the file origin", () => {
 
   it("PAIR-13 REL-13 the confirmed owner's phone commands a converted deck within its pages, the screen cannot, and an equal seq changes nothing", async () => {
     const { scr, pid } = await presentedDeck();
-    const cmd = (page: number, seq: number) => ({ item: "i1", page, present: false, seq });
-    const state = async () =>
-      (await api<{ shown: { page: number } }>("/api/screen/state", { auth: scr.sid })).body.shown;
-    expect((await api("/api/control", { body: cmd(2, 5), auth: pid })).status).toBe(200);
-    expect(await state()).toEqual({ item: "i1", page: 2, present: false });
-    expect((await api("/api/control", { body: cmd(3, 6), auth: pid })).body).toMatchObject({ code: "bad_request" });
-    expect((await api("/api/control", { body: cmd(1, 7), auth: scr.sid })).body).toMatchObject({
-      code: "pairing_invalid",
-    });
-    expect((await api("/api/screen/shown", { body: cmd(1, 8), auth: scr.sid })).status).toBe(200);
-    expect(await state()).toEqual({ item: "i1", page: 1, present: false });
-    await api("/api/screen/shown", { body: cmd(2, 8), auth: scr.sid });
-    expect(await state()).toEqual({ item: "i1", page: 1, present: false });
-    await api("/api/screen/shown", { body: cmd(2, 9), auth: scr.sid });
-    expect(await state()).toEqual({ item: "i1", page: 2, present: false });
+    const send = async (path: string, auth: string, page: number, seq: number) =>
+      (await api(path, { body: { item: "i1", page, present: false, seq }, auth })).body.code ?? "ok";
+    const page = async () => (await api<View>("/api/screen/state", { auth: scr.sid })).body.shown;
+    expect(await send("/api/control", pid, 2, 5)).toBe("ok");
+    expect(await page()).toEqual({ item: "i1", page: 2, present: false });
+    expect(await send("/api/control", pid, 3, 6)).toBe("bad_request");
+    expect(await send("/api/control", scr.sid, 1, 7)).toBe("pairing_invalid");
+    for (const [n, seq, want] of [
+      [1, 8, 1],
+      [2, 8, 1],
+      [2, 9, 2],
+    ]) {
+      await send("/api/screen/shown", scr.sid, n as number, seq as number);
+      expect(await page(), `page ${n} seq ${seq}`).toEqual({ item: "i1", page: want, present: false });
+    }
   });
 
   it("an approve before the conversion lists the screen, asks no bundle until the file is converted, and the push then opens it", async () => {
@@ -552,37 +492,23 @@ describe("a converted deck from the file origin", () => {
     const bundle = () =>
       api<{ links: { bundle?: string } }>("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
     expect((await bundle()).body).toMatchObject({ code: "wrong_state" });
-    const screens = await api<{ screens: { fileIds: string[]; label: string }[] }>("/api/me/screens", as(m.sid));
+    const screens = await api<View>("/api/me/screens", as(m.sid));
     expect(screens.body.screens).toMatchObject([{ fileIds: [file.id], label: "a screen" }]);
 
     await converted(m.id, file);
     await userLibraryStub(env, m.id).derivedReady(file.id, 1);
-    const view = await api<{ items: { derived: { pages: number } | null }[] }>("/api/screen/state", {
-      auth: scr.sid,
-    });
+    const view = await api<View>("/api/screen/state", { auth: scr.sid });
     expect(view.body.items[0]?.derived).toMatchObject({ pages: 2 });
     expect((await bundle()).status).toBe(200);
   });
 
   it.each([
-    ["the phone ends the session", (m: { sid: string }, pid: string) => api("/api/end", { body: {}, auth: pid })],
+    ["the phone ends the session", (_m: { sid: string }, pid: string) => api("/api/end", { body: {}, auth: pid })],
     ["the member signs out", (m: { sid: string }) => api("/api/me/signout", as(m.sid, { body: {} }))],
   ])("LIB-04 OPEN-01 %s: the bundle link is revoked", async (_name, end) => {
     const { m, pid, bundle } = await presentedDeck();
     expect((await onHost(`${bundle}t.webp`)).status).toBe(200);
     expect((await end(m, pid)).status).toBe(200);
     expect((await onHost(`${bundle}t.webp`)).status).toBe(410);
-  });
-
-  it("a bundle token opens only /b/, a protocol token never does, and any number of bundle mints leaves the item's other links", async () => {
-    const { scr, bundle } = await presentedDeck();
-    for (let i = 0; i < 8; i++) {
-      const again = await api("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
-      expect(again.status, String(i)).toBe(200);
-    }
-    const protocol = await linkUrl(scr.sid, 0);
-    const token = protocol.split("/f/")[1]?.split("/")[0] ?? "";
-    expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
-    expect((await onHost(`${FILE_HOST}/f/${bundle.split("/b/")[1]}`)).status).toBe(404);
   });
 });

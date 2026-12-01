@@ -10,38 +10,31 @@ import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
 const file = (name: string, size = 1) => new File([new Uint8Array(size)], name);
 // biome-ignore lint/suspicious/noExplicitAny: the browser's entry type is structural
 type Entry = any;
-const fileEntry = (f: File): Entry => ({
-  isFile: true,
-  isDirectory: false,
-  name: f.name,
-  file: (ok: (f: File) => void) => ok(f),
-});
+const fileEntry = (name: string): Entry => ({ isFile: true, name, file: (ok: (f: File) => void) => ok(file(name)) });
 /** A folder whose reader gives one batch per call and then nothing, as a browser's does (about 100 a call). */
-const folder = (...batches: Entry[][]): Entry => ({
-  isFile: false,
+const folder = (name: string, ...batches: Entry[][]): Entry => ({
   isDirectory: true,
-  name: "folder",
+  name,
   createReader() {
     let call = 0;
     return { readEntries: (ok: (e: Entry[]) => void) => ok(batches[call++] ?? []) };
   },
 });
 
-describe("UP-14 a dropped folder gives every file inside it", () => {
-  it("UP-14 reads the reader until it is empty, through nested folders, and leaves dot files out", async () => {
-    const tree = folder(
-      [fileEntry(file("a.pdf")), fileEntry(file(".DS_Store"))],
-      [folder([fileEntry(file("b.pptx"))]), fileEntry(file("c.png"))],
-      [fileEntry(file("d.mp4"))],
-    );
-    const names = (await walk([tree, file("loose.pdf")])).map((f) => f.name);
-    expect(names).toEqual(["a.pdf", "b.pptx", "c.png", "d.mp4", "loose.pdf"]);
-  });
+it("UP-14 a dropped folder's reader is read until empty, through nested folders, leaving dot files out", async () => {
+  const tree = folder(
+    "folder",
+    [fileEntry("a.pdf"), fileEntry(".DS_Store")],
+    [folder("folder", [fileEntry("b.pptx")]), fileEntry("c.png")],
+    [fileEntry("d.mp4")],
+  );
+  const names = (await walk([tree, file("loose.pdf")])).map((f) => f.name);
+  expect(names).toEqual(["a.pdf", "b.pptx", "c.png", "d.mp4", "loose.pdf"]);
 });
 
-const room = { accept: ".pdf,.pptx,.mp4", free: 100, maxFileBytes: 60 };
-
 describe("LIB-02 the quota is checked before any byte leaves", () => {
+  const room = { accept: ".pdf,.pptx,.mp4", free: 100, maxFileBytes: 60 };
+
   it("hands out the space left in order: the files that fit go, the rest are refused", () => {
     const { take, refused } = screen(
       [file("a.pdf", 50), file("b.pdf", 40), file("c.pdf", 30), file("d.pdf", 10)],
@@ -61,41 +54,22 @@ describe("LIB-02 the quota is checked before any byte leaves", () => {
 });
 
 describe("FX-2 a dropped or picked folder keeps its shape under the open folder, within the depth cap", () => {
-  const named = (relative: string) => {
-    const f = file(relative.split("/").at(-1) ?? "");
-    Object.defineProperty(f, "webkitRelativePath", { value: relative });
-    return f;
-  };
+  const named = (relative: string) =>
+    Object.defineProperty(file(relative.split("/").at(-1) ?? ""), "webkitRelativePath", { value: relative });
   const shaped = async (sources: Parameters<typeof walk>[0], room: number) =>
     [...groupByFolder(await walk(sources), room)].map(([key, files]) => [key, files.map((f) => f.name)]);
+  const picked = () => [named("Top/sub/a.pdf"), named("Top/b.pdf"), file("loose.pdf")];
 
   it.each([
-    [
-      8,
-      [
-        ["Top/sub", ["a.pdf"]],
-        ["Top", ["b.pdf"]],
-        ["", ["loose.pdf"]],
-      ],
-    ],
-    [
-      1,
-      [
-        ["Top", ["a.pdf", "b.pdf"]],
-        ["", ["loose.pdf"]],
-      ],
-    ],
-    [0, [["", ["a.pdf", "b.pdf", "loose.pdf"]]]],
+    [8, { "Top/sub": ["a.pdf"], Top: ["b.pdf"], "": ["loose.pdf"] }],
+    [1, { Top: ["a.pdf", "b.pdf"], "": ["loose.pdf"] }],
+    [0, { "": ["a.pdf", "b.pdf", "loose.pdf"] }],
   ])("picked files with paths, room %s", async (room, expected) => {
-    const picked = [named("Top/sub/a.pdf"), named("Top/b.pdf"), file("loose.pdf")];
-    expect(await shaped(picked, room)).toEqual(expected);
+    expect(await shaped(picked(), room)).toEqual(Object.entries(expected));
   });
 
   it("a dropped folder gives the same paths as a picked one", async () => {
-    const tree = {
-      ...folder([fileEntry(file("a.pdf")), { ...folder([fileEntry(file("b.pdf"))]), name: "sub" }]),
-      name: "Top",
-    };
+    const tree = folder("Top", [fileEntry("a.pdf"), folder("sub", [fileEntry("b.pdf")])]);
     expect(await shaped([tree], 8)).toEqual([
       ["Top", ["a.pdf"]],
       ["Top/sub", ["b.pdf"]],
@@ -103,45 +77,31 @@ describe("FX-2 a dropped or picked folder keeps its shape under the open folder,
   });
 });
 
-describe("FX-8 Shift-click selects every row between the anchor and the click", () => {
-  const ids = ["a", "b", "c", "d", "e"];
-  it.each([
-    ["b", "d", ["b", "c", "d"]],
-    ["d", "b", ["b", "c", "d"]],
-    [null, "c", ["c"]],
-    ["gone", "c", ["c"]],
-  ])("anchor %s to %s", (anchor, to, expected) => {
-    expect(range(ids, anchor, to)).toEqual(expected);
-  });
+it.each([
+  ["b", "d", ["b", "c", "d"]],
+  ["d", "b", ["b", "c", "d"]],
+  [null, "c", ["c"]],
+  ["gone", "c", ["c"]],
+])("FX-8 Shift-click selects every row between the anchor %s and the click %s", (anchor, to, expected) => {
+  expect(range(["a", "b", "c", "d", "e"], anchor, to)).toEqual(expected);
 });
 
-describe("UP-15 what is not added is told once, as a group", () => {
-  it("UP-15 one file keeps its own toast", () => {
-    expect(refusedToast([{ name: "run.exe", code: "bad_type" }], 500)).toMatchObject({
-      title: "This File Type Isn't Supported",
-      error: true,
-    });
-  });
-
-  it("UP-15 several make one counted toast, with every name in its accessible name", () => {
-    const toast = refusedToast(
-      [
-        { name: "a.zip", code: "bad_type" },
-        { name: "b.exe", code: "bad_type" },
-        { name: "c.pptx", code: "quota_exceeded" },
-      ],
-      500,
-    );
-    expect(toast.title).toBe("3 Files Not Added");
-    expect(toast.label).toContain("a.zip, b.exe, c.pptx");
-    expect(toast.body).toBe("This File Type Isn't Supported, Not Enough Space");
-  });
+it("UP-15 what is not added is told once: one file keeps its own toast, several make one counted toast", () => {
+  const one = refusedToast([{ name: "run.exe", code: "bad_type" }], 500);
+  expect(one).toMatchObject({ title: "This File Type Isn't Supported", error: true });
+  const refused = [
+    { name: "a.zip", code: "bad_type" },
+    { name: "b.exe", code: "bad_type" },
+    { name: "c.pptx", code: "quota_exceeded" },
+  ];
+  const many = refusedToast(refused, 500);
+  expect(many.title).toBe("3 Files Not Added");
+  expect(many.label).toContain("a.zip, b.exe, c.pptx");
+  expect(many.body).toBe("This File Type Isn't Supported, Not Enough Space");
 });
 
-describe("the picker accepts exactly what the library can store", () => {
-  it("lists every format the validators know, and .jpeg", () => {
-    const html = readFileSync(join(import.meta.dirname, "..", "public", "library.html"), "utf8");
-    const accept = /id="pick"[^>]*accept="([^"]+)"/.exec(html)?.[1]?.split(",") ?? [];
-    expect([...accept].sort()).toEqual([...Object.keys(FORMATS), "jpeg"].map((t) => `.${t}`).sort());
-  });
+it("the picker accepts exactly every format the validators know, and .jpeg", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "public", "library.html"), "utf8");
+  const accept = /id="pick"[^>]*accept="([^"]+)"/.exec(html)?.[1]?.split(",") ?? [];
+  expect(accept.sort()).toEqual([...Object.keys(FORMATS), "jpeg"].map((t) => `.${t}`).sort());
 });

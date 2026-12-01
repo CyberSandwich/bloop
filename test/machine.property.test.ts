@@ -28,6 +28,24 @@ const T0 = 1_000_000;
 const DECK: FileRef = { source: "mock", ref: "deck-1", name: "Deck.pptx", type: "pptx" };
 const GUEST_FILE: FileRef = { source: "guest", ref: "g/abc", name: "Guest.pptx", type: "pptx", size: 2048 };
 const asItem = (file: FileRef): Omit<FileItemRef, "id"> => ({ kind: "file", ...file });
+const claimEvent = (
+  now: number,
+  code: string,
+  sessionId: string,
+  o: { guest?: boolean; choices?: string[] | null } = {},
+) =>
+  ({
+    e: "claim",
+    now,
+    code,
+    sessionId,
+    secretHash: `h${sessionId}`,
+    match: "42",
+    kind: o.guest ? "guest" : "owner",
+    userId: null,
+    passHash: null,
+    choices: o.choices === undefined ? CHOICES : o.choices,
+  }) as const satisfies Event;
 
 /** Field consistency per state. An empty list means the machine is valid. */
 function violations(m: Machine): string[] {
@@ -54,51 +72,51 @@ function violations(m: Machine): string[] {
   return out;
 }
 
+/** An event the script sends as is, stamped with the step's time. */
+type Plain = { e: string } & Record<string, unknown>;
 type Action =
   | { k: "next" }
   | { k: "claim"; pick: number; guest: boolean }
   | { k: "claimBogus" }
-  | { k: "listed" }
-  | { k: "approve"; listed: boolean }
-  | { k: "uploadStart" }
-  | { k: "uploadDone" }
-  | { k: "uploadFailed" }
-  | { k: "openClick" }
-  | { k: "launched" }
-  | { k: "fetched" }
-  | { k: "fallback" }
-  | { k: "cancel" }
-  | { k: "restart" }
-  | { k: "end"; by: "phone" | "screen" | "system" }
-  | { k: "socket"; open: number }
-  | { k: "length"; seconds: number }
-  | { k: "timer" };
+  | { k: "ev"; ev: Plain };
+const plain = (weight: number, ev: fc.Arbitrary<Plain> | Plain) => ({
+  weight,
+  arbitrary: (ev instanceof fc.Arbitrary ? ev : fc.constant(ev)).map((e): Action => ({ k: "ev", ev: e })),
+});
+const approve = (listed: boolean): Plain => ({
+  e: "approve",
+  items: [asItem(listed ? DECK : { ...DECK, ref: "unlisted" })],
+  minutes: MAX_MINUTES,
+});
 
 const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 4, arbitrary: fc.constant({ k: "next" } as const) },
   { weight: 5, arbitrary: fc.record({ k: fc.constant("claim" as const), pick: fc.nat(), guest: fc.boolean() }) },
   { weight: 1, arbitrary: fc.constant({ k: "claimBogus" } as const) },
-  { weight: 2, arbitrary: fc.constant({ k: "listed" } as const) },
-  { weight: 3, arbitrary: fc.record({ k: fc.constant("approve" as const), listed: fc.boolean() }) },
-  { weight: 2, arbitrary: fc.constant({ k: "uploadStart" } as const) },
-  { weight: 2, arbitrary: fc.constant({ k: "uploadDone" } as const) },
-  { weight: 1, arbitrary: fc.constant({ k: "uploadFailed" } as const) },
-  { weight: 2, arbitrary: fc.constant({ k: "openClick" } as const) },
-  { weight: 2, arbitrary: fc.constant({ k: "launched" } as const) },
-  { weight: 2, arbitrary: fc.constant({ k: "fetched" } as const) },
-  { weight: 1, arbitrary: fc.constant({ k: "fallback" } as const) },
-  { weight: 1, arbitrary: fc.constant({ k: "cancel" } as const) },
-  { weight: 1, arbitrary: fc.constant({ k: "restart" } as const) },
-  {
-    weight: 1,
-    arbitrary: fc.record({ k: fc.constant("end" as const), by: fc.constantFrom("phone", "screen", "system") }),
-  },
-  { weight: 1, arbitrary: fc.record({ k: fc.constant("socket" as const), open: fc.integer({ min: 0, max: 2 }) }) },
-  {
-    weight: 2,
-    arbitrary: fc.record({ k: fc.constant("length" as const), seconds: fc.integer({ min: 0, max: 1_000_000 }) }),
-  },
-  { weight: 3, arbitrary: fc.constant({ k: "timer" } as const) },
+  plain(2, { e: "listed", ids: [DECK.ref] }),
+  plain(3, fc.boolean().map(approve)),
+  plain(2, { e: "upload.start", timeoutSeconds: 900 }),
+  plain(2, { e: "upload.done", file: GUEST_FILE }),
+  plain(1, { e: "upload.failed", error: "bad_structure" }),
+  plain(2, { e: "open.click", minutes: MAX_MINUTES }),
+  plain(2, { e: "launched", mode: "protocol" }),
+  plain(2, { e: "fetched" }),
+  plain(1, { e: "fallback", mode: "download", item: null, maxMints: 5 }),
+  plain(1, { e: "cancel" }),
+  plain(1, { e: "restart" }),
+  plain(
+    1,
+    fc.constantFrom("phone", "screen", "system").map((by) => ({ e: "end", by })),
+  ),
+  plain(
+    1,
+    fc.integer({ min: 0, max: 2 }).map((open) => ({ e: "socket", open })),
+  ),
+  plain(
+    2,
+    fc.integer({ min: 0, max: 1_000_000 }).map((seconds) => ({ e: "length", seconds, maxMinutes: MAX_MINUTES })),
+  ),
+  plain(3, { e: "timer" }),
 );
 
 const dt = fc.oneof(
@@ -117,8 +135,8 @@ const script = fc.array(fc.record({ dt, a: action }), { maxLength: 80 });
 const APPROVED_FIRST: { dt: number; a: Action }[] = [
   { dt: 0, a: { k: "next" } },
   { dt: 0, a: { k: "claim", pick: 0, guest: false } },
-  { dt: 0, a: { k: "listed" } },
-  { dt: 0, a: { k: "approve", listed: true } },
+  { dt: 0, a: { k: "ev", ev: { e: "listed", ids: [DECK.ref] } } },
+  { dt: 0, a: { k: "ev", ev: approve(true) } },
 ];
 
 interface Trace {
@@ -138,88 +156,29 @@ function run(steps: { dt: number; a: Action }[], observe: (t: Trace) => void, mo
   let now = T0;
   let counter = 0;
   const codes: string[] = [];
+  const toEvent = (a: Action): Event | null => {
+    if (a.k === "next") return { e: "code.next", now, value: `C${counter++}` };
+    if (a.k === "claimBogus") return claimEvent(now, "NOPE", `s${counter++}`);
+    if (a.k === "ev") return { ...a.ev, now } as Event;
+    const code = codes[a.pick % codes.length];
+    return code === undefined ? null : claimEvent(now, code, `s${counter++}`, { guest: a.guest });
+  };
   for (const { dt: d, a } of steps) {
     now += d;
     const ev = toEvent(a);
     if (!ev) continue;
     const before = structuredClone(m);
     const step = transition(m, ev, CFG);
-    const effects = step.ok ? step.effects : [];
     if (step.ok) {
       m = step.next;
-      if (ev.e === "code.next") {
-        codes.push(ev.value);
-      }
+      if (ev.e === "code.next") codes.push(ev.value);
     } else {
       // Purity: a refusal leaves the input untouched.
       expect(m).toEqual(before);
     }
-    observe({ before, after: m, event: ev, ok: step.ok, effects });
+    observe({ before, after: m, event: ev, ok: step.ok, effects: step.ok ? step.effects : [] });
   }
   return m;
-
-  function toEvent(a: Action): Event | null {
-    switch (a.k) {
-      case "next":
-        return { e: "code.next", now, value: `C${counter++}` };
-      case "claim": {
-        const code = codes.length ? codes[a.pick % codes.length] : undefined;
-        return code === undefined ? null : claimEvent(code, a.guest);
-      }
-      case "claimBogus":
-        return claimEvent("NOPE", false);
-      case "listed":
-        return { e: "listed", now, ids: [DECK.ref] };
-      case "approve":
-        return {
-          e: "approve",
-          now,
-          items: [asItem(a.listed ? DECK : { ...DECK, ref: "unlisted" })],
-          minutes: MAX_MINUTES,
-        };
-      case "uploadStart":
-        return { e: "upload.start", now, timeoutSeconds: 900 };
-      case "uploadDone":
-        return { e: "upload.done", now, file: GUEST_FILE };
-      case "uploadFailed":
-        return { e: "upload.failed", now, error: "bad_structure" };
-      case "openClick":
-        return { e: "open.click", now, minutes: MAX_MINUTES };
-      case "launched":
-        return { e: "launched", now, mode: "protocol" };
-      case "fetched":
-        return { e: "fetched", now };
-      case "fallback":
-        return { e: "fallback", now, mode: "download", item: null, maxMints: 5 };
-      case "cancel":
-        return { e: "cancel", now };
-      case "restart":
-        return { e: "restart", now };
-      case "end":
-        return { e: "end", now, by: a.by };
-      case "socket":
-        return { e: "socket", now, open: a.open };
-      case "length":
-        return { e: "length", now, seconds: a.seconds, maxMinutes: MAX_MINUTES };
-      case "timer":
-        return { e: "timer", now };
-    }
-  }
-
-  function claimEvent(code: string, guest: boolean): Event {
-    return {
-      e: "claim",
-      now,
-      code,
-      sessionId: `s${counter++}`,
-      secretHash: `h${counter}`,
-      match: "42",
-      kind: guest ? "guest" : "owner",
-      userId: null,
-      passHash: null,
-      choices: CHOICES,
-    };
-  }
 }
 
 const RUNS = { numRuns: 400 };
@@ -251,37 +210,20 @@ describe("machine properties", () => {
         fc.boolean(), // the first phone used the older code
         (gap, firstDelay, secondDelay, firstUsesOld) => {
           let m = createMachine("live", T0, CFG);
-          const issue = (now: number, value: string) => {
+          for (const [now, value] of [
+            [T0, "OLD"],
+            [T0 + gap, "NEW"],
+          ] as const) {
             const step = transition(m, { e: "code.next", now, value }, CFG);
             if (step.ok) m = step.next;
-          };
-          issue(T0, "OLD");
-          issue(T0 + gap, "NEW");
+          }
           const claimAt = T0 + gap + firstDelay;
-          const claimWith = (now: number, code: string) =>
-            transition(
-              m,
-              {
-                e: "claim",
-                now,
-                code,
-                sessionId: "s",
-                secretHash: "h",
-                match: "42",
-                kind: "owner",
-                userId: null,
-                passHash: null,
-                choices: CHOICES,
-              },
-              CFG,
-            );
-          const first = claimWith(claimAt, firstUsesOld ? "OLD" : "NEW");
+          const first = transition(m, claimEvent(claimAt, firstUsesOld ? "OLD" : "NEW", "s"), CFG);
           if (!first.ok) return; // not claimable at that moment: nothing to protect
           m = first.next;
           locked++;
-          for (const code of ["OLD", "NEW"]) {
-            expect(claimWith(claimAt + secondDelay, code).ok).toBe(false);
-          }
+          for (const code of ["OLD", "NEW"])
+            expect(transition(m, claimEvent(claimAt + secondDelay, code, "s"), CFG).ok).toBe(false);
         },
       ),
       { numRuns: 500 },
@@ -289,7 +231,8 @@ describe("machine properties", () => {
     expect(locked, "a first claim lands").toBeGreaterThan(0);
   });
 
-  it("PC-04 every approved session reaches ended by its maximum duration", () => {
+  // The length changes in the alphabet are what SESS-01 needs: none may move endsAt past approval plus the cap.
+  it("PC-04 SESS-01 every approved session ends by its maximum duration, whatever length changes it saw", () => {
     let reached = 0;
     fc.assert(
       fc.property(script, (steps) => {
@@ -303,7 +246,7 @@ describe("machine properties", () => {
               expect((session?.endsAt as number) - (session?.approvedAt as number)).toBeLessThanOrEqual(
                 MAX_MINUTES * 60_000,
               );
-              // The start deadline comes first while nothing has started (REL-16), never past the end.
+              // REL-16: the start deadline comes first while nothing has started, never past the end.
               const startBy = session?.startBy ?? null;
               const endsAt = session?.endsAt as number;
               expect(nextDeadline(after, CFG)).toBe(startBy !== null && startBy < endsAt ? startBy : endsAt);
@@ -324,9 +267,8 @@ describe("machine properties", () => {
   it("no transition leaves an invalid state", () => {
     fc.assert(
       fc.property(script, (steps) => {
-        for (const mode of ["live", "demo"] as const) {
+        for (const mode of ["live", "demo"] as const)
           run(steps, ({ after }) => expect(violations(after)).toEqual([]), mode);
-        }
       }),
       { numRuns: 600 },
     );
@@ -352,45 +294,5 @@ describe("machine properties", () => {
       RUNS,
     );
     expect(left, "the scripts leave approved sessions").toBeGreaterThan(0);
-  });
-
-  it("SESS-01 no run of length changes puts endsAt past approval plus the mode cap", () => {
-    const change = fc.record({
-      dt: fc.integer({ min: 0, max: 600_000 }),
-      seconds: fc.integer({ min: 0, max: 1_000_000 }),
-    });
-    fc.assert(
-      fc.property(fc.array(change, { maxLength: 30 }), (changes) => {
-        let m = createMachine("demo", T0, CFG);
-        const apply = (ev: Event) => {
-          const step = transition(m, ev, CFG);
-          if (!step.ok) throw new Error(`${ev.e} refused: ${step.error}`);
-          m = step.next;
-        };
-        apply({ e: "code.next", now: T0, value: "AAAAAA" });
-        apply({
-          e: "claim",
-          now: T0,
-          code: "AAAAAA",
-          sessionId: "s1",
-          secretHash: "h",
-          match: "42",
-          kind: "owner",
-          userId: null,
-          passHash: null,
-          choices: null,
-        });
-        apply({ e: "approve", now: T0, items: [asItem(DECK)], minutes: MAX_MINUTES });
-        let now = T0;
-        for (const c of changes) {
-          now += c.dt;
-          const step = transition(m, { e: "length", now, seconds: c.seconds, maxMinutes: MAX_MINUTES }, CFG);
-          if (!step.ok) break;
-          m = step.next;
-          if (m.session?.endsAt != null) expect(m.session.endsAt).toBeLessThanOrEqual(T0 + MAX_MINUTES * 60_000);
-        }
-      }),
-      RUNS,
-    );
   });
 });

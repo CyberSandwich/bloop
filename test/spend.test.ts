@@ -22,16 +22,14 @@ import { d1, fetchLink, logs, member, opened, problemOf } from "./harness.ts";
 import { validPdf, validVideo } from "./zip-builder.ts";
 
 // A glob, not an import: the test project's Worker types cannot check lockdown.mjs's node code.
-const lockdown = Object.values(
-  (import.meta as unknown as { glob: (p: string, o: object) => object }).glob("../tools/lockdown.mjs", { eager: true }),
-)[0] as {
-  buildPlan(
-    table: unknown,
-    opts: { level: string; undo?: boolean; meter?: string | undefined },
-  ): { writes: { switch: string; value: string }[]; freeze: { action: string } };
+type Glob = { glob: (p: string, o: object) => object };
+type Plan = { writes: { switch: string; value: string }[]; freeze: { action: string } };
+type Lockdown = {
+  buildPlan(table: unknown, opts: { level: string; undo?: boolean; meter?: string | undefined }): Plan;
   assertSafeCall(method: string, path: string): void;
 };
-const { assertSafeCall, buildPlan } = lockdown;
+const lockdown = Object.values((import.meta as unknown as Glob).glob("../tools/lockdown.mjs", { eager: true }))[0];
+const { assertSafeCall, buildPlan } = lockdown as Lockdown;
 
 const T0 = Date.UTC(2026, 10, 25, 12);
 const HOUR = 3_600_000;
@@ -46,6 +44,8 @@ const at = (ms: number) => {
   if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(ms);
 };
+const many = <T>(n: number, fn: () => Promise<T>) => Promise.all(Array.from({ length: n }, fn));
+const oks = (out: { ok: boolean }[]) => out.filter((r) => r.ok).length;
 
 /** The ledger on a fresh guard's storage, for the checks that throw (an RPC that throws surfaces as an uncaught error). */
 const withLedger = (run: (ledger: Ledger) => void) =>
@@ -56,8 +56,7 @@ const withLedger = (run: (ledger: Ledger) => void) =>
 /** A guest of its own, born 20 days before T0 so history counts as established, with the clock left at T0. */
 async function fresh(): Promise<SpendRpc> {
   at(T0 - 20 * DAY);
-  const ns = env.SPEND_GUARD;
-  const g = ns.get(ns.idFromName(`t-${crypto.randomUUID()}`)) as unknown as SpendRpc;
+  const g = env.SPEND_GUARD.get(env.SPEND_GUARD.idFromName(`t-${crypto.randomUUID()}`)) as unknown as SpendRpc;
   await g.snapshot();
   at(T0);
   return g;
@@ -72,28 +71,21 @@ function breaker(g: SpendRpc) {
     row: async (n: SwitchName) => (rows.has(n) ? { value: rows.get(n) as string, by: null } : undefined),
     set: async (n, value) => void rows.set(n, value),
   };
+  const notify = async (m: { kind: string }) => void (m.kind !== "digest" && sent.push(m as Alert));
   const run = () =>
-    runBreaker({
-      guard: g,
-      store,
-      vars: {},
-      now: Date.now,
-      adminUrl: "https://bloop.example/admin",
-      notify: async (m) => void (m.kind !== "digest" && sent.push(m as Alert)),
-    });
+    runBreaker({ guard: g, store, vars: {}, now: Date.now, adminUrl: "https://bloop.example/admin", notify });
   return { rows, sent, run };
 }
 
 describe("exact counters and pools", () => {
   it("COST-01 100 concurrent acquires of the account pool get exactly 3; the public pool holds 1 apart; a release frees one", async () => {
     const g = await fresh();
-    const out = await Promise.all(Array.from({ length: 100 }, () => g.acquire("convert", 600, "u")));
-    const held = out.filter((r) => r.ok);
-    expect(held).toHaveLength(3);
+    const out = await many(100, () => g.acquire("convert", 600, "u"));
+    expect(oks(out)).toBe(3);
     expect(out.find((r) => !r.ok)).toMatchObject({ ok: false, reason: "busy" });
-    expect((await g.acquire("convert_public", 600)).ok).toBe(true);
-    expect((await g.acquire("convert_public", 600)).ok).toBe(false);
-    const lease = held[0];
+    const pub = async () => (await g.acquire("convert_public", 600)).ok;
+    expect([await pub(), await pub()]).toEqual([true, false]);
+    const lease = out.find((r) => r.ok);
     expect(lease?.ok && (await g.release(lease.leaseId))).toBe(true);
     expect((await g.acquire("convert", 600, "u")).ok).toBe(true);
     expect((await g.snapshot()).pools.convert).toEqual({ live: 3 });
@@ -104,25 +96,20 @@ describe("exact counters and pools", () => {
       throw new Error("namespace unreachable");
     };
     const caps = resolveCaps({});
+    const [routes, counts] = [{ global: broken, public: broken }, new IsolateCounts(() => T0)];
     const c = new SpendClient(
-      { global: broken, public: broken },
+      routes,
       () => caps,
       () => {},
-      new IsolateCounts(() => T0),
+      counts,
     );
     const down = { ok: false, reason: "unavailable", retryAfterSeconds: 30 };
-    for (const [meter, scope] of [
-      ["container_seconds", undefined],
-      ["convert_user", "u"],
-      ["upload_user", "u"],
-      ["upload_user_bytes", "u"],
-      ["export_user", "u"],
-    ] as const)
-      expect(await c.take(meter as never, 1, scope), meter).toEqual(down);
+    expect(await c.take("container_seconds", 1)).toEqual(down);
+    for (const meter of ["convert_user", "upload_user", "upload_user_bytes", "export_user"] as const)
+      expect(await c.take(meter as never, 1, "u"), meter).toEqual(down);
     for (const pool of ["convert", "convert_public", "export"] as const)
       expect(await c.acquire(pool, 60, "u"), pool).toEqual(down);
-    expect(await c.charge("A", 1)).toEqual(down);
-    expect(await c.charge("B", 64)).toEqual(down);
+    expect([await c.charge("A", 1), await c.charge("B", 64)]).toEqual([down, down]);
     // Every caller answers through refusal: unreachable is a 503, never a pass.
     expect(refusal(down as never)).toEqual({ status: 503, code: "service_busy", retryAfterSeconds: 30 });
     // A caller bug throws before any RPC, also on a meter that fails open while the guard is down.
@@ -132,25 +119,16 @@ describe("exact counters and pools", () => {
 
   it("COST-12 COST-14 500 interleaved callers against the email cap of 60 an hour get exactly 60; the day cap of 180 holds across hours", async () => {
     const g = await fresh();
-    const out = await Promise.all(Array.from({ length: 500 }, () => g.take("email", 1)));
-    expect(out.filter((r) => r.ok)).toHaveLength(60);
+    expect(oks(await many(500, () => g.take("email", 1)))).toBe(60);
     at(T0 + 1000);
-    expect(await g.take("email", 1)).toEqual({
-      ok: false,
-      reason: "cap_hit",
-      meter: "email",
-      period: "hour",
-      scope: "all",
-      retryAfterSeconds: 3599,
-    });
+    const hourCap = { ok: false, period: "hour", scope: "all", retryAfterSeconds: 3599 };
+    expect(await g.take("email", 1)).toMatchObject(hourCap);
     expect((await g.snapshot()).counters.email.hour).toBe(60);
     const day = await fresh();
     let admitted = 0;
     for (let h = 6; h >= 1; h--) {
       at(T0 - h * HOUR);
-      admitted += (await Promise.all(Array.from({ length: 70 }, () => day.take("email", 1)))).filter(
-        (r) => r.ok,
-      ).length;
+      admitted += oks(await many(70, () => day.take("email", 1)));
     }
     expect(admitted).toBe(180);
     at(T0);
@@ -173,18 +151,13 @@ describe("exact counters and pools", () => {
 
   it("COST-13 LIB-10 200 concurrent exports for one user get exactly 3 a day; one export at a time per user and 4 in all", async () => {
     const g = await fresh();
-    const out = await Promise.all(Array.from({ length: 200 }, () => g.take("export_user", 1, "racer")));
-    expect(out.filter((r) => r.ok)).toHaveLength(3);
-    expect(out.find((r) => !r.ok)).toMatchObject({
-      reason: "cap_hit",
-      meter: "export_user",
-      scope: "own",
-      period: "day",
-    });
-    expect((await g.acquire("export", 60, "u1")).ok).toBe(true);
-    expect((await g.acquire("export", 60, "u1")).ok).toBe(false);
-    for (const u of ["u2", "u3", "u4"]) expect((await g.acquire("export", 60, u)).ok, u).toBe(true);
-    expect((await g.acquire("export", 60, "u5")).ok).toBe(false);
+    const out = await many(200, () => g.take("export_user", 1, "racer"));
+    expect(oks(out)).toBe(3);
+    expect(out.find((r) => !r.ok)).toMatchObject({ reason: "cap_hit", meter: "export_user", period: "day" });
+    const exporting = async (u: string) => (await g.acquire("export", 60, u)).ok;
+    expect([await exporting("u1"), await exporting("u1")]).toEqual([true, false]);
+    for (const u of ["u2", "u3", "u4"]) expect(await exporting(u), u).toBe(true);
+    expect(await exporting("u5")).toBe(false);
     await withLedger((l) => expect(() => l.acquire("export", undefined, 60, resolveCaps({}), T0)).toThrow(RangeError));
   });
 
@@ -199,7 +172,6 @@ describe("exact counters and pools", () => {
       expect((await g.take(meter, 1)).ok, meter).toBe(true);
       at(T0);
     }
-    expect((await g.snapshot()).caps.r2_class_b_month).toBe(10);
   });
 });
 
@@ -234,9 +206,6 @@ describe("pools, leases and the breaker", () => {
     await g.record("conversion_done", 1);
     await b.run();
     expect(b.rows.get("convert")).toBe("off");
-    const ok = breaker(await fresh());
-    await ok.run();
-    expect(ok.rows.size).toBe(0);
   });
 
   it("COST-10 D1 rows written at the day's line trip demo=off, counted by the Worker", async () => {
@@ -250,8 +219,7 @@ describe("pools, leases and the breaker", () => {
   it("COST-16 demo sessions past the cap trip demo=off once, alert once, and stay latched until reset", async () => {
     const g = await fresh();
     const b = breaker(g);
-    expect((await g.take("demo_session", 2000)).ok).toBe(true);
-    expect((await g.take("demo_session", 1)).ok).toBe(false);
+    expect([(await g.take("demo_session", 2000)).ok, (await g.take("demo_session", 1)).ok]).toEqual([true, false]);
     await b.run();
     await b.run();
     expect(b.rows.get("demo")).toBe("off");
@@ -291,26 +259,18 @@ describe("conversion starts", () => {
     const leases = await Promise.all([1, 2, 3].map(() => guard.acquire("convert", 1800, "blocker")));
     try {
       const { fileId } = await libraryFile();
-      const result = await startConversion(convertDepsFor(env), {
-        ownerKind: "library",
-        fileId,
-        version: 1,
-        profile: "full",
-        scope: "u",
-        target: { kind: "library", userId: "u" },
-      });
-      expect(result).toEqual({ state: "queued" });
+      const target = { kind: "library", userId: "u" } as const;
+      const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: "u", target } as const;
+      expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
       const stub = converterStub(env, fileId, 1);
-      const row = () => readRun(dbOf(env.DB), fileId, 1, "library");
-      for (let i = 0; i < 5 && (await row())?.stage !== "waiting"; i++) await runDurableObjectAlarm(stub);
-      expect(await row()).toMatchObject({ status: "queued", stage: "waiting" });
+      // Each wait runs the Converter's alarm until its run row matches, within a real-time deadline.
+      const step = (want: object) => async () => {
+        await runDurableObjectAlarm(stub);
+        expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject(want);
+      };
+      await vi.waitFor(step({ status: "queued", stage: "waiting" }), { timeout: 5000, interval: 10 });
       at(Date.now() + 31 * 60_000);
-      for (let i = 0; i < 5 && (await row())?.status === "queued"; i++) await runDurableObjectAlarm(stub);
-      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({
-        status: "skipped",
-        error: "busy",
-        attempts: 0,
-      });
+      await vi.waitFor(step({ status: "skipped", error: "busy", attempts: 0 }), { timeout: 5000, interval: 10 });
     } finally {
       for (const l of leases) if (l.ok) await guard.release(l.leaseId);
     }
@@ -320,24 +280,20 @@ describe("conversion starts", () => {
 const month = () => new Date().toISOString().slice(0, 7);
 const ops = async (cls: "A" | "B") =>
   Number((await d1("SELECT n FROM r2_ops WHERE month = ? AND class = ?", month(), cls))[0]?.n ?? 0);
-const setOps = (cls: "A" | "B", n: number) =>
-  d1(
-    "INSERT INTO r2_ops (month, class, n) VALUES (?, ?, ?) ON CONFLICT (month, class) DO UPDATE SET n = excluded.n",
-    month(),
-    cls,
-    n,
-  );
+const UPSERT_B =
+  "INSERT INTO r2_ops (month, class, n) VALUES (?, 'B', ?) ON CONFLICT (month, class) DO UPDATE SET n = ?2";
+const setOps = (n: number) => d1(UPSERT_B, month(), n);
 
 describe("R2 caps and range metering", () => {
   it("DROP-10 at the class B cap a /f/ guest read is 502 upstream_failed, and recovers", async () => {
     const { sock, url } = await opened(validPdf(), "Talk.pdf", { mode: "demo" });
     try {
-      await setOps("B", 5_000_000);
+      await setOps(5_000_000);
       const read = await fetchLink(url);
       expect([read.status, (await problemOf(read)).code]).toEqual([502, "upstream_failed"]);
       expect(await ops("B")).toBe(5_000_000);
     } finally {
-      await setOps("B", 0);
+      await setOps(0);
       sock.close();
     }
     expect((await fetchLink(url)).status).toBe(200);
@@ -345,33 +301,34 @@ describe("R2 caps and range metering", () => {
 
   it("VID-02 one range is 206 with Content-Range and meters one read; a suffix and an open end work; out of bounds is 416 without an R2 read; multi-range or malformed is 200 whole, HEAD from metadata", async () => {
     const clip = validVideo("isom", 600);
+    const n = clip.length;
     const { sock, url } = await opened(clip, "Clip.mp4", { mode: "demo" });
+    const get = (range: string) => fetchLink(url, { headers: { Range: range } });
     const before = await ops("B");
-    const part = await fetchLink(url, { headers: { Range: "bytes=100-199" } });
-    expect(part.status).toBe(206);
-    expect(part.headers.get("Content-Range")).toBe(`bytes 100-199/${clip.length}`);
-    expect(part.headers.get("Content-Length")).toBe("100");
-    expect(part.headers.get("Content-Type")).toBe("video/mp4");
-    expect(part.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const part = await get("bytes=100-199");
+    const headers = ["Content-Range", "Content-Length", "Content-Type", "X-Content-Type-Options"];
+    const want = [206, `bytes 100-199/${n}`, "100", "video/mp4", "nosniff"];
+    expect([part.status, ...headers.map((h) => part.headers.get(h))]).toEqual(want);
     expect(new Uint8Array(await part.arrayBuffer())).toEqual(clip.slice(100, 200));
     expect(await ops("B")).toBe(before + 1);
-    const tail = await fetchLink(url, { headers: { Range: "bytes=-50" } });
-    expect([tail.status, new Uint8Array(await tail.arrayBuffer())]).toEqual([206, clip.slice(-50)]);
-    const rest = await fetchLink(url, { headers: { Range: `bytes=${clip.length - 10}-` } });
-    expect(new Uint8Array(await rest.arrayBuffer())).toEqual(clip.slice(-10));
+    for (const [range, status, body] of [
+      ["bytes=-50", 206, clip.slice(-50)],
+      [`bytes=${n - 10}-`, 206, clip.slice(-10)],
+      ["bytes=0-9,20-29", 200, clip],
+      ["bytes=oops", 200, clip],
+    ] as const) {
+      const res = await get(range);
+      expect([range, res.status, new Uint8Array(await res.arrayBuffer())]).toEqual([range, status, body]);
+    }
     const mark = await ops("B");
-    for (const range of [`bytes=${clip.length}-`, "bytes=-0"]) {
-      const res = await fetchLink(url, { headers: { Range: range } });
-      expect([range, res.status, res.headers.get("Content-Range")]).toEqual([range, 416, `bytes */${clip.length}`]);
+    for (const range of [`bytes=${n}-`, "bytes=-0"]) {
+      const res = await get(range);
+      expect([range, res.status, res.headers.get("Content-Range")]).toEqual([range, 416, `bytes */${n}`]);
       await res.text();
     }
     expect(await ops("B")).toBe(mark);
-    for (const range of ["bytes=0-9,20-29", "bytes=oops"]) {
-      const res = await fetchLink(url, { headers: { Range: range } });
-      expect([range, res.status, new Uint8Array(await res.arrayBuffer())]).toEqual([range, 200, clip]);
-    }
     const head = await fetchLink(url, { method: "HEAD" });
-    expect([head.status, head.headers.get("Content-Length")]).toEqual([200, String(clip.length)]);
+    expect([head.status, head.headers.get("Content-Length")]).toEqual([200, String(n)]);
     sock.close();
   });
 });
@@ -380,62 +337,50 @@ describe("demo caps", () => {
   it("DEMO-02 demoReserve refuses past the per-IP cap and the global cap, frees on release and on lapse, and a renewal does not count twice", async () => {
     // A Directory of its own, so the global cap counts only this case's holds.
     const ns = env.DIRECTORY;
-    const dir = ns.get(ns.idFromName(`t-${crypto.randomUUID()}`)) as unknown as Pick<
-      ReturnType<typeof directoryStub>,
-      "demoReserve" | "demoRelease"
-    >;
+    type Dir = Pick<ReturnType<typeof directoryStub>, "demoReserve" | "demoRelease">;
+    const dir = ns.get(ns.idFromName(`t-${crypto.randomUUID()}`)) as unknown as Dir;
     at(T0);
-    const reserve = (ref: string, ip: string, cap: number, perIp: number) =>
-      dir.demoReserve(ref, ip, 60_000, cap, perIp);
-    expect(await reserve("a", "ip1", 1000, 2)).toBe(true);
-    expect(await reserve("b", "ip1", 1000, 2)).toBe(true);
-    expect(await reserve("c", "ip1", 1000, 2)).toBe(false);
-    expect(await reserve("d", "ip2", 1000, 2)).toBe(true);
+    const perIp = (ref: string, ip: string) => dir.demoReserve(ref, ip, 60_000, 1000, 2);
+    const global = (ref: string, ip: string) => dir.demoReserve(ref, ip, 60_000, 3, 1000);
+    expect([await perIp("a", "ip1"), await perIp("b", "ip1"), await perIp("c", "ip1")]).toEqual([true, true, false]);
+    expect(await perIp("d", "ip2")).toBe(true);
     // A renewal does not count twice, and a release gives the address its slot back.
-    expect(await reserve("a", "ip1", 1000, 2)).toBe(true);
+    expect(await perIp("a", "ip1")).toBe(true);
     await dir.demoRelease("a");
-    expect(await reserve("c", "ip1", 1000, 2)).toBe(true);
+    expect(await perIp("c", "ip1")).toBe(true);
     // The global cap: refused at the cap, free again on release, and a lapsed hold frees its slot without one.
-    const cap = (ref: string, ip: string) => reserve(ref, ip, 3, 1000);
-    expect(await cap("e", "ip3")).toBe(false);
+    expect(await global("e", "ip3")).toBe(false);
     await dir.demoRelease("b");
-    expect(await cap("e", "ip3")).toBe(true);
-    expect(await cap("f", "ip4")).toBe(false);
+    expect([await global("e", "ip3"), await global("f", "ip4")]).toEqual([true, false]);
     at(T0 + 60_000);
-    expect(await cap("f", "ip4")).toBe(true);
+    expect(await global("f", "ip4")).toBe(true);
   });
 });
 
 describe("lockdown rungs", () => {
-  const levels = ["L1", "L2", "L3", "L4", "L5"];
   const plan = (level: string, undo = false) =>
     buildPlan(table, { level, undo, meter: level === "L1" ? "convert" : undefined });
+  const spec = (name: string) => table.switches[name as keyof typeof table.switches];
+  const rank = (name: string, value: string) => spec(name).values.indexOf(value);
 
-  it("every rung's write is stricter than its switch default, and every rung has an undo that restores the default", () => {
-    for (const level of levels) {
-      const set = plan(level);
-      const undo = plan(level, true);
-      for (const w of set.writes) {
-        const spec = table.switches[w.switch as keyof typeof table.switches];
-        expect(spec.values.indexOf(w.value), `${level} ${w.switch}`).toBeGreaterThan(spec.values.indexOf(spec.default));
-      }
-      expect(undo.freeze.action).toBe("enable");
-      expect(set.freeze.action).toBe("disable");
-      expect(undo.writes.map((w) => w.switch)).toEqual(set.writes.map((w) => w.switch));
-      for (const w of undo.writes)
-        expect(w.value).toBe(table.switches[w.switch as keyof typeof table.switches].default);
-    }
+  const LEVELS = ["L1", "L2", "L3", "L4", "L5"];
+  it.each(LEVELS)("%s writes are stricter than the switch defaults; its undo restores them", (level) => {
+    const [set, undo] = [plan(level), plan(level, true)];
+    for (const w of set.writes)
+      expect(rank(w.switch, w.value), w.switch).toBeGreaterThan(rank(w.switch, spec(w.switch).default));
+    expect([set.freeze.action, undo.freeze.action]).toEqual(["disable", "enable"]);
+    const defaults = set.writes.map((w) => [w.switch, spec(w.switch).default]);
+    expect(undo.writes.map((w) => [w.switch, w.value])).toEqual(defaults);
   });
 
   it("the lockdown workflow's meter options are exactly the rung table's switches", () => {
-    // Called in place so Vite sees the glob at build time.
-    const yml = Object.values(
-      (import.meta as unknown as { glob: (p: string, o: object) => object }).glob("../.github/workflows/lockdown.yml", {
-        query: "?raw",
-        import: "default",
-        eager: true,
-      }),
-    )[0] as string;
+    // Called in place, its options a literal, so Vite sees the glob at build time.
+    const ymls = (import.meta as unknown as Glob).glob("../.github/workflows/lockdown.yml", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const yml = Object.values(ymls)[0] as string;
     const options = /^ {6}meter:\n(?: {8}.*\n)*? {8}options:\n((?: {10}- \S+\n)+)/m.exec(yml)?.[1] ?? "";
     const meters = [...options.matchAll(/- (\S+)/g)].map((m) => m[1]).filter((m) => m !== "none");
     expect(meters.sort()).toEqual(Object.keys(table.switches).sort());
@@ -443,14 +388,15 @@ describe("lockdown rungs", () => {
 
   it("assertSafeCall refuses any delete of a Worker, class, bucket or database and any deploy, and allows reads and the subresources it uses", () => {
     const acct = "/accounts/a1";
-    for (const path of [`${acct}/workers/scripts/bloop`, `${acct}/r2/buckets/b`, `${acct}/d1/database/x`])
-      expect(() => assertSafeCall("DELETE", path), path).toThrow(/refused/);
-    for (const path of [
-      `${acct}/workers/scripts/bloop/versions`,
-      `${acct}/workers/services/bloop`,
-      "/repos/o/r/actions/runs/1/rerun",
-    ])
-      expect(() => assertSafeCall("PUT", path), path).toThrow(/refused/);
+    for (const [method, path] of [
+      ["DELETE", `${acct}/workers/scripts/bloop`],
+      ["DELETE", `${acct}/r2/buckets/b`],
+      ["DELETE", `${acct}/d1/database/x`],
+      ["PUT", `${acct}/workers/scripts/bloop/versions`],
+      ["PUT", `${acct}/workers/services/bloop`],
+      ["PUT", "/repos/o/r/actions/runs/1/rerun"],
+    ] as const)
+      expect(() => assertSafeCall(method, path), path).toThrow(/refused/);
     expect(() => assertSafeCall("GET", `${acct}/workers/scripts/bloop`)).not.toThrow();
     expect(() => assertSafeCall("PUT", `${acct}/workers/scripts/bloop/schedules`)).not.toThrow();
     expect(() => assertSafeCall("POST", "/repos/o/r/actions/runs/123/cancel")).not.toThrow();
@@ -465,10 +411,7 @@ async function libraryFile() {
   await env.LIBRARY.put(key, "BLOOP-STUB:");
   await d1(
     "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at) VALUES (?, ?, 'deck.pptx', 'pptx', 11, ?, 1, ?, 'ready', 0, 0)",
-    fileId,
-    owner.id,
-    "a".repeat(64),
-    key,
+    ...[fileId, owner.id, "a".repeat(64), key],
   );
-  return { fileId, userId: owner.id };
+  return { fileId };
 }

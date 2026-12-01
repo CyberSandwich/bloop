@@ -98,7 +98,7 @@ export default defineConfig({
         { LINK_BINDING_DEFAULT: "enforce", FILE_ORIGIN: "https://files.example.test" },
         { isolate: false, maxWorkers: 1, fileParallelism: false, sequence: { groupOrder: 1 } },
       ),
-      worker("strict", ["test/uploads.test.ts"], { GUEST_DROP: "off" }),
+      worker("strict", ["test/guest-drop-off.test.ts"], { GUEST_DROP: "off" }),
     ],
   },
 });

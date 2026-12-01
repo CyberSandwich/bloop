@@ -1,7 +1,3 @@
-// What every response and every request at the edge must hold: headers on real responses, origin and file-origin
-// isolation, the export endpoint, logs, the deploy token, the thumbnail proxy, the incident switches and the guards on
-// the test relaxations. Project `worker`: no socket, so a screen is driven over its poll path.
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,14 +26,13 @@ import {
   logs,
   member,
   ORIGIN,
+  opened,
   PROTOCOL_PREFIX,
   pair,
   problemOf,
   screen,
-  screenObject,
-  screenSocket,
   setLaunchMode,
-  stagePut,
+  type View,
 } from "./harness.ts";
 import { converted, libraryFile } from "./library-live.ts";
 import { powerpoint } from "./pdf-corpus.ts";
@@ -61,6 +56,13 @@ const AUTH_CSP =
   "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types bloop-turnstile; upgrade-insecure-requests";
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+/** The answer's status (key `status`) and each named header (null: absent) equal these literals. */
+const expectHas = (res: { status: number; headers: Headers }, want: Record<string, string | number | null>, why = "") =>
+  expect(
+    Object.fromEntries(Object.keys(want).map((k) => [k, k === "status" ? res.status : res.headers.get(k)])),
+    why,
+  ).toEqual(want);
 
 /** A demo screen with its first item approved, and the first link minted over the poll path. */
 async function approved(purpose = "protocol", ids = [DEMO_ITEMS.deck.id], item = 0) {
@@ -111,70 +113,47 @@ describe("headers on real responses", () => {
 
   it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
     const unknownApi = await api("/api/no-such-route");
-    expect(unknownApi.status).toBe(404);
-    expect(unknownApi.headers.get("Content-Security-Policy")).toBe(API_CSP);
-    expect(unknownApi.headers.get("Cache-Control")).toBe("no-store");
+    expectHas(unknownApi, { status: 404, "Content-Security-Policy": API_CSP, "Cache-Control": "no-store" });
     const unknownPage = await api("/no-such-page");
-    expect(unknownPage.status).toBe(404);
+    expect([unknownPage.status, unknownPage.headers.get("Content-Security-Policy")]).toEqual([404, LANDING_CSP]);
     expect(unknownPage.body).toContain("This Page Isn't Here");
-    expect(unknownPage.headers.get("Content-Security-Policy")).toBe(LANDING_CSP);
     for (const path of ["/", "/a", "/s", "/no-such-page", "/api/health", "/api/no-such-route", "/yt/nope.jpg"]) {
       const res = await api(path);
       expect(res.headers.get("Content-Security-Policy"), path).toContain("frame-ancestors 'none'");
-      expect(res.headers.get("X-Frame-Options"), path).toBe("DENY");
-      expect(res.headers.get("Strict-Transport-Security"), path).toBe("max-age=63072000; includeSubDomains");
-      expect(res.headers.get("Referrer-Policy"), path).toBe("no-referrer");
+      const hsts = "max-age=63072000; includeSubDomains";
+      expectHas(res, { "X-Frame-Options": "DENY", "Strict-Transport-Security": hsts }, path);
+      expectHas(res, { "Referrer-Policy": "no-referrer" }, path);
     }
   });
 
   it("OPEN-08 a deck is a no-store, nosniff attachment under a sandbox whatever the query, a PDF view inline under object-src 'self', both CORP same-origin", async () => {
     const { url } = await approved();
     const deck = await fetchLink(`${url}?OR=ProtocolHandler&CID=abc`);
-    expect(deck.status).toBe(200);
-    expect(deck.headers.get("Content-Type")).toBe(PPTX);
-    expect(deck.headers.get("Content-Disposition")).toBe("attachment");
-    expect(deck.headers.get("Content-Security-Policy")).toContain("sandbox");
-    expect(deck.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
-    expect(deck.headers.get("Cache-Control")).toBe("no-store");
-    expect(deck.headers.get("X-Content-Type-Options")).toBe("nosniff");
     const deckBytes = new Uint8Array(await deck.arrayBuffer());
+    expectHas(deck, { status: 200, "Content-Type": PPTX, "Content-Disposition": "attachment" });
+    expectHas(deck, { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    expectHas(deck, { "Cross-Origin-Resource-Policy": "same-origin" });
+    expect(deck.headers.get("Content-Security-Policy")).toContain("sandbox");
     expect([...deckBytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
     expect(Number(deck.headers.get("Content-Length"))).toBe(deckBytes.length);
 
     // A guest PDF, offered and then clicked open: the view link serves it inline.
-    const scr = await screen("live");
-    const { pid } = await pair(scr.code, "guest");
     const bytes = powerpoint();
-    expect((await stagePut(pid, bytes, { name: "Notes.pdf" })).body.state).toBe("ready");
-    await runInDurableObject(screenObject(scr.ref), (screenObj) =>
-      (screenObj as unknown as { apply(e: unknown): Promise<unknown> }).apply({
-        e: "open.click",
-        now: Date.now(),
-        minutes: 60,
-      }),
-    );
-    const minted = await links(scr.sid, "protocol", 0);
-    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
-    const view = minted.body.links;
+    const { links: view, sock } = await opened(bytes, "Notes.pdf");
     const pdf = await fetchLink(view.pdf as string);
-    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
-    expect(pdf.headers.get("Content-Disposition")).toBe("inline");
-    expect(pdf.headers.get("Content-Security-Policy")).toBe(
-      "default-src 'none'; object-src 'self'; frame-ancestors 'none'",
-    );
-    expect(pdf.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expectHas(pdf, { "Content-Type": "application/pdf", "Content-Disposition": "inline" });
+    expectHas(pdf, { "Content-Security-Policy": "default-src 'none'; object-src 'self'; frame-ancestors 'none'" });
+    expectHas(pdf, { "Cross-Origin-Resource-Policy": "same-origin" });
     expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(bytes);
+    sock.close();
   });
 
   it("IMG-01 the demo photo's view link is its fixed image/jpeg, inline, nosniff, no-store, under a sandbox", async () => {
     const { url } = await approved("protocol", [DEMO_ITEMS.horizontal.id]);
     const image = await fetchLink(url);
-    expect(image.status).toBe(200);
-    expect(image.headers.get("Content-Type")).toBe("image/jpeg");
-    expect(image.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(image.headers.get("Content-Disposition")).toBe("inline");
+    expectHas(image, { status: 200, "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" });
+    expectHas(image, { "Content-Disposition": "inline", "Cache-Control": "no-store" });
     expect(image.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox; frame-ancestors 'none'");
-    expect(image.headers.get("Cache-Control")).toBe("no-store");
     expect([...new Uint8Array(await image.arrayBuffer()).slice(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
   });
 });
@@ -184,9 +163,8 @@ describe("the /f/ path", () => {
     const { url } = await approved();
     for (const method of ["OPTIONS", "PROPFIND", "PUT", "POST", "DELETE", "PATCH", "MKCOL"]) {
       const res = await fetchLink(url, { method, ...(method === "POST" || method === "PUT" ? { body: "x" } : {}) });
-      expect(res.status, method).toBe(405);
-      expect(res.headers.get("Allow"), method).toBe("GET, HEAD");
-      expect((await problemOf(res)).code).toBe("method_not_allowed");
+      const got = [res.status, res.headers.get("Allow"), (await problemOf(res)).code];
+      expect(got, method).toEqual([405, "GET, HEAD", "method_not_allowed"]);
     }
     for (let i = 1; i <= 10; i++) expect((await fetchLink(url)).status, `fetch ${i}`).toBe(200);
   });
@@ -251,19 +229,15 @@ describe("origins", () => {
 
   it("a workers.dev GET is 301 to PUBLIC_ORIGIN, a secret path no-store; a POST is 403 with no Location", async () => {
     const moved = await call(new Request(`${OLD}/a?c=ABC123`), SITE);
-    expect(moved.status).toBe(301);
-    expect(moved.headers.get("Location")).toBe("https://bloop.here/a?c=ABC123");
-    expect(moved.headers.get("Cache-Control")).toBe("max-age=3600");
+    expectHas(moved, { status: 301, Location: "https://bloop.here/a?c=ABC123", "Cache-Control": "max-age=3600" });
     expect(await moved.text()).toBe("");
     for (const path of ["/f/token/name.pdf?x=1", "/b/token", "/p/token", "/fo/other"]) {
       const secret = await call(new Request(`${OLD}${path}`), SITE);
-      expect(secret.status, path).toBe(301);
-      expect(secret.headers.get("Cache-Control"), path).toBe("no-store");
+      expect([secret.status, secret.headers.get("Cache-Control")], path).toEqual([301, "no-store"]);
     }
     const post = await call(new Request(`${OLD}/api/screens`, { method: "POST", body: "{}" }), SITE);
-    expect(post.status).toBe(403);
-    expect(post.headers.get("Location")).toBeNull();
-    expect(await problemOf(post)).toMatchObject({ code: "forbidden_origin" });
+    expectHas(post, { status: 403, Location: null });
+    expect((await problemOf(post)).code).toBe("forbidden_origin");
     const upgrade = await call(new Request(`${OLD}/api/screen/ws?ref=x`, { headers: { Upgrade: "websocket" } }), SITE);
     expect(upgrade.status).toBe(403);
   });
@@ -271,11 +245,9 @@ describe("origins", () => {
   it("FO-01 the file origin answers only /fo/ping and its file paths; every other path on it moves to PUBLIC_ORIGIN", async () => {
     const vars = { FILE_ORIGIN: "https://files.example.test" };
     const ping = await call(new Request("https://files.example.test/fo/ping"), vars);
-    expect(ping.status).toBe(204);
-    expect(ping.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect([ping.status, ping.headers.get("Access-Control-Allow-Origin")]).toEqual([204, ORIGIN]);
     const other = await call(new Request("https://files.example.test/privacy?x=1"), vars);
-    expect(other.status).toBe(301);
-    expect(other.headers.get("Location")).toBe(`${ORIGIN}/privacy?x=1`);
+    expect([other.status, other.headers.get("Location")]).toEqual([301, `${ORIGIN}/privacy?x=1`]);
     // On PUBLIC_ORIGIN the path is as unknown as any other.
     expect((await api("/fo/ping", { vars })).status).toBe(404);
   });
@@ -299,16 +271,10 @@ describe("a member's preview on the file origin", () => {
     return { m, file, base: minted.body.base };
   }
 
-  it("OPEN-08 a request that carries a Service-Worker header is refused on the file origin, the same request without it is served", async () => {
-    const { base } = await previewBase();
-    const refused = await get(`${base}/t.webp`, { "Service-Worker": "script" });
-    expect(refused.status).toBe(403);
-    expect(await problemOf(refused)).toMatchObject({ code: "forbidden_origin" });
-    expect((await get(`${base}/t.webp`)).status).toBe(200);
-  });
-
-  it("LIB-04 a preview serves only the version it was minted for and only while its minting session lives", async () => {
+  it("OPEN-08 LIB-04 a request that carries a Service-Worker header is refused on the file origin; a preview serves only the version it was minted for and only while its minting session lives", async () => {
     const { m, file, base } = await previewBase();
+    const refused = await get(`${base}/t.webp`, { "Service-Worker": "script" });
+    expect([refused.status, (await problemOf(refused)).code]).toEqual([403, "forbidden_origin"]);
     const served = async () => (await get(`${base}/t.webp`)).status;
     expect(await served()).toBe(200);
     await d1("UPDATE library_file SET version = 2 WHERE id = ?", file.id);
@@ -326,13 +292,11 @@ describe("a member's preview on the file origin", () => {
       (await d1("SELECT last_seen_at FROM phone_session WHERE user_id = ?", m.id))[0]?.last_seen_at;
     await d1("UPDATE phone_session SET last_seen_at = ? WHERE user_id = ?", stale, m.id);
     const res = await get(`${base}/t.webp`, cookie(m.sid).headers);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toBeNull();
-    expect(await seen()).toBe(stale);
+    expect([res.status, res.headers.get("set-cookie"), await seen()]).toEqual([200, null, stale]);
     // The same cookie on the app's own origin is read and touches the session: the check above can see a read.
     expect((await api("/api/me", { ...cookie(m.sid), vars })).status).toBe(200);
     expect(Number(await seen())).toBeGreaterThan(stale);
-    expect((await get(base.replace(HOST, ORIGIN) + "/t.webp")).status).toBe(404);
+    expect((await get(`${base.replace(HOST, ORIGIN)}/t.webp`)).status).toBe(404);
   });
 });
 
@@ -393,17 +357,15 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     ["on and a deployed origin", { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" }, {}],
   ])(
     "SITE-10 %s: pages keep DENY and 'none', ?proto= adds nothing, /dev and /proto answer 404",
-    async (_name, vars, headers) => {
-      const page = await serve("/plain?proto=both", vars, headers);
-      expect(page.headers.get("Content-Security-Policy")).toBe(
-        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-      );
-      expect(page.headers.get("X-Frame-Options")).toBe("DENY");
+    async (_name, vars, client) => {
+      const page = await serve("/plain?proto=both", vars, client);
+      const csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+      expectHas(page, { "Content-Security-Policy": csp, "X-Frame-Options": "DENY" });
       expect(await page.text()).toBe(PAGE);
-      const staged = await serve("/plain?state=x", vars, headers);
+      const staged = await serve("/plain?state=x", vars, client);
       expect([await staged.text(), staged.headers.get("ETag")]).toEqual([PAGE, '"v1"']);
       for (const path of ["/dev/page", "/proto/x.css", "/DEV/page", "/proto", "/dev.html", "/Proto.html"]) {
-        expect((await serve(path, vars, headers)).status, path).toBe(404);
+        expect((await serve(path, vars, client)).status, path).toBe(404);
       }
     },
   );
@@ -418,13 +380,8 @@ describe("the local dev loop (DEV_LOCAL)", () => {
       { Range: "bytes=0-9", "If-None-Match": '"v1"' },
     );
     expect(await page.text()).toBe(`<html><head>${STAGE}<title>t</title></head><body>b</body></html>`);
-    expect([page.status, page.headers.get("ETag"), page.headers.get("Cache-Control")]).toEqual([
-      200,
-      '"v1-state-s-open"',
-      "private, no-cache",
-    ]);
-    expect(seen[0]?.get("Range")).toBeNull();
-    expect(seen[0]?.get("If-None-Match")).toBeNull();
+    expectHas(page, { status: 200, ETag: '"v1-state-s-open"', "Cache-Control": "private, no-cache" });
+    expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
     const both = await serve("/plain?state=a&proto=both", { DEV_LOCAL: "1" });
     expect(await both.text()).toBe(
       `<html><head>${STAGE}<title>t</title><link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script></head><body>b</body></html>`,
@@ -432,28 +389,31 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     expect(both.headers.get("ETag")).toBe('"v1-proto-both-state-a"');
   });
 
-  it.each(["", "X", "a_b", "../x", "x.css", "x%2Fy"])(
-    "SITE-10 on and local: ?state=%s is no state and the page is served as written",
-    async (id) => {
-      const page = await serve(`/plain?state=${encodeURIComponent(id)}`, { DEV_LOCAL: "1" });
-      expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
-    },
-  );
-
-  it("SITE-10 on and local: the gallery's own pages are never staged", async () => {
-    const page = await serve("/dev/page?state=x", { DEV_LOCAL: "1" });
-    expect(await page.text()).toBe(PAGE);
+  it.each([
+    ...["", "X", "a_b", "../x", "x.css", "x%2Fy"].map((id) => `/plain?state=${encodeURIComponent(id)}`),
+    ...["", "X", "a_b", "../x", "x.css", "x%2Fy", "none"].map((name) => `/plain?proto=${encodeURIComponent(name)}`),
+    // The gallery's own pages are never staged.
+    "/dev/page?state=x",
+  ])("SITE-10 on and local: %s names no state or file here and the page is served as written", async (url) => {
+    const page = await serve(url, { DEV_LOCAL: "1" });
+    expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
   });
 
   it.each([
-    ["off", {}, 404],
-    ["on and a deployed origin", { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" }, 404],
-    ["on and local", { DEV_LOCAL: "1" }, 200],
+    ["off", {}, undefined, 404],
+    [
+      "on and a deployed origin",
+      { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" },
+      undefined,
+      404,
+    ],
+    ["on and a non-loopback client", { DEV_LOCAL: "1" }, "203.0.113.7", 404],
+    ["on and local", { DEV_LOCAL: "1" }, undefined, 200],
   ])(
     "SITE-10 %s: a member page's shell with ?state= answers %s in preview, with no session",
-    async (_n, vars, want) => {
+    async (_n, vars, ip, want) => {
       await setLaunchMode("preview");
-      const shell = await api("/library?state=l-rows", { vars });
+      const shell = await api("/library?state=l-rows", { vars, ...(ip ? { ip } : {}) });
       expect(shell.status).toBe(want);
       if (want === 200) {
         expect(shell.body).toContain(STAGE);
@@ -466,19 +426,18 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     },
   );
 
-  it("SITE-10 on and a non-loopback client: a member page's shell with ?state= still answers 404", async () => {
-    await setLaunchMode("preview");
-    expect((await api("/library?state=l-rows", { vars: { DEV_LOCAL: "1" }, ip: "203.0.113.7" })).status).toBe(404);
-  });
-
-  it("SITE-10 on and local: a page may be framed from localhost and carries no X-Frame-Options", async () => {
-    const page = await serve("/plain", { DEV_LOCAL: "1" });
-    expect(page.headers.get("Content-Security-Policy")).toBe(`default-src 'none'; ${SELF_FRAMES}; base-uri 'none'`);
-    expect(page.headers.get("X-Frame-Options")).toBeNull();
+  it("SITE-10 on and local: a page may be framed from localhost and carries no X-Frame-Options; /dev and /proto files are served, an asset that is not HTML untouched", async () => {
+    const local = { DEV_LOCAL: "1" };
+    const page = await serve("/plain", local);
+    expectHas(page, { "Content-Security-Policy": `default-src 'none'; ${SELF_FRAMES}; base-uri 'none'` });
+    expectHas(page, { "X-Frame-Options": null });
     expect(await page.text()).toBe(PAGE);
-    const real = await api("/a", { vars: { DEV_LOCAL: "1" } });
+    const real = await api("/a", { vars: local });
     expect(real.headers.get("Content-Security-Policy")).toContain(SELF_FRAMES);
     expect(real.headers.get("X-Frame-Options")).toBeNull();
+    expect((await serve("/dev/page", local)).status).toBe(200);
+    const css = await serve("/proto/x.css?proto=x", local);
+    expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
   });
 
   it.each([
@@ -498,29 +457,12 @@ describe("the local dev loop (DEV_LOCAL)", () => {
         { Range: "bytes=0-9", "If-None-Match": '"v1"' },
       );
       expect(await page.text()).toBe(`<html><head><title>t</title>${tags}</head><body>b</body></html>`);
-      expect(page.status).toBe(200);
-      expect(page.headers.get("ETag")).toBe(`"v1-proto-${name}"`);
-      expect(page.headers.get("Cache-Control")).toBe("private, no-cache");
-      expect(page.headers.get("Content-Length")).toBeNull();
-      expect(seen[0]?.get("Range")).toBeNull();
-      expect(seen[0]?.get("If-None-Match")).toBeNull();
+      expectHas(page, { status: 200, ETag: `"v1-proto-${name}"`, "Cache-Control": "private, no-cache" });
+      expectHas(page, { "Content-Length": null });
+      expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
       expect((await serve(`/plain?proto=${name}`, { DEV_LOCAL: "1" }, {}, "HEAD")).body).toBeNull();
     },
   );
-
-  it.each(["", "X", "a_b", "../x", "x.css", "x%2Fy", "none"])(
-    "SITE-10 on and local: ?proto=%s is not a file here and the page is served as written",
-    async (name) => {
-      const page = await serve(`/plain?proto=${encodeURIComponent(name)}`, { DEV_LOCAL: "1" });
-      expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
-    },
-  );
-
-  it("SITE-10 on and local: /dev and /proto files are served, an asset that is not HTML untouched", async () => {
-    expect((await serve("/dev/page", { DEV_LOCAL: "1" })).status).toBe(200);
-    const css = await serve("/proto/x.css?proto=x", { DEV_LOCAL: "1" });
-    expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
-  });
 });
 
 describe("logs, export and the deploy token", () => {
@@ -557,14 +499,9 @@ describe("logs, export and the deploy token", () => {
   type Row = Record<string, string | number | null>;
 
   it("SITE-06 a guest file named =HYPERLINK(1).pptx reaches the CSV as '=HYPERLINK(1).pptx, and no line starts with a formula character", async () => {
-    const scr = await screen("live");
-    const { pid } = await pair(scr.code, "guest");
-    const sock = await screenSocket(scr.sid);
-    const staged = await stagePut(pid, validPdf(), { name: "=HYPERLINK(1).pdf" });
-    expect(staged.body.state).toBe("ready");
-    sock.send({ t: "open.click" });
-    await sock.waitFor((f) => f.t === "open");
+    const { pid, sock } = await opened(validPdf(), "=HYPERLINK(1).pdf");
     await api("/api/end", { body: {}, auth: pid });
+    sock.close();
     const csv = await vi.waitFor(async () => {
       const text = (await exportAt<string>("?format=csv")).body;
       expect(text).toContain("HYPERLINK");
@@ -577,20 +514,17 @@ describe("logs, export and the deploy token", () => {
   it("SITE-07 no, wrong and short tokens are 401, and so is any token when none is set", async () => {
     for (const token of [null, "wrong-token-wrong-token-wrong-token-00", "x"]) {
       const res = await exportAt("?format=json", token);
-      expect(res.status, String(token)).toBe(401);
-      expect(res.body).toEqual({ type: "about:blank", status: 401, code: "unauthorized" });
+      expect(res.body, String(token)).toEqual({ type: "about:blank", status: 401, code: "unauthorized" });
+      expect(res.status).toBe(401);
     }
     expect((await exportAt("", TOKEN, { vars: { IT_EXPORT_TOKEN: "" } })).status).toBe(401);
   });
 
   it("SITE-07 the right token gets strict headers and no caching; every run writes an export.run row; a bad range is 400", async () => {
     const res = await exportAt("?format=csv");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expectHas(res, { status: 200, "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store" });
+    expectHas(res, { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": API_CSP });
     expect(res.headers.get("Content-Disposition")).toMatch(/^attachment; filename="bloop-audit-.*\.csv"$/);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Content-Security-Policy")).toBe(API_CSP);
     await exportAt("?format=json&from=2026-01-01&to=2026-01-31");
     const rows = (await exportAt<Row[]>("?format=json")).body;
     expect(rows.find((e) => e.type === "export.run" && e.reason === "2026-01-01..2026-01-31")).toMatchObject({
@@ -689,17 +623,29 @@ describe("the thumbnail proxy", () => {
     };
   };
 
-  it("PREVIEW-01 a good answer is image/jpeg, nosniff, a day of cache and under the api policy; a repeat is served from the cache", async () => {
+  it("PREVIEW-01 a good answer is image/jpeg, nosniff, a day of cache and under the api policy; one fixed upstream request carries nothing of the client's; a repeat is served from the cache", async () => {
     const seen = upstream();
     const s = site();
-    const res = await s.get(PATH);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("image/jpeg");
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
-    expect(res.headers.get("Content-Security-Policy")).toBe(API_CSP);
-    expect(res.headers.get("Set-Cookie")).toBeNull();
+    const res = await s.get(`${PATH}?cb=1&next=https://evil.example`, {
+      headers: {
+        Cookie: "__Host-bloop_sid=secret",
+        Authorization: "Bearer secret",
+        Referer: "https://elsewhere.example/",
+      },
+    });
+    expectHas(res, { status: 200, "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" });
+    expectHas(res, {
+      "Cache-Control": "public, max-age=86400",
+      "Content-Security-Policy": API_CSP,
+      "Set-Cookie": null,
+    });
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(thumb));
+    expect(seen[0]?.url).toBe(`https://i.ytimg.com/vi/${DEMO_VIDEO_ID}/hqdefault.jpg`);
+    expect(seen[0]?.init?.redirect).toBe("manual");
+    const sent = JSON.stringify(seen[0]?.init?.headers).toLowerCase();
+    for (const secret of ["secret", "evil", "elsewhere", "cookie", "authorization", "referer"]) {
+      expect(sent, secret).not.toContain(secret);
+    }
     for (let i = 0; i < 3; i++) expect((await (await s.get(PATH)).arrayBuffer()).byteLength).toBe(thumb.byteLength);
     expect(seen).toHaveLength(1);
   });
@@ -709,9 +655,7 @@ describe("the thumbnail proxy", () => {
     for (const mode of ["redirect", "status", "png", "html", "no-type", "bad-magic", "big", "throw"] as const) {
       const seen = upstream(mode);
       const res = await s.get(PATH);
-      expect(res.status, mode).toBe(404);
-      expect(res.headers.get("Cache-Control"), mode).toBe("no-store");
-      expect(res.headers.get("Content-Type"), mode).toBe("application/problem+json");
+      expectHas(res, { status: 404, "Cache-Control": "no-store", "Content-Type": "application/problem+json" }, mode);
       const body = await res.text();
       expect(JSON.parse(body), mode).toEqual({ type: "about:blank", status: 404, code: "not_found" });
       expect(body).not.toMatch(/ytimg|evil|upstream/i);
@@ -720,26 +664,6 @@ describe("the thumbnail proxy", () => {
     }
     upstream();
     expect((await s.get(PATH)).status).toBe(200);
-  });
-
-  it("PREVIEW-01 one fixed upstream request carries nothing of the client's", async () => {
-    const seen = upstream();
-    const res = await site().get(`${PATH}?cb=1&next=https://evil.example`, {
-      headers: {
-        Cookie: "__Host-bloop_sid=secret",
-        Authorization: "Bearer secret",
-        Referer: "https://elsewhere.example/",
-      },
-    });
-    expect(res.status).toBe(200);
-    await res.arrayBuffer();
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.url).toBe(`https://i.ytimg.com/vi/${DEMO_VIDEO_ID}/hqdefault.jpg`);
-    expect(seen[0]?.init?.redirect).toBe("manual");
-    const sent = JSON.stringify(seen[0]?.init?.headers).toLowerCase();
-    for (const secret of ["secret", "evil", "elsewhere", "cookie", "authorization", "referer"]) {
-      expect(sent, secret).not.toContain(secret);
-    }
   });
 
   it("PREVIEW-01 only the catalog's ids are served, only GET reaches it, and none of the refusals fetches", async () => {
@@ -756,14 +680,12 @@ describe("the thumbnail proxy", () => {
       "/yt/http%3A%2F%2Fevil.example%2Fx.jpg",
     ]) {
       const res = await s.get(path);
-      expect(res.status, path).toBe(404);
-      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+      expect([res.status, res.headers.get("Cache-Control")], path).toEqual([404, "no-store"]);
       await res.text();
     }
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
       const res = await s.get(PATH, { method });
-      expect(res.status, method).toBe(405);
-      expect(res.headers.get("Allow"), method).toBe("GET");
+      expect([res.status, res.headers.get("Allow")], method).toEqual([405, "GET"]);
       await res.text();
     }
     expect(seen).toHaveLength(0);
@@ -855,23 +777,27 @@ describe("the sign-in pages' client rules", () => {
     expect(await get(options)).toBeNull();
   });
 
-  it("AUTH-12 an assertion goes out as base64url JSON, the challenge decoded to bytes for the browser", async () => {
+  const buf = (...b: number[]) => new Uint8Array(b).buffer;
+  /** The browser's credential sheet: records what `read` takes from the options it was handed and answers `reply`. */
+  function sheet(method: "get" | "create", read: (k: View) => unknown[], reply: object) {
     const seen: unknown[] = [];
-    const bytes = (...b: number[]) => new Uint8Array(b).buffer;
     vi.stubGlobal("navigator", {
       credentials: {
-        get: async (o: { publicKey: { challenge: Uint8Array; allowCredentials: { id: Uint8Array }[] } }) => {
-          seen.push([...o.publicKey.challenge], [...(o.publicKey.allowCredentials[0]?.id ?? [])]);
-          return {
-            id: "cred",
-            type: "public-key",
-            rawId: bytes(251, 255),
-            authenticatorAttachment: "platform",
-            getClientExtensionResults: () => ({}),
-            response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3), userHandle: null },
-          };
+        [method]: async (o: { publicKey: View }) => {
+          seen.push(...read(o.publicKey));
+          return { id: "cred", type: "public-key", rawId: buf(251, 255), ...reply };
         },
       },
+    });
+    return seen;
+  }
+  const decoded = { id: "cred", rawId: "-_8", type: "public-key", clientExtensionResults: {} };
+
+  it("AUTH-12 an assertion goes out as base64url JSON, the challenge decoded to bytes for the browser", async () => {
+    const seen = sheet("get", (k) => [[...k.challenge], [...k.allowCredentials[0].id]], {
+      authenticatorAttachment: "platform",
+      getClientExtensionResults: () => ({}),
+      response: { clientDataJSON: buf(1), authenticatorData: buf(2), signature: buf(3), userHandle: null },
     });
     const got = await get({ challenge: "-_8", allowCredentials: [{ id: "AQID", type: "public-key" }] });
     expect(seen).toEqual([
@@ -879,38 +805,18 @@ describe("the sign-in pages' client rules", () => {
       [1, 2, 3],
     ]);
     expect(got).toEqual({
-      id: "cred",
-      rawId: "-_8",
-      type: "public-key",
+      ...decoded,
       authenticatorAttachment: "platform",
-      clientExtensionResults: {},
       response: { clientDataJSON: "AQ", authenticatorData: "Ag", signature: "Aw", userHandle: null },
     });
   });
 
   it("AUTH-12 a registration decodes the challenge, user id and excluded ids to bytes, and sends the attestation as base64url", async () => {
-    const seen: unknown[] = [];
-    const bytes = (...b: number[]) => new Uint8Array(b).buffer;
-    vi.stubGlobal("navigator", {
-      credentials: {
-        create: async (o: {
-          publicKey: {
-            challenge: Uint8Array;
-            user: { id: Uint8Array; name: string };
-            excludeCredentials: { id: Uint8Array }[];
-          };
-        }) => {
-          const k = o.publicKey;
-          seen.push([...k.challenge], [...k.user.id], [...(k.excludeCredentials[0]?.id ?? [])], k.user.name);
-          return {
-            id: "cred",
-            type: "public-key",
-            rawId: bytes(251, 255),
-            response: { clientDataJSON: bytes(1), attestationObject: bytes(2), getTransports: () => ["internal"] },
-          };
-        },
-      },
-    });
+    const seen = sheet(
+      "create",
+      (k) => [[...k.challenge], [...k.user.id], [...k.excludeCredentials[0].id], k.user.name],
+      { response: { clientDataJSON: buf(1), attestationObject: buf(2), getTransports: () => ["internal"] } },
+    );
     const got = await create({
       challenge: "-_8",
       user: { id: "AQID", name: "a@example.test" },
@@ -918,10 +824,7 @@ describe("the sign-in pages' client rules", () => {
     });
     expect(seen).toEqual([[251, 255], [1, 2, 3], [4, 5], "a@example.test"]);
     expect(got).toEqual({
-      id: "cred",
-      rawId: "-_8",
-      type: "public-key",
-      clientExtensionResults: {},
+      ...decoded,
       response: { clientDataJSON: "AQ", attestationObject: "Ag", transports: ["internal"] },
     });
   });

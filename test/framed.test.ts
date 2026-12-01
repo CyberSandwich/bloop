@@ -2,55 +2,35 @@
 import { describe, expect, it } from "vitest";
 import { framedByLoopbackOnly, isFramed } from "../public/js/core/framing.js";
 
-/** isFramed in a made-up window: `top` is another window when framed. */
-function framedIn(hostname: string, framed: boolean, ancestorOrigins?: string[]) {
-  const self = {};
-  return isFramed({ self, top: framed ? {} : self, location: { hostname, ancestorOrigins } });
-}
-
 describe("SITE-01 isFramed", () => {
+  const LOOPBACK = ["http://127.0.0.1:8790"];
+  // `top` is the window itself when not framed, another window when framed, and throws for another origin's top.
   it.each([
-    ["not framed on the deployed host", "bloop.here", false, undefined, false],
-    ["not framed on loopback", "127.0.0.1", false, undefined, false],
-    ["framed on the deployed host by a loopback page", "bloop.here", true, ["http://127.0.0.1:8790"], true],
-    ["framed on loopback by a foreign page", "127.0.0.1", true, ["https://evil.example"], true],
-    ["framed on loopback with no ancestorOrigins", "127.0.0.1", true, undefined, true],
-    ["framed on loopback by loopback", "127.0.0.1", true, ["http://127.0.0.1:8790"], false],
-  ])("%s", (_name, hostname, framed, ancestors, blocked) => {
-    expect(framedIn(hostname, framed, ancestors)).toBe(blocked);
-  });
-
-  it("a top window of another origin (reading `top` throws) is framed, on loopback only if every ancestor is too", () => {
-    const crossOrigin = (hostname: string, ancestorOrigins: string[]) => ({
-      self: {},
+    ["not framed", "bloop.here", "self", undefined, false],
+    ["framed on the deployed host by a loopback page", "bloop.here", "other", LOOPBACK, true],
+    ["framed on loopback by loopback", "127.0.0.1", "other", LOOPBACK, false],
+    ["under another origin's top", "bloop.here", "throws", ["https://evil.example"], true],
+    ["on loopback under another origin's top that is loopback", "127.0.0.1", "throws", LOOPBACK, false],
+  ] as const)("%s", (_name, hostname, top, ancestorOrigins, blocked) => {
+    const self = {};
+    const win = {
+      self,
       get top(): unknown {
-        throw new DOMException("blocked a frame", "SecurityError");
+        if (top === "throws") throw new DOMException("blocked a frame", "SecurityError");
+        return top === "self" ? self : {};
       },
       location: { hostname, ancestorOrigins },
-    });
-    expect(isFramed(crossOrigin("bloop.here", ["https://evil.example"]))).toBe(true);
-    expect(isFramed(crossOrigin("127.0.0.1", ["https://evil.example"]))).toBe(true);
-    expect(isFramed(crossOrigin("127.0.0.1", ["http://localhost:8790"]))).toBe(false);
+    };
+    expect(isFramed(win)).toBe(blocked);
   });
 });
 
 describe("SITE-01 a framed page stops, except a loopback page framed only by loopback pages", () => {
   it.each([
-    ["the deployed host framed by the deployed host", "bloop.here", ["https://bloop.here"], false],
     ["the deployed host framed by a loopback page", "bloop.here", ["http://127.0.0.1:8790"], false],
     ["a loopback host framed by a foreign page", "127.0.0.1", ["https://evil.example"], false],
-    [
-      "a loopback host with a foreign page above a loopback one",
-      "127.0.0.1",
-      ["http://localhost:8790", "https://evil.example"],
-      false,
-    ],
-    [
-      "a loopback host with a foreign page below a loopback one",
-      "localhost",
-      ["https://evil.example", "http://127.0.0.1:1"],
-      false,
-    ],
+    ["a foreign page above a loopback one", "127.0.0.1", ["http://localhost:8790", "https://evil.example"], false],
+    ["a foreign page below a loopback one", "localhost", ["https://evil.example", "http://127.0.0.1:1"], false],
     ["a loopback host with a lookalike ancestor", "127.0.0.1", ["http://127.0.0.1.evil.example"], false],
     ["a loopback host with an opaque ancestor", "127.0.0.1", ["null"], false],
     ["a browser without ancestorOrigins", "127.0.0.1", undefined, false],

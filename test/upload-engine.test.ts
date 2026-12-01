@@ -3,18 +3,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createUploader } from "../public/js/core/upload.js";
 
-// The engine fetches the name rule on first use; loading it here keeps every flush short.
-await import("../public/js/shared/file-name.js").catch(() => undefined);
+// The engine imports the name rule on first use, off any queue a flush can watch: loaded here, it is already there.
+await import("../public/js/shared/file-name.js");
 
-const NETWORK = Symbol("network");
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by field and differ per route
 type Json = any;
-interface Call {
-  method: string;
-  path: string;
-  body: Json;
-  headers: Record<string, string>;
-}
+type Call = { method: string; path: string; body: Json; headers: Record<string, string> };
+type World = ReturnType<typeof makeWorld>;
 
 /** One part on the wire: the test answers it. */
 class Put {
@@ -67,23 +62,20 @@ class Put {
   }
 }
 
-type World = ReturnType<typeof makeWorld>;
+const isCreate = (c: Call) => c.method === "POST" && /^\/api\/(uploads|stage)$/.test(c.path);
 
 function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: number[]; root?: string } = {}) {
-  const root = o.root ?? "/api/uploads";
-  const partBytes = o.partBytes ?? 20;
-  const mode = o.mode ?? "direct";
+  const { root = "/api/uploads", partBytes = 20, mode = "direct" } = o;
   const done = new Set(o.done ?? []);
   let bytes = 0;
   let now = 0;
   let mints = 0;
   let keys = 0;
-  let ids = 0;
   const timers: { at: number; fn: () => void }[] = [];
   const calls: Call[] = [];
   const snaps: Json[] = [];
   const listeners = new Map<string, Set<() => void>>();
-  const intercept: ((c: Call) => Response | typeof NETWORK | undefined)[] = [];
+  const intercept: ((c: Call) => Response | undefined)[] = [];
   const events = {
     addEventListener: (type: string, fn: () => void) => listeners.set(type, (listeners.get(type) ?? new Set()).add(fn)),
     removeEventListener: (type: string, fn: () => void) => listeners.get(type)?.delete(fn),
@@ -102,22 +94,12 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
     }));
 
   const server = ({ method, path, body }: Call): Response => {
+    const total = Math.ceil(bytes / partBytes);
     if (method === "POST" && path === root) {
-      bytes = body.bytes;
-      const parts = Math.ceil(bytes / partBytes);
-      const gaps = [...Array(parts).keys()].map((i) => i + 1).filter((n) => !done.has(n));
-      return json(done.size ? 200 : 201, {
-        uploadId: "up1",
-        fileId: "f1",
-        partBytes,
-        parts,
-        done: [...done],
-        mode,
-        ttlMs: 300000,
-        urls: urlsFor(gaps.slice(0, 8)),
-      });
+      const gaps = [...Array(total).keys()].map((i) => i + 1).filter((n) => !done.has(n));
+      const answer = { uploadId: "up1", fileId: "f1", partBytes, parts: total, done: [...done], mode, ttlMs: 300000 };
+      return json(done.size ? 200 : 201, { ...answer, urls: urlsFor(gaps.slice(0, 8)) });
     }
-    if (method === "GET" && path === root) return json(200, { uploads: [] });
     if (method === "POST" && path === `${root}/up1/urls`)
       return json(200, { urls: urlsFor(body.parts), ttlMs: 300000 });
     const part = new RegExp(`^${root}/up1/parts/(\\d+)/done$`).exec(path);
@@ -126,7 +108,6 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       return json(200, { n: Number(part[1]), confirmed: done.size, total: 0 });
     }
     if (method === "POST" && path === `${root}/up1/complete`) {
-      const total = Math.ceil(bytes / partBytes);
       // {} or {n, etag, bytes}, and the one part that rides is the last, with every other part done.
       const rider = Object.keys(body ?? {}).length ? Number(body.n) : 0;
       if (!((rider === 0 || rider === total) && done.size + (rider ? 1 : 0) === total))
@@ -140,10 +121,6 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
 
   const world = {
     done,
-    /** The size the server believes it is receiving, for a create the test answers itself. */
-    size: (n: number) => {
-      bytes = n;
-    },
     calls,
     snaps,
     puts: [] as Put[],
@@ -168,9 +145,9 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
           headers: { ...(init.headers as Record<string, string>) },
         };
         calls.push(call);
+        if (isCreate(call)) bytes = call.body.bytes;
         for (const handler of intercept) {
           const out = handler(call);
-          if (out === NETWORK) throw new TypeError("Failed to fetch");
           if (out) return out;
         }
         return server(call);
@@ -180,7 +157,7 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       setTimeout: (fn: () => void, ms: number) => {
         const t = { at: now + ms, fn };
         timers.push(t);
-        return ++ids && t;
+        return t;
       },
       clearTimeout: (t: unknown) => {
         const i = timers.indexOf(t as (typeof timers)[number]);
@@ -192,9 +169,16 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       doc: { ...events, visibilityState: "visible" },
       vibrate: () => 0,
     },
-    /** Lets every promise settle (the engine reads blobs, which resolve off the microtask queue). */
+    /** Lets the engine settle: macrotask turns until nothing new has happened for a few in a row, under a deadline. */
     async flush() {
-      for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+      const deadline = Date.now() + 2000;
+      const mark = () => `${calls.length}/${world.puts.length}/${snaps.length}/${timers.length}`;
+      for (let last = "", quiet = 0; quiet < 3 && Date.now() < deadline; ) {
+        await new Promise((resolve) => setImmediate(resolve));
+        const seen = mark();
+        quiet = seen === last ? quiet + 1 : 0;
+        last = seen;
+      }
     },
     /** Moves the engine's clock, running each timer in its turn. */
     async advance(ms: number) {
@@ -224,8 +208,8 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
 }
 
 /** Starts one file of `size` bytes and lets the create and the first parts go out. */
-async function begin(world: World, size: number) {
-  const up = world.start();
+async function begin(world: World, size: number, guest: { pid: string } | null = null) {
+  const up = world.start(guest);
   const [id] = up.add([new File([new Uint8Array(size).fill(7)], "Lecture 5.pptx")]);
   await world.flush();
   return { up, id: id as number };
@@ -233,7 +217,11 @@ async function begin(world: World, size: number) {
 const fileOf = (world: World): Json => world.snaps.at(-1).files[0];
 const paths = (world: World, method: string) =>
   world.calls.filter((c) => c.method === method).map((c) => `${c.method} ${c.path}`);
-const isCreate = (c: Call) => c.method === "POST" && c.path === "/api/uploads";
+const sentAfter = (world: World, from: number) =>
+  world.puts
+    .slice(from)
+    .map((p) => p.n)
+    .sort();
 
 describe("the upload engine", () => {
   it("creates, sends each part, confirms all but the last, and completes with the last part riding on it", async () => {
@@ -245,8 +233,7 @@ describe("the upload engine", () => {
       "https://acct.eu.r2.cloudflarestorage.com/up1/3?sig=3",
     ]);
     expect(world.calls.find(isCreate)?.body).toMatchObject({ name: "Lecture 5.pptx", bytes: 50 });
-    const confirmed = world.calls.filter((c) => c.path.endsWith("/done")).map((c) => c.body);
-    expect(confirmed).toEqual([
+    expect(world.calls.filter((c) => c.path.endsWith("/done")).map((c) => c.body)).toEqual([
       { etag: '"e1"', bytes: 20 },
       { etag: '"e2"', bytes: 20 },
     ]);
@@ -257,8 +244,7 @@ describe("the upload engine", () => {
   it("UP-09 the same fingerprint resumes: the create answers the parts done and only the gaps are sent", async () => {
     const world = makeWorld({ done: [1, 2] });
     await begin(world, 50);
-    expect(world.puts.map((p) => p.n)).toEqual([3]);
-    expect(fileOf(world).state).toBe("saved");
+    expect([world.puts.map((p) => p.n), fileOf(world).state]).toEqual([[3], "saved"]);
   });
 
   it("UP-09 waiting resumes on online, asks the server which parts it holds, and sends only the gaps", async () => {
@@ -274,18 +260,16 @@ describe("the upload engine", () => {
     world.win.fire("online");
     await world.flush();
     expect(paths(world, "GET")).toContain("GET /api/uploads/up1");
-    expect(world.puts.slice(sent).map((p) => p.n)).toEqual([3]);
-    expect(fileOf(world).state).toBe("saved");
+    expect([sentAfter(world, sent), fileOf(world).state]).toEqual([[3], "saved"]);
   });
 
   it("UP-09 complete answering parts missing makes the engine forget the rider and send the gaps", async () => {
     const world = makeWorld({ partBytes: 25 });
     let first = true;
     world.intercept.push((c) => {
-      if (c.path.endsWith("/complete") && first) {
-        first = false;
-        return world.problem(400, "bad_request");
-      }
+      if (!c.path.endsWith("/complete") || !first) return undefined;
+      first = false;
+      return world.problem(400, "bad_request");
     });
     world.onPut = () => {};
     await begin(world, 50);
@@ -306,10 +290,8 @@ describe("the upload engine", () => {
     "DROP-09 guest mode (%s parts) runs create to complete over /api/stage, every bloop request under the phone's Bearer and no storage-host part",
     async (mode, partAuth) => {
       const world = makeWorld({ mode, root: "/api/stage" });
-      const up = world.start({ pid: "pid-1" });
-      up.add([new File([new Uint8Array(50).fill(7)], "Lecture 5.pptx")]);
-      await world.flush();
-      expect(world.calls.map((c) => `${c.method} ${c.path}`)[0]).toBe("POST /api/stage");
+      await begin(world, 50, { pid: "pid-1" });
+      expect(paths(world, "POST")[0]).toBe("POST /api/stage");
       expect(world.calls.every((c) => c.path.startsWith("/api/stage"))).toBe(true);
       expect(world.calls.every((c) => c.headers.Authorization === "Bearer pid-1")).toBe(true);
       expect(world.puts.map((p) => p.headers.Authorization)).toEqual([partAuth, partAuth, partAuth]);
@@ -320,17 +302,15 @@ describe("the upload engine", () => {
   it("UP-10 a file's time left is its own: the file near its end reads seconds while the batch behind it reads hours", async () => {
     const world = makeWorld({ mode: "proxy" });
     world.onPut = () => {};
-    const up = world.start();
-    up.add([new File([new Uint8Array(200)], "Near.pptx"), new File([new Uint8Array(600_000)], "Far.pptx")]);
+    world.start().add([new File([new Uint8Array(200)], "Near.pptx"), new File([new Uint8Array(600_000)], "Far.pptx")]);
     await world.flush();
     for (let i = 0; i < 8; i++) {
       world.puts.find((p) => !p.finished)?.ok();
       await world.advance(1000);
     }
     const batch = world.snaps.at(-1);
-    const [near] = batch.files;
-    expect(near.state).toBe("uploading");
-    expect(near.etaMs).toBeLessThan(5000);
+    expect(batch.files[0].state).toBe("uploading");
+    expect(batch.files[0].etaMs).toBeLessThan(5000);
     expect(batch.etaMs).toBeGreaterThan(3_600_000);
   });
 
@@ -346,36 +326,28 @@ describe("the upload engine", () => {
     expect(world.puts.slice(1).every((p) => p.aborted)).toBe(true);
     expect(fileOf(world).state).toBe("user-paused");
     await world.advance(60_000);
-    expect(world.puts).toHaveLength(sent);
-    expect(paths(world, "DELETE")).toEqual([]);
+    expect([world.puts.length, paths(world, "DELETE")]).toEqual([sent, []]);
     world.onPut = (p) => p.ok();
     up.resumeUpload(id);
     await world.flush();
-    expect(
-      world.puts
-        .slice(sent)
-        .map((p) => p.n)
-        .sort(),
-    ).toEqual([2, 3, 4, 5]);
-    expect(fileOf(world).state).toBe("saved");
+    expect([sentAfter(world, sent), fileOf(world).state]).toEqual([[2, 3, 4, 5], "saved"]);
   });
 
   describe("UP-17 a file the owner already has saved", () => {
-    const duplicateFirst = (world: World) =>
+    const duplicateFirst = async () => {
+      const world = makeWorld();
       world.intercept.push((c) =>
         isCreate(c) && !c.body.allowDuplicate
           ? world.json(200, { duplicate: { fileId: "f0", name: "Lecture 5.pptx" } })
           : undefined,
       );
+      return { world, ...(await begin(world, 50)) };
+    };
 
     it("is told as a duplicate with nothing sent, and Keep Both asks for a second file and saves it", async () => {
-      const world = makeWorld();
-      duplicateFirst(world);
-      const { up, id } = await begin(world, 50);
+      const { world, up, id } = await duplicateFirst();
       expect(fileOf(world)).toMatchObject({ state: "duplicate", fileId: "f0" });
-      expect(world.puts).toEqual([]);
-      expect(world.snaps.at(-1).active).toBe(false);
-
+      expect([world.puts, world.snaps.at(-1).active]).toEqual([[], false]);
       up.keepBoth(id);
       await world.flush();
       expect(world.calls.filter(isCreate).map((c) => c.body.allowDuplicate)).toEqual([undefined, true]);
@@ -383,17 +355,14 @@ describe("the upload engine", () => {
     });
 
     it("Skip ends the file as skipped and sends nothing", async () => {
-      const world = makeWorld();
-      duplicateFirst(world);
-      const { up, id } = await begin(world, 50);
+      const { world, up, id } = await duplicateFirst();
       up.skip(id);
       await world.flush();
-      expect(fileOf(world).state).toBe("skipped");
-      expect(world.puts).toEqual([]);
+      expect([fileOf(world).state, world.puts]).toEqual(["skipped", []]);
     });
   });
 
-  describe("UP-09 the fingerprint is the resume key", () => {
+  it("UP-09 the fingerprint is the resume key: the same for the same bytes, different for a same-size edit at a part boundary", async () => {
     const MIB = 1024 * 1024;
     /** The fingerprint the create carries for a 12 MiB file with one byte changed at `edit`, if any. */
     const fingerprintOf = async (edit?: number) => {
@@ -403,45 +372,29 @@ describe("the upload engine", () => {
       if (edit !== undefined) bytes[edit] = 1;
       world.start().add([new File([bytes], "Lecture 5.pptx")]);
       // Reading and hashing 12 MiB takes as long as the machine takes, not a count of flushes.
-      await vi.waitFor(
-        async () => {
-          await world.flush();
-          expect(world.calls.some(isCreate)).toBe(true);
-        },
-        { timeout: 20_000, interval: 20 },
-      );
+      await vi.waitFor(() => expect(world.calls.some(isCreate)).toBe(true), { timeout: 20_000, interval: 20 });
       return world.calls.find(isCreate)?.body.fingerprint as string;
     };
-
-    it("is the same for the same bytes and differs for a same-size edit at a part boundary in the middle", async () => {
-      const [plain, again, edited] = [await fingerprintOf(), await fingerprintOf(), await fingerprintOf(5 * MIB + 100)];
-      expect(plain).toMatch(/^[0-9a-f]{64}$/);
-      expect(again).toBe(plain);
-      expect(edited).not.toBe(plain);
-    });
+    const [plain, again, edited] = [await fingerprintOf(), await fingerprintOf(), await fingerprintOf(5 * MIB + 100)];
+    expect(plain).toMatch(/^[0-9a-f]{64}$/);
+    expect(again).toBe(plain);
+    expect(edited).not.toBe(plain);
   });
 
   describe("a create answer the engine does not trust", () => {
     const answer = (world: World, body: Json) =>
-      world.intercept.push((c) => {
-        if (!isCreate(c)) return undefined;
-        world.size(c.body.bytes);
-        return world.json(201, { uploadId: "up1", done: [], urls: [], ...body });
-      });
+      world.intercept.push((c) =>
+        isCreate(c) ? world.json(201, { uploadId: "up1", done: [], urls: [], ...body }) : undefined,
+      );
 
-    it("is refused, before planning, when the part size makes a huge plan", async () => {
+    it.each([
+      ["the part size makes a huge plan", 450_000_000, { partBytes: 1, parts: 450_000_000 }],
+      ["the parts do not match the size", 50, { partBytes: 20, parts: 7 }],
+    ])("is refused, with nothing sent, when %s", async (_name, size, plan) => {
       const world = makeWorld();
-      answer(world, { partBytes: 1, parts: 450_000_000, mode: "direct" });
-      await begin(world, 450_000_000);
-      expect(fileOf(world)).toMatchObject({ state: "refused", error: "service_down" });
-    });
-
-    it("is refused when the parts do not match the size, and nothing is sent", async () => {
-      const world = makeWorld();
-      answer(world, { partBytes: 20, parts: 7, mode: "direct" });
-      await begin(world, 50);
-      expect(fileOf(world).state).toBe("refused");
-      expect(world.puts).toEqual([]);
+      answer(world, { ...plan, mode: "direct" });
+      await begin(world, size);
+      expect([fileOf(world).state, fileOf(world).error, world.puts]).toEqual(["refused", "service_down", []]);
     });
 
     it("never sends a part to a URL that is not https: the part mints its own", async () => {
@@ -470,8 +423,7 @@ describe("the upload engine", () => {
       up.cancel(id);
       await world.flush();
       expect(world.puts[0]?.aborted).toBe(true);
-      expect(paths(world, "DELETE")).toEqual(["DELETE /api/uploads/up1"]);
-      expect(fileOf(world).state).toBe("canceled");
+      expect([paths(world, "DELETE"), fileOf(world).state]).toEqual([["DELETE /api/uploads/up1"], "canceled"]);
     });
 
     it("closes an upload whose create was still on the wire", async () => {
@@ -485,15 +437,12 @@ describe("the upload engine", () => {
         if (path === "/api/uploads" && init.method === "POST") await held;
         return real(path, init);
       };
-      const up = world.start();
-      const [id] = up.add([new File([new Uint8Array(50)], "a.pptx")]);
-      await world.flush();
+      const { up, id } = await begin(world, 50);
       expect(fileOf(world).state).toBe("starting");
-      up.cancel(id as number);
+      up.cancel(id);
       release();
       await world.flush();
-      expect(paths(world, "DELETE")).toEqual(["DELETE /api/uploads/up1"]);
-      expect(world.puts).toEqual([]);
+      expect([paths(world, "DELETE"), world.puts]).toEqual([["DELETE /api/uploads/up1"], []]);
     });
 
     it("retries the close once when the server could not take it", async () => {

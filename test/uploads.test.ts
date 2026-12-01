@@ -1,5 +1,5 @@
 // What may come in and what it costs: the hostile file table, the guest drop, the library multipart pipeline, quota
-// races, the converter's output checks and the GUEST_DROP off switch. Runs in `worker` and, for the off switch, `strict`.
+// races, the converter's output checks (the GUEST_DROP off switch is guest-drop-off.test.ts).
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { deflateSync } from "node:zlib";
@@ -35,7 +35,6 @@ import { buildCfb } from "./cfb-builder.ts";
 import children from "./fixtures/graph/children.json";
 import {
   api,
-  claim,
   cookie,
   d1,
   fetchLink,
@@ -48,7 +47,6 @@ import {
   screen,
   screenSocket,
   stagePut,
-  withConvertOn,
 } from "./harness.ts";
 import { CLEAN, HOSTILE } from "./pdf-corpus.ts";
 import {
@@ -64,8 +62,6 @@ import {
   validWebp,
 } from "./zip-builder.ts";
 
-const OFF = env.GUEST_DROP === "off";
-const guestOn = describe.skipIf(OFF);
 const enc = new TextEncoder();
 const MIB = 1024 * 1024;
 
@@ -73,7 +69,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const check = (bytes: Uint8Array, declared: Parameters<typeof validate>[1]) => validate(reader(bytes), declared);
+type Declared = Parameters<typeof validate>[1];
+const check = (bytes: Uint8Array, declared: Declared) => validate(reader(bytes), declared);
 const refused = (error: string) => ({ ok: false, error });
 const problem = (res: Staged) => [res.status, res.body.code];
 
@@ -96,13 +93,7 @@ const bomb = (over: object) => validDeck([{ name: "ppt/media/a.xml", data: "x", 
 const rels = (type: string, extra = ' TargetMode="External"') =>
   `<Relationships><Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="https://example.com/a"${extra}/></Relationships>`;
 const withRels = (xml: string) => validDeck([{ name: "ppt/_rels/presentation.xml.rels", data: xml, method: 8 }]);
-type Row = [
-  row: string,
-  label: string,
-  bytes: () => Uint8Array,
-  declared: Parameters<typeof validate>[1],
-  expected: string,
-];
+type Row = [row: string, label: string, bytes: () => Uint8Array, declared: Declared, expected: string];
 const heic = () => concat([new Uint8Array([0, 0, 0, 0x18]), enc.encode("ftypheic"), new Uint8Array(64)]);
 const zip64 = () => {
   const z = validDeck();
@@ -111,18 +102,15 @@ const zip64 = () => {
 };
 const entries = (n: number) =>
   validDeck(Array.from({ length: n }, (_, i) => ({ name: `ppt/slides/s${i}.xml`, data: "" })));
+const DOCM_TYPES =
+  '<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>';
 const docm = () =>
   buildZip([
-    {
-      name: "[Content_Types].xml",
-      method: 8,
-      data: '<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>',
-    },
+    { name: "[Content_Types].xml", method: 8, data: DOCM_TYPES },
     { name: "word/document.xml", data: "<root/>", method: 8 },
   ]);
-const ACTIONS = "JS,JavaScript,Launch,SubmitForm,ImportData,RichMedia,GoToR,GoToE,EmbeddedFile,EmbeddedFiles,XFA".split(
-  ",",
-);
+// biome-ignore format: one action name list
+const ACTIONS = "JS,JavaScript,Launch,SubmitForm,ImportData,RichMedia,GoToR,GoToE,EmbeddedFile,EmbeddedFiles,XFA".split(",");
 // biome-ignore format: one verdict per line
 const TABLE: Row[] = [
   ["DROP-02", "a renamed executable", () => concat([enc.encode("MZ"), new Uint8Array(600)]), "pptx", "bad_type"],
@@ -160,27 +148,21 @@ const TABLE: Row[] = [
   ["DROP-04", "a content-types part inflating past 256 KiB", () => validDeck([], `<Types>${" ".repeat(400_000)}</Types>`), "pptx", "bad_structure"],
 ];
 
-guestOn("the verdict table", () => {
+describe("the verdict table", () => {
   it.each(TABLE)("%s %s", async (_row, _label, build, declared, expected) => {
     expect(await check(build(), declared)).toEqual(expected === OK ? { ok: true, type: declared } : refused(expected));
   });
 
   it("VID-01 accepts every allowed brand under its own extension", async () => {
-    for (const brand of "isom,iso2,iso4,iso5,iso6,mp41,mp42,mp71,avc1,dash,M4V ,M4VP,3gp4,3gp5,XAVC".split(",")) {
+    for (const brand of "isom,iso2,iso4,iso5,iso6,mp41,mp42,mp71,avc1,dash,M4V ,M4VP,3gp4,3gp5,XAVC".split(","))
       expect(await check(validVideo(brand), "mp4"), brand).toEqual({ ok: true, type: "mp4" });
-    }
   });
 
   it("DROP-13 accepts what every producer writes, and the chunked scan agrees with the whole scan at any window", async () => {
     for (const [name, build] of CLEAN) expect(await check(build(), "pdf"), name).toEqual({ ok: true, type: "pdf" });
     const objStm = deflateSync(enc.encode("<< /S /JavaScript >>"));
-    const body = concat([
-      enc.encode(
-        `%PDF-1.5\n${"0 0 obj << /F (pad) >> endobj\n".repeat(600)}5 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ${objStm.length} >>\nstream\n`,
-      ),
-      objStm,
-      enc.encode("\nendstream\nendobj\n%%EOF\n"),
-    ]);
+    const head = `%PDF-1.5\n${"0 0 obj << /F (pad) >> endobj\n".repeat(600)}5 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ${objStm.length} >>\nstream\n`;
+    const body = concat([enc.encode(head), objStm, enc.encode("\nendstream\nendobj\n%%EOF\n")]);
     const whole = await scanPdf(body);
     expect(whole).toMatchObject({ ok: false, found: ["JavaScript"] });
     for (const size of [1, 7, 4096, 8193, body.length + 5]) {
@@ -195,12 +177,8 @@ guestOn("the verdict table", () => {
   });
 
   it("DROP-16 a PNG, JPEG, GIF or WebP over 100 megapixels is too_large, 48 MP passes", async () => {
-    const forms = {
-      jpg: (w: number, h: number) => validJpeg("x", w, h),
-      png: validPng,
-      gif: validGif,
-      webp: validWebp,
-    } as const;
+    const jpg = (w: number, h: number) => validJpeg("x", w, h);
+    const forms = { jpg, png: validPng, gif: validGif, webp: validWebp };
     for (const [type, build] of Object.entries(forms) as [keyof typeof forms, (w: number, h: number) => Uint8Array][]) {
       expect(await check(build(10_001, 10_001), type), type).toEqual(refused("too_large"));
       expect(await check(build(8000, 6000), type), type).toEqual({ ok: true, type });
@@ -209,47 +187,32 @@ guestOn("the verdict table", () => {
   });
 });
 
-guestOn("the guest upload over HTTP", () => {
-  it("DROP-01 a size over the cap is too_large at create, an image and a PDF alike, and the session stages again", async () => {
-    const { pid } = await guest();
-    const big = new Uint8Array(26_214_401);
-    expect(await problem(await stagePut(pid, big, { name: "Big.pdf" }))).toEqual([413, "too_large"]);
-    expect(await problem(await stagePut(pid, big, { name: "Big.jpg" }))).toEqual([413, "too_large"]);
-    const ok = await stagePut(pid, validPdf());
-    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
-  });
-
-  it("DROP-02 every refusal leaves no object and keeps the claim, and a good file then lands", async () => {
+describe("the guest upload over HTTP", () => {
+  it("DROP-01 DROP-02 DROP-16 every refusal (at create or at complete) leaves no object and keeps the claim, and a good file then lands", async () => {
     const { pid } = await guest();
     const before = await objects();
-    const bad = (bytes: Uint8Array, name: string) => stagePut(pid, bytes, { name });
+    const put = (bytes: Uint8Array, name: string) => stagePut(pid, bytes, { name });
     const refusals: [Uint8Array, string, string][] = [
       [concat([enc.encode("MZ"), new Uint8Array(400)]), "Talk.pdf", "bad_type"],
       [validDeck(), "Talk.pdf", "bad_type"],
       [pdfBody("<< /JavaScript 4 0 R >>"), "Talk.pdf", "macro_content"],
       [concat([validJpeg(), validDeck()]), "Photo.jpg", "bad_structure"],
+      [validPng(10_001, 10_001), "Huge.png", "too_large"],
     ];
     for (const [bytes, name, refusal] of refusals) {
-      const res = await bad(bytes, name);
+      const res = await put(bytes, name);
       expect([res.status, res.body.state, res.body.file?.refusal], name).toEqual([200, "refused", refusal]);
     }
-    expect(await problem(await bad(validPdf(), "Talk.exe"))).toEqual([415, "bad_type"]);
+    expect(await problem(await put(validPdf(), "Talk.exe"))).toEqual([415, "bad_type"]);
+    // Over the size cap: refused at create, a PDF and an image alike.
+    const big = new Uint8Array(26_214_401);
+    for (const name of ["Big.pdf", "Big.jpg"])
+      expect(await problem(await put(big, name)), name).toEqual([413, "too_large"]);
     expect(await objects()).toBe(before);
-    expect((await api<{ state: string; staged: unknown[] }>("/api/pair/state", { auth: pid })).body).toMatchObject({
-      state: "claimed",
-      staged: [],
-    });
-    const ok = await bad(validJpeg(), "IMG_1.jpg");
-    expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
-  });
-
-  it("DROP-16 an image over 100 megapixels is refused at complete and leaves nothing", async () => {
-    const { pid } = await guest();
-    const before = await objects();
-    const res = await stagePut(pid, validPng(10_001, 10_001), { name: "Huge.png" });
-    expect([res.status, res.body.state, res.body.file?.refusal]).toEqual([200, "refused", "too_large"]);
-    expect(await objects()).toBe(before);
-    expect((await stagePut(pid, validPng(8000, 6000), { name: "Big.png" })).body.state).toBe("ready");
+    const state = await api<{ state: string; staged: unknown[] }>("/api/pair/state", { auth: pid });
+    expect(state.body).toMatchObject({ state: "claimed", staged: [] });
+    const landed = [await put(validJpeg(), "IMG_1.jpg"), await put(validPng(8000, 6000), "Big.png")];
+    expect(landed.map((r) => r.body.state)).toEqual(["ready", "ready"]);
   });
 
   it.each([
@@ -263,10 +226,9 @@ guestOn("the guest upload over HTTP", () => {
       const { links, sock } = await opened(bytes, name);
       const url = (links[link] as string).replace("ms-powerpoint:ofv|u|", "");
       const res = await fetchLink(url);
-      expect(res.status).toBe(200);
-      expect(res.headers.get("Content-Type")).toBe(type);
-      expect(res.headers.get("Content-Disposition")).toBe(disposition);
-      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      const head = (h: string) => res.headers.get(h);
+      const served = [res.status, head("Content-Type"), head("Content-Disposition"), head("X-Content-Type-Options")];
+      expect(served).toEqual([200, type, disposition, "nosniff"]);
       expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
       expect(await lastRow()).toMatchObject({ bytes: bytes.length, deleted_at: null });
       sock.close();
@@ -279,8 +241,7 @@ guestOn("the guest upload over HTTP", () => {
     // Fill the 5 GiB budget with one live row that has no object, leaving room for less than one file.
     await d1(
       "INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at) VALUES ('fill-1', 'g/fill-1', ?, 'pdf', '', 'f.pdf', ?)",
-      5_368_709_120 - pdf.length + 1,
-      Date.now(),
+      ...[5_368_709_120 - pdf.length + 1, Date.now()],
     );
     try {
       expect(await problem(await stagePut(pid, pdf))).toEqual([507, "storage_full"]);
@@ -308,9 +269,8 @@ guestOn("the guest upload over HTTP", () => {
     const two = await guest();
     const forged = `${two.scr.ref}.${one.pid.split(".")[1]}`;
     expect(await problem(await stagePut(forged, validPdf()))).toEqual([401, "pairing_invalid"]);
-    expect((await api("/api/stage", { body: { name: "a.pdf", bytes: 1, fingerprint: await hex("x") } })).status).toBe(
-      401,
-    );
+    const anonymous = await api("/api/stage", { body: { name: "a.pdf", bytes: 1, fingerprint: await hex("x") } });
+    expect(anonymous.status).toBe(401);
     expect((await api<{ state: string }>("/api/pair/state", { auth: two.pid })).body.state).toBe("claimed");
     expect((await stagePut(one.pid, validPdf())).body.state).toBe("ready");
     const key = String((await lastRow())?.r2_key);
@@ -338,18 +298,15 @@ describe("VID-04 location strip", () => {
   const item = (index: number, value: string) =>
     box(String.fromCharCode(...u32(index)), box("data", u32(1), u32(0), text(value)));
   const xyz = (s: string) => box("©xyz", [0, s.length, 0x15, 0xc7], text(s));
+  const keys = box(
+    "keys",
+    u32(0),
+    u32(2),
+    key("com.apple.quicktime.make"),
+    key("com.apple.quicktime.location.ISO6709"),
+  );
   const iphone = () =>
-    box(
-      "moov",
-      mvhd,
-      box(
-        "meta",
-        hdlr(),
-        box("keys", u32(0), u32(2), key("com.apple.quicktime.make"), key("com.apple.quicktime.location.ISO6709")),
-        box("ilst", item(1, "Apple"), item(2, ISO)),
-      ),
-      box("udta", xyz(ISO)),
-    );
+    box("moov", mvhd, box("meta", hdlr(), keys, box("ilst", item(1, "Apple"), item(2, ISO))), box("udta", xyz(ISO)));
   const android = () => box("moov", mvhd, box("udta", xyz("+37.3861-122.0839/")));
   const mdat = box("mdat", text("frame-bytes +51.5074 are media"));
   const mov = (moov: Uint8Array) => cat(box("ftyp", text("qt  "), u32(0), text("qt  ")), mdat, moov);
@@ -387,70 +344,46 @@ describe("VID-04 location strip", () => {
 });
 
 describe("SRC-05 the Graph listing", () => {
-  const source = (body: unknown) =>
-    new GraphFileSource({
-      fetch: async () => new Response(JSON.stringify(body), { status: 200 }),
-      downloadHosts: ["*.sharepoint.com"],
-    });
-  const ctx = {
-    mode: "live",
-    userId: "u1",
-    folderId: null,
-    accessToken: async () => ({ ok: true, token: "t" }),
-  } as never;
-
   it("SRC-05 lists decks and PDFs newest first and never a .pptm, other type or folder", async () => {
-    const res = await source(children).listRecent(ctx, 5);
-    expect(res.ok && res.files.map((f) => f.name)).toEqual([
-      "Handout.PDF",
-      "Lecture 4.pptx",
-      "Seminar.pptx",
-      "Old lecture.pptx",
-    ]);
+    const fetch = async () => Response.json(children);
+    const source = new GraphFileSource({ fetch, downloadHosts: ["*.sharepoint.com"] });
+    const ctx = { mode: "live", userId: "u1", folderId: null, accessToken: async () => ({ ok: true, token: "t" }) };
+    const res = await source.listRecent(ctx as never, 5);
+    const names = ["Handout.PDF", "Lecture 4.pptx", "Seminar.pptx", "Old lecture.pptx"];
+    expect(res.ok && res.files.map((f) => f.name)).toEqual(names);
   });
 });
 
 // The library multipart pipeline, over HTTP in proxy mode (the mode the Worker is wired with).
-interface Created {
-  uploadId: string;
-  fileId: string;
-  parts: number;
-  partBytes: number;
-  done: number[];
-  code?: string;
-}
-const create = async (sid: string, name: string, bytes: number, seed: string, headers: Record<string, string> = {}) =>
-  api<Created>("/api/uploads", {
-    body: { name, bytes, fingerprint: await hex(seed) },
-    headers: { ...cookie(sid).headers, ...headers },
-  });
+type Created = { uploadId: string; fileId: string; parts: number; partBytes: number; done: number[]; code?: string };
+type Finished = { state: string; file: { id: string; status: string } };
+const create = async (sid: string, name: string, bytes: number, seed: string) =>
+  api<Created>("/api/uploads", { body: { name, bytes, fingerprint: await hex(seed) }, ...cookie(sid) });
 const send = async (sid: string, id: string, n: number, bytes: Uint8Array) => {
+  const headers = { Origin: ORIGIN, ...cookie(sid).headers, "Content-Type": "application/octet-stream" };
   const res = await exports.default.fetch(
-    new Request(`${ORIGIN}/api/uploads/${id}/parts/${n}`, {
-      method: "PUT",
-      headers: { Origin: ORIGIN, ...cookie(sid).headers, "Content-Type": "application/octet-stream" },
-      body: bytes,
-    }),
+    new Request(`${ORIGIN}/api/uploads/${id}/parts/${n}`, { method: "PUT", headers, body: bytes }),
   );
   await res.text();
   return res.status;
 };
-const finish = (sid: string, id: string) =>
-  api<{ state: string; file: { id: string; status: string } }>(`/api/uploads/${id}/complete`, {
-    body: {},
-    headers: cookie(sid).headers,
-  });
+const finish = (sid: string, id: string) => api<Finished>(`/api/uploads/${id}/complete`, { body: {}, ...cookie(sid) });
 const counters = async (id: string) =>
   (await d1("SELECT used_bytes AS used, reserved_bytes AS reserved FROM app_user WHERE id = ?", id))[0];
-const deck = (n = 64) => validVideo("isom", n);
+/** A small valid MP4: the cheapest file the library takes. */
+const clip = (n = 64) => validVideo("isom", n);
+/** A fresh member with one library upload of `bytes` created under `name`. */
+async function started(name: string, bytes: Uint8Array = clip()) {
+  const m = await member();
+  const made = await create(m.sid, name, bytes.length, `${name}-${m.id}`);
+  return { m, bytes, made, id: made.body.uploadId };
+}
 
-guestOn("library uploads", () => {
+describe("library uploads", () => {
   it("UP-03 another member's upload id is the same 404 as an unknown one on every id route; a wrong Origin is 403", async () => {
-    const [owner, other] = [await member(), await member()];
-    const bytes = deck();
-    const made = await create(owner.sid, "a.mp4", bytes.length, `up3-${owner.id}`);
+    const { m: owner, bytes, made, id } = await started("a.mp4");
+    const other = await member();
     expect(made.status).toBe(201);
-    const id = made.body.uploadId;
     for (const [method, path, body] of [
       ["POST", "urls", { parts: [1] }],
       ["POST", "parts/1/done", { etag: "a".repeat(32), bytes: 64 }],
@@ -458,90 +391,65 @@ guestOn("library uploads", () => {
       ["GET", "", undefined],
       ["DELETE", "", undefined],
     ] as const) {
-      const route = (k: string) => `/api/uploads/${k}${path ? `/${path}` : ""}`;
-      const foreign = await api(route(id), { method, ...(body ? { body } : {}), headers: cookie(other.sid).headers });
-      const missing = await api(route("0".repeat(id.length)), {
-        method,
-        ...(body ? { body } : {}),
-        headers: cookie(other.sid).headers,
-      });
+      const hit = (k: string) =>
+        api(`/api/uploads/${k}${path ? `/${path}` : ""}`, { method, ...(body ? { body } : {}), ...cookie(other.sid) });
+      const [foreign, missing] = [await hit(id), await hit("0".repeat(id.length))];
       expect([foreign.status, foreign.body], `${method} ${path}`).toEqual([404, missing.body]);
     }
     expect(await send(other.sid, id, 1, bytes)).toBe(404);
     for (const method of ["PUT", "DELETE"]) {
-      const res = await api(`/api/uploads/${id}${method === "PUT" ? "/parts/1" : ""}`, {
-        method,
-        origin: "https://evil.example",
-        headers: cookie(owner.sid).headers,
-      });
+      const path = `/api/uploads/${id}${method === "PUT" ? "/parts/1" : ""}`;
+      const res = await api(path, { method, origin: "https://evil.example", ...cookie(owner.sid) });
       expect([method, res.status]).toEqual([method, 403]);
     }
     expect((await counters(owner.id))?.reserved).toBe(bytes.length);
   });
 
   it("UP-02 a part of the wrong length is refused; a size over the cap is too_large before any write", async () => {
-    const m = await member();
-    const bytes = deck();
-    const made = await create(m.sid, "p.mp4", bytes.length, `up2-${m.id}`);
-    expect(await send(m.sid, made.body.uploadId, 1, bytes.subarray(1))).toBe(400);
-    expect(await send(m.sid, made.body.uploadId, 9, bytes)).toBe(400);
-    expect(await d1("SELECT n FROM upload_part WHERE upload_id = ?", made.body.uploadId)).toEqual([]);
+    const { m, bytes, id } = await started("p.mp4");
+    expect([await send(m.sid, id, 1, bytes.subarray(1)), await send(m.sid, id, 9, bytes)]).toEqual([400, 400]);
+    expect(await d1("SELECT n FROM upload_part WHERE upload_id = ?", id)).toEqual([]);
     const over = await create(m.sid, "huge.mp4", 524_288_001, `up2o-${m.id}`);
     expect([over.status, over.body.code]).toEqual([413, "too_large"]);
     expect((await d1("SELECT count(*) AS n FROM upload WHERE user_id = ?", m.id))[0]?.n).toBe(1);
   });
 
   it("UP-04 DELETE cancels, returns the reservation and repeats as a no-op; the part route then answers 410", async () => {
-    const m = await member();
-    const bytes = deck();
-    const made = await create(m.sid, "gone.mp4", bytes.length, `up4-${m.id}`);
+    const { m, bytes, id } = await started("gone.mp4");
     expect((await counters(m.id))?.reserved).toBe(bytes.length);
-    for (let i = 0; i < 2; i++)
-      expect(
-        (await api(`/api/uploads/${made.body.uploadId}`, { method: "DELETE", headers: cookie(m.sid).headers })).status,
-      ).toBe(204);
+    for (const _ of [1, 2])
+      expect((await api(`/api/uploads/${id}`, { method: "DELETE", ...cookie(m.sid) })).status).toBe(204);
     expect(await counters(m.id)).toEqual({ used: 0, reserved: 0 });
-    expect(await send(m.sid, made.body.uploadId, 1, bytes)).toBe(410);
+    expect(await send(m.sid, id, 1, bytes)).toBe(410);
   });
 
   it("UP-05 a name that declares a type the bytes are not is refused and costs no quota; an unknown extension is refused at create", async () => {
-    const m = await member();
-    const bytes = enc.encode("MZ not a deck at all");
-    const made = await create(m.sid, "deck.pptx", bytes.length, `up5-${m.id}`);
-    expect(await send(m.sid, made.body.uploadId, 1, bytes)).toBe(200);
-    expect((await finish(m.sid, made.body.uploadId)).body).toMatchObject({
-      state: "refused",
-      file: { status: "refused" },
-    });
+    const { m, bytes, id } = await started("deck.pptx", enc.encode("MZ not a deck at all"));
+    expect(await send(m.sid, id, 1, bytes)).toBe(200);
+    expect((await finish(m.sid, id)).body).toMatchObject({ state: "refused", file: { status: "refused" } });
     expect(await counters(m.id)).toEqual({ used: 0, reserved: 0 });
     expect((await create(m.sid, "run.exe", 20, `up5b-${m.id}`)).body.code).toBe("bad_type");
   });
 
   it("UP-08 proxy mode takes no part list, no confirmation and no last part on complete, and changes nothing", async () => {
-    const m = await member();
-    const bytes = deck();
-    const made = await create(m.sid, "r.mp4", bytes.length, `up8-${m.id}`);
-    const id = made.body.uploadId;
-    const post = (path: string, body: object) =>
-      api(`/api/uploads/${id}/${path}`, { body, headers: cookie(m.sid).headers });
-    expect((await post("complete", { parts: [{ n: 1, etag: "a".repeat(32) }] })).status).toBe(400);
-    expect((await post("complete", { n: 1, etag: "zz", bytes: 64 })).status).toBe(400);
-    expect((await post("parts/1/done", { etag: "a".repeat(32), bytes: 64 })).status).toBe(400);
+    const { m, bytes, id } = await started("r.mp4");
+    const post = async (path: string, body: object) =>
+      (await api(`/api/uploads/${id}/${path}`, { body, ...cookie(m.sid) })).status;
+    expect(await post("complete", { parts: [{ n: 1, etag: "a".repeat(32) }] })).toBe(400);
+    expect(await post("complete", { n: 1, etag: "zz", bytes: 64 })).toBe(400);
+    expect(await post("parts/1/done", { etag: "a".repeat(32), bytes: 64 })).toBe(400);
     expect((await counters(m.id))?.reserved).toBe(bytes.length);
   });
 
   it("UP-02 and UP-13 a small file creates, stores, completes ready with its SHA-256 and the CRC-32 of the stored bytes", async () => {
-    const m = await member();
-    const bytes = deck();
-    const made = await create(m.sid, "clip.mp4", bytes.length, `up13-${m.id}`);
+    const { m, bytes, made, id } = await started("clip.mp4");
     expect(made.body).toMatchObject({ parts: 1, partBytes: 16_777_216, done: [] });
-    expect(await send(m.sid, made.body.uploadId, 1, bytes)).toBe(200);
-    const done = await finish(m.sid, made.body.uploadId);
+    expect(await send(m.sid, id, 1, bytes)).toBe(200);
+    const done = await finish(m.sid, id);
     expect(done.body).toMatchObject({ state: "ready", file: { id: made.body.fileId, status: "ready" } });
     expect(await counters(m.id)).toEqual({ used: bytes.length, reserved: 0 });
     const [file] = await d1("SELECT status, ext, sha256, crc32 FROM library_file WHERE id = ?", made.body.fileId);
-    expect(file).toMatchObject({ status: "ready", ext: "mp4", crc32: crc32(bytes) });
-    expect(file?.sha256).toBe(await hex(bytes));
+    expect(file).toMatchObject({ status: "ready", ext: "mp4", crc32: crc32(bytes), sha256: await hex(bytes) });
   });
 
   it("LIB-02 race: twelve 500 MiB creates against a 5 GiB quota admit exactly ten", async () => {
@@ -551,10 +459,8 @@ guestOn("library uploads", () => {
       Array.from({ length: 12 }, (_, i) => create(m.sid, `race${i}.mp4`, size, `race-${m.id}-${i}`)),
     );
     expect(replies.filter((r) => r.status === 201)).toHaveLength(10);
-    expect(replies.filter((r) => r.status !== 201).map((r) => r.body.code)).toEqual([
-      "quota_exceeded",
-      "quota_exceeded",
-    ]);
+    const refused = replies.filter((r) => r.status !== 201).map((r) => r.body.code);
+    expect(refused).toEqual(["quota_exceeded", "quota_exceeded"]);
     expect(await counters(m.id)).toEqual({ used: 0, reserved: 10 * size });
   });
 
@@ -563,70 +469,56 @@ guestOn("library uploads", () => {
     const id = `r-${m.id}`;
     await d1(
       "INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'a.pptx', 'pptx', 100, 1, ?, 'ready', 1, 1, 0)",
-      id,
-      m.id,
-      `u/${m.id}/${id}/v1/orig`,
+      ...[id, m.id, `u/${m.id}/${id}/v1/orig`],
     );
-    const patch = (body: object) =>
-      api(`/api/library/${id}`, { method: "PATCH", body, headers: cookie(m.sid).headers });
+    const patch = (body: object) => api(`/api/library/${id}`, { method: "PATCH", body, ...cookie(m.sid) });
     const ok = await patch({ name: "Lecture 5" });
     expect([ok.status, ok.body.name]).toEqual([200, "Lecture 5.pptx"]);
-    expect([(await patch({ name: "a/b" })).status, (await patch({ name: "‮.pptx" })).status]).toEqual([400, 400]);
-    expect((await patch({ name: "x", selected: true })).status).toBe(400);
+    for (const body of [{ name: "a/b" }, { name: "‮.pptx" }, { name: "x", selected: true }])
+      expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
   });
 });
 
+const BUSY_B = {
+  ok: false,
+  reason: "cap_hit",
+  meter: "r2_class_b",
+  period: "month",
+  scope: "all",
+  retryAfterSeconds: 7,
+};
 /** The pipeline's deps over the real bindings, with a clock and a spend client the case may bend. */
 async function pipeline(over: { direct?: boolean; now?: () => number; refuseB?: () => boolean } = {}): Promise<Deps> {
   const parsed = parseConfig(env as never);
   if (!parsed.ok) throw new Error(parsed.problems.join());
   const d = await uploadDepsFor(env, parsed.config);
-  const spend = Object.create(d.spend, {
-    charge: {
-      value: async (cls: "A" | "B", n: number) =>
-        over.refuseB?.() && cls === "B"
-          ? { ok: false, reason: "cap_hit", meter: "r2_class_b", period: "month", scope: "all", retryAfterSeconds: 7 }
-          : d.spend.charge(cls, n),
-    },
-  });
-  const presigner: Presigner = {
-    part: async (row, n, bytes) => ({
-      url: `https://r2.example/${row.r2Key}?partNumber=${n}&len=${bytes}`,
-      expiresAt: 1,
-    }),
-  };
+  const charge = async (cls: "A" | "B", n: number) =>
+    over.refuseB?.() && cls === "B" ? BUSY_B : d.spend.charge(cls, n);
+  const spend = Object.create(d.spend, { charge: { value: charge } });
+  const url = (key: string, n: number, bytes: number) => `https://r2.example/${key}?partNumber=${n}&len=${bytes}`;
+  const presigner: Presigner = { part: async (row, n, bytes) => ({ url: url(row.r2Key, n, bytes), expiresAt: 1 }) };
+  const library = { ...d.config.library, uploadMode: "direct" as const, partBytes: 5_242_880 };
   return {
     ...d,
     spend,
     ...(over.now ? { now: over.now } : {}),
-    ...(over.direct
-      ? {
-          presigner,
-          config: {
-            ...d.config,
-            library: { ...d.config.library, uploadMode: "direct" as const, partBytes: 5_242_880 },
-          },
-        }
-      : {}),
+    ...(over.direct ? { presigner, config: { ...d.config, library } } : {}),
   };
 }
-guestOn("the pipeline below the routes", () => {
+const createIn = async (d: Deps, userId: string, bytes: number, seed: string) => {
+  const made = await createLibrary(d, userId, { name: "a.mp4", bytes, fingerprint: await hex(seed), idemKey: null });
+  if (!made.ok) throw new Error(JSON.stringify(made.error));
+  return { answer: made.value.answer, row: (await store.get(d.db, made.value.answer.uploadId)) as store.UploadRow };
+};
+
+describe("the pipeline below the routes", () => {
   it("UP-01 a direct URL names one part of one key, is minted for a pending part only, three per part", async () => {
     const m = await member();
     const d = await pipeline({ direct: true });
-    const bytes = 11 * MIB;
-    const made = await createLibrary(d, m.id, {
-      name: "a.mp4",
-      bytes,
-      fingerprint: await hex(m.id),
-      idemKey: null,
-    });
-    expect(made.ok).toBe(true);
-    if (!made.ok) return;
-    const row = (await store.get(d.db, made.value.answer.uploadId)) as store.UploadRow;
-    expect(made.value.answer.mode).toBe("direct");
-    expect(made.value.answer.urls.map((u) => u.n)).toEqual([1, 2, 3]);
-    for (const u of made.value.answer.urls) expect(u.url).toContain(`${row.r2Key}?partNumber=${u.n}&len=`);
+    const { answer, row } = await createIn(d, m.id, 11 * MIB, m.id);
+    expect(answer.mode).toBe("direct");
+    expect(answer.urls.map((u) => u.n)).toEqual([1, 2, 3]);
+    for (const u of answer.urls) expect(u.url).toContain(`${row.r2Key}?partNumber=${u.n}&len=`);
     await store.recordPart(d.db, row.id, 2, "e".repeat(32), 5 * MIB, Date.now());
     const wanted = await urlsFor(d, row, [1, 2]);
     expect(wanted.ok && wanted.value.map((u) => u.n)).toEqual([1]);
@@ -635,10 +527,8 @@ guestOn("the pipeline below the routes", () => {
     for (let minted = 4; minted < 9; minted++) expect(await urlsFor(d, row, [1])).toMatchObject({ ok: true });
     expect(await urlsFor(d, row, [1])).toMatchObject({ ok: false, error: "rate_limited" });
     await abortLibrary(d, row);
-    expect(await urlsFor(d, (await store.get(d.db, row.id)) as store.UploadRow, [1])).toMatchObject({
-      ok: false,
-      error: "upload_gone",
-    });
+    const gone = (await store.get(d.db, row.id)) as store.UploadRow;
+    expect(await urlsFor(d, gone, [1])).toMatchObject({ ok: false, error: "upload_gone" });
   });
 
   it("UP-12 an unsettled check stays checking, the sweep re-checks past the claim window, and past a day refuses it", async () => {
@@ -646,24 +536,12 @@ guestOn("the pipeline below the routes", () => {
     let refuse = true;
     const d = await pipeline({ now: () => clock.now, refuseB: () => refuse });
     const m = await member();
-    const bytes = deck();
+    const bytes = clip();
     const settle = async (seed: string) => {
-      const made = await createLibrary(d, m.id, {
-        name: "c.mp4",
-        bytes: bytes.length,
-        fingerprint: await hex(seed),
-        idemKey: null,
-      });
-      if (!made.ok) throw new Error(JSON.stringify(made.error));
-      const row = (await store.get(d.db, made.value.answer.uploadId)) as store.UploadRow;
+      const { row } = await createIn(d, m.id, bytes.length, seed);
       await env.LIBRARY.put(row.r2Key, bytes);
-      const part = await d.mp.part(
-        row.r2Key,
-        row.r2UploadId,
-        1,
-        new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(),
-        bytes.length,
-      );
+      const body = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream();
+      const part = await d.mp.part(row.r2Key, row.r2UploadId, 1, body, bytes.length);
       await store.recordPart(d.db, row.id, 1, part, bytes.length, clock.now);
       expect(await completeLibrary(d, row)).toMatchObject({ ok: true, value: { state: "checking" } });
       return row;
@@ -691,7 +569,7 @@ guestOn("the pipeline below the routes", () => {
 
 describe("the converter", () => {
   const JOB = "f1_v1_a1";
-  const ctx = (ext = "pptx", profile = PROFILES.full) => ({ jobId: JOB, ext, profile });
+  const ctx = (profile = PROFILES.full) => ({ jobId: JOB, ext: "pptx", profile });
   const stub = (pages = 3, profile = PROFILES.full) =>
     buildStubOutputs(JOB, "pptx", profile, "b".repeat(64), { pages, notes: [2] });
 
@@ -710,14 +588,10 @@ describe("the converter", () => {
       interceptOutboundHttps: () => touched.push("https"),
     };
     realPort({ container } as never).start({ BLOOP_MAX_INPUT: "1" }, "standard-2");
+    const image = "registry.example/converter@sha256:abc";
+    const vars = { BLOOP_MAX_INPUT: "1" };
     expect(starts).toEqual([
-      {
-        image: "registry.example/converter@sha256:abc",
-        instance: "standard-2",
-        enableInternet: false,
-        env: { BLOOP_MAX_INPUT: "1" },
-        labels: { app: "bloop-converter" },
-      },
+      { image, instance: "standard-2", enableInternet: false, env: vars, labels: { app: "bloop-converter" } },
     ]);
     expect(touched).toEqual([]);
     expect(() => realPort({ container: { images: {} } } as never).start({}, "standard-2")).toThrow();
@@ -730,49 +604,41 @@ describe("the converter", () => {
     await env.LIBRARY.put(key, "BLOOP-STUB:crash_once".padEnd(1000));
     await d1(
       "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'a.pptx', 'pptx', 1000, ?, 1, ?, 'ready', 0, 0, 0)",
-      fileId,
-      m.id,
-      "a".repeat(64),
-      key,
+      ...[fileId, m.id, "a".repeat(64), key],
     );
-    const queued = await startConversion(convertDepsFor(env), {
-      ownerKind: "library",
-      fileId,
-      version: 1,
-      profile: "full",
-      scope: m.id,
-      target: { kind: "library", userId: m.id },
-    });
-    expect(queued).toEqual({ state: "queued" });
-    const stub = converterStub(env, fileId, 1);
-    expect(await stub.cancel("other")).toBe("wrong_run");
-    for (let i = 0; i < 60 && (await runDurableObjectAlarm(stub)); i++);
-    expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", attempts: 2 });
+    const target = { kind: "library", userId: m.id } as const;
+    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
+    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
+    const conv = converterStub(env, fileId, 1);
+    expect(await conv.cancel("other")).toBe("wrong_run");
+    // Alarms run until the run is done; the deadline is real time, not a count.
+    const done = async () => {
+      await runDurableObjectAlarm(conv);
+      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", attempts: 2 });
+    };
+    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
   });
 
   it("CONV-04 a manifest that is not ours, has an extra, missing or duplicate file, or too much is refused", async () => {
     const { manifest } = await stub();
     const demo = await stub(2, PROFILES.demo);
-    const files = (m: typeof manifest, ...more: Record<string, unknown>[]) => ({ ...m, files: [...m.files, ...more] });
+    const files = (...more: Record<string, unknown>[]) => ({ ...manifest, files: [...manifest.files, ...more] });
     const swell = (path: string, size: number) => ({
       ...demo.manifest,
       files: demo.manifest.files.map((f) => (f.path === path ? { ...f, size } : f)),
     });
-    expect(checkManifest(manifest, ctx())).toMatchObject({ ok: true });
-    expect(checkManifest({ ...manifest, jobId: "other" }, ctx())).toEqual({ ok: false, reason: "job_id" });
-    expect(checkManifest(files(manifest, manifest.files[0] as never), ctx())).toMatchObject({
-      reason: "duplicate_path",
-    });
     const evil = { path: "evil.html", size: 1, sha256: "a".repeat(64), type: "text/html" };
-    expect(checkManifest(files(manifest, evil), ctx())).toMatchObject({ reason: "path_grammar" });
-    const missing = manifest.files.filter((f) => f.path !== "s/2/1920.webp");
-    expect(checkManifest({ ...manifest, files: missing }, ctx())).toMatchObject({ reason: "path_set" });
-    expect(checkManifest(swell("s/1/1920.webp", 41 * MIB), ctx("pptx", PROFILES.demo))).toMatchObject({
-      reason: "file_cap",
-    });
-    expect(checkManifest(swell("doc.pdf", 201 * MIB), ctx("pptx", PROFILES.demo))).toMatchObject({
-      reason: "total_cap",
-    });
+    const missing = { ...manifest, files: manifest.files.filter((f) => f.path !== "s/2/1920.webp") };
+    expect(checkManifest(manifest, ctx())).toMatchObject({ ok: true });
+    for (const [bad, profile, reason] of [
+      [{ ...manifest, jobId: "other" }, PROFILES.full, "job_id"],
+      [files(manifest.files[0] as never), PROFILES.full, "duplicate_path"],
+      [files(evil), PROFILES.full, "path_grammar"],
+      [missing, PROFILES.full, "path_set"],
+      [swell("s/1/1920.webp", 41 * MIB), PROFILES.demo, "file_cap"],
+      [swell("doc.pdf", 201 * MIB), PROFILES.demo, "total_cap"],
+    ] as const)
+      expect(checkManifest(bad as typeof manifest, ctx(profile)), reason).toMatchObject({ ok: false, reason });
     expect(["s/0/1920.webp", "../x", "S/1/1920.webp", "m/0.mp4 "].map(parsePath)).toEqual([null, null, null, null]);
   });
 
@@ -781,37 +647,12 @@ describe("the converter", () => {
     expect(outputKey(prefix, "slides.json")).toBe("u/u1/f1/v1/d/slides.json");
     expect(outputKey(prefix, "s/1/480.webp")).toBe("u/u1/f1/v1/d/s/1/480.webp");
     expect(outputKey(prefix, "notes.json")).toBe("u/u1/f1/v1/n/notes.json");
-    for (const rel of [
-      "../x",
-      "/slides.json",
-      "s/2/1920.webp",
-      "meta.json",
-      "d/slides.json",
-      "S/1920.pack",
-      "x.html",
-    ]) {
+    for (const rel of ["../x", "/slides.json", "s/2/1920.webp", "meta.json", "d/slides.json", "S/1920.pack", "x.html"])
       expect(() => outputKey(prefix, rel), rel).toThrow(RangeError);
-    }
     const stored = [...storedPaths("slides", [1920, 480]), ...storedPaths("notes", [])];
     const list = bundleAllowlist({ files: stored.map((path) => ({ path })) });
     expect(list).toContain("slides.json");
     expect(list.includes("notes.json")).toBe(false);
     for (const path of list) expect(() => outputKey("p", path), path).not.toThrow();
   });
-});
-
-describe("GUEST_DROP off", () => {
-  it.runIf(OFF)(
-    "DROP-06 policy off: a guest claim is drop_disabled, an unconfirmed owner cannot stage, a demo screen takes a guest's file",
-    async () => {
-      const live = await screen("live");
-      expect((await claim(live.code, "guest")).body).toMatchObject({ code: "drop_disabled" });
-      const owner = await claim(live.code, "owner");
-      expect(owner.status).toBe(200);
-      expect(await problem(await stagePut(owner.body.pid, validPdf()))).toEqual([409, "match_required"]);
-      const phone = await claim((await screen("demo")).code, "guest");
-      const ok = await stagePut(phone.body.pid, validPdf());
-      expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
-    },
-  );
 });
