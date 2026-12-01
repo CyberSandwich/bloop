@@ -33,6 +33,12 @@ button.row {
 .preview img {
   aspect-ratio: auto 16 / 9;
 }
+/* The neighbour a drag brings in lies over the slide's box, which the count below it keeps. */
+.preview picture.ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
 .preview .count {
   display: block;
   padding: 6px 12px;

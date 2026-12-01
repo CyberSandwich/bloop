@@ -1,8 +1,9 @@
 // Another item over the last (design.md section 8): the stage and the phone's preview, loaded once either can change
 // item. Not loaded, or under reduced motion, an item swaps at once.
 
-/** Under reduced motion an item swaps at once. */
-export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+import { still } from "./swipe.js";
+
+export { still };
 
 /**
  * Fades `into` in and `out` (already placed over it, in one box) away over 200 ms, opacity only; the last leaves at

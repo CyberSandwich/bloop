@@ -10,6 +10,7 @@ import { ICONS } from "./core/icons.js";
 import { loader, readAll, setProgress } from "./core/loader.js";
 import { linkRow, linkTo, rowFace, tile } from "./core/rows.js";
 import { converting, onStage } from "./core/states.js";
+import { swipe } from "./core/swipe.js";
 import { byId, el, icon, setText, show } from "./core/ui.js";
 import { TUNE, tuneOf } from "./shared/session.js";
 
@@ -365,7 +366,16 @@ export function createViewer(deps) {
     deps.tapped?.();
   }
 
+  /** Steps `by` pages, or goes to page `to` (0-based): the slide follows when it is one page away from the one shown. */
   function go(/** @type {number} */ by, /** @type {number} */ to = -1) {
+    const p = pages();
+    if (!p || parked) return;
+    const dir = stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length) - page;
+    if (Math.abs(dir) === 1 && stagedKey === keyOf(at)) slide.go(dir, () => turn(by, to));
+    else turn(by, to);
+  }
+
+  function turn(/** @type {number} */ by, /** @type {number} */ to = -1) {
     const p = pages();
     if (!p || parked) return;
     const was = page;
@@ -773,37 +783,43 @@ export function createViewer(deps) {
     if (parked) hide();
   });
   stop.addEventListener("click", () => ask(false));
-  let swipe = 0;
-  let swiped = false;
-  view.addEventListener("pointerdown", (e) => {
-    // Only pages swipe: a drag on a video scrubs.
-    swipe = pages() ? e.clientX : Number.NaN;
-    swiped = false;
+  // Only pages swipe (a drag on a video scrubs, a scrolling document scrolls): the page on show follows the drag with its
+  // neighbour beside it. A swipe that ends on a zone it began on would page twice; core/swipe.js swallows that click.
+  const slide = swipe(view, {
+    box: frame,
+    face: () => {
+      const n = pages() && !tall.has(keyOf(at)) && frame.querySelector(":scope > :is(picture, canvas):not([inert])");
+      return n ? /** @type {HTMLElement | null} */ (n.localName === "picture" ? n.querySelector("img") : n) : null;
+    },
+    ghost: (dir) => {
+      const p = pages();
+      const n = page + dir;
+      if (!p || n < 0 || n >= p.length) return null;
+      if (!lived()) return picture(p[n] ?? "", n, p.length);
+      const from = decks.get(keyOf(at))?.shot(n + 1);
+      const src = from?.ready ? from.node : null;
+      if (!(src instanceof HTMLCanvasElement)) return null;
+      const copy = el("canvas", { role: "img" });
+      copy.width = src.width;
+      copy.height = src.height;
+      copy.getContext("2d")?.drawImage(src, 0, 0);
+      copy.style.cssText = src.style.cssText;
+      return copy;
+    },
+    can: (dir) => !!pages() && page + dir >= 0 && page + dir < (pages()?.length ?? 0),
+    step: (dir) => turn(dir),
   });
   view.addEventListener("pointermove", follow);
   view.addEventListener("pointerleave", () => presenting() && aim(Number.POSITIVE_INFINITY));
   view.addEventListener("pointerup", (e) => {
-    swiped = presenting() && Math.abs(e.clientX - swipe) > 50;
-    if (swiped) go(e.clientX < swipe ? 1 : -1);
-    else if (
+    if (
+      !slide.dragged() &&
       presenting() &&
       e.pointerType === "touch" &&
       !(/** @type {Element} */ (e.target).closest?.("#prev, #next, #b-stop"))
     )
       awake();
   });
-  // A swipe that ends on the zone it began on would page twice.
-  view.addEventListener(
-    "click",
-    (e) => {
-      if (swiped) {
-        e.stopPropagation();
-        e.preventDefault();
-      }
-      swiped = false;
-    },
-    true,
-  );
   // The gesture sound, and a play refused even muted, need; the video's own events then report it.
   tapSound.addEventListener("click", () => {
     const video = /** @type {HTMLVideoElement | undefined} */ (staged()?.node);

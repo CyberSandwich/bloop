@@ -4,10 +4,11 @@
 
 import { tuneOf } from "../shared/session.js";
 import { createApi } from "./api.js";
-import { pagesOf, swipeStep } from "./demo.js";
+import { pagesOf } from "./demo.js";
 import { isVideo, itemName } from "./format.js";
 import { refused, styled } from "./lazy.js";
 import { canPresent, createRemote } from "./remote.js";
+import { swipe } from "./swipe.js";
 import { el, setText } from "./ui.js";
 
 await styled("/css/remote.css");
@@ -38,6 +39,10 @@ export function mount(c, onView) {
   let on = false;
   const answered = links?.mount(c, onView, () => on);
   let drawn = "";
+  /** The page the preview shows, for its neighbours. @type {{item: string, page: number, pages: string[], live: boolean} | null} */
+  let shown = null;
+  /** The live pages' module, once the first live page has loaded it. @type {typeof import("./live-pages.js") | undefined} */
+  let reader;
   /** A paged item: the one the preview shows. */
   let paged = false;
   /**
@@ -86,6 +91,7 @@ export function mount(c, onView) {
       else row.removeAttribute("aria-current");
     }
     const pages = pagesOf(item, v);
+    shown = pages ? { item: at.item, page: at.page, pages, live: c.info?.mode === "live" } : null;
     const video = isVideo(item);
     // Only a paged item has a preview: a photo, video or link row already shows what the screen does.
     const key = `${at.item}:${at.page}`;
@@ -99,6 +105,7 @@ export function mount(c, onView) {
       const slide =
         c.info?.mode === "live"
           ? import("./live-pages.js").then((m) => {
+              reader = m;
               const { canvas, ready } = m.previewOf(c.pid ?? "", at.item, at.page);
               return {
                 pic: el("picture", { "data-item": at.item }, [canvas]),
@@ -173,23 +180,28 @@ export function mount(c, onView) {
     if (b === present) remote.tap({ present: true });
     else if (b === play) remote.tap({ play: true });
     else if (b === sound) remote.tap({ sound: true });
-    else remote.tap({ step: Number(b.getAttribute("data-step")) });
+    else slide.go(Number(b.getAttribute("data-step")));
   });
-  // A tap on a half steps that way, as does a swipe; a drag is no tap.
-  let x = 0;
-  let y = 0;
-  preview.addEventListener("pointerdown", (e) => {
-    [x, y] = [e.clientX, e.clientY];
-  });
-  // touch-action: pan-y (remote.css) leaves vertical drags to the page, which cancels the pointer: no pointerup.
-  preview.addEventListener("pointerup", (e) => {
-    const step = swipeStep(e.clientX - x, e.clientY - y);
-    if (step) remote.tap({ step });
+  // A drag follows the finger; a tap on a half and the buttons step the same way. touch-action: pan-y (remote.css)
+  // leaves vertical drags to the page.
+  const slide = swipe(preview, {
+    face: () => preview.querySelector(":scope > picture:not(.ghost):not([inert]) :is(img, canvas)"),
+    ghost: (dir) => {
+      const n = shown ? shown.page + dir : 0;
+      if (!shown || n < 1 || n > shown.pages.length) return null;
+      if (shown.live) return reader ? el("picture", {}, [reader.previewOf(c.pid ?? "", shown.item, n).canvas]) : null;
+      const base = shown.pages[n - 1];
+      return el("picture", {}, [
+        el("source", { type: "image/avif", srcset: `${base}.avif` }),
+        el("img", { src: `${base}.webp`, alt: "" }),
+      ]);
+    },
+    can: (dir) => !!shown && shown.page + dir >= 1 && shown.page + dir <= shown.pages.length,
+    step: (dir) => remote.tap({ step: dir }),
   });
   preview.addEventListener("click", (e) => {
-    if (Math.hypot(e.clientX - x, e.clientY - y) > 10) return;
     const box = preview.getBoundingClientRect();
-    remote.tap({ step: e.clientX < box.left + box.width / 2 ? -1 : 1 });
+    slide.go(e.clientX < box.left + box.width / 2 ? -1 : 1);
   });
 
   return (next) => {

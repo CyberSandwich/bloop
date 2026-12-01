@@ -90,7 +90,7 @@ export function liveStates(b) {
       withNotes(DECK, true),
       { page: 1 },
       {
-        steps: [{ swipe: [".preview", -80] }, { swipe: [".preview", -80] }],
+        steps: [{ swipe: [".preview", -200] }, { swipe: [".preview", -200] }],
       },
     ),
     b.phone("p-choose-live-upnext", "Live: Up Next ticked", b.phoneView({}), {

@@ -509,6 +509,10 @@ main:has(> .side:not([hidden])) #stage {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
 }
+/* While a swipe moves the page, its neighbour waits outside the stage (core/swipe.js). */
+.frame.swiping {
+  overflow: clip;
+}
 .pane.is-under .frame {
   padding-bottom: calc(var(--pill) + var(--inset));
 }

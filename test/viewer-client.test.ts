@@ -1,12 +1,21 @@
-// The live viewer's pure client parts: what a swipe steps, the pages a converted deck has, which live files the room
+// The live viewer's pure client parts: when a swipe's release steps, the pages a converted deck has, which live files the room
 // screen shows itself. Project `node`.
 import { describe, expect, it } from "vitest";
-import { pagesOf, reportBody, swipeStep, thumbOf } from "../public/js/core/demo.js";
+import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
 import { converting, liveViewable, remoteable, screenKey } from "../public/js/core/states.js";
+import { decide } from "../public/js/core/swipe.js";
 
 const deck = (derived: object | null, show = "deck") =>
-  ({ kind: "file", id: "i1", name: "Talk.pptx", type: "pptx", size: 1, show, derived }) as never;
+  ({
+    kind: "file",
+    id: "i1",
+    name: "Talk.pptx",
+    type: "pptx",
+    size: 1,
+    show,
+    derived,
+  }) as never;
 const done = { slides: true, pdf: true, pages: 3, motion: false };
 const live = { mode: "live", kind: "owner" } as const;
 
@@ -16,14 +25,23 @@ it("REL-13 a screen's report carries the view's version as `base`, and none befo
   expect(reportBody(at, 7, null)).toEqual({ ...at, seq: 7 });
 });
 
+// A release on a 400 px slide, between the first page (no previous) and the last (no next).
+const between = () => true;
+const first = (dir: number) => dir > 0;
+const last = (dir: number) => dir < 0;
 it.each([
-  ["left past the threshold is next", -60, 0, 1],
-  ["right past the threshold is previous", 60, 5, -1],
-  ["short of the threshold is a tap", 49, 0, 0],
-  ["mostly vertical is a scroll", -80, 60, 0],
-  ["a diagonal still mostly across steps", -80, 30, 1],
-])("a swipe on the phone's preview: %s", (_name, dx, dy, step) => {
-  expect(swipeStep(dx, dy)).toBe(step);
+  ["past a quarter of the width, leftward, is next", -101, 0, between, 1],
+  ["past a quarter of the width, rightward, is previous", 101, 0, between, -1],
+  ["a quarter exactly springs back", -100, 0, between, 0],
+  ["a short slow drag springs back", -40, -0.1, between, 0],
+  ["a quick flick commits from a short drag", -30, -0.8, between, 1],
+  ["a flick against the drag's way springs back", -30, 0.8, between, 0],
+  ["no drag steps nothing", 0, 0, between, 0],
+  ["no previous page before the first", 300, 0, first, 0],
+  ["no next page after the last", -300, 0, last, 0],
+  ["a flick at an edge still stops", 30, 0.9, first, 0],
+])("a swipe's release: %s", (_name, dx, velocity, can, step) => {
+  expect(decide(dx, velocity, 400, can)).toBe(step);
 });
 
 // A number is a page count: the demo's five pre-rendered page paths are its own.
@@ -52,7 +70,14 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
     ["a deck the phone chose to open in the app", [deck(done)], { via: "app" }, "open"],
     ["a PDF", [deck(null, "pdf")], null, "open"],
   ])("%s", (_name, items, shown, key) => {
-    expect(screenKey({ view: view(items, shown), link: "ok", errored: false, limited: false } as never)).toBe(key);
+    expect(
+      screenKey({
+        view: view(items, shown),
+        link: "ok",
+        errored: false,
+        limited: false,
+      } as never),
+    ).toBe(key);
   });
 
   it("only a deck has a remote live, and only a deck is converting", () => {

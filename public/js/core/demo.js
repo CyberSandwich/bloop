@@ -92,13 +92,3 @@ export function thumbOf(item, view, bundle = null) {
     ? `/img/${demoId(item.name)}-thumb.webp`
     : null;
 }
-
-/** A swipe goes this far sideways before it steps. */
-const SWIPE_PX = 50;
-
-/**
- * The step a swipe makes: left is next, right is previous. A drag short of the threshold, or more up and down than
- * across, is a tap or a scroll and steps nothing.
- */
-export const swipeStep = (/** @type {number} */ dx, /** @type {number} */ dy) =>
-  Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 2 * Math.abs(dy) ? 0 : dx < 0 ? 1 : -1;

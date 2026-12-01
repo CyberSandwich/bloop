@@ -45,11 +45,13 @@ export async function walk(steps) {
           node.dispatchEvent(
             new PointerEvent(type, {
               bubbles: true,
+              isPrimary: true,
               clientX: box.left + box.width / 2 + dx,
               clientY: box.top + box.height / 2,
             }),
           );
         at("pointerdown", 0);
+        at("pointermove", step.swipe[1] / 2);
         at("pointerup", step.swipe[1]);
         // The next one starts after the page has changed.
         await new Promise((done) => setTimeout(done, 300));
