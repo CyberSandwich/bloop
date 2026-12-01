@@ -252,6 +252,13 @@ describe("conversion starts", () => {
     expect(await claim("again")).toBe(false);
   });
 
+  it.each(["jpg", "jpeg", "png", "webp", "gif"])("CONV-08 a library .%s starts a conversion, so its row gets a server thumbnail", async (ext) => {
+    const { fileId } = await libraryFile(ext);
+    const target = { kind: "library", userId: "u" } as const;
+    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: "u", target } as const;
+    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
+  });
+
   it("CONV-11 a busy pool waits and gives up at 30 minutes with skipped busy and no container started", async () => {
     // The Converter reads `Date.now` once, when it wakes: fake Date goes in first.
     at(Date.now());
@@ -404,14 +411,14 @@ describe("lockdown rungs", () => {
 });
 
 /** A ready library file of a fresh member with its original in R2: what a conversion starts from. */
-async function libraryFile() {
+async function libraryFile(ext = "pptx") {
   const owner = await member();
   const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
   const key = `u/${owner.id}/${fileId}/v1/orig`;
   await env.LIBRARY.put(key, "BLOOP-STUB:");
   await d1(
-    "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at) VALUES (?, ?, 'deck.pptx', 'pptx', 11, ?, 1, ?, 'ready', 0, 0)",
-    ...[fileId, owner.id, "a".repeat(64), key],
+    "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, 11, ?, 1, ?, 'ready', 0, 0)",
+    ...[fileId, owner.id, `deck.${ext}`, ext, "a".repeat(64), key],
   );
   return { fileId };
 }

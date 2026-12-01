@@ -27,6 +27,11 @@ export const KIND_BY_EXT = {
   webm: "video",
   heic: "image",
   heif: "image",
+  jpg: "image",
+  jpeg: "image",
+  png: "image",
+  webp: "image",
+  gif: "image",
 } as const satisfies Record<string, Kind>;
 export type Ext = keyof typeof KIND_BY_EXT;
 
