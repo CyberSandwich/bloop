@@ -182,7 +182,9 @@ export function createViewer(deps) {
     // The column's height is read with it on.
     pane.classList.toggle("is-stacked", true);
     const stackH = pill.offsetHeight;
-    const listed = !side.hidden && matchMedia("(min-width: 768px)").matches;
+    // A rail where app.css draws the list beside the stage; the phone's sheet is not one, and below the rail's width the
+    // list is not drawn at all.
+    const listed = !side.hidden && side.getClientRects().length > 0 && !side.matches(":popover-open");
     // The list's full height, not its box: on the rail its cap reserves the stack, so the box would always fit.
     const railFits =
       listed &&
