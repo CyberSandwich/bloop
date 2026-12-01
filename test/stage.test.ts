@@ -4,8 +4,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
+import { notifierFor } from "../src/worker/convert/notify.ts";
 import { startConversion } from "../src/worker/convert/start.ts";
+import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
   claim,
@@ -125,6 +128,55 @@ describe("Add a File", () => {
         { owner_kind: "guest" },
       ]),
     );
+  });
+
+  // Break: the notifier skips a guest target, or sends the screen a ref other than the item's stored key, or does not
+  // check the row is done and the item is live.
+  it("CONV DROP-18 a guest deck's finish reaches only its own screen as ready, and a deleted item, an unfinished run or another screen's job changes nothing", async () => {
+    const { pid, sock, scr } = await live("guest");
+    const deck = await withConvertOn(() => stage(pid, "d.pptx", validDeck()));
+    sock.send({ t: "open.click" });
+    await sock.waitFor((f) => f.t === "open");
+    await vi.waitFor(async () =>
+      expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]),
+    );
+    const other = await live("guest");
+    const notify = notifierFor((id) => userLibraryStub(env, id), {
+      db: dbOf(env.DB),
+      screen: (ref) => screenStub(env, ref),
+    });
+    const items = async (sid: string) =>
+      (await api<{ items: { derived?: { pages: number } }[] }>("/api/screen/state", { auth: sid })).body.items;
+    const finish = (ref: string) => notify.terminal({ kind: "guest", screenRef: ref }, deck.fileId, 1, "done", null);
+    const done = (pages: number) =>
+      d1(
+        `UPDATE derived SET status = 'done', pages = ?1, has_notes = 0, has_motion = 0, fonts_missing = '[]', outputs = ?2
+         WHERE file_id = ?3`,
+        pages,
+        JSON.stringify({
+          v: 1,
+          groups: { slides: true, pdf: true, notes: false, media: false, image: false },
+          total: pages,
+          rendered: pages,
+          files: [],
+          packs: {},
+        }),
+        deck.fileId,
+      );
+    await d1("UPDATE derived SET status = 'running' WHERE file_id = ?", deck.fileId);
+    await finish(scr.ref);
+    expect((await items(scr.sid))[0]?.derived ?? null, "a run that is not done").toBeNull();
+
+    await done(3);
+    await finish(other.scr.ref);
+    expect((await items(scr.sid))[0]?.derived ?? null, "another screen's job").toBeNull();
+    await d1("UPDATE guest_item SET deleted_at = 1 WHERE id = ?", deck.fileId);
+    await finish(scr.ref);
+    expect((await items(scr.sid))[0]?.derived ?? null, "a deleted item").toBeNull();
+
+    await d1("UPDATE guest_item SET deleted_at = NULL WHERE id = ?", deck.fileId);
+    await finish(scr.ref);
+    expect((await items(scr.sid))[0]?.derived).toMatchObject({ pages: 3 });
   });
 
   // Break: the create takes a guest's deck whatever the convert switch says.

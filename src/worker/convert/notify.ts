@@ -2,7 +2,10 @@
 // row is the truth on reconnect. Each event is an upsert keyed by (fileId, version); an older version is ignored by the
 // receiver and a terminal state is never overwritten (seam: convert).
 
+import type { Db } from "../auth/db.ts";
 import type { Target } from "../do/converter-schema.ts";
+import { convertedOf } from "../library/present.ts";
+import { readRun } from "./results.ts";
 
 export type EndState = "done" | "failed" | "cancelled" | "skipped";
 
@@ -38,11 +41,13 @@ async function send(stub: unknown, method: string, args: unknown[], log: (line: 
 /**
  * Tells a library's UserLibrary: `progress(id, version, stage, done, total)`, `pageReady(id)`, then `derivedReady(id,
  * version)` or `derivedFailed(id, version, code)`. A cancelled run says nothing (the trash or purge that cancelled it
- * already told the page). A guest's screen reads the row; it has no push method to call.
- * `library` resolves a user's stub; the Workers wiring is do/converter.ts.
+ * already told the page). A guest's screen hears only the finish: `derivedReady(ref, derived, extra)`, the ref being the
+ * item's stored key, sent to the screen the job was started for; the Screen ignores a ref it does not hold.
+ * `library` resolves a user's stub and `guest.screen` a Screen's; the Workers wiring is do/converter.ts.
  */
 export function notifierFor(
   library: (userId: string) => unknown,
+  guest: GuestSide,
   log: (line: string) => void = console.error,
 ): Notifier {
   return {
@@ -53,10 +58,39 @@ export function notifierFor(
     pageReady: (t, fileId) =>
       t.kind === "library" ? send(library(t.userId), "pageReady", [fileId], log) : Promise.resolve(),
     terminal: (t, fileId, version, state, code) => {
-      if (t.kind !== "library" || state === "cancelled") return Promise.resolve();
+      if (t.kind === "guest") {
+        return state === "done" ? guestReady(guest, t.screenRef, fileId, version, log) : Promise.resolve();
+      }
+      if (state === "cancelled") return Promise.resolve();
       return state === "done"
         ? send(library(t.userId), "derivedReady", [fileId, version], log)
         : send(library(t.userId), "derivedFailed", [fileId, version, code ?? state], log);
     },
   };
+}
+
+export interface GuestSide {
+  db: Db;
+  screen: (screenRef: string) => unknown;
+}
+
+async function guestReady(
+  g: GuestSide,
+  screenRef: string,
+  fileId: string,
+  version: number,
+  log: (line: string) => void,
+): Promise<void> {
+  // The ref and the flags come from D1, never from the job: a deleted item or a row that is not done tells nobody.
+  try {
+    const item = await g.db
+      .prepare("SELECT r2_key FROM guest_item WHERE id = ? AND deleted_at IS NULL")
+      .bind(fileId)
+      .first<{ r2_key: string }>();
+    const row = await readRun(g.db, fileId, version, "guest");
+    const done = row ? convertedOf(row) : null;
+    if (item && done) await send(g.screen(screenRef), "derivedReady", [item.r2_key, done.derived, done.extra], log);
+  } catch (e) {
+    log(JSON.stringify({ evt: "guest_ready_failed", error: e instanceof Error ? e.message : "unknown" }));
+  }
 }
