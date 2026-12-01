@@ -9,6 +9,7 @@ export interface Member {
   userId: string;
   /** The phone session's public id: the only session name that leaves D1. */
   sessionPublicId: string;
+  admin: boolean;
 }
 
 export type Resolved = { ok: true; member: Member } | { ok: false; response: Response };
@@ -25,5 +26,5 @@ export async function resolveMember(request: Request, env: { DB: unknown }, conf
   const { member } = who;
   if (member.session.publicId === null) return { ok: false, response: fail("auth_required") };
   if (member.status === "deleting") return { ok: false, response: await deleting(member.deleteAfter) };
-  return { ok: true, member: { userId: member.userId, sessionPublicId: member.session.publicId } };
+  return { ok: true, member: { userId: member.userId, sessionPublicId: member.session.publicId, admin: member.admin } };
 }

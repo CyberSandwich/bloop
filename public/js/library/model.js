@@ -27,7 +27,7 @@ import { splitName } from "../core/format.js";
  *   folder?: {id: string, name: string} | null, path?: {id: string, name: string}[], folders?: Folder[], others?: Row[],
  *   quota: {used: number, reserved: number, limit: number}, trash: {count: number, bytes: number},
  *   limits: {upNext: number, folderDepth: number, trashDays: number, maxFileBytes: number, largeFileChoiceBytes?: number},
- *   switches: {uploads: Switch, previews: Switch, export: Switch}, account: {state: string}}} List
+ *   switches: {uploads: Switch, previews: Switch, export: Switch}, account: {state: string, admin?: boolean}}} List
  */
 
 const GLYPH_OF_KIND = {

@@ -539,6 +539,7 @@ export const STATES = [
     }),
   ),
   library("l-rows", "Rows and Up Next", listed({})),
+  library("l-rows-admin", "Rows, an admin's bar", listed({ account: { state: "active", admin: true } })),
   library("l-rows-trash", "Rows, with a Trash link", listed({ trash: { count: 3, bytes: 12 * MB } })),
   library("l-near-full", "Near the quota", listed({ quota: { used: 4.7 * GB, reserved: 4.7 * GB, limit: 5 * GB } })),
   library(

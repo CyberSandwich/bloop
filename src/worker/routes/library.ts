@@ -215,7 +215,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       // The folder being shown, for the title and the back step; the path's last entry is the folder itself.
       folder: path.at(-1) ?? null,
       switches,
-      account: { state: "active" },
+      account: { state: "active", admin: ctx.member.admin },
     };
     return revalidated(ctx.request, answer);
   };

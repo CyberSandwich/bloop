@@ -44,10 +44,9 @@ const prefs = (() => {
   }
 })();
 
-// transitional: A: /account is the accounts change's page; until it exists library.html's bar has no Account link
-// (design-surfaces.md "Library"), since every preview page's links must resolve (site-open.test.ts).
 const els = {
   body: document.body,
+  admin: byId("b-admin"),
   title: byId("title"),
   quota: byId("quota"),
   bar: byId("bar"),
@@ -573,6 +572,7 @@ function paint(shown, at) {
   const bare = everything.length + (shown.folders?.length ?? 0) === 0;
   const empty = bare && !folder;
   els.body.classList.toggle("is-empty", empty);
+  show(els.admin, shown.account.admin === true);
   if (at === "files") {
     setText(els.title, folder?.name ?? T.title);
     show(els.back, !!folder);

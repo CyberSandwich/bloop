@@ -98,7 +98,7 @@
   gap: 12px;
   padding: var(--inset) var(--inset) 0;
 }
-.bar :is(#b-here, #b-end) {
+.bar :is(#b-here, #b-end, #b-account) {
   margin-left: auto;
 }
 /* The phone's dialogs (Revoke's question, the Session Expiry sheet) float on this one surface, with .glass. */
