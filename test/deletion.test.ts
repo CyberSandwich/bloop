@@ -403,17 +403,49 @@ describe("the library", () => {
     it("LIB-09 an inactive member is mailed the warning before the deletion clock starts, and with mail off nobody is marked", async () => {
       clearDevMailbox();
       const stale = await member(undefined, { last_seen_at: 1 });
-      const run = async (vars: Record<string, string>) => {
+      // A warning that was not sent waits a day, so the run with mail on is a day later.
+      const run = async (vars: Record<string, string>, at = Date.now()) => {
         const over = { ...env, ...vars } as typeof env;
-        return runLibraryRetention(over, config().account, await retentionDepsFor(over, config()), { daily: true });
+        const deps = await retentionDepsFor(over, config());
+        return runLibraryRetention(over, config().account, { ...deps, now: () => at }, { daily: true });
       };
       const marked = async () =>
         (await one("SELECT inactive_warned_at AS at FROM app_user WHERE id = ?", stale.id))?.at;
       await run({ SWITCH_EMAIL: "off" });
       expect([await marked(), subjects(stale.email)]).toEqual([null, []]);
-      await run({});
+      await run({}, Date.now() + 86_400_000);
       expect(await marked()).not.toBeNull();
       expect(subjects(stale.email)).toEqual([expect.stringMatching(WARNING)]);
+    });
+
+    it("LIB-09 an address the warning cannot reach backs off a day, doubling to a month, and is warned once the mail goes", async () => {
+      const stale = await member(undefined, { last_seen_at: 1 });
+      const base = await retentionDepsFor(env, config());
+      const sent: number[] = [];
+      let accept = false;
+      const run = (at: number) =>
+        runLibraryRetention(
+          env,
+          config().account,
+          {
+            ...base,
+            now: () => at,
+            warn: async (user) => {
+              if (user.id === stale.id) sent.push(at);
+              return accept;
+            },
+          },
+          { daily: true },
+        );
+      const DAY = 86_400_000;
+      await run(NOW);
+      await run(NOW + DAY / 2);
+      expect(sent).toEqual([NOW]);
+      for (let day = 1; day <= 200; day++) await run(NOW + day * DAY);
+      expect(sent.map((at) => (at - NOW) / DAY)).toEqual([0, 1, 3, 7, 15, 31, 61, 91, 121, 151, 181]);
+      accept = true;
+      await run(NOW + 211 * DAY);
+      expect((await one("SELECT inactive_warned_at AS at FROM app_user WHERE id = ?", stale.id))?.at).not.toBeNull();
     });
 
     it("DATA-05 LIB-08 DELETE /api/me needs a fresh proof, marks the member deleting and ends the other sessions; a restore keeps the data, and the purge after the grace removes it and mails the farewell", async () => {

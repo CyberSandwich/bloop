@@ -13,6 +13,8 @@ const ROUNDS_PER_JOB = 20;
 const USERS_PER_RUN = 5;
 const WARNINGS_PER_RUN = 50;
 const EMAILS_PER_QUERY = 90;
+/** A failed warning waits a day, doubling, a month at most: an address that starts taking mail is still warned. */
+const MAX_WARN_BACKOFF_MS = 30 * DAY_MS;
 
 export interface RetentionDeps extends AccountPurgeDeps {
   /**
@@ -108,18 +110,18 @@ async function warnInactive(
   const groups: (readonly string[] | null)[] = [];
   if (only === null) groups.push(null);
   else for (let i = 0; i < only.length; i += EMAILS_PER_QUERY) groups.push(only.slice(i, i + EMAILS_PER_QUERY));
-  const results: { id: string; email_norm: string }[] = [];
+  const results: { id: string; email_norm: string; warn_attempts: number }[] = [];
   for (const group of groups) {
     const { results: found } = await db
       .prepare(
-        `SELECT id, email_norm FROM app_user
+        `SELECT id, email_norm, warn_attempts FROM app_user
          WHERE email_norm IS NOT NULL AND tid = 'email' AND status = 'active' AND suspended_at IS NULL
-           AND inactive_warned_at IS NULL AND last_seen_at < ?1
-           ${group === null ? "" : `AND email_norm IN (${group.map((_, i) => `?${i + 3}`).join(", ")})`}
+           AND inactive_warned_at IS NULL AND last_seen_at < ?1 AND warn_next_at <= ?3
+           ${group === null ? "" : `AND email_norm IN (${group.map((_, i) => `?${i + 4}`).join(", ")})`}
          ORDER BY last_seen_at LIMIT ?2`,
       )
-      .bind(cutoff, WARNINGS_PER_RUN - results.length, ...(group ?? []))
-      .all<{ id: string; email_norm: string }>();
+      .bind(cutoff, WARNINGS_PER_RUN - results.length, now, ...(group ?? []))
+      .all<{ id: string; email_norm: string; warn_attempts: number }>();
     results.push(...found);
     if (results.length >= WARNINGS_PER_RUN) break;
   }
@@ -129,6 +131,10 @@ async function warnInactive(
     const deleteAfter = now + config.inactiveGraceDays * DAY_MS;
     if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm, deleteAfter }))) {
       unsent++;
+      await db
+        .prepare("UPDATE app_user SET warn_attempts = ?2, warn_next_at = ?3 WHERE id = ?1")
+        .bind(user.id, user.warn_attempts + 1, now + Math.min(DAY_MS * 2 ** user.warn_attempts, MAX_WARN_BACKOFF_MS))
+        .run();
       continue;
     }
     const marked = await db
@@ -140,7 +146,7 @@ async function warnInactive(
       .run();
     warned += marked.meta.changes;
   }
-  // An address that takes no mail (suppressed, say) is chosen again every run, so its count shows in the log, never the address.
+  // An address that takes no mail (suppressed, say) is tried again after a growing wait; the log carries the count, never the address.
   if (unsent > 0) console.log(JSON.stringify({ evt: "retention.warn_unsent", unsent }));
   return warned;
 }
