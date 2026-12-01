@@ -17,6 +17,8 @@ const MS = 260;
 const HOLD_MS = 1500;
 /** The quiet after the last wheel event that ends a trackpad swipe; its inertia tail has no gap. */
 const WHEEL_QUIET_MS = 150;
+/** The space between a slide and its neighbour while they move. */
+const GAP = 16;
 
 /**
  * Whether a release steps, and which way: past COMMIT of the width or a flick, and only where a page lies that way.
@@ -48,13 +50,14 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
   /** @type {{x: number, y: number, id: number, vx: number, t: number, x1: number, live: boolean} | null} */
   let press = null;
   /** The slide moving now, its neighbour, where the finger has taken it, and what ends it. */
-  /** @type {{face: HTMLElement, mate: HTMLElement | null, node: HTMLElement | null, dir: number, at: number, done: () => void} | null} */
+  /** @type {{face: HTMLElement, mate: HTMLElement | null, node: HTMLElement | null, dir: number, at: number, unit: number, done: () => void} | null} */
   let move = null;
   let swiped = false;
   let hold = 0;
   let wheel = { on: false, sum: 0, timer: 0, locked: false };
 
-  const width = () => box.clientWidth;
+  /** The slide's width, which a drag is measured against. */
+  const width = () => face()?.offsetWidth || box.clientWidth;
   const ease = () => getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
 
   /** Puts everything back where the render left it. */
@@ -97,29 +100,40 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
         mate?.style.setProperty("width", `${f.offsetWidth}px`);
         mate?.style.setProperty("height", `${f.offsetHeight}px`);
         node.classList.add("ghost");
+        // Neither the surface's own queries for the slide on show nor a screen reader take it for one.
+        node.inert = true;
         (f.closest("picture") ?? f).after(node);
       }
       box.classList.add("swiping");
-      move = { face: f, mate, node, dir, at, done: () => {} };
+      move = {
+        face: f,
+        mate,
+        node,
+        dir,
+        at,
+        unit: f.offsetWidth + GAP,
+        done: () => {},
+      };
       for (const n of [f, mate]) n?.style.setProperty("will-change", "transform");
     }
     move.at = at;
     move.face.style.transform = `translateX(${at}px)`;
-    if (move.mate) move.mate.style.transform = `translateX(${at + dir * width()}px)`;
+    if (move.mate) move.mate.style.transform = `translateX(${at + dir * move.unit}px)`;
   }
 
   /** Finishes the turn (`dir` set) or springs back (0), then runs `after` for a turn. */
   function release(/** @type {number} */ dir, /** @type {() => void} */ after) {
     if (!move) return;
-    const { face: f, mate, at, dir: side } = move;
-    const w = width();
+    const { face: f, mate, at, dir: side, unit: w } = move;
     const to = -dir * w;
     const finish = () => {
-      if (dir) {
-        // The surface repaints on the step, which replaces both; if it never does, the slide goes back.
-        after();
-        hold = window.setTimeout(settle, HOLD_MS);
-      } else settle();
+      if (move) move.done = () => {};
+      if (!dir) return settle();
+      after();
+      // The surface repaints on the step, which replaces both. A slide left standing is put back at once (the
+      // surface may keep its page and show it again); one whose repaint is still on its way waits for it.
+      if (f.isConnected) hold = window.setTimeout(settle, HOLD_MS);
+      else settle();
     };
     if (still() || at === to) {
       f.style.transform = `translateX(${to}px)`;
