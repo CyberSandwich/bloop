@@ -168,6 +168,7 @@ export async function createInvite(db: BatchDb, n: NewInvite, now: number): Prom
            body_hash = excluded.body_hash, created_at = excluded.created_at`,
       )
       .bind(n.createdBy, n.idemKeyHash, n.idemBodyHash, now, tokenHash),
+    inviteLog(db, n.createdBy, "invite.create", now, tokenHash),
   ]);
   if (upsert?.meta.changes !== 1) return null;
   return db.prepare("SELECT id FROM invite WHERE token_hash = ?").bind(tokenHash).first<{ id: string }>();
@@ -219,25 +220,35 @@ export async function listInvites(db: Db, now: number): Promise<InviteEntry[]> {
  * open; "cap" when the invite had expired and the preview cap has no place for reviving it.
  */
 export async function resendInvite(
-  db: Db,
+  db: BatchDb,
   id: string,
+  adminId: string,
   token: string,
   expiresAt: number,
   now: number,
   cap: number | null,
 ): Promise<{ email: string } | "cap" | null> {
-  const row = await db
-    .prepare(
-      `UPDATE invite SET token_hash = ?, expires_at = ?, last_sent_at = ?, sends = sends + 1
-       WHERE id = ? AND ${OPEN}
-         AND (expires_at > ? OR ? IS NULL OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?) RETURNING email`,
-    )
-    .bind(await sha256Hex(token), expiresAt, now, id, now, cap, now, cap)
-    .first<{ email: string }>();
-  if (row) {
-    await killCodes(db, id, now);
-    return row;
-  }
+  const row = await db.prepare(`SELECT email FROM invite WHERE id = ? AND ${OPEN}`).bind(id).first<{ email: string }>();
+  if (!row) return null;
+  const tokenHash = await sha256Hex(token);
+  // The reissue, the death of the old codes and the log row are one batch; the last two name the row that now holds
+  // the new token, so a refused update (full cap) kills and logs nothing.
+  const [update] = await db.batch([
+    db
+      .prepare(
+        `UPDATE invite SET token_hash = ?, expires_at = ?, last_sent_at = ?, sends = sends + 1
+         WHERE id = ? AND ${OPEN}
+           AND (expires_at > ? OR ? IS NULL OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?)`,
+      )
+      .bind(tokenHash, expiresAt, now, id, now, cap, now, cap),
+    db
+      .prepare(
+        "UPDATE email_code SET expires_at = ? WHERE invite_id = ? AND used_at IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM invite WHERE id = ? AND token_hash = ?)",
+      )
+      .bind(now, id, now, id, tokenHash),
+    inviteLog(db, adminId, "invite.resend", now, tokenHash),
+  ]);
+  if (update?.meta.changes === 1) return row;
   const open = await db.prepare(`SELECT 1 AS hit FROM invite WHERE id = ? AND ${OPEN}`).bind(id).first();
   return open ? "cap" : null;
 }
@@ -270,17 +281,19 @@ export async function revokeInvite(
   return row;
 }
 
-/** An admin action's evidence row (ADR 0013), written after the change it records succeeded. */
-export const logInviteAction = (
+/**
+ * An admin action's evidence row (ADR 0013), inserted only where the invite holds the new token, so it joins the write's
+ * batch and a refused write logs nothing.
+ */
+const inviteLog = (
   db: Db,
   adminId: string,
   action: "invite.create" | "invite.resend",
-  inviteId: string,
   now: number,
-): Promise<unknown> =>
+  tokenHash: string,
+) =>
   db
     .prepare(
-      "INSERT INTO admin_action (at, admin_user_id, action, target_kind, target_id, reason) VALUES (?, ?, ?, 'invite', ?, ?)",
+      "INSERT INTO admin_action (at, admin_user_id, action, target_kind, target_id, reason) SELECT ?, ?, ?, 'invite', id, ? FROM invite WHERE token_hash = ?",
     )
-    .bind(now, adminId, action, inviteId, action)
-    .run();
+    .bind(now, adminId, action, action, tokenHash);

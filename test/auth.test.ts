@@ -1039,6 +1039,8 @@ describe("invites", () => {
     await d1(sql, id, await hex(id), stale, stale);
     const got = [await makeInvite(owner, stale, vars), await resend(id, vars), await makeInvite(owner, live, vars)];
     expect([got[0]?.body.code, got[1]?.body.code, got[2]?.status]).toEqual(["invite_cap", "invite_cap", 201]);
+    // A refused reissue logs nothing: its log row shares the write's batch and names the row holding the new token.
+    expect(await count("SELECT count(*) AS n FROM admin_action WHERE target_id = ?", id)).toBe(0);
   });
 
   it("AUTH-21 cap: parallel creates with one place left admit exactly one", async () => {

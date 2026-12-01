@@ -7,15 +7,7 @@ import { clearCookie, setCookie, VIEW_COOKIE, VIEW_MAX_AGE_SECONDS, withCookies 
 import { dbOf, isConstraintError } from "../auth/db.ts";
 import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
-import {
-  createInvite,
-  listInvites,
-  logInviteAction,
-  resendInvite,
-  revokeInvite,
-  tokenFromKey,
-  usage,
-} from "../auth/invites.ts";
+import { createInvite, listInvites, resendInvite, revokeInvite, tokenFromKey, usage } from "../auth/invites.ts";
 import { PUBLIC_ID } from "../auth/sessions.ts";
 import { invite as inviteMail, inviteNotice, stripControls } from "../auth/templates.ts";
 import type { Config } from "../config.ts";
@@ -79,12 +71,9 @@ const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Repl
   },
 });
 
-/**
- * After a create or resend: the invite mail to the address (its result is the answer's `mailed`), the notice to every
- * admin, and the action's evidence row.
- */
+/** After a create or resend: the invite mail to the address (its result is the answer's `mailed`) and the notice to every admin. */
 async function sendInvite(
-  { env, config, ctx, member }: Pick<MemberCall<unknown>, "env" | "config" | "ctx" | "member">,
+  { env, config, ctx }: Pick<MemberCall<unknown>, "env" | "config" | "ctx">,
   s: { id: string; email: string; token: string; expiresAt: number; action: "created" | "resent" },
 ): Promise<boolean> {
   const now = Date.now();
@@ -92,8 +81,6 @@ async function sendInvite(
   const mailer = await mailerFor(env, config, ctx);
   const mailed = await mailer({ to: s.email, ...inviteMail(s, tpl) });
   void mailAdmins(mailer, config, inviteNotice({ action: s.action, email: s.email, at: now }, tpl));
-  const action = s.action === "created" ? "invite.create" : "invite.resend";
-  await logInviteAction(dbOf(env.DB), member.userId, action, s.id, now);
   return mailed;
 }
 
@@ -168,7 +155,7 @@ export const adminRoutes: readonly Route[] = [
       if (!created) return fail("invite_cap");
       const email = body.email.trim();
       const mailed = await sendInvite(
-        { env, config, ctx, member },
+        { env, config, ctx },
         { id: created.id, email, token, expiresAt, action: "created" },
       );
       return json({ id: created.id, link: inviteLink(config, token), expiresAt, mailed }, 201);
@@ -187,11 +174,11 @@ export const adminRoutes: readonly Route[] = [
       const expiresAt = now + config.account.inviteTtlDays * DAY_MS;
       const { mode } = await launchState(env, { fresh: true });
       const cap = mode === "preview" ? config.account.previewInviteCap : null;
-      const row = await resendInvite(dbOf(env.DB), id, token, expiresAt, now, cap);
+      const row = await resendInvite(dbOf(env.DB), id, member.userId, token, expiresAt, now, cap);
       if (row === "cap") return fail("invite_cap");
       if (!row) return fail("not_found");
       const mailed = await sendInvite(
-        { env, config, ctx, member },
+        { env, config, ctx },
         { id, email: row.email, token, expiresAt, action: "resent" },
       );
       return json({ id, link: inviteLink(config, token), expiresAt, mailed });
