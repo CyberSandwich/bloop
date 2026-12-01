@@ -17,15 +17,16 @@ const R2_OPS_MONTHS = 13;
 
 /**
  * The records the privacy notice gives a period (section 5.1), each deleted once its clock passes. The clock of an
- * invite and a waitlist row starts when it closes; a report held for the National Crime Agency (nca_ref) loses its text and reporter at 1 year and keeps its row 5 years.
+ * invite and a waitlist row starts when it closes; a report held for the National Crime Agency (nca_ref) loses its text and reporter at 1 year and keeps its row 5 years, both from the filing (nca_filed_at; created_at for a row filed before it).
  */
 const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
   ["DELETE FROM report WHERE resolved_at < ?1 AND nca_ref IS NULL", 365],
   [
-    "UPDATE report SET detail = '', reporter_email = NULL WHERE created_at < ?1 AND nca_ref IS NOT NULL AND detail != ''",
+    `UPDATE report SET detail = '', reporter_email = NULL
+     WHERE COALESCE(nca_filed_at, created_at) < ?1 AND nca_ref IS NOT NULL AND detail != ''`,
     365,
   ],
-  ["DELETE FROM report WHERE created_at < ?1 AND nca_ref IS NOT NULL", 1826],
+  ["DELETE FROM report WHERE COALESCE(nca_filed_at, created_at) < ?1 AND nca_ref IS NOT NULL", 1826],
   ["DELETE FROM admin_action WHERE at < ?1", 730],
   ["DELETE FROM invite WHERE COALESCE(accepted_at, revoked_at, expires_at) < ?1", 90],
   ["DELETE FROM invite_idem WHERE created_at < ?1", 2],

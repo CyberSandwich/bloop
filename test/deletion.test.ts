@@ -275,6 +275,27 @@ describe("retention", () => {
     ]);
   });
 
+  it("DATA-02 the NCA clocks run from the filing: an old report filed recently keeps its text, and writing nca_ref stamps the filing time", async () => {
+    const [recent, stale, stamped] = [`r-${tag()}`, `s-${tag()}`, `t-${tag()}`];
+    const insert =
+      "INSERT INTO report (id, created_at, channel, category, detail, reporter_email, nca_ref, nca_filed_at) VALUES (?1, ?2, 'site', 'other', 'words', 'r@example.test', 'N', ?3)";
+    await d1(insert, recent, NOW - 3000 * DAY, NOW - 10 * DAY);
+    await d1(insert, stale, NOW - 3000 * DAY, NOW - 1827 * DAY);
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail) VALUES (?, 0, 'site', 'other', 'x')",
+      stamped,
+    );
+    const before = Date.now();
+    await d1("UPDATE report SET nca_ref = 'N' WHERE id = ?", stamped);
+    const filedAt = Number((await d1("SELECT nca_filed_at FROM report WHERE id = ?", stamped))[0]?.nca_filed_at);
+    expect(filedAt).toBeGreaterThanOrEqual(before - 1000);
+    expect(filedAt).toBeLessThanOrEqual(Date.now() + 1000);
+    await runRetention(env, config(), NOW);
+    expect(await d1("SELECT id, detail FROM report WHERE id IN (?, ?)", recent, stale)).toEqual([
+      { id: recent, detail: "words" },
+    ]);
+  });
+
   it("DATA-02 the periods come from config vars: set one low and see it applied; metrics roll up after 90 days", async () => {
     const t = tag();
     await seed(`old-${t}`, 40);
@@ -384,7 +405,7 @@ describe("the library", () => {
         NOW,
       );
       await d1(
-        "INSERT INTO audit_event (session_id, at, actor, type, detail) VALUES (?, ?, 'phone', 'approved', '{\"fileName\":\"Plan.pptx\",\"source\":\"library\"}')",
+        'INSERT INTO audit_event (session_id, at, actor, type, detail) VALUES (?, ?, \'phone\', \'approved\', \'{"fileName":"Plan.pptx","source":"library"}\')',
         sessionId,
         NOW,
       );
