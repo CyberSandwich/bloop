@@ -17,6 +17,7 @@ import {
   later,
   links,
   member,
+  openSocket,
   PROTOCOL_PREFIX,
   pair,
   phoneSocket,
@@ -110,6 +111,25 @@ describe("the demo and live round trips", () => {
     expect((await files(pid)).status).toBe(200);
     expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
     sock.close();
+  });
+
+  it("FO-01 REL-16 a hello that fell back to the main origin leaves the start cause fo_fallback once approval starts the clock, and a file-origin hello leaves none", async () => {
+    const causeAfterApproval = async (fo: "file" | "main") => {
+      const scr = await screen("demo");
+      const sock = await openSocket(`/api/screen/ws?ref=${scr.ref}`);
+      sock.send({ t: "hello", sid: scr.sid, fo });
+      await sock.stateWhere(() => true);
+      const { pid } = await pair(scr.code);
+      await files(pid);
+      expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+      sock.close();
+      return runInDurableObject(
+        screenObject(scr.ref),
+        (_, state) => state.storage.kv.get<{ session: { startCause?: string | null } }>("machine")?.session.startCause,
+      );
+    };
+    expect(await causeAfterApproval("main")).toBe("fo_fallback");
+    expect(await causeAfterApproval("file")).toBeNull();
   });
 });
 

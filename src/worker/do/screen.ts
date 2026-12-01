@@ -868,6 +868,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       await directoryStub(this.env).demoRelease(meta.screenRef);
     }
     await this.rearm();
+    // The start clock just began on a screen whose hello fell back to the main origin: the hint a missed start reads (REL-16).
+    if (meta.linkOrigin === "main" && after.session?.startBy != null && m.session?.startBy == null) {
+      await this.apply({ e: "started", now: ev.now, cause: "fo_fallback" });
+    }
     // A drop back to waiting leaves no code; the screen gets a fresh one at once.
     if (!collided && after.state === "waiting" && !after.codes.current && m.state !== "waiting") {
       await this.issueCode();
