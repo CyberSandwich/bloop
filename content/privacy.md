@@ -274,7 +274,7 @@ In short: ask to see, fix, move or delete your data; bloop answers within a mont
 
 5.3 If bloop becomes aware of child sexual abuse content stored or sent through it, the law requires bloop to report it to the National Crime Agency. Once a report is sent, bloop must keep the reported content, the report, and related data it holds for 1 year from the report, and the report's reference for 5 years. bloop keeps nothing else for this reason, and deletes each item when its period ends.
 
-5.4 When your Account is deleted, bloop deletes your email, passkeys, sign-ins, every file in your Library and its converted copies, and removes your email and file names from its Session records. It keeps only what [5.1](#5.1) lists as kept for longer (reports, records of actions, an invite record for up to 90 days, and the block list), anything [5.3](#5.3) requires, and sends one email to say it is done.
+5.4 When your Account is deleted, bloop deletes your email, passkeys, sign-ins, every file in your Library and its converted copies, and removes your email and file names from its Session records. It keeps only what [5.1](#5.1) lists as kept for longer (reports, records of actions and the block list), anything [5.3](#5.3) requires, and sends one email to say it is done.
 
 ## Who Can See Your Data {#access}
 
@@ -393,7 +393,7 @@ In short: every change is dated here, and big ones are announced first.
 7. ask a person to look again at a file bloop's checks refused;
 8. withdraw consent to the waitlist at any time, without affecting what came before.
 
-10.2 Much of this you can do yourself, in Account: **Export** downloads your original files and a data file of your Account, sign-ins, Sessions and records; **Delete Account** erases everything as [5.4](#5.4) describes; and you can delete any file, rename it, or change your email.
+10.2 Much of this you can do yourself, in Account: **Export** downloads your original files, in their folders, and a data file of your Account, sign-ins, Sessions and records; **Delete Account** erases everything as [5.4](#5.4) describes; and you can delete any file, rename it, or change your email.
 
 10.3 For anything else, write to <{{email}}>. bloop replies within one month, and may ask you to prove who you are first. In some cases the law allows a longer time or a refusal; bloop will say why.
 
