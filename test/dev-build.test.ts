@@ -1,7 +1,7 @@
 // The local dev trees (public/dev/, gitignored public/proto/) reach dist/ only from a DEV_BUILD build, and no deploy
 // path runs with DEV_BUILD set. Project `node`: files and child processes only.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,15 +17,19 @@ const run = (tool: string, args: string[], dev: boolean) =>
 describe("SITE-10 the dev trees in dist/", () => {
   it("a plain build leaves out dev/ and proto/, a dev build holds them, and a plain build after it deletes them", () => {
     const root = mkdtempSync(join(tmpdir(), "bloop-dev-build-"));
-    for (const rel of ["a.html", "dev/x.html", "proto/y.css"]) {
-      mkdirSync(join(root, "public", rel, ".."), { recursive: true });
-      writeFileSync(join(root, "public", rel), "x");
-    }
-    for (const dev of [false, true, false]) {
-      const built = run("build-assets-cli.mjs", [root], dev);
-      expect(built.status, built.stderr).toBe(0);
-      const held = ["a.html", "dev/x.html", "proto/y.css"].map((rel) => existsSync(join(root, "dist", rel)));
-      expect(held, `DEV_BUILD ${dev}`).toEqual([true, dev, dev]);
+    try {
+      for (const rel of ["a.html", "dev/x.html", "proto/y.css"]) {
+        mkdirSync(join(root, "public", rel, ".."), { recursive: true });
+        writeFileSync(join(root, "public", rel), "x");
+      }
+      for (const dev of [false, true, false]) {
+        const built = run("build-assets-cli.mjs", [root], dev);
+        expect(built.status, built.stderr).toBe(0);
+        const held = ["a.html", "dev/x.html", "proto/y.css"].map((rel) => existsSync(join(root, "dist", rel)));
+        expect(held, `DEV_BUILD ${dev}`).toEqual([true, dev, dev]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
