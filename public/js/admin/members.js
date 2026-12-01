@@ -32,9 +32,12 @@ export async function mount(host) {
   const more = async () => {
     const page = await read(`/api/admin/members?after=${encodeURIComponent(next ?? "")}`);
     if (!page.ok) return failed(page, T.loadFailed);
+    const shown = members.length;
     members.push(...page.value.members);
     next = page.value.next;
     draw();
+    // The pressed button is gone, so focus goes to the first new row rather than being dropped.
+    host.querySelectorAll("tbody tr")[shown]?.querySelector("button")?.focus();
   };
   const draw = () =>
     host.replaceChildren(

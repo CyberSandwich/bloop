@@ -178,6 +178,10 @@
 #empty {
   margin-top: 24px;
 }
+/* A control under a table (Show More): the gap a form has under its heading. */
+.legal + .btn {
+  margin-top: 16px;
+}
 #rows .btn.text {
   min-height: 36px;
   padding: 0 12px 0 0;
