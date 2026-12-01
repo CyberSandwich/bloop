@@ -420,6 +420,16 @@ describe("a converted deck from the file origin", () => {
     expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
   });
 
+  it("VID-02 a deck's page reads spend RL_BUNDLE alone: a refusing RL_FETCH never stops /b/, a refusing RL_BUNDLE answers 429", async () => {
+    const { bundle } = await presentedDeck();
+    const refusing = { limit: async () => ({ success: false }) } as never;
+    const allowing = { limit: async () => ({ success: true }) } as never;
+    const read = (vars: Record<string, string>) =>
+      call(new Request(`${bundle}t.webp`, { redirect: "manual" }), { ...LIBRARY, TEST_TIMING: "0", ...vars });
+    expect((await read({ RL_FETCH: refusing, RL_BUNDLE: allowing })).status).toBe(200);
+    expect((await read({ RL_FETCH: allowing, RL_BUNDLE: refusing })).status).toBe(429);
+  });
+
   it("OPEN-08 a member's preview token reads the bundle's page images from the file origin, and the app's own origin serves none", async () => {
     const { m, file } = await presentedDeck();
     const { base } = (

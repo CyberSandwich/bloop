@@ -110,7 +110,10 @@ export async function acceptLink(
   bundle: boolean,
 ): Promise<{ ok: true; used: UsedLink } | { ok: false; response: Response }> {
   const refuse = (response: Response) => ({ ok: false as const, response });
-  const tooMany = await limited(env, "RL_FETCH", request, config);
+  // A converted deck is read a page at a time (many assets per page), so `/b/` has its own, larger budgets; `/f/`
+  // keeps `RL_FETCH`. Both stay per address and per token, so the file origin cannot be scraped (VID-02).
+  const limit = bundle ? "RL_BUNDLE" : "RL_FETCH";
+  const tooMany = await limited(env, limit, request, config);
   if (tooMany) return refuse(tooMany);
   const parsed = parseToken(token);
   if (!parsed) return refuse(fail("link_unknown"));
@@ -125,7 +128,7 @@ export async function acceptLink(
   // ranges, has its own budget, so one leaked link cannot lock the screen's other links out.
   const keyed = await limited(
     env,
-    "RL_FETCH",
+    limit,
     request,
     config,
     readsInRanges(checked.value.purpose) ? tokenHash : parsed.screenRef,
