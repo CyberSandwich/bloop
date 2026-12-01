@@ -191,8 +191,17 @@ export const ACCOUNT_STATES = [
   admin(
     "admin-members",
     "Admin: members",
-    { "GET /api/admin/members": () => ok({ members: MEMBERS }) },
+    { "GET /api/admin/members": () => ok({ members: MEMBERS, next: null }) },
     TAB("members"),
+  ),
+  admin(
+    "admin-members-more",
+    "Admin: members, more to show",
+    {
+      "GET /api/admin/members": (_body, query) =>
+        query.has("after") ? ok({ members: MEMBERS.slice(0, 1), next: null }) : ok({ members: MEMBERS, next: "1.x" }),
+    },
+    [...TAB("members"), feature("admin-members-more")],
   ),
   admin(
     "admin-reports",

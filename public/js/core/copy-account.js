@@ -151,6 +151,7 @@ export const ADMIN = {
     `${used} of ${budget} this month. On track for ${projected}.`,
 
   membersNone: "No members yet.",
+  showMore: "Show More",
   suspend: "Suspend",
   suspendAsk: "Suspend This Member?",
   suspendLine: "They are signed out of every screen and cannot sign in. Their clocks pause.",

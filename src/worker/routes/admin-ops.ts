@@ -61,6 +61,10 @@ const upsertOpen = (db: BatchDb, at: number, by: string) =>
     )
     .bind(at, by);
 
+const MEMBERS_PAGE = 100;
+/** `<created_at>.<id>` of the last member shown; the shape is checked before it reaches a query, and a forged one lists nothing the list does not. */
+const MEMBER_CURSOR = /^(\d{1,15})\.([A-Za-z0-9_-]{22})$/;
+
 const isFlag = (key: string): key is (typeof FLAGS)[number] => (FLAGS as readonly string[]).includes(key);
 
 const logged = (
@@ -165,14 +169,23 @@ export const adminOpsRoutes: readonly Route[] = [
     return json({ reset });
   }),
 
-  memberRoute(["GET"], "/api/admin/members", ADMIN, async ({ env }) => {
-    const { results } = await dbOf(env.DB)
+  memberRoute(["GET"], "/api/admin/members", ADMIN, async ({ request, env }) => {
+    const after = new URL(request.url).searchParams.get("after");
+    const parsed = after === null ? null : MEMBER_CURSOR.exec(after);
+    if (after !== null && !parsed) return fail("bad_request");
+    // Keyset on (created_at, id): rows tie on created_at, and the id breaks the tie so no page skips or repeats one.
+    const { results: found } = await dbOf(env.DB)
       .prepare(
-        `SELECT id, email, status, suspended_at, suspended_reason, last_seen_at, used_bytes FROM app_user
-         WHERE email_norm IS NOT NULL ORDER BY created_at DESC LIMIT 100`,
+        `SELECT id, email, status, suspended_at, suspended_reason, last_seen_at, used_bytes, created_at FROM app_user
+         WHERE email_norm IS NOT NULL AND (?1 IS NULL OR created_at < ?1 OR (created_at = ?1 AND id < ?2))
+         ORDER BY created_at DESC, id DESC LIMIT ${MEMBERS_PAGE + 1}`,
       )
+      .bind(parsed ? Number(parsed[1]) : null, parsed?.[2] ?? null)
       .all<Record<string, string | number | null>>();
+    const results = found.slice(0, MEMBERS_PAGE);
+    const last = results.at(-1);
     return json({
+      next: found.length > MEMBERS_PAGE && last ? `${last.created_at}.${last.id}` : null,
       members: results.map((r) => ({
         id: r.id,
         email: r.email,

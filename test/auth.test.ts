@@ -462,6 +462,27 @@ describe("admin", () => {
     }
   });
 
+  it("AUTH-16 members paging: pages by a validated keyset cursor, so members tied on created_at are each listed once", async () => {
+    const owner = await admin();
+    // 105 members sharing one created_at: only the id breaks the tie between pages.
+    for (let i = 0; i < 105; i++) await member(undefined, { created_at: 9_000_000_000_000 });
+    const list = (after?: string) =>
+      api<{ members: { id: string }[]; next: string | null }>(
+        `/api/admin/members${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
+        cookie(owner.sid),
+      );
+    const seen: string[] = [];
+    for (let page = await list(); ; page = await list(page.body.next ?? "")) {
+      seen.push(...page.body.members.map((m) => m.id));
+      if (!page.body.next) break;
+    }
+    const [total] = await d1("SELECT count(*) AS n FROM app_user WHERE email_norm IS NOT NULL");
+    expect([new Set(seen).size, seen.length]).toEqual([total?.n, total?.n]);
+    for (const bad of ["", "x", "1.short", "-1.AAAAAAAAAAAAAAAAAAAAAA", "1.AAAAAAAAAAAAAAAAAAAAAA'--"]) {
+      expect((await list(bad)).status, bad).toBe(400);
+    }
+  });
+
   it("OSA-05 admin view: the admin_action row is written before the cookie; a refused call writes none", async () => {
     const owner = await admin();
     const actions = () => count("SELECT count(*) AS n FROM admin_action");

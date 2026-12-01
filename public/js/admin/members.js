@@ -1,6 +1,8 @@
 // The Members tab: who has an account, and suspend or unsuspend. Suspending signs them out of every screen; unsuspending
-// gives the paused time back to their clocks (the server does both).
+// gives the paused time back to their clocks (the server does both). The list comes a page at a time, Show More asking
+// for the next by the server's cursor.
 import { action, chip, table } from "../auth/cards.js";
+import { failed } from "../auth/notify.js";
 import { ADMIN as T } from "../core/copy-account.js";
 import { ago } from "../core/format.js";
 import { el } from "../core/ui.js";
@@ -9,9 +11,12 @@ import { change, fault, read } from "./kit.js";
 
 /** @param {HTMLElement} host */
 export async function mount(host) {
-  const res = await read("/api/admin/members");
-  if (!res.ok) return fault(host, res);
-  const { members } = res.value;
+  const first = await read("/api/admin/members");
+  if (!first.ok) return fault(host, first);
+  /** @type {any[]} */
+  const members = first.value.members;
+  /** @type {string | null} */
+  let next = first.value.next;
   if (members.length === 0) return host.replaceChildren(el("p", { class: "body" }, [T.membersNone]));
   const flip = (/** @type {any} */ m) => async () => {
     const suspended = m.suspendedAt !== null;
@@ -24,20 +29,30 @@ export async function mount(host) {
     });
     if (ok) await mount(host);
   };
-  host.replaceChildren(
-    table(
-      [T.colEmail, T.colState, T.colSeen, T.colStorage, T.colActions],
-      members.map((/** @type {any} */ m) => [
-        [m.email],
-        [
-          m.suspendedAt !== null
-            ? chip(T.suspended, "off")
-            : chip(m.status === "active" ? T.active : T.deleting, m.status === "active" ? "on" : ""),
-        ],
-        [ago(Date.now(), m.lastSeenAt)],
-        [`${(m.usedBytes / MIB).toFixed(1)} MB`],
-        [action(m.suspendedAt !== null ? T.unsuspend : T.suspend, "admin-member-suspend", flip(m))],
-      ]),
-    ),
-  );
+  const more = async () => {
+    const page = await read(`/api/admin/members?after=${encodeURIComponent(next ?? "")}`);
+    if (!page.ok) return failed(page, T.loadFailed);
+    members.push(...page.value.members);
+    next = page.value.next;
+    draw();
+  };
+  const draw = () =>
+    host.replaceChildren(
+      table(
+        [T.colEmail, T.colState, T.colSeen, T.colStorage, T.colActions],
+        members.map((m) => [
+          [m.email],
+          [
+            m.suspendedAt !== null
+              ? chip(T.suspended, "off")
+              : chip(m.status === "active" ? T.active : T.deleting, m.status === "active" ? "on" : ""),
+          ],
+          [ago(Date.now(), m.lastSeenAt)],
+          [`${(m.usedBytes / MIB).toFixed(1)} MB`],
+          [action(m.suspendedAt !== null ? T.unsuspend : T.suspend, "admin-member-suspend", flip(m))],
+        ]),
+      ),
+      ...(next ? [action(T.showMore, "admin-members-more", more)] : []),
+    );
+  draw();
 }
