@@ -4,7 +4,8 @@
 // Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the repo's decisions) skip when the file is
 // absent, as it always is in CI. The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { git as gitIn, MAIN, ROOT } from "./lib.mjs";
 
 const TARGET_S = 60;
@@ -417,6 +418,37 @@ const STAGES = [
     { name: "leak-check", fn: leak },
   ],
 ];
+
+// One gate at a time across every worktree of this repo: concurrent suites starve each other into worker-start and
+// test timeouts. The lock is a directory in the shared git dir; a holder that died, or one older than 10 minutes,
+// is taken over. Waiting does not count toward the time target.
+const LOCK = resolve(ROOT, git(["rev-parse", "--git-common-dir"]).trim(), "bloop-gate.lock");
+const alive = (/** @type {number} */ pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {NodeJS.ErrnoException} */ (e).code === "EPERM";
+  }
+};
+for (let waited = false; ; ) {
+  try {
+    mkdirSync(LOCK);
+    writeFileSync(`${LOCK}/pid`, String(process.pid));
+    break;
+  } catch {
+    const pid = Number(existsSync(`${LOCK}/pid`) ? readFileSync(`${LOCK}/pid`, "utf8") : 0);
+    const old = existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs > 10 * 60_000;
+    if (old || (pid && !alive(pid))) rmSync(LOCK, { recursive: true, force: true });
+    else {
+      if (!waited) console.log(`waiting for another gate (pid ${pid || "?"}) to finish`);
+      waited = true;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+process.on("exit", () => rmSync(LOCK, { recursive: true, force: true }));
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(130));
 
 const started = Date.now();
 /** @type {string[]} */
