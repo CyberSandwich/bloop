@@ -87,6 +87,19 @@ let after = null;
 // The bottom panel's height, so a toast sits just above it however its buttons stack (library.css --toast-lift).
 new ResizeObserver(() => document.body.style.setProperty("--panel", `${els.panel.offsetHeight}px`)).observe(els.panel);
 
+// The crumbs take the room the title leaves (library.css .lib-crumbs): their overflow is what does not fit. Shown, the
+// Path button is gone and its room is theirs; hidden, the button holds room they would need to borrow back.
+const crumbRoom = new ResizeObserver(() => {
+  const row = /** @type {HTMLElement} */ (els.crumbs.parentElement);
+  const shown = row.classList.contains("has-crumbs");
+  const borrowed = shown || els.pathButton.hidden ? 0 : els.pathButton.offsetWidth + 8;
+  row.classList.toggle(
+    "has-crumbs",
+    els.crumbs.childElementCount > 0 && els.crumbs.scrollWidth - els.crumbs.clientWidth <= borrowed,
+  );
+});
+crumbRoom.observe(els.crumbs);
+
 /** The open folder: `/library?f=<id>`, so Back, reload and a shared link land in it; null is the root. */
 const folderOf = () => new URLSearchParams(location.search).get("f");
 let folderId = folderOf();
@@ -612,6 +625,9 @@ function paint(shown, at) {
           ]
         : []),
     );
+    // Observing again reports at once: the new crumbs are measured before the next paint.
+    crumbRoom.unobserve(els.crumbs);
+    crumbRoom.observe(els.crumbs);
   }
   setText(els.emptyTitle, folder ? T.emptyFolder : (ROOT_EMPTY[0] ?? ""));
   setText(els.emptyLine, folder ? T.emptyFolderLine : (ROOT_EMPTY[1] ?? ""));

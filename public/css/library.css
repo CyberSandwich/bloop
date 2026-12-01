@@ -483,8 +483,42 @@ label.lib-tick::before {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
+/* The way up sits beside the title in the room the title leaves; library.js fitCrumbs sets .has-crumbs where it all
+   fits, else the Path button holds the place (ordered before the crumbs). */
 .lib-crumbs {
+  order: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.lib-crumbs ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lib-crumbs li {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.lib-crumbs .btn[aria-current] {
+  color: var(--ink);
+}
+.lib-crumbs li:not(:first-child)::before {
+  content: "/" / "";
+  margin-right: 12px;
+  color: var(--muted);
+}
+.lib-titles:not(.has-crumbs) .lib-crumbs {
+  visibility: hidden;
+}
+.lib-titles.has-crumbs #path {
   display: none;
+}
+.lib-titles #empty-trash {
+  order: 2;
 }
 @media (pointer: coarse) {
   .lib-open {
@@ -495,35 +529,6 @@ label.lib-tick::before {
 @media (hover: hover) and (pointer: fine) {
   /* Click selects here, so Select mode has no button. */
   #select {
-    display: none;
-  }
-}
-@media (min-width: 900px) {
-  .lib-crumbs {
-    display: block;
-    margin-right: auto;
-  }
-  .lib-crumbs ol {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .lib-crumbs li {
-    display: flex;
-    align-items: center;
-  }
-  .lib-crumbs .btn[aria-current] {
-    color: var(--ink);
-  }
-  .lib-crumbs li:not(:first-child)::before {
-    content: "/" / "";
-    margin-right: 12px;
-    color: var(--muted);
-  }
-  .lib-titles #path {
     display: none;
   }
 }
