@@ -43,10 +43,11 @@ export function decide(dx, velocity, width, can) {
  * @param {(dir: number) => HTMLElement | null} o.ghost the neighbour that way, a picture or canvas to lay beside it
  * @param {(dir: number) => boolean} o.can whether a page lies that way
  * @param {(dir: number) => void} o.step makes the step, once the slide has landed
+ * @param {AbortSignal} [o.signal] removes the document listeners, for a host that goes away (a sheet)
  * @returns {{go: (dir: number, run?: () => void) => void, dragged: () => boolean, busy: () => boolean}} `go` steps with the slide
  *   animation, running `run` (the step by default) when it lands
  */
-export function swipe(host, { box = host, face, ghost, can, step }) {
+export function swipe(host, { box = host, face, ghost, can, step, signal }) {
   /** @type {{x: number, y: number, id: number, vx: number, t: number, x1: number, live: boolean} | null} */
   let press = null;
   /** The slide moving now, its neighbour, where the finger has taken it, and what ends it. */
@@ -202,7 +203,7 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
   });
   // On the document in the capture phase, not pointer capture: a drag that leaves the host still ends, nothing can fail
   // or retarget, and the host's own pointerup listeners see the drag already ended.
-  document.addEventListener("pointermove", follow, true);
+  document.addEventListener("pointermove", follow, { capture: true, signal });
   document.addEventListener(
     "pointerup",
     (e) => {
@@ -215,7 +216,7 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       const to = decide(e.clientX - x, vx, width(), can);
       release(to, () => step(to));
     },
-    true,
+    { capture: true, signal },
   );
   document.addEventListener(
     "pointercancel",
@@ -223,7 +224,7 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       press = null;
       release(0, () => {});
     },
-    true,
+    { capture: true, signal },
   );
   // A drag of a picture would otherwise become the browser's own.
   host.addEventListener("dragstart", (e) => e.preventDefault());

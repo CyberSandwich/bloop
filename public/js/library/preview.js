@@ -4,6 +4,7 @@
 /** @import {Row} from "./model.js" */
 import { fontSentence, kindOf, pagesWord, reasonOf, sizeText, T } from "../core/copy-library.js";
 import { loader } from "../core/loader.js";
+import { swipe } from "../core/swipe.js";
 import { el, setText } from "../core/ui.js";
 import { MINUTE_MS } from "../shared/units.js";
 import { canTick, glyphOf } from "./model.js";
@@ -12,7 +13,6 @@ import { canTick, glyphOf } from "./model.js";
 const EARLY_MS = 15_000;
 /** "Preparing" this long reads as slow (design.md). */
 const LONG_MS = 5 * MINUTE_MS;
-const SWIPE_PX = 50;
 
 /**
  * Page `n` (1-based) of the converter's output under a bundle link, 1920 wide on a desk, 480 on a phone.
@@ -78,6 +78,8 @@ export function start(page) {
     const started = Date.now();
     let n = 1;
     let shownState = "";
+    /** Whether the stage shows a page of several, which is what swipes. */
+    let paged = false;
     /** @type {{base: string, exp: number} | null} */
     let current = null;
 
@@ -102,6 +104,7 @@ export function start(page) {
       const now = page.row(id);
       if (!now) return gone();
       shownState = now.derived.state;
+      paged = false;
       const kind = glyphOf(now);
       const pages = now.derived.pages ?? 0;
       setText(
@@ -139,8 +142,9 @@ export function start(page) {
       });
       const prev = el("button", { class: "lib-half", type: "button", "aria-label": "Previous" });
       const next = el("button", { class: "lib-half next", type: "button", "aria-label": "Next" });
-      prev.addEventListener("click", () => step(-1));
-      next.addEventListener("click", () => step(1));
+      prev.addEventListener("click", () => slide.go(-1));
+      next.addEventListener("click", () => slide.go(1));
+      paged = true;
       stage.replaceChildren(img, prev, next, el("p", { class: "small lib-count" }, [`${n} / ${pages}`]));
     }
 
@@ -153,16 +157,24 @@ export function start(page) {
       void paintStage();
     }
 
-    let x0 = 0;
-    stage.addEventListener("pointerdown", (e) => {
-      x0 = e.clientX;
-    });
-    stage.addEventListener("pointerup", (e) => {
-      if (Math.abs(e.clientX - x0) > SWIPE_PX) step(e.clientX < x0 ? 1 : -1);
+    // Only pages swipe: a video's drag scrubs, a picture is one page. The click ending a drag is swallowed by the helper.
+    const gesture = new AbortController();
+    dialog.addEventListener("close", () => gesture.abort());
+    const slide = swipe(stage, {
+      face: () => (paged ? stage.querySelector(":scope > img:not(.ghost):not([inert])") : null),
+      ghost: (dir) => {
+        const at = n + dir;
+        return current && at >= 1 && at <= (page.row(id)?.derived.pages ?? 0)
+          ? el("img", { src: pageUrl(current.base, at, wide), alt: "" })
+          : null;
+      },
+      can: (dir) => n + dir >= 1 && n + dir <= (page.row(id)?.derived.pages ?? 0),
+      step,
+      signal: gesture.signal,
     });
     dialog.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-      if (e.key === "ArrowRight") step(1);
-      if (e.key === "ArrowLeft") step(-1);
+      if (e.key === "ArrowRight") slide.go(1);
+      if (e.key === "ArrowLeft") slide.go(-1);
     });
 
     function paintActions() {

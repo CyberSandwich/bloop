@@ -119,7 +119,16 @@
   height: 100%;
   object-fit: contain;
 }
+/* The neighbour a drag brings in lies over the page's box (core/swipe.js). */
+.lib-stage > img.ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+/* The halves cover the page: a vertical drag on them scrolls the sheet, and a drag never selects. */
 .lib-half {
+  touch-action: pan-y;
+  user-select: none;
   position: absolute;
   inset: 0 50% 0 0;
   border: 0;

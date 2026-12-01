@@ -18,9 +18,9 @@ const carried = (named) => {
 };
 
 /**
- * @param {{click?: string, clickAll?: string, type?: [string, string], swipe?: [string, number],
+ * @param {{click?: string, clickAll?: string, dblclick?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string}[]} steps
- *   swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
+ *   dblclick: a double-click on the element (a desk's way to open a row); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  */
 export async function walk(steps) {
@@ -65,6 +65,10 @@ export async function walk(steps) {
       }
     }
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
+    if (step.dblclick)
+      /** @type {HTMLElement | null} */ (await appears(step.dblclick))?.dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true }),
+      );
     if (step.clickAll) {
       await appears(step.clickAll);
       /** @type {HTMLElement} */ for (const node of document.querySelectorAll(step.clickAll)) node.click();

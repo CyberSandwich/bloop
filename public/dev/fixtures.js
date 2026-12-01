@@ -289,6 +289,11 @@ const library = (id, title, reply, steps = []) => ({
   steps,
 });
 const listed = (/** @type {object} */ o) => ok(list(o), { ETag: '"gallery"' });
+/** One file of three pages, whose images are dev/fixtures/preview/{480,1920}/N.webp. */
+const PAGED = listed({
+  files: [row("f1", "Quarterly Review.pptx", "pptx", 18 * MB, { kind: "deck", derived: { state: "ready", pages: 3 } })],
+  upNext: [],
+});
 
 /** @type {ReturnType<typeof screen>[]} */
 export const STATES = [
@@ -576,6 +581,17 @@ export const STATES = [
     }),
   ),
   library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
+  {
+    ...library("l-preview-pages", "Preview of a three-page file", PAGED, [
+      // A phone opens on the tap; a desk on the double-click that follows.
+      { click: "[data-key='all:f1:open']" },
+      { dblclick: "[data-key='all:f1:open']" },
+    ]),
+    api: {
+      "GET /api/library": () => PAGED,
+      "POST /api/library/f1/preview": () => ok({ base: "/dev/fixtures/preview", exp: Date.now() + 5 * 60_000 }),
+    },
+  },
   library("l-failed", "Couldn't load", OFFLINE),
   ...uploadStates({ library, listed }),
   ...folderStates({ library, listed, row }),
