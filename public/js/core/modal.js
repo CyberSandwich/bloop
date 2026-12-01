@@ -3,6 +3,10 @@
 // any [data-close], and returns focus to what opened it. A toast showing is lifted into or out of it, so no caller does.
 import { liftToast } from "./toast.js";
 
+/** The control last pressed: Safari does not focus a button on a click, so a tap's opener is not the active element. @type {Element | null} */
+let tapped = null;
+addEventListener("pointerdown", (e) => (tapped = /** @type {Element} */ (e.target).closest("button, a, [tabindex]")), true);
+
 /**
  * Wires the dialog once and returns the function that opens it (a no-op while it is open).
  * @param {HTMLDialogElement} dialog
@@ -30,7 +34,7 @@ export function bindModal(dialog, { keep = false, light = true, opener, lost } =
   });
   return () => {
     if (dialog.open) return;
-    from = document.activeElement;
+    from = document.activeElement === document.body ? tapped : document.activeElement;
     if (!dialog.isConnected) document.body.append(dialog);
     dialog.showModal();
     liftToast();
