@@ -124,9 +124,13 @@ async function warnInactive(
     if (results.length >= WARNINGS_PER_RUN) break;
   }
   let warned = 0;
+  let unsent = 0;
   for (const user of results) {
     const deleteAfter = now + config.inactiveGraceDays * DAY_MS;
-    if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm, deleteAfter }))) continue;
+    if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm, deleteAfter }))) {
+      unsent++;
+      continue;
+    }
     const marked = await db
       .prepare(
         `UPDATE app_user SET inactive_warned_at = ?2, delete_after = ?3
@@ -136,6 +140,8 @@ async function warnInactive(
       .run();
     warned += marked.meta.changes;
   }
+  // An address that takes no mail (suppressed, say) is chosen again every run, so its count shows in the log, never the address.
+  if (unsent > 0) console.log(JSON.stringify({ evt: "retention.warn_unsent", unsent }));
   return warned;
 }
 
