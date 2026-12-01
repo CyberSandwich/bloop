@@ -66,6 +66,10 @@
   }
 }
 @media (max-width: 639.98px) {
+  /* The list folds here: core/notes.js reads the flag, so the breakpoint is written once. */
+  .column {
+    --folds: 1;
+  }
   /* The page is at least the window, and grows past it only where the box's minimum does not fit. */
   .column:has(> .actions > .bubbles):has(> .notes) {
     height: auto;

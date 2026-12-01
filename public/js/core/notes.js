@@ -12,9 +12,6 @@ import { el, icon } from "./ui.js";
 
 await styled("/css/notes.css");
 
-/** A phone held upright: the list folds to the row on screen there only. Keep in step with notes.css. */
-const NARROW = "(max-width: 639.98px)";
-
 /** One page's note, "" when it has none: a note of only blanks is none. @param {string[]} notes @param {number} page 1-based */
 function noteFor(notes, page) {
   const note = notes[page - 1] ?? "";
@@ -78,7 +75,6 @@ export function mount(c, at, place) {
   const list = /** @type {HTMLElement} */ (document.getElementById("file-list"));
   const panel = /** @type {HTMLElement} */ (document.querySelector(".column > .actions"));
   const { box, show } = createBox();
-  const narrow = matchMedia(NARROW);
   /** Per session and item: a note read for one pairing is never shown for another. @type {Map<string, string[]>} */
   const held = new Map();
   /** Asked during this Present: a failed call is asked again at the next one, not at every paint. */
@@ -98,6 +94,9 @@ export function mount(c, at, place) {
       else x.removeAttribute("aria-expanded");
     }
   }
+
+  /** Where notes.css folds the list (a phone held upright), read from the page, not from a width written here too. */
+  const folding = () => getComputedStyle(list).getPropertyValue("--folds") === "1";
 
   function update() {
     const now = at() || null;
@@ -121,7 +120,7 @@ export function mount(c, at, place) {
       item = it.id;
       folded = true;
     }
-    const folds = narrow.matches;
+    const folds = folding();
     const row = list.querySelector("[aria-current]");
     list.classList.toggle("notes-folded", folds && folded);
     for (const x of list.querySelectorAll(".notes-chevron")) if (!folds || !row?.contains(x)) x.remove();
@@ -144,7 +143,7 @@ export function mount(c, at, place) {
   list.addEventListener(
     "click",
     (e) => {
-      if (!on || !narrow.matches || !(e.target instanceof Element) || !e.target.closest("[aria-current]")) return;
+      if (!on || !folding() || !(e.target instanceof Element) || !e.target.closest("[aria-current]")) return;
       e.stopPropagation();
       folded = !folded;
       place();
