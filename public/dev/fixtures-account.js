@@ -174,6 +174,14 @@ const REPORTS = [
   },
 ];
 
+/** The members list in two pages: the first carries a cursor, the page it names has a member the first lacks. */
+const PAGED_MEMBERS = {
+  "GET /api/admin/members": (/** @type {unknown} */ _body, /** @type {URLSearchParams} */ query) =>
+    query.has("after")
+      ? ok({ members: [{ ...MEMBERS[0], id: "m4", email: "edsger@example.test" }], next: null })
+      : ok({ members: MEMBERS, next: "1.x" }),
+};
+
 export const ACCOUNT_STATES = [
   account("acct-overview", "Account: overview", {}),
   account("acct-sessions", "Account: sessions", {}, [feature("account-signout-all")]),
@@ -194,15 +202,11 @@ export const ACCOUNT_STATES = [
     { "GET /api/admin/members": () => ok({ members: MEMBERS, next: null }) },
     TAB("members"),
   ),
-  admin(
-    "admin-members-more",
-    "Admin: members, more to show",
-    {
-      "GET /api/admin/members": (_body, query) =>
-        query.has("after") ? ok({ members: MEMBERS.slice(0, 1), next: null }) : ok({ members: MEMBERS, next: "1.x" }),
-    },
-    [...TAB("members"), feature("admin-members-more")],
-  ),
+  admin("admin-members-more", "Admin: members, more to show", PAGED_MEMBERS, TAB("members")),
+  admin("admin-members-more-shown", "Admin: members, after Show More", PAGED_MEMBERS, [
+    ...TAB("members"),
+    feature("admin-members-more"),
+  ]),
   admin(
     "admin-reports",
     "Admin: reports",
