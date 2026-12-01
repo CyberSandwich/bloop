@@ -135,8 +135,8 @@ const itemId = (index: number): string => `i${index + 1}`;
 const hasId = (item: ItemDraft | ItemRef): item is ItemRef => "id" in item && typeof item.id === "string";
 
 /**
- * Ids for a list already in `orderItems` order. A list that already holds ids (a guest's file, given its id at
- * `upload.done` and approved at `open.click`) keeps them, so an item's id never changes, whatever later reorders the
+ * Ids for a list already in `orderItems` order. A list that already holds ids (a guest's file, given its id when
+ * it is staged and approved at `open.click`) keeps them, so an item's id never changes, whatever later reorders the
  * list. A list with any item lacking an id is numbered whole, so no two items share one.
  */
 export const withIds = (items: readonly (ItemDraft | ItemRef)[]): ItemRef[] =>

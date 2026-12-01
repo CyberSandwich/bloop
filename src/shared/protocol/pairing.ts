@@ -76,7 +76,7 @@ export interface Shown {
   /** Live decks only: who asked for the launch. `app` runs today's launch ladder for the item (plan P1). */
   via?: "viewer" | "app" | undefined;
 }
-/** A library upload in progress, as the screen shows it (`upload.progress`; wave 2 fills it). */
+/** A library upload in progress, as the screen shows it (wave 2 fills it). */
 interface UploadView {
   bytes: number;
   total: number;

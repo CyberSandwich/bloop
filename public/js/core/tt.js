@@ -1,6 +1,6 @@
 // The Trusted Types policies. Each page's CSP names the one it needs and no other (src/worker/headers.ts): the sign-in
 // and report pages `bloop-turnstile` (the one script they load from another origin). A policy passes only the URLs
-// listed for it. The screen and library CSPs name `bloop-worker`, which no code creates until a viewer starts a Worker.
+// listed for it. Every other page allows no policy.
 
 /** @param {string} name @param {Set<string>} allowed @returns {(url: string) => string} */
 function urlPolicy(name, allowed) {

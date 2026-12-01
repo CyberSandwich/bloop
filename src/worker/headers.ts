@@ -78,8 +78,6 @@ export const BASE_HEADERS: Readonly<Record<string, string>> = {
 
 const PAGE_HEAD = "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script';";
 const PAGE_TAIL = `${PAGE_HEAD} trusted-types 'none'; upgrade-insecure-requests`;
-/** The one Trusted Types policy (public/js/core/tt.js): the viewers' worker URLs, an exact allowlist. */
-const WORKER_TAIL = `${PAGE_HEAD} trusted-types bloop-worker; upgrade-insecure-requests`;
 /** The one Trusted Types policy of the sign-in and report pages (public/js/core/tt.js): the Turnstile script, an exact URL. */
 const TURNSTILE_TAIL = `${PAGE_HEAD} trusted-types bloop-turnstile; upgrade-insecure-requests`;
 const SELF = "script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'";
@@ -94,10 +92,10 @@ export const CSP: Readonly<Record<Policy, string>> = {
   app: `default-src 'none'; ${SELF}; connect-src 'self'; ${PAGE_TAIL}`,
   // The screen page plays a guest video from its own origin and runs the viewers' workers; the file origin is added
   // at serve time (`pageCsp`).
-  screen: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${WORKER_TAIL}`,
+  screen: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
   // The library page is the app policy plus what the screen page has, so previews play; the file origin and the R2
   // endpoint are added at serve time.
-  library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${WORKER_TAIL}`,
+  library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
   // Sign-in, invite, account and admin: the app policy plus the Turnstile widget; /report is the same
   // policy without the passkey permissions.
   auth: TURNSTILE_CSP,
