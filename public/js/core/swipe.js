@@ -145,7 +145,6 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
     const timing = {
       duration: MS * (Math.abs(to - at) / w),
       easing: ease(),
-      fill: /** @type {const} */ ("forwards"),
     };
     const runs = [];
     for (const [n, from, end] of /** @type {const} */ ([
@@ -155,7 +154,13 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       if (n) runs.push(n.animate({ transform: [`translateX(${from}px)`, `translateX(${end}px)`] }, timing));
     move.done = finish;
     Promise.all(runs.map((r) => r.finished)).then(
-      () => move?.face === f && move.done(),
+      () => {
+        if (move?.face !== f) return;
+        // No fill: a finished animation left on a node (the viewer reuses its canvases) would pin it in place for good.
+        f.style.transform = `translateX(${to}px)`;
+        if (mate) mate.style.transform = `translateX(${dir ? 0 : side * w}px)`;
+        move.done();
+      },
       () => {},
     );
   }
