@@ -190,8 +190,13 @@ label.lib-tick::before {
 .lib-kind::after {
   content: " ·";
 }
-.lib-size + .lib-rest > .lib-date::before {
+.lib-size + .lib-rest > :is(.lib-date, .lib-folder)::before,
+.lib-folder + .lib-date::before {
   content: "· ";
+}
+.lib-where {
+  display: none;
+  color: var(--muted);
 }
 /* The narrowest drops the kind word, which the tile's glyph already says. */
 @container (max-width: 150px) {
@@ -372,6 +377,9 @@ label.lib-tick::before {
   }
   .lib-up .lib-line {
     display: none;
+  }
+  .lib-up .lib-where {
+    display: block;
   }
   .lib-present {
     display: flex;

@@ -17,7 +17,7 @@ import { splitName } from "../core/format.js";
  * @typedef {{id: string, name: string, ext: string, bytes: number, status: string, refusal?: string, updatedAt: number,
  *   lastPresentedAt?: number, selected: boolean, trashedAt?: number, purgeAfter?: number, disabled: boolean,
  *   derived: {state: string, done?: number, total?: number, pages?: number, fontsMissing?: string[]}, thumb?: string,
- *   upload?: string, paused?: boolean, kind?: "deck" | "document" | "sheet" | "image" | "video"}} Row
+ *   upload?: string, paused?: boolean, folder?: string, kind?: "deck" | "document" | "sheet" | "image" | "video"}} Row
  * `upload` is set on a row the page made from an open upload: its upload id. `kind` is the server's; a row made here
  * has none, and the extension stands in.
  * @typedef {{uploadId: string, fileId: string, name: string, bytes: number, createdAt: number}} OpenUpload
@@ -100,7 +100,9 @@ export function allRows(list) {
 
 /** Up Next's rows in Up Next order; an id the page has no row for is left out. @param {List} list */
 export function upNextRows(list) {
-  const byId = new Map([...(list.others ?? []), ...list.files].map((f) => [f.id, f]));
+  // A file of the open folder is in that folder; the server names the folder only of the rows from elsewhere.
+  const here = list.folder ? list.files.map((f) => ({ ...f, folder: list.folder?.name })) : list.files;
+  const byId = new Map([...(list.others ?? []), ...here].map((f) => [f.id, f]));
   return list.upNext.flatMap((id) => {
     const row = byId.get(id);
     return row && !row.trashedAt ? [row] : [];

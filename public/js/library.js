@@ -420,14 +420,19 @@ function tile(row) {
   return img;
 }
 
-/** Line 2: kind · size · date, then the chip and its reason, or the fonts note. @param {Row} row @param {string[]} words kind, size, date */
-function line(row, words) {
+/**
+ * Line 2: kind · size · folder · date, then the chip and its reason, or the fonts note. The folder comes before the date
+ * so a narrow card clips the date, not the name that tells two same-named files apart.
+ * @param {Row} row @param {string[]} words kind, size, date @param {string} [folder] Up Next only
+ */
+function line(row, words, folder) {
   const s = M.status(row);
   const parts = [];
   const rest = [];
   if (words.length) {
     const [kind, size, date] = words;
     parts.push(el("span", { class: "lib-kind" }, [kind ?? ""]), el("span", { class: "lib-size" }, [size ?? ""]));
+    if (folder) rest.push(el("span", { class: "lib-folder" }, [folder]));
     if (date) rest.push(el("span", { class: "lib-date" }, [date]));
   }
   if (s.chip) rest.push(el("span", { class: `lib-chip ${s.tone}` }, [s.chip]));
@@ -448,10 +453,15 @@ function line(row, words) {
 function rowItem(row, where, n) {
   const key = `${where}:${row.id}`;
   const words = M.rowLine(row, Date.now()).split(" · ").filter(Boolean);
+  const folder = where === "up" ? row.folder : undefined;
+  // The side card hides line 2 (library.css), so the folder keeps a line of its own there: it is what tells two files
+  // of one name apart. Elsewhere line 2 carries it and this one is hidden.
+  const second = new DocumentFragment();
+  second.append(line(row, words, folder), ...(folder ? [el("span", { class: "small lib-where" }, [folder])] : []));
   const open = el("button", { class: "row lib-open", type: "button", "data-key": `${key}:open` }, [
     ...(n ? [el("span", { class: "lib-n", "aria-hidden": "true" }, [String(n)])] : []),
     // All Files lists kind and size as columns on a desk (app.css .row-cols); Up Next's 280 card has no room.
-    ...rowBody(tile(row), M.nameParts(row.name), line(row, words), where === "all" ? words.slice(0, 2) : []),
+    ...rowBody(tile(row), M.nameParts(row.name), second, where === "all" ? words.slice(0, 2) : []),
   ]);
   const tickSlot = M.canTick(row)
     ? el("label", { class: "lib-tick" }, [

@@ -108,6 +108,19 @@ describe("library folders", () => {
     expect((await shown(m)).limits.folderDepth).toBe(8);
   });
 
+  it("LIB-01 Up Next's rows from other folders name their folder, a root file names none, and a trashed ticked file is not listed", async () => {
+    const m = await member();
+    const [a, b] = [await folder(m, "Teaching"), await folder(m, "Board")];
+    const inA = await libraryFile(m.id, { folder_id: a, selected_at: 1 });
+    const inB = await libraryFile(m.id, { folder_id: b, selected_at: 2 });
+    const atRoot = await libraryFile(m.id, { selected_at: 3 });
+    const gone = await libraryFile(m.id, { folder_id: a, selected_at: 4, trashed_at: 1, purge_after: NOW * 2 });
+    const { others } = await shown(m, `folder=${b}`);
+    const named = Object.fromEntries(others.map((r: { id: string; folder?: string }) => [r.id, r.folder]));
+    expect(named).toEqual({ [inA.id]: "Teaching", [atRoot.id]: undefined });
+    expect([inB.id, gone.id].some((id) => id in named)).toBe(false);
+  });
+
   it.each([
     ["Photos", "Photos", "Photos 2"],
     ["Été", "été", "été 2"],

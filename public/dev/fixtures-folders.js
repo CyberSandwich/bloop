@@ -79,6 +79,21 @@ export function folderStates({ library, listed, row }) {
   return [
     state("l-folders-root", "Folders: the root, folders first", { folders: FOLDERS, path: [] }),
     state("l-folders-inside", "Folders: inside one, with its title and Back", inside, [], "f=fa"),
+    state(
+      "l-folders-upnext",
+      "Folders: Up Next names each file's folder, so two Q3 Board Packs differ",
+      {
+        ...inside,
+        files: [{ ...deck, selected: true }, minutes],
+        others: [
+          row("o1", "Q3 Board Pack.pptx", "pptx", 18 * MB, { kind: "deck", selected: true, folder: "Teaching" }),
+          row("o2", "Notes.pdf", "pdf", 1 * MB, { kind: "document", selected: true }),
+        ],
+        upNext: ["d1", "o1", "o2"],
+      },
+      [],
+      "f=fa",
+    ),
     state("l-folders-empty", "Folders: an empty folder", { ...inside, folders: [], files: [] }, [], "f=fa"),
     state(
       "l-folders-new-rename",

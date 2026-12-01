@@ -141,6 +141,8 @@ export interface FileRow {
   purgeAfter: number | null;
   disabled: boolean;
   derived: DerivedState;
+  /** The name of the folder the file sits in; set only on Up Next's rows from other folders (a root file has none). */
+  folder?: string;
 }
 
 interface DbFile {
@@ -328,7 +330,20 @@ export async function upNextElsewhere(db: Db, userId: string, shown: ReadonlySet
     .prepare(`${ROW_SQL} AND f.selected_at IS NOT NULL AND f.trashed_at IS NULL ORDER BY f.selected_at, f.id`)
     .bind(userId)
     .all<DbFile>();
-  return results.filter((r) => !shown.has(r.id)).map(rowOf);
+  const { results: homes } = await db
+    .prepare(
+      `SELECT f.id, g.name FROM library_file f JOIN library_folder g ON g.id = f.folder_id AND g.user_id = f.user_id
+       WHERE f.user_id = ?1 AND f.selected_at IS NOT NULL AND f.trashed_at IS NULL`,
+    )
+    .bind(userId)
+    .all<{ id: string; name: string }>();
+  const folderOf = new Map(homes.map((h) => [h.id, h.name]));
+  return results
+    .filter((r) => !shown.has(r.id))
+    .map((r) => {
+      const folder = folderOf.get(r.id);
+      return folder === undefined ? rowOf(r) : { ...rowOf(r), folder };
+    });
 }
 
 export async function upNext(db: Db, userId: string): Promise<string[]> {

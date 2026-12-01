@@ -46,6 +46,7 @@ export interface WireRow {
   disabled: boolean;
   derived: { state: string; done?: number; total?: number; pages?: number; fontsMissing?: string[] };
   thumb?: string;
+  folder?: string;
 }
 
 export function wireRow(
@@ -77,6 +78,7 @@ export function wireRow(
     out.derived.total = progress.total;
   }
   if (thumb) out.thumb = thumb;
+  if (row.folder !== undefined) out.folder = row.folder;
   return out;
 }
 
