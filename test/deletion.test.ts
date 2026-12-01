@@ -548,6 +548,40 @@ describe("the library", () => {
     expect(new Uint8Array(await second.arrayBuffer())).toEqual(a);
     expect(second.headers.get("etag")).toBe(head("etag"));
   });
+
+  it("LIB-07 the export writes each live file under its folder chain, keeps the trash flat, and a hostile folder name cannot escape", async () => {
+    const m = await member();
+    const folder = async (name: string, parent: string | null) => {
+      const id = `fo${tag()}`;
+      await d1(
+        "INSERT INTO library_folder (id, user_id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+        ...[id, m.id, parent, name],
+      );
+      return id;
+    };
+    const teaching = await folder("Teaching", null);
+    const week1 = await folder("Week 1", teaching);
+    const [dots, slash] = [await folder("../x", null), await folder("a\\b", null)];
+    await libFile(m.id, { name: "Slides.pptx", folder_id: week1 });
+    await libFile(m.id, { name: "Slides.pptx", folder_id: slash });
+    await libFile(m.id, { name: "Dots.pptx", folder_id: dots });
+    await libFile(m.id, { name: "Top.pptx" });
+    await libFile(m.id, { name: "Gone.pptx", folder_id: week1, trashed_at: 1, purge_after: Date.now() + DAY });
+    const res = await exports.default.fetch(
+      new Request(`http://localhost:8787/api/me/export.zip?k=key-${tag()}`, { headers: mine(m.sid).headers }),
+    );
+    const zip = String.fromCharCode(...new Uint8Array(await res.arrayBuffer()));
+    for (const n of [
+      "Files/Teaching/Week 1/Slides.pptx",
+      "Files/a_b/Slides.pptx",
+      "Files/.._x/Dots.pptx",
+      "Files/Top.pptx",
+      "Trash/Gone.pptx",
+    ])
+      expect(zip, n).toContain(n);
+    expect(zip).not.toContain("../x");
+    expect(zip).not.toContain("a\\b");
+  });
 });
 
 describe("presenting from the library", () => {

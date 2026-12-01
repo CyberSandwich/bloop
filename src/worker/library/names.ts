@@ -77,12 +77,31 @@ function fitBytes(s: string, bytes: number): string {
 }
 
 /**
- * The path an export entry gets (LIB-07): `folder/name`, NFC, with controls, bidi characters, separators and Windows'
+ * One folder name as a zip path segment: cleaned like a file name, never empty (`..` and `.` lose their dots and become
+ * `folder`), at most 200 UTF-8 bytes.
+ */
+function exportSegment(name: string): string {
+  const stem = cleaned(name.normalize("NFC"))
+    .replace(/^ +/, "")
+    .replace(/[. ]+$/, "");
+  const fitted = fitBytes(isReservedStem(stem) ? `_${stem}` : stem, EXPORT_NAME_BYTES).replace(/[. ]+$/, "");
+  return fitted === "" ? "folder" : fitted;
+}
+
+/**
+ * The path an export entry gets (LIB-07): `folder/dirs/name`, `dirs` being the file's library folders from the root
+ * (each cleaned by `exportSegment`), NFC, with controls, bidi characters, separators and Windows'
  * forbidden characters replaced by `_`, a reserved device name prefixed, trailing dots and spaces cut and the name at most
  * 200 UTF-8 bytes with its extension kept. A path already in `used` (compared without case, as Windows and macOS extract)
  * gets ` (2)`, ` (3)` before its extension; the chosen path joins `used`.
  */
-export function exportPath(folder: "Files" | "Trash", name: string, used: Set<string>): string {
+export function exportPath(
+  folder: "Files" | "Trash",
+  name: string,
+  used: Set<string>,
+  dirs: readonly string[] = [],
+): string {
+  const head = [folder, ...dirs.map(exportSegment)].join("/");
   const normal = name.normalize("NFC");
   const dot = normal.lastIndexOf(".");
   const hasExt = dot > 0 && normal.length - dot <= MAX_EXPORT_EXT + 1;
@@ -95,7 +114,7 @@ export function exportPath(folder: "Files" | "Trash", name: string, used: Set<st
     const suffix = n === 1 ? "" : ` (${n})`;
     const room = EXPORT_NAME_BYTES - utf8.encode(ext + suffix).length;
     const fitted = fitBytes(base, room).replace(/[. ]+$/, "");
-    const path = `${folder}/${fitted === "" ? "file" : fitted}${suffix}${ext}`;
+    const path = `${head}/${fitted === "" ? "file" : fitted}${suffix}${ext}`;
     if (!used.has(path.toLowerCase())) {
       used.add(path.toLowerCase());
       return path;

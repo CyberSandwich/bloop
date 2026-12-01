@@ -23,6 +23,7 @@ interface AccountRow {
 
 interface FileRecord {
   id: string;
+  folder_id: string | null;
   name: string;
   ext: string;
   bytes: number;
@@ -50,6 +51,8 @@ export interface Snapshot {
   sessions: { label: string | null; method: string | null; created_at: number }[];
   passkeys: { name: string; created_at: number; last_used_at: number | null; backed_up: number }[];
   files: FileRecord[];
+  /** The live folders, which place a live file in the archive. */
+  folders: { id: string; parent_id: string | null; name: string }[];
   /** The rows `/api/me/audit` shows: `at` is the row's time, `record` the shape that route answers. */
   audit: readonly { at: number; record: unknown }[];
   defaultQuotaBytes: number;
@@ -82,7 +85,7 @@ export async function takeSnapshot(
     .all<Snapshot["passkeys"][number]>();
   const files = await db
     .prepare(
-      `SELECT f.id, f.name, f.ext, f.bytes, f.r2_key, f.sha256, f.crc32, f.version, f.status, f.created_at, f.updated_at,
+      `SELECT f.id, f.folder_id, f.name, f.ext, f.bytes, f.r2_key, f.sha256, f.crc32, f.version, f.status, f.created_at, f.updated_at,
               f.last_presented_at, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
               d.pages, d.has_notes, d.fonts_missing
        FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
@@ -90,12 +93,17 @@ export async function takeSnapshot(
     )
     .bind(userId)
     .all<FileRecord>();
+  const folders = await db
+    .prepare("SELECT id, parent_id, name FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL")
+    .bind(userId)
+    .all<Snapshot["folders"][number]>();
   return {
     userId,
     account,
     sessions: sessions.results,
     passkeys: passkeys.results,
     files: files.results,
+    folders: folders.results,
     audit: audit.filter((a) => a.at <= takenAt),
     defaultQuotaBytes,
     takenAt,
@@ -108,6 +116,21 @@ export async function takeSnapshot(
  */
 const included = (f: FileRecord, takenAt: number): boolean =>
   f.status === "ready" && f.disabled_at === null && !(f.purge_after !== null && f.purge_after <= takenAt);
+
+/** The deepest folder chain followed; the schema forbids loops, so a longer one is corrupt and the file lands at the top. */
+const FOLDER_CHAIN_MAX = 32;
+
+/** The names from the root down to the folder; none when it is the root, is not live or the chain runs too deep. */
+function folderNames(byId: ReadonlyMap<string, Snapshot["folders"][number]>, id: string | null): string[] {
+  const names: string[] = [];
+  for (let at = id; at !== null; ) {
+    const folder = byId.get(at);
+    if (!folder || names.length >= FOLDER_CHAIN_MAX) return [];
+    names.unshift(folder.name);
+    at = folder.parent_id;
+  }
+  return names;
+}
 
 const parseList = (text: string | null): unknown => {
   if (text === null) return [];
@@ -124,7 +147,7 @@ const readme = (snapshotAt: number, counts: { files: number; trash: number; disa
     "",
     `Taken from your account as it stood at ${new Date(snapshotAt).toISOString()}.`,
     "",
-    `Files/      your ${counts.files} file${counts.files === 1 ? "" : "s"}, with the names they have in your library.`,
+    `Files/      your ${counts.files} file${counts.files === 1 ? "" : "s"}, in the folders and with the names they have in your library.`,
     `Trash/      ${counts.trash} file${counts.trash === 1 ? "" : "s"} in your trash, which bloop deletes for good after its retention period.`,
     "data.json   your account details, sessions, passkeys (names only, no keys), your audit trail (without the exports themselves) and one line per file.",
     "",
@@ -155,10 +178,12 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
   const used = new Set<string>();
   const live = s.files.filter((f) => included(f, s.takenAt));
   const paths = new Map<string, string>();
+  const byId = new Map(s.folders.map((x) => [x.id, x]));
+  // The trash stays flat: its files come from several folders, some of them gone.
   const place = (folder: "Files" | "Trash", files: FileRecord[]) =>
     files.map((f): EntryInput => {
       if (f.crc32 === null) throw new Error("export: a settled file has no crc");
-      const path = exportPath(folder, f.name, used);
+      const path = exportPath(folder, f.name, used, folder === "Files" ? folderNames(byId, f.folder_id) : []);
       paths.set(f.id, path);
       return {
         name: path,
