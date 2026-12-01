@@ -166,4 +166,9 @@ export const ADMIN = {
   dismiss: "Dismiss",
   dismissAsk: "Dismiss This Report?",
   dismissLine: "No file is changed.",
+  ncaFile: "Record NCA Filing",
+  ncaAsk: "Record This NCA Filing?",
+  ncaLine: "Enter the reference the National Crime Agency gave. It starts the retention clocks and cannot be changed.",
+  ncaLabel: "NCA Reference",
+  ncaFiled: "NCA Filed",
 };

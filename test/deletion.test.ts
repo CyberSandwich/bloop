@@ -758,6 +758,26 @@ describe("presenting from the library", () => {
     expect(await resolve("dismiss")).toBe(404);
   });
 
+  it("OSA-05 an admin's NCA filing writes nca_ref, starts the filing clock and logs the reference against the report; a second filing, a bad reference or an unknown report changes nothing", async () => {
+    const owner = await admin();
+    const report = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail) VALUES (?, 0, 'site', 'other', 'x')",
+      report,
+    );
+    const file = (id: string, reference: string) =>
+      api(`/api/admin/reports/${id}/nca`, { body: { reference }, ...cookie(owner.sid) });
+    expect((await file(report, "bad ref!")).status).toBe(400);
+    expect((await file("A".repeat(22), "NCA-1")).status).toBe(404);
+    expect((await file(report, " NCA-2026/1 ")).status).toBe(200);
+    expect((await file(report, "NCA-OTHER")).status).toBe(400);
+    const row = (await d1("SELECT nca_ref, nca_filed_at > 0 AS filed FROM report WHERE id = ?", report))[0];
+    expect(row).toEqual({ nca_ref: "NCA-2026/1", filed: 1 });
+    expect(await d1("SELECT action, admin_user_id, reason FROM admin_action WHERE report_id = ?", report)).toEqual([
+      { action: "report.nca_filed", admin_user_id: owner.id, reason: "NCA reference NCA-2026/1" },
+    ]);
+  });
+
   it("LIB-15 renaming onto a name the owner already has keeps both: the second gets (2), then (3), without case or trash counting; a name at the length limit is cut to fit its suffix", async () => {
     const u = await member();
     const db = libDbOf(env.DB);

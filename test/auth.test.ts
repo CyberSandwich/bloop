@@ -392,7 +392,7 @@ describe("admin", () => {
   it("AUTH-16 admin: every /api/admin route answers not_found to a member, a stranger, a foreign Origin and over the limit, wrong methods included", async () => {
     const paths = [...new Set(adminRoutes.map((r) => r.pattern.pathname))];
     const expected = `breakers/reset invites invites/:id invites/:id/resend members members/:id/suspend members/:id/unsuspend
-      reports reports/:id/resolve settings/:key spend status stop view`;
+      reports reports/:id/nca reports/:id/resolve settings/:key spend status stop view`;
     expect(paths.sort()).toEqual(expected.split(/\s+/).map((p) => `/api/admin/${p}`));
     const unknown = await unknownPath();
     expect(unknown.status).toBe(404);

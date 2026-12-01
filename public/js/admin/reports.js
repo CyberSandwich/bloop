@@ -24,6 +24,18 @@ export async function mount(host) {
     });
     if (ok) await mount(host);
   };
+  const file = (/** @type {any} */ r) => async () => {
+    const ok = await change({
+      title: T.ncaAsk,
+      line: T.ncaLine,
+      action: T.ncaFile,
+      path: `/api/admin/reports/${encodeURIComponent(r.id)}/nca`,
+      key: "reference",
+      label: T.ncaLabel,
+      max: 64,
+    });
+    if (ok) await mount(host);
+  };
   host.replaceChildren(
     table(
       [T.colReceived, T.colCategory, T.colDetail, T.colState, T.colActions],
@@ -31,13 +43,19 @@ export async function mount(host) {
         [when(r.createdAt)],
         [titleOf(r.category)],
         [r.detail],
-        [r.status === "open" ? chip(T.open) : chip(titleOf(r.resolution ?? "resolved"), "on")],
-        r.status === "open"
-          ? [
-              ...(r.hasFile ? [action(T.disable, "admin-report-disable", resolve(r, "disable"))] : []),
-              action(T.dismiss, "admin-report-dismiss", resolve(r, "dismiss")),
-            ]
-          : [],
+        [
+          r.status === "open" ? chip(T.open) : chip(titleOf(r.resolution ?? "resolved"), "on"),
+          ...(r.ncaFiled ? [chip(T.ncaFiled, "on")] : []),
+        ],
+        [
+          ...(r.status === "open"
+            ? [
+                ...(r.hasFile ? [action(T.disable, "admin-report-disable", resolve(r, "disable"))] : []),
+                action(T.dismiss, "admin-report-dismiss", resolve(r, "dismiss")),
+              ]
+            : []),
+          ...(r.ncaFiled ? [] : [action(T.ncaFile, "admin-report-nca", file(r))]),
+        ],
       ]),
     ),
   );

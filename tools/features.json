@@ -1,7 +1,7 @@
 {
   "account": "audit connect-google connect-microsoft delete disconnect email-change passkey-add passkey-remove passkey-rename restore session-out signout-all",
   "add": "cancel choose retry",
-  "admin": "breakers-reset gate invite-copy invite-new invite-resend invite-revoke lockout member-suspend members-more mode-open mode-preview report-disable report-dismiss stop-all switch tab-invites tab-members tab-reports tab-settings tab-spend tab-status view-off view-on",
+  "admin": "breakers-reset gate invite-copy invite-new invite-resend invite-revoke lockout member-suspend members-more mode-open mode-preview report-disable report-dismiss report-nca stop-all switch tab-invites tab-members tab-reports tab-settings tab-spend tab-status view-off view-on",
   "ask": "cancel go",
   "code": "cancel resend",
   "email": "revert revert-skip",

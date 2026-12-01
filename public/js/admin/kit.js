@@ -22,11 +22,24 @@ export const fault = (host, res) =>
  * @param {string} o.title @param {string} o.line @param {string} o.action
  * @param {string} o.path @param {"POST" | "PUT"} [o.method] @param {Record<string, unknown>} [o.body]
  * @param {boolean} [o.rose]
+ * @param {string} [o.key] the body field the typed text goes in, `label` its prompt and `max` its length
+ * @param {string} [o.label] @param {number} [o.max]
  */
-export async function change({ title, line, action, rose = false, method = "POST", path, body = {} }) {
-  const reason = await ask({ title, line, action, rose, field: { label: T.reasonLabel } });
-  if (reason === null) return false;
-  const res = await withProof(() => api.call(method, path, { body: { ...body, reason } }));
+export async function change({
+  title,
+  line,
+  action,
+  rose = false,
+  method = "POST",
+  path,
+  body = {},
+  key = "reason",
+  label = T.reasonLabel,
+  max,
+}) {
+  const typed = await ask({ title, line, action, rose, field: { label, max } });
+  if (typed === null) return false;
+  const res = await withProof(() => api.call(method, path, { body: { ...body, [key]: typed } }));
   if (!res.ok) failed(res, LINES[res.error ?? ""] ?? COPY.actionFailed);
   return res.ok;
 }

@@ -24,6 +24,11 @@ export const ADMIN = { admin: true, limit: "RL_ADMIN", fresh: true } as const;
 
 /** Why the admin acted, as every admin write records it: control and format characters go first (`stripControls`). */
 export const reason = z.string().transform(stripControls).pipe(z.string().trim().min(1).max(500));
+/** The National Crime Agency's reference for a filing: letters, digits and . _ / - inside, at most 64 characters. */
+const NCA_REFERENCE = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/);
 const reasonBody = z.object({ reason }).strict();
 
 /** The settings an admin sets besides the switches: the launch mode, the preview lockout and the three gates. */
@@ -267,7 +272,7 @@ export const adminOpsRoutes: readonly Route[] = [
   memberRoute(["GET"], "/api/admin/reports", ADMIN, async ({ env }) => {
     const { results } = await dbOf(env.DB)
       .prepare(
-        `SELECT id, created_at, channel, category, detail, file_id IS NOT NULL AS has_file, status, resolution FROM report
+        `SELECT id, created_at, channel, category, detail, file_id IS NOT NULL AS has_file, nca_ref IS NOT NULL AS nca_filed, status, resolution FROM report
          ORDER BY status = 'open' DESC, created_at DESC LIMIT 100`,
       )
       .all<Record<string, string | number | null>>();
@@ -279,6 +284,7 @@ export const adminOpsRoutes: readonly Route[] = [
         category: r.category,
         detail: r.detail,
         hasFile: r.has_file === 1,
+        ncaFiled: r.nca_filed === 1,
         status: r.status,
         resolution: r.resolution,
       })),
@@ -332,6 +338,32 @@ export const adminOpsRoutes: readonly Route[] = [
         ],
       );
       return applied ? json({ id, resolution }) : fail("not_found");
+    },
+  ),
+
+  // The one place nca_ref is written: the migration-0019 trigger stamps nca_filed_at, which starts the report's NCA
+  // retention clocks. The reference is the log row's reason, so a filing is never unlogged (OSA-05).
+  memberRoute(
+    ["POST"],
+    "/api/admin/reports/:id/nca",
+    { ...ADMIN, body: z.object({ reference: NCA_REFERENCE }).strict() },
+    async (call) => {
+      const { env, match, body } = call;
+      const id = match.pathname.groups.id ?? "";
+      if (!PUBLIC_ID.test(id)) return fail("not_found");
+      const db = dbOf(env.DB);
+      if (!(await db.prepare("SELECT 1 FROM report WHERE id = ?").bind(id).first())) return fail("not_found");
+      const unfiled = { sql: "EXISTS (SELECT 1 FROM report WHERE id = ? AND nca_ref IS NULL)", binds: [id] };
+      const applied = await loggedBatch(
+        db,
+        {
+          ...logged(call, "report.nca_filed", "report", id, `NCA reference ${body.reference}`),
+          reportId: id,
+          when: unfiled,
+        },
+        [db.prepare("UPDATE report SET nca_ref = ? WHERE id = ? AND nca_ref IS NULL").bind(body.reference, id)],
+      );
+      return applied ? json({ id, filed: true }) : fail("bad_request");
     },
   ),
 ];
