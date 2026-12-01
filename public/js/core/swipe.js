@@ -89,8 +89,13 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       const f = face();
       if (!f) return;
       const node = ghost(dir);
-      const mate = node && (node.localName === "picture" ? node.querySelector("img") : node);
+      const mate =
+        node &&
+        /** @type {HTMLElement | null} */ (node.localName === "picture" ? node.querySelector("img, canvas") : node);
       if (node) {
+        // The neighbour is the slide's own box, whatever its page's shape.
+        mate?.style.setProperty("width", `${f.offsetWidth}px`);
+        mate?.style.setProperty("height", `${f.offsetHeight}px`);
         node.classList.add("ghost");
         (f.closest("picture") ?? f).after(node);
       }
