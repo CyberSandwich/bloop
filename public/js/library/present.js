@@ -1,4 +1,4 @@
-// The Present sheet (present-live.md section 2): how to reach the room screen, what opens first, and which uploads
+// The Present sheet (design-surfaces.md "Phone"): how to reach the room screen, what opens first, and which uploads
 // will not go. Done closes it; Enter the Code goes to /code for a QR the camera cannot read.
 /** @import {Row} from "./model.js" */
 import { presentLine, stillUploading } from "../core/copy-library.js";

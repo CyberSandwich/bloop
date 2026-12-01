@@ -1,4 +1,4 @@
-// A live code a signed-out owner claimed (`auth_required`, nothing spent; present-live.md 5): in preview, or when
+// A live code a signed-out owner claimed (`auth_required`, nothing spent; design-surfaces.md "Phone"): in preview, or when
 // /api/me cannot say open, the same code as a guest; in open mode the early-access state, whose Sign In keeps the
 // code in this tab, since /auth/callback lands on /a with none (boot-code.js takes it back). Also a kept code gone by
 // then. Lazy: loaded on those answers; phone.js keeps a working fallback if this cannot load.

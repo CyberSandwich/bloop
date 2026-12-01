@@ -1,4 +1,4 @@
-// The live match pick (present-live.md 3.2 and 3.3): the person taps the number the screen shows. A right one confirms
+// The live match pick (design-surfaces.md "Phone"): the person taps the number the screen shows. A right one confirms
 // the claim; a wrong one cancels it server side (PAIR-14), so a second guess never turns three choices into a coin
 // toss. Markup: a.html's #pick, whose skeleton pills hold the boxes until this lands; its look: css/match.css; its
 // state: core/pick.js.

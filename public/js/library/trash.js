@@ -1,4 +1,4 @@
-// The trash view (library.md section 6), in place of the list: each file's countdown, Restore and Delete Now in its
+// The trash view (design-surfaces.md "Library"), in place of the list: each file's countdown, Restore and Delete Now in its
 // menu, Empty Trash by the title. Deleting asks first in a sheet, since nothing undoes it.
 /** @import {Folder, List, Row} from "./model.js" */
 import {

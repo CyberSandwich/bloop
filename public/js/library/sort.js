@@ -1,4 +1,4 @@
-// The sort sheet (library.md section 2): Newest First, Name, Size, Kind, remembered on this device; choosing the one in
+// The sort sheet (design-surfaces.md "Library"): Newest First, Name, Size, Kind, remembered on this device; choosing the one in
 // force turns it over. Folders always come first, in natural order.
 import { el } from "../core/ui.js";
 

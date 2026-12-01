@@ -1279,7 +1279,7 @@ li.has-tools {
     --toast-lift: calc(var(--panel, 68px) + 8px);
   }
 }
-/* The match pick (present-live.md 3.2): the legend over three choices sharing a row; one row on a short, wide window
+/* The match pick (design-surfaces.md "Phone"): the legend over three choices sharing a row; one row on a short, wide window
    (a phone held landscape; a 320 x 568 phone is short too, but too narrow). Its boxes are here, so a.html's skeleton
    pills and core/match.js's choices are the same size. `all: unset` drops a fieldset's border, padding, margin and
    min-content width. */

@@ -1,4 +1,4 @@
-// The folder tools (library.md section 2), fetched on the first New Folder, Filter, Path or Move: new and renamed
+// The folder tools (design-surfaces.md "Library"), fetched on the first New Folder, Filter, Path or Move: new and renamed
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
 import { el } from "../core/ui.js";

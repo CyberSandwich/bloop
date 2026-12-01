@@ -1,4 +1,4 @@
-// The preview sheet (library.md section 5): the slides or pages from the converter's outputs, a picture, or a video,
+// The preview sheet (design-surfaces.md "Library"): the slides or pages from the converter's outputs, a picture, or a video,
 // behind a 5-minute `/p/` link minted on the row's pointerdown. A file it cannot show gets the file card with
 // Download. P2's viewers (sheets, text) are not here.
 /** @import {Row} from "./model.js" */
@@ -10,7 +10,7 @@ import { canTick, glyphOf } from "./model.js";
 
 /** A link refreshes this long before it lapses, so a step never fetches with a dead one. */
 const EARLY_MS = 15_000;
-/** "Preparing" this long reads as slow (states.md section 3). */
+/** "Preparing" this long reads as slow (design.md). */
 const LONG_MS = 5 * MINUTE_MS;
 const SWIPE_PX = 50;
 

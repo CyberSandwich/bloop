@@ -45,7 +45,7 @@ const prefs = (() => {
 })();
 
 // transitional: A: /account is the accounts change's page; until it exists library.html's bar has no Account link
-// (library.md section 1), since every preview page's links must resolve (site-open.test.ts).
+// (design-surfaces.md "Library"), since every preview page's links must resolve (site-open.test.ts).
 const els = {
   body: document.body,
   title: byId("title"),
@@ -298,7 +298,7 @@ async function rename(id, base, quiet = false) {
   return !!answer;
 }
 
-/** The original as the browser's own download (a `/p/` original link, library.md section 4). @param {string} id */
+/** The original as the browser's own download (a `/p/` original link, design-surfaces.md "Library"). @param {string} id */
 async function download(id) {
   const answer = await send("POST", `${path(id)}/preview`, { asset: "original" });
   if (!answer.ok) return refuse(answer);
@@ -442,7 +442,7 @@ function line(row, words) {
 }
 
 /**
- * One row: the row button (preview), then the tick and More beside it, never nested (library.md section 2). Names
+ * One row: the row button (preview), then the tick and More beside it, never nested (design-surfaces.md "Library"). Names
  * reach the DOM as text only.
  * @param {Row} row @param {"up" | "all"} where @param {number} [n] the Up Next number
  */
@@ -662,7 +662,7 @@ function watch() {
   });
 }
 
-// ---- Lazy modules: one import() each, fetched on the first intent; a failed one falls back (library.md section 10) --
+// ---- Lazy modules: one import() each, fetched on the first intent; a failed one falls back (design-surfaces.md "Library") --
 /** @typedef {{start: (page: typeof PAGE) => any}} Lazy */
 /** @type {Record<string, () => Promise<Lazy | null>>} */
 const modules = {
@@ -755,7 +755,7 @@ function uploads() {
   return pill;
 }
 
-/** Add Files explains a paused switch or a full library instead of opening the picker (library.md section 7). */
+/** Add Files explains a paused switch or a full library instead of opening the picker (design-surfaces.md "Library"). */
 function canAdd() {
   if (!list) return false;
   if (list.switches.uploads !== "on") {
@@ -891,7 +891,7 @@ els.sample.addEventListener("click", async () => {
 for (const button of [els.present, els.presentCard]) {
   button.addEventListener("click", async () => {
     const present = await need("present");
-    // A failed sheet makes Present the way to /code, whose page says the same thing (present-live.md section 2).
+    // A failed sheet makes Present the way to /code, whose page says the same thing (design-surfaces.md "Phone").
     if (present) present.open(button);
     else location.assign("/code");
   });

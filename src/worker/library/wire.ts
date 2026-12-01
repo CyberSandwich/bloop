@@ -2,7 +2,7 @@
 // Null fields are left out, so a row names only what is true of it.
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 
-/** What the row's glyph and label say it is (ux/library.md, Row): one word per glyph the page draws. */
+/** What the row's glyph and label say it is (design-surfaces.md "Library"): one word per glyph the page draws. */
 type FileKind = "deck" | "document" | "sheet" | "image" | "video";
 
 // transitional: U: the extension-to-kind table moves into formats.ts (FORMATS), the one list of types

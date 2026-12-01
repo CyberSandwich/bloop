@@ -1,6 +1,6 @@
 // The signed-in member behind a library request, as the library needs it: the user and the phone session's public id.
 // A's resolver (auth/member.ts, label C) does the work: a live session of an active, unsuspended email member the launch
-// lockout admits. A member in the deletion grace gets the card's data, never the library (library.md section 5).
+// lockout admits. A member in the deletion grace gets the card's data, never the library (design-surfaces.md "Library").
 import { resolveMember as resolveAccountMember } from "../auth/member.ts";
 import type { Config } from "../config.ts";
 import { fail } from "../http.ts";

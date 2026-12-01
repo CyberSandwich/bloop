@@ -1,4 +1,4 @@
-// Selection and its keys (library.md section 2), loaded at idle. On a desk, as in Finder and Explorer: a click selects,
+// Selection and its keys (design-surfaces.md "Library"), loaded at idle. On a desk, as in Finder and Explorer: a click selects,
 // Cmd/Ctrl toggles, Shift takes a range, a double click or Enter opens, Delete trashes, F2 renames, a right click is the
 // row's menu, and the selection drags onto a folder or a crumb to move. On a phone a selection is a mode, as in iOS
 // Files: a long press or Select starts it, circles stand in for the Up Next ticks, and a tap selects instead of opening.

@@ -43,7 +43,7 @@ export const glyphOf = (row) => (row.kind ? GLYPH_OF_KIND[row.kind] : kindOf(row
 
 /**
  * The size the Present sheet names when the screen will ask how to open the first file (a deck over the server's
- * largeFileChoiceBytes, viewers.md section 4), else null; null too while the list does not carry the number.
+ * largeFileChoiceBytes, design-surfaces.md "Library"), else null; null too while the list does not carry the number.
  * @param {Row} row @param {List} list
  */
 function choiceSize(row, list) {
@@ -53,7 +53,7 @@ function choiceSize(row, list) {
 
 /**
  * A name as the head that may take the ellipsis and the tail that never does: splitName's, or for a name too short
- * for it to split, the extension, so a narrow row still says the file's kind (library.md section 2).
+ * for it to split, the extension, so a narrow row still says the file's kind (design-surfaces.md "Library").
  * @param {string} name @returns {[string, string]}
  */
 export function nameParts(name) {
@@ -65,11 +65,11 @@ export function nameParts(name) {
 /** A row still on its way: an open upload, or a settled file the server is still checking. @param {Row} row */
 export const pending = (row) => row.upload !== undefined || row.status === "checking";
 
-/** The tick exists only on a ready, enabled file the converter did not refuse (library.md section 2). @param {Row} row */
+/** The tick exists only on a ready, enabled file the converter did not refuse (design-surfaces.md "Library"). @param {Row} row */
 export const canTick = (row) =>
   !pending(row) && row.status === "ready" && !row.disabled && row.derived.state !== "failed";
 
-/** Refused files never reach the list (upload.md section 4); a stale answer may still name one. @param {Row} row */
+/** Refused files never reach the list (design-surfaces.md "Library upload"); a stale answer may still name one. @param {Row} row */
 const listed = (row) => row.status !== "refused";
 
 /**

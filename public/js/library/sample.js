@@ -1,4 +1,4 @@
-// Add the Sample Deck (library.md section 8): one POST with an idempotency key, so a doubled tap adds one deck.
+// Add the Sample Deck (design-surfaces.md "Library"): one POST with an idempotency key, so a doubled tap adds one deck.
 /** @param {any} page the page object library.js passes */
 export function start(page) {
   /** @type {string | null} */

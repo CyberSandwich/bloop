@@ -1,4 +1,4 @@
-// The list's next page of 200 (library.md section 2), fetched when the last row comes into view: only a library past
+// The list's next page of 200 (design-surfaces.md "Library"), fetched when the last row comes into view: only a library past
 // 200 files ever loads this.
 /** @import {List} from "./model.js" */
 

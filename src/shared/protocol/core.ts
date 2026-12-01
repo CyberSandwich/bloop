@@ -88,10 +88,10 @@ export type AppError = AccountError | LibraryError | PairingAccountError;
 // User-facing state keys: the slots in the shared state strings (design.md section 7).
 export type PhoneStateKey =
   | "checking"
-  | "pick" // the live match pick (present-live.md 3.2)
+  | "pick" // the live match pick (design-surfaces.md "Phone")
   | "match_wrong"
-  | "early" // open mode, a live code refused signed out (present-live.md 5); its words are core/early.js's
-  | "rescan" // the code a resume after sign-in claimed was gone (present-live.md 5.1); core/early.js's too
+  | "early" // open mode, a live code refused signed out (design-surfaces.md "Phone"); its words are core/early.js's
+  | "rescan" // the code a resume after sign-in claimed was gone (design-surfaces.md "Phone"); core/early.js's too
   | "match"
   | "choose"
   | "approve"

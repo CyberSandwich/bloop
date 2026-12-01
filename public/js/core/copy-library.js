@@ -4,7 +4,7 @@ import { dateLabel } from "../shared/date.js";
 import { DAY_MS, GIB as GB, KIB as KB, MIB as MB } from "../shared/units.js";
 import { clock } from "./format.js";
 
-/** One decimal under 10, whole above, never a trailing ".0" (upload.md, Units). @param {number} n */
+/** One decimal under 10, whole above, never a trailing ".0" (design-surfaces.md "Library upload"). @param {number} n */
 const short = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
 
 /** A file's size: "340 KB", "2 MB", "3.4 MB", "1.2 GB". @param {number} bytes */
@@ -25,7 +25,7 @@ const usedText = (/** @type {number} */ bytes) =>
 export const quotaShare = (q) => (q.limit > 0 ? (q.used + q.reserved) / q.limit : 1);
 
 /**
- * The quota line (library.md section 7): "1.2 of 5 GB used", "340 MB of 5 GB used", and from 90 percent of the bar
+ * The quota line (design-surfaces.md "Library"): "1.2 of 5 GB used", "340 MB of 5 GB used", and from 90 percent of the bar
  * the way to get room after it.
  * @param {{used: number, reserved: number, limit: number}} q
  */
@@ -104,7 +104,7 @@ export const DISABLED_REASON = "This file was disabled after a report.";
 export const fontsNote = (n) => `Missing ${n} ${n === 1 ? "Font" : "Fonts"}`;
 
 /**
- * The preview's font warning (library.md section 5): one, two or three names, else the count.
+ * The preview's font warning (design-surfaces.md "Library"): one, two or three names, else the count.
  * @param {string[]} names
  */
 export function fontSentence(names) {
@@ -147,7 +147,7 @@ export const preparingText = (done, total) => (total ? `${done ?? 0} of ${total}
 /** "Open bloop.here/s on the room PC, then scan its code with your camera." @param {string} host */
 export const presentLine = (host) => `Open ${host}/s on the room PC, then scan its code with your camera.`;
 
-/** After "Opens first: <name>" for a deck the screen will ask about (present-live.md section 2). @param {string} size */
+/** After "Opens first: <name>" for a deck the screen will ask about (design-surfaces.md "Phone"). @param {string} size */
 export const choiceTail = (size) => `. The screen asks how to open it, since it's ${size}.`;
 
 /** @param {string} name */

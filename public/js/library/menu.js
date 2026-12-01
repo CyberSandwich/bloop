@@ -1,4 +1,4 @@
-// The row menu (library.md section 4): Move Up and Down on an Up Next row, Rename, Download, Move to Trash; an upload's
+// The row menu (design-surfaces.md "Library"): Move Up and Down on an Up Next row, Rename, Download, Move to Trash; an upload's
 // row holds only Cancel Upload and a disabled file only Move to Trash. From 640 it sits by its More button.
 /** @import {Row} from "./model.js" */
 import { el } from "../core/ui.js";
@@ -113,7 +113,7 @@ export function start(page) {
       await moving;
     };
 
-    /** The menu becomes the name field, the base selected without its extension (library.md section 4). */
+    /** The menu becomes the name field, the base selected without its extension (design-surfaces.md "Library"). */
     const renaming = () => {
       const now = find(id);
       if (!now) return close();
