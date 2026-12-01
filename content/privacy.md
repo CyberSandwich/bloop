@@ -223,7 +223,7 @@ Caption: The processors, what each does, the data it handles and where
 
 In short: stored in the EU, run by a US company, with legal safeguards.
 
-7.1 bloop's database and Guest Files are stored in the EU. bloop never claims "UK only": Cloudflare is a US company, and a request is handled at the Cloudflare data center nearest the person making it.
+7.1 bloop's database, your Library and Guest Files are stored in the EU. bloop never claims "UK only": Cloudflare is a US company, and a request is handled at the Cloudflare data center nearest the person making it.
 
 7.2 Where data goes outside the UK, the safeguards are the UK's adequacy regulations for the EU, and for the US the EU Standard Contractual Clauses with the UK Addendum in Cloudflare's data processing terms. Tally's and Apple's transfers follow their own published terms.
 
