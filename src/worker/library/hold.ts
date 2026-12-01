@@ -3,7 +3,7 @@
 // until the copy is made, so a copy is never untracked and the purge claim refuses a file whose copy is pending. Never
 // the guest bucket: its one-day expiry is bucket-wide.
 
-import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { newRef } from "../ids.ts";
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { libDbOf } from "./store.ts";
@@ -211,6 +211,11 @@ export async function holdFiles(
 const SETTLE_BATCH = 20;
 /** A pending row younger than this may be a copy still in flight; an older one with no copy was left by a crash. */
 const IN_FLIGHT_MS = 15 * MINUTE_MS;
+/**
+ * A copy that fails backs off (an hour, doubling, a day at most) so newer rows get the batch; after this many it is left
+ * pending, which keeps the purge claim refusing the file, until `holdFiles` for the same report copies it.
+ */
+const MAX_COPY_ATTEMPTS = 8;
 
 /**
  * Settles pending rows nobody retried (a crash, or a row from before `copied_at`): a copy that exists is marked, a
@@ -227,9 +232,12 @@ export async function settleHolds(
     guest: bucketOf(env.GUEST_FILES),
   };
   const { results } = await db
-    .prepare("SELECT id, file_id, created_at FROM hold WHERE copied_at IS NULL ORDER BY created_at, id LIMIT ?1")
-    .bind(SETTLE_BATCH)
-    .all<{ id: string; file_id: string; created_at: number }>();
+    .prepare(
+      `SELECT id, file_id, created_at, attempts FROM hold
+       WHERE copied_at IS NULL AND attempts < ?3 AND next_at <= ?1 ORDER BY next_at, created_at, id LIMIT ?2`,
+    )
+    .bind(now, SETTLE_BATCH, MAX_COPY_ATTEMPTS)
+    .all<{ id: string; file_id: string; created_at: number; attempts: number }>();
   let settled = 0;
   for (const row of results) {
     const done = () =>
@@ -250,6 +258,12 @@ export async function settleHolds(
     try {
       await buckets.library.put(holdKey(row.id), original.body);
     } catch {
+      const attempts = row.attempts + 1;
+      await db
+        .prepare("UPDATE hold SET attempts = ?2, next_at = ?3 WHERE id = ?1 AND copied_at IS NULL")
+        .bind(row.id, attempts, now + Math.min(HOUR_MS * 2 ** row.attempts, DAY_MS))
+        .run();
+      if (attempts === MAX_COPY_ATTEMPTS) console.log(JSON.stringify({ evt: "hold_stuck", holdId: row.id }));
       continue;
     }
     await done().run();

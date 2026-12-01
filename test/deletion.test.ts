@@ -19,7 +19,7 @@ import {
   resweepTombstones,
   sweepOrphans,
 } from "../src/worker/library/account-purge.ts";
-import { holdFiles, holdKey } from "../src/worker/library/hold.ts";
+import { holdFiles, holdKey, settleHolds } from "../src/worker/library/hold.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { runLibraryRetention } from "../src/worker/library/retention.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, trash } from "../src/worker/library/store.ts";
@@ -488,6 +488,34 @@ describe("the library", () => {
     expect(await env.LIBRARY.head(keep.key)).toBeNull();
     expect(await env.LIBRARY.head(holdKey(holdId))).not.toBeNull();
     expect(await env.LIBRARY.head(`h/${pending}`)).not.toBeNull();
+  });
+
+  it("OSA-02 a hold whose copy keeps failing backs off so a newer pending hold is settled, and is left alone after eight tries", async () => {
+    const u = await member();
+    const [bad, good] = [await libFile(u.id, {}, "source"), await libFile(u.id, {}, "source")];
+    const insert = (id: string, fileId: string, created: number) =>
+      d1(
+        "INSERT INTO hold (id, file_id, owner_user_id, bucket, r2_key, created_at, release_after) VALUES (?, ?, ?, 'library', ?, ?, ?)",
+        ...[id, fileId, u.id, `h/${id}`, created, NOW * 10],
+      );
+    const [badId, goodId] = [`hb-${tag()}`, `hg-${tag()}`];
+    await insert(badId, bad.id, 1);
+    await insert(goodId, good.id, 2);
+    let puts = 0;
+    const lib = {
+      head: (k: string) => env.LIBRARY.head(k),
+      get: (k: string) => env.LIBRARY.get(k),
+      put: (k: string, v: ReadableStream) => {
+        if (k !== holdKey(badId)) return env.LIBRARY.put(k, v);
+        puts++;
+        return Promise.reject(new Error("r2 down"));
+      },
+    };
+    const settle = (at: number) => settleHolds({ DB: env.DB, GUEST_FILES: env.GUEST_FILES, LIBRARY: lib }, at);
+    expect((await settle(NOW)).settled).toBe(1);
+    expect(await env.LIBRARY.head(holdKey(goodId))).not.toBeNull();
+    for (let day = 2; day <= 24; day += 2) await settle(NOW + day * 86_400_000);
+    expect([puts, (await one("SELECT attempts FROM hold WHERE id = ?", badId))?.attempts]).toEqual([8, 8]);
   });
 
   it("LIB-12 a restore racing a purge never resurrects a trashed row, in every order, sequential or concurrent", async () => {
