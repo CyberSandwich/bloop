@@ -2,6 +2,7 @@
 // resweep time, and the scan for prefixes whose owner row is gone. Idempotent and resumable: a crash leaves a `purging`
 // row that names what is still to delete, and rows go last (LIB-08). Only keys under `u/<uid>/` are ever listed or
 // deleted: holds (`h/`) and tombstones (`purged/`) sit outside it (OSA-02).
+import { D1AuditLog } from "../audit-d1.ts";
 import { type Db, dbOf } from "../auth/db.ts";
 import { liveWhere } from "../convert/results.ts";
 import { bucketOf } from "./bucket.ts";
@@ -92,7 +93,10 @@ export async function purgeUser(
     .run();
   await deps.eraseObject(userId);
 
-  // Step 5: the tombstone first (a repeat rewrites it), then invite and waitlist rows by address and the user row.
+  // Step 5: the member leaves the session records (file names and user link) while the sessions can still be found
+  // through the user id; a repeat finds none.
+  await new D1AuditLog(dbOf(env.DB)).anonymizeUser(userId);
+  // Then the tombstone first (a repeat rewrites it), then invite and waitlist rows by address and the user row.
   // The user row's delete returns the address, the one place the farewell can still find it: only the run whose delete
   // removed the row gets it, so overlapping runs mail once.
   await bucket.put(tombstone(userId), JSON.stringify({ purgedAt: now, resweepAfter: now + LATE_WRITE_WINDOW_MS }));

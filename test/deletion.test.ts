@@ -372,6 +372,38 @@ describe("the library", () => {
     expect(await stone?.json()).toEqual({ purgedAt: NOW, resweepAfter: NOW + LATE_WRITE_WINDOW_MS });
   });
 
+  it("DATA-05 purgeUser removes the member's file names and user link from the session records, leaves another member's, and a second run changes nothing", async () => {
+    const [u, other] = [await member(), await member()];
+    await dueUser(u.id, `, email_norm = '${u.id}@x.test'`);
+    const [su, so] = [`su-${tag()}`, `so-${tag()}`];
+    const record = async (sessionId: string, userId: string) => {
+      await d1(
+        "INSERT INTO session (id, screen_ref, mode, kind, user_id, claimed_at, file_name) VALUES (?, 'r', 'live', 'owner', ?, ?, 'Plan.pptx')",
+        sessionId,
+        userId,
+        NOW,
+      );
+      await d1(
+        "INSERT INTO audit_event (session_id, at, actor, type, detail) VALUES (?, ?, 'phone', 'approved', '{\"fileName\":\"Plan.pptx\",\"source\":\"library\"}')",
+        sessionId,
+        NOW,
+      );
+    };
+    await record(su, u.id);
+    await record(so, other.id);
+    const deps = purgeDeps(NOW, {});
+    expect(await purgeUser(env, u.id, budget(), deps)).toBe("purged");
+    expect(await one("SELECT user_id, file_name FROM session WHERE id = ?", su)).toEqual({
+      user_id: null,
+      file_name: null,
+    });
+    const detail = "SELECT detail FROM audit_event WHERE session_id = ?";
+    expect((await one(detail, su))?.detail).toBe('{"source":"library"}');
+    expect((await one("SELECT file_name FROM session WHERE id = ?", so))?.file_name).toBe("Plan.pptx");
+    expect((await one(detail, so))?.detail).toContain("Plan.pptx");
+    expect(await purgeUser(env, u.id, budget(), deps)).toBe("skipped");
+  });
+
   it("LIB-08 late-put: a put after pass 1 is gone after the tombstone resweep, only past the resweep time; orphan prefixes go", async () => {
     const id = `gone-${tag()}`;
     await env.LIBRARY.put(`purged/${id}`, JSON.stringify({ purgedAt: 0, resweepAfter: NOW + 100 }));
