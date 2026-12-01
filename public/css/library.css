@@ -500,16 +500,26 @@ label.lib-tick::before {
 }
 @media (min-width: 900px) {
   .lib-crumbs {
+    display: block;
+    margin-right: auto;
+  }
+  .lib-crumbs ol {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    margin-right: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lib-crumbs li {
+    display: flex;
+    align-items: center;
   }
   .lib-crumbs .btn[aria-current] {
     color: var(--ink);
   }
-  .lib-crumbs .btn:not(:first-child)::before {
-    content: "/";
+  .lib-crumbs li:not(:first-child)::before {
+    content: "/" / "";
     margin-right: 12px;
     color: var(--muted);
   }

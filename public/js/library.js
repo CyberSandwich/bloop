@@ -590,18 +590,26 @@ function paint(shown, at) {
     // On a desk the way up is the crumbs, each a drop target for what is dragged (library/select.js).
     els.crumbs.replaceChildren(
       ...(folder
-        ? [{ id: "", name: T.title }, ...(shown.path ?? [])].map((step, i, all) =>
+        ? [
             el(
-              "button",
-              {
-                class: "btn text",
-                type: "button",
-                "data-drop": step.id,
-                ...(i === all.length - 1 ? { "aria-current": "page" } : {}),
-              },
-              [step.name],
+              "ol",
+              {},
+              [{ id: "", name: T.title }, ...(shown.path ?? [])].map((step, i, all) =>
+                el("li", {}, [
+                  el(
+                    "button",
+                    {
+                      class: "btn text",
+                      type: "button",
+                      "data-drop": step.id,
+                      ...(i === all.length - 1 ? { "aria-current": "page" } : {}),
+                    },
+                    [step.name],
+                  ),
+                ]),
+              ),
             ),
-          )
+          ]
         : []),
     );
   }
