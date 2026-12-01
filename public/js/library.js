@@ -13,10 +13,12 @@ import {
   T,
 } from "./core/copy-library.js";
 import { ICONS } from "./core/icons.js";
+import { styled } from "./core/lazy.js";
 import { loader } from "./core/loader.js";
+import { openModal } from "./core/modal.js";
 import { rowBody } from "./core/rows.js";
 import { sessionStore } from "./core/store.js";
-import { liftToast, toast, toastShowing } from "./core/toast.js";
+import { toast, toastShowing } from "./core/toast.js";
 import { byId, el, focusTitle, icon, lostFocus, setText, show } from "./core/ui.js";
 import { GLYPHS } from "./library/glyphs.js";
 import * as M from "./library/model.js";
@@ -101,7 +103,7 @@ let reverse = prefs?.getItem(`${SORT_KEY}.reverse`) === "1";
 /** The name filter's text (library/folders.js sets it); rows and folders show only the names that hold it. */
 let filterText = "";
 
-// ---- Toasts: core/toast.js draws them; a sheet opening or closing moves the one showing (liftToast). ----
+// ---- Toasts: core/toast.js draws them; core/modal.js lifts the one showing as a sheet opens or closes. ----
 /** The one Undo that a toast offers right now; Cmd+Z runs it while that toast shows. @type {(() => void) | null} */
 let undoing = null;
 let undoKind = "";
@@ -705,47 +707,21 @@ async function openMenu(id, opener, mode = "menu") {
   (await ready("menu"))?.open(id, opener, mode);
 }
 
-/** The lazy sheets' stylesheet, once; a failed load leaves the sheet unstyled and tries again next time. */
-// transitional: U: core/lazy.js `styled` is this loader, but importing it costs this first load more than its size
-// limit leaves; the switch is measured again with the move to U's core/api.js.
-let sheetsCss = /** @type {Promise<void> | null} */ (null);
-const sheetStyles = () =>
-  (sheetsCss ??= new Promise((done) => {
-    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/css/library-sheets.css" });
-    link.onload = () => done();
-    link.onerror = () => {
-      link.remove();
-      sheetsCss = null;
-      done();
-    };
-    document.head.append(link);
-  }));
-
 /**
  * A modal sheet (a `<dialog>`): Escape, Close and the backdrop close it, and focus returns to its opener (plan 7.3).
  * @param {string} labelledBy @param {(Node)[]} parts @param {HTMLElement | null} opener @param {string} [cls]
  */
 async function sheet(labelledBy, parts, opener, cls = "") {
-  await sheetStyles();
-  const dialog = el("dialog", { class: `lib-sheet glass ${cls}`.trim(), "aria-labelledby": labelledBy }, parts);
-  dialog.addEventListener("click", (e) => {
-    // The backdrop's click lands on the dialog itself, outside its box; the box's own padding is not the backdrop.
-    const box = dialog.getBoundingClientRect();
-    const outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
-    if ((e.target === dialog && outside) || /** @type {Element} */ (e.target).closest("[data-close]")) dialog.close();
-  });
+  await styled("/css/library-sheets.css");
+  const dialog = /** @type {HTMLDialogElement} */ (
+    el("dialog", { class: `sheet lib-sheet glass ${cls}`.trim(), "aria-labelledby": labelledBy }, parts)
+  );
   // A repaint while the sheet is open replaces a row's opener; its data-key finds the one drawn in its place.
   const key = opener?.getAttribute("data-key");
-  dialog.addEventListener("close", () => {
-    liftToast();
-    dialog.remove();
-    const back = opener?.isConnected ? opener : byKey(key);
-    if (back) back.focus();
-    else if (lostFocus()) focusTitle(els.title);
+  openModal(dialog, {
+    opener: () => (opener?.isConnected ? opener : byKey(key)),
+    lost: () => lostFocus() && focusTitle(els.title),
   });
-  document.body.append(dialog);
-  dialog.showModal();
-  liftToast();
   const title = /** @type {HTMLElement | null} */ (dialog.querySelector("[tabindex='-1']"));
   if (title) focusTitle(title);
   return dialog;

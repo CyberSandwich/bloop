@@ -2,6 +2,7 @@
 // something). Resolves with the typed text ("" when there is no field), or null when canceled. The same `.leave` card
 // as the screen's End Session question; needs /css/app.css on the page.
 import { COPY } from "./copy-auth.js";
+import { openModal } from "./modal.js";
 import { el } from "./ui.js";
 
 /**
@@ -43,18 +44,14 @@ export function ask({ title, line, action, rose = false, field }) {
     };
     sync();
     input?.addEventListener("input", sync);
-    const end = (/** @type {string | null} */ answer) => {
-      dialog.remove();
-      resolve(answer);
-    };
-    stop.addEventListener("click", () => end(null));
-    dialog.addEventListener("cancel", () => end(null));
+    // Escape, Cancel and any other close answer null; only the action's submit answers.
+    dialog.addEventListener("close", () => resolve(dialog.returnValue ? (input ? input.value.trim() : "") : null));
+    stop.addEventListener("click", () => dialog.close());
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (!go.disabled) end(input ? input.value.trim() : "");
+      if (!go.disabled) dialog.close("go");
     });
-    document.body.append(dialog);
-    dialog.showModal();
+    openModal(dialog, { light: false });
     (input ?? stop).focus();
   });
 }

@@ -1,4 +1,5 @@
 // The batch's sheet: a dialog with a row per file, loaded when it is first opened.
+import { bindModal } from "./modal.js";
 import { el, icon, setText } from "./ui.js";
 
 /**
@@ -11,8 +12,8 @@ import { el, icon, setText } from "./ui.js";
  * @param {HTMLElement} hooks.close the sheet's own Close
  */
 export function createSheet({ host, glyph, line, control, close }) {
-  const dialog = /** @type {HTMLDialogElement} */ (el("dialog", { class: "up-sheet" }));
-  dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
+  const dialog = /** @type {HTMLDialogElement} */ (el("dialog", { class: "sheet" }));
+  const show = bindModal(dialog, { keep: true });
   host.append(dialog);
   /** @type {Map<number, HTMLElement>} */
   const lines = new Map();
@@ -40,7 +41,7 @@ export function createSheet({ host, glyph, line, control, close }) {
         dialog.replaceChildren(el("ul", { class: "up-list glass glass-pane" }, items));
       } else for (const f of files) setText(/** @type {HTMLElement} */ (lines.get(f.id)), line(f));
     },
-    show: () => dialog.open || dialog.showModal(),
+    show,
     hide: () => dialog.close(),
     isOpen: () => dialog.open,
     /** @param {Node} node */

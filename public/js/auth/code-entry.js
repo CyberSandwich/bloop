@@ -2,6 +2,7 @@
 // groups of 3. The 6th digit or a pasted code submits; there is no button. The line under it counts down to a new code.
 
 import { COPY } from "../core/copy-auth.js";
+import { openModal } from "../core/modal.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
 import { clock, codeFailure, digitsOf, grouped, LENGTH, refusalLine, TTL_MS, WAIT_MS } from "./rules.js";
 
@@ -116,19 +117,25 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
  */
 export function codeDialog({ title, submit, resend, done }) {
   const cancel = el("button", { class: "btn secondary", type: "button", "data-feature": "code-cancel" }, [COPY.cancel]);
-  const dialog = el("dialog", { class: "leave glass glass-pane" }, []);
+  const dialog = /** @type {HTMLDialogElement} */ (
+    el("dialog", { class: "leave glass glass-pane", "aria-labelledby": "code-title" }, [])
+  );
+  /** The accepted answer, handed on once the dialog has closed. @type {any} */
+  let accepted;
   const code = codeStep({
     submit,
     resend,
     done: (res) => {
-      dialog.remove();
-      done(res);
+      accepted = res;
+      dialog.close();
     },
   });
-  dialog.append(el("h2", {}, [title]), code.node, cancel);
-  cancel.addEventListener("click", () => dialog.remove());
-  dialog.addEventListener("cancel", () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
+  dialog.append(el("h2", { id: "code-title" }, [title]), code.node, cancel);
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    code.destroy();
+    if (accepted) done(accepted);
+  });
+  openModal(dialog, { light: false });
   code.focus();
 }

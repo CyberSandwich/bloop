@@ -12,6 +12,7 @@ import { thumbOf } from "./core/demo.js";
 import { loadFiles } from "./core/files.js";
 import { ago, countdown } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
+import { bindModal } from "./core/modal.js";
 import { linkRow, rowFace, tickMark, tile } from "./core/rows.js";
 import { adopt, firstFile, leave, liveClaim, onRefusal, phoneKey, remoteable, retryStep } from "./core/states.js";
 import { dropPid, PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
@@ -52,6 +53,7 @@ const actionsEl = byId("actions");
 const polite = byId("polite");
 const filePick = /** @type {HTMLInputElement} */ (byId("file-pick"));
 const revokeAsk = /** @type {HTMLDialogElement} */ (byId("revoke"));
+const askRevoke = bindModal(revokeAsk, { keep: true, light: false });
 const pickEl = byId("pick");
 /** The match pick's module (core/match.js), asked for once. */
 let picker = false;
@@ -450,7 +452,7 @@ actionsEl.addEventListener("click", (e) => {
   const id = target?.getAttribute("data-action");
   if (id === "approve") approve();
   else if (id === "cancel") void cancelPairing();
-  else if (id === "end") revokeAsk.showModal();
+  else if (id === "end") askRevoke();
   else if (id === "done") void leave(c, io, "/", true);
   else if (id === "retry") retry();
   else if (id === "connect") location.assign("/auth/start");

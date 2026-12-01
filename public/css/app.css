@@ -106,7 +106,7 @@
   box-shadow: var(--glass-edge), var(--sh-pill);
 }
 /* Focus moved by a dialog's opening rings only after a key (core/ui.js sets .keyed; WCAG 2.4.7). */
-:root:not(.keyed) .leave :focus-visible {
+:root:not(.keyed) :is(.leave, .sheet) :focus-visible {
   outline: none;
 }
 .leave {
@@ -129,7 +129,7 @@
   margin-top: 8px;
   color: var(--muted);
 }
-.leave::backdrop {
+:is(.leave, .sheet)::backdrop {
   background: var(--scrim);
 }
 /* Stacked (the .buttons default, the rose primary on top) until two columns hold "End Session" with its 16 padding. */
@@ -144,6 +144,35 @@
 }
 .leave .btn {
   padding: 0 16px;
+}
+/* The sheet (core/modal.js): a modal dialog holding one bubble, --pad in and --inset above the foot under 640,
+   centered from 640. The Session Expiry, upload and library sheets add their own bubble. */
+.sheet {
+  width: min(100% - 2 * var(--pad), 432px);
+  max-width: none;
+  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: var(--ink);
+}
+/* A sheet that is itself the glass keeps base.css's fill. */
+.sheet:not(.glass) {
+  background: none;
+}
+.sheet h2:focus-visible {
+  outline: none;
+}
+@media (max-height: 360px) {
+  .sheet {
+    max-height: calc(100dvh - 2 * var(--inset));
+    overflow-y: auto;
+  }
+}
+@media (min-width: 640px) {
+  .sheet {
+    margin: auto;
+  }
 }
 
 /* ---- /s, the room screen ---- */

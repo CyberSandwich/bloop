@@ -140,20 +140,7 @@
   outline-offset: -2px;
 }
 
-/* The batch's sheet: the Session Expiry sheet's bubble, one row per file. */
-.up-sheet {
-  width: min(calc(100% - 2 * var(--pad)), 432px);
-  max-width: none;
-  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
-  padding: 0;
-  border: 0;
-  background: none;
-  overflow: visible;
-  color: var(--ink);
-}
-.up-sheet::backdrop {
-  background: var(--scrim);
-}
+/* The batch's sheet (app.css .sheet): the Session Expiry sheet's bubble, one row per file. */
 .up-list {
   display: grid;
   gap: 4px;

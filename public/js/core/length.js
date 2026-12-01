@@ -4,6 +4,7 @@
 import { clampLength, fitPresets } from "../shared/length.js";
 import { createApi } from "./api.js";
 import { refused, styled } from "./lazy.js";
+import { bindModal } from "./modal.js";
 
 const api = createApi();
 const sheet = /** @type {HTMLDialogElement} */ (document.getElementById("length"));
@@ -54,8 +55,6 @@ sheet.addEventListener("click", (e) => {
   const t = e.target instanceof Element ? e.target : null;
   const chip = t?.closest("[data-minutes]");
   if (chip) choose(clampLength(Number(chip.getAttribute("data-minutes")) * 60, (page.view?.maxMinutes ?? 0) * 60));
-  // Close is a plain button: a submit in the time's form would ask for a valid time first.
-  else if (t === sheet || t?.closest(".sheet-x")) sheet.close();
   // The input is the card's invisible cover: a phone opens its picker on the tap itself, a desktop browser on this.
   else if (t === at) at.showPicker?.();
 });
@@ -70,6 +69,7 @@ sheet.querySelector("form")?.addEventListener("submit", (e) => {
 at.addEventListener("input", refresh);
 at.addEventListener("change", refresh);
 sheet.addEventListener("close", () => clearInterval(tick));
+const show = bindModal(sheet, { keep: true });
 // It goes when the page hides "Ends in" (an end, an error, a reconnect).
 new MutationObserver(() => {
   if (ends.hidden) sheet.close();
@@ -90,7 +90,7 @@ export async function openLength(c, onView) {
   [rules] = await Promise.all([import("./length-extra.js"), styled("/css/length.css")]);
   if (ends.hidden) return;
   refresh();
-  sheet.showModal();
+  show();
   clearInterval(tick);
   tick = setInterval(refresh, 1000);
   document.getElementById("length-h")?.focus();

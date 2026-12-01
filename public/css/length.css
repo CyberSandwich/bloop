@@ -1,23 +1,5 @@
 /* The Session Expiry sheet (design.md section 7): one glass pane (app.css .glass-pane), a 2 x 2 grid of shapes. Left,
    the title and time card over the presets; right, Close and Set in one column. */
-.sheet {
-  width: min(100% - 2 * var(--pad), 432px);
-  max-width: none;
-  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
-  padding: 0;
-  border: 0;
-  background: none;
-  overflow: visible;
-  color: var(--ink);
-}
-.sheet::backdrop {
-  background: var(--scrim);
-}
-/* As app.css's .leave: focus the opening moved rings only after a key. */
-.sheet h2:focus-visible,
-:root:not(.keyed) .sheet :focus-visible {
-  outline: none;
-}
 .until {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px;
@@ -114,16 +96,5 @@
 @media (hover: hover) {
   :is(.sheet-x, .chips button):hover {
     background: var(--wash);
-  }
-}
-@media (max-height: 360px) {
-  .sheet {
-    max-height: calc(100dvh - 2 * var(--inset));
-    overflow-y: auto;
-  }
-}
-@media (min-width: 640px) {
-  .sheet {
-    margin: auto;
   }
 }
