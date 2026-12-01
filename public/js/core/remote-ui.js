@@ -91,6 +91,9 @@ export function mount(c, onView) {
       else row.removeAttribute("aria-current");
     }
     const pages = pagesOf(item, v);
+    // A step that came from elsewhere (the screen's keys, another phone) slides the same way; this phone's own is under way.
+    const way = pages && shown?.item === at.item ? at.page - shown.page : 0;
+    if (Math.abs(way) === 1 && !slide.busy()) slide.go(way, () => {});
     shown = pages ? { item: at.item, page: at.page, pages, live: c.info?.mode === "live" } : null;
     const video = isVideo(item);
     // Only a paged item has a preview: a photo, video or link row already shows what the screen does.

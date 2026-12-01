@@ -12,7 +12,7 @@ const FLICK_PX_MS = 0.5;
 const SLOP = 8;
 /** How much of a drag toward a missing page follows the finger. */
 const RESIST = 0.3;
-const MS = 220;
+const MS = 260;
 /** A step not yet shown (a phone's round trip) holds the landed slide this long before it springs back. */
 const HOLD_MS = 1500;
 /** The quiet after the last wheel event that ends a trackpad swipe; its inertia tail has no gap. */
@@ -41,7 +41,7 @@ export function decide(dx, velocity, width, can) {
  * @param {(dir: number) => HTMLElement | null} o.ghost the neighbour that way, a picture or canvas to lay beside it
  * @param {(dir: number) => boolean} o.can whether a page lies that way
  * @param {(dir: number) => void} o.step makes the step, once the slide has landed
- * @returns {{go: (dir: number, run?: () => void) => void, dragged: () => boolean}} `go` steps with the slide
+ * @returns {{go: (dir: number, run?: () => void) => void, dragged: () => boolean, busy: () => boolean}} `go` steps with the slide
  *   animation, running `run` (the step by default) when it lands
  */
 export function swipe(host, { box = host, face, ghost, can, step }) {
@@ -244,5 +244,6 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       release(dir, run);
     },
     dragged: () => swiped,
+    busy: () => !!move,
   };
 }
