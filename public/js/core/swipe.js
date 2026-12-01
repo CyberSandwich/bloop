@@ -104,6 +104,8 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
         node.inert = true;
         (f.closest("picture") ?? f).after(node);
       }
+      // A slide still carrying an earlier turn's animation would ignore the inline transform.
+      for (const n of [f, mate]) for (const a of n?.getAnimations() ?? []) a.cancel();
       box.classList.add("swiping");
       move = {
         face: f,
@@ -170,11 +172,6 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       }
       if (Math.abs(dx) < SLOP) return;
       press.live = true;
-      try {
-        host.setPointerCapture(e.pointerId);
-      } catch {
-        // A synthetic pointer has nothing to capture.
-      }
     }
     const dt = e.timeStamp - press.t;
     if (dt > 0 && e.clientX !== press.x1) press.vx = 0.3 * ((e.clientX - press.x1) / dt) + 0.7 * press.vx;
@@ -198,21 +195,31 @@ export function swipe(host, { box = host, face, ghost, can, step }) {
       live: false,
     };
   });
-  host.addEventListener("pointermove", follow);
-  host.addEventListener("pointerup", (e) => {
-    if (!press || e.pointerId !== press.id) return;
-    follow(e);
-    const { live, x, vx } = press;
-    press = null;
-    if (!live) return;
-    swiped = true;
-    const to = decide(e.clientX - x, vx, width(), can);
-    release(to, () => step(to));
-  });
-  host.addEventListener("pointercancel", () => {
-    press = null;
-    release(0, () => {});
-  });
+  // On the document in the capture phase, not pointer capture: a drag that leaves the host still ends, nothing can fail
+  // or retarget, and the host's own pointerup listeners see the drag already ended.
+  document.addEventListener("pointermove", follow, true);
+  document.addEventListener(
+    "pointerup",
+    (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      follow(e);
+      const { live, x, vx } = press;
+      press = null;
+      if (!live) return;
+      swiped = true;
+      const to = decide(e.clientX - x, vx, width(), can);
+      release(to, () => step(to));
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointercancel",
+    () => {
+      press = null;
+      release(0, () => {});
+    },
+    true,
+  );
   // A drag of a picture would otherwise become the browser's own.
   host.addEventListener("dragstart", (e) => e.preventDefault());
   // The click that ends a drag is no tap.
