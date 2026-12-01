@@ -49,6 +49,18 @@ const upsert = (db: BatchDb, key: string, value: string, at: number, by: string)
     )
     .bind(key, value, at, by);
 
+/** Every gate is ticked in the table itself, read inside the batch that opens launch, so a concurrent un-tick cannot slip past the earlier check. */
+const GATES_TICKED = `(SELECT count(*) FROM setting WHERE key IN (${GATES.map((g) => `'${g}'`).join(", ")}) AND value = '1') = ${GATES.length}`;
+
+/** The open write carries the predicate the log row carries, so it inserts only where the gates still hold. */
+const upsertOpen = (db: BatchDb, at: number, by: string) =>
+  db
+    .prepare(
+      `INSERT INTO setting (key, value, updated_at, updated_by) SELECT 'launch_mode', 'open', ?1, ?2 WHERE ${GATES_TICKED}
+       ON CONFLICT (key) DO UPDATE SET value = 'open', updated_at = ?1, updated_by = ?2`,
+    )
+    .bind(at, by);
+
 const isFlag = (key: string): key is (typeof FLAGS)[number] => (FLAGS as readonly string[]).includes(key);
 
 const logged = (
@@ -96,7 +108,7 @@ async function settingWrite(call: MemberCall<{ value: string }>, key: string) {
       const ready = GATES.every((g) => settings[g] === "1") && (await launchReady(env, request));
       if (!ready) return fail("gate_incomplete");
     }
-    return upsert(db, key, body.value, at, by);
+    return body.value === "open" ? upsertOpen(db, at, by) : upsert(db, key, body.value, at, by);
   }
   if (isFlag(key)) {
     if (body.value !== "1" && body.value !== "0") return fail("bad_request");
@@ -118,12 +130,16 @@ export const adminOpsRoutes: readonly Route[] = [
     const write = await settingWrite(call, key);
     if (write instanceof Response) return write;
     const { body } = call;
-    await loggedBatch(
+    const opening = key === "launch_mode" && body.value === "open";
+    const applied = await loggedBatch(
       dbOf(call.env.DB),
-      logged(call, "setting.set", "setting", key, `${key}=${body.value}: ${body.reason}`),
+      {
+        ...logged(call, "setting.set", "setting", key, `${key}=${body.value}: ${body.reason}`),
+        ...(opening && { when: { sql: GATES_TICKED, binds: [] } }),
+      },
       [write],
     );
-    return json({ key, value: body.value });
+    return applied ? json({ key, value: body.value }) : fail("gate_incomplete");
   }),
 
   memberRoute(["POST"], "/api/admin/stop", { ...ADMIN, body: reasonBody }, async (call) => {
