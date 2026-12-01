@@ -345,6 +345,9 @@ describe("present from the library", () => {
 
     const sock = await screenSocket(scr.sid);
     expect((await approveAs(pid, m.sid, [a.ref, c.ref, b.ref])).status).toBe(200);
+    // A library deck is shown in the page: approval mints no protocol link, so the app launch asks for its own.
+    await sock.stateWhere((v) => v.state === "approved");
+    expect((await linkUrl(scr.sid, 0, "protocol")).length).toBeGreaterThan(0);
     await sock.waitFor((f) => f.t === "open");
     sock.send({ t: "launched", mode: "protocol" });
     await sock.stateWhere((v) => v.state === "opening");
@@ -440,6 +443,27 @@ describe("a converted deck from the file origin", () => {
     expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
   });
 
+  it("REL-16 a library deck approved for the page mints no protocol link and stays approved until its first bundle read, which opens the session; an app launch is not opened by one", async () => {
+    const { scr, bundle } = await presentedDeck();
+    const stateOf = async () => (await api<View>("/api/screen/state", { auth: scr.sid })).body.state;
+    const minted = () =>
+      runInDurableObject(
+        screenObject(scr.ref),
+        (_, state) => state.storage.kv.get<{ session: { minted: number[] } }>("machine")?.session.minted,
+      );
+    expect([await stateOf(), await minted()]).toEqual(["approved", [0]]);
+    expect((await onHost(`${bundle}t.webp`)).status).toBe(200);
+    expect(await stateOf()).toBe("open");
+
+    const launched = await presentedDeck();
+    const sock = await screenSocket(launched.scr.sid);
+    sock.send({ t: "launched", mode: "protocol" });
+    await sock.stateWhere((v) => v.state === "opening");
+    expect((await onHost(`${launched.bundle}t.webp`)).status).toBe(200);
+    expect((await api<View>("/api/screen/state", { auth: launched.scr.sid })).body.state).toBe("opening");
+    sock.close();
+  });
+
   it("VID-02 a deck's page reads spend RL_BUNDLE alone: a refusing RL_FETCH never stops /b/, a refusing RL_BUNDLE answers 429", async () => {
     const { bundle } = await presentedDeck();
     const refusing = { limit: async () => ({ success: false }) } as never;
@@ -508,6 +532,7 @@ describe("a converted deck from the file origin", () => {
     expect(await send("/api/control", pid, 2, 5)).toBe("ok");
     expect(await page()).toEqual({ item: "i1", page: 2, present: false });
     expect(await send("/api/control", pid, 3, 6)).toBe("bad_request");
+    expect((await api<View>("/api/screen/state", { auth: scr.sid })).body.state).toBe("approved");
     expect(await send("/api/control", scr.sid, 1, 7)).toBe("pairing_invalid");
     for (const [n, seq, want] of [
       [1, 8, 1],
@@ -517,6 +542,8 @@ describe("a converted deck from the file origin", () => {
       await send("/api/screen/shown", scr.sid, n as number, seq as number);
       expect(await page(), `page ${n} seq ${seq}`).toEqual({ item: "i1", page: want, present: false });
     }
+    // The screen's first report is the viewer showing the deck: the session is open.
+    expect((await api<View>("/api/screen/state", { auth: scr.sid })).body.state).toBe("open");
     // A report on a view from before the phone's turn changes nothing; one from an old page, with no base, still applies.
     expect(await send("/api/screen/shown", scr.sid, 1, 10, 0)).toBe("ok");
     expect(await page()).toEqual({ item: "i1", page: 2, present: false });

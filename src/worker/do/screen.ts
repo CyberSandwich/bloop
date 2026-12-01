@@ -348,7 +348,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   async reportShown(sid: string, { seq, base, ...shown }: ScreenReport): Promise<Result<ScreenView>> {
-    return this.screenEvent(sid, { e: "control", now: Date.now(), from: "screen", seq, shown, base });
+    const now = Date.now();
+    const reported = await this.screenEvent(sid, { e: "control", now, from: "screen", seq, shown, base });
+    // The screen's own report is the viewer showing the file: the start of an approved session no app was launched for.
+    if (reported.ok && this.m?.state === "approved") return this.screenEvent(sid, { e: "fetched", now });
+    return reported;
   }
 
   async openLink(pid: string, item: string): Promise<Result<PhoneView>> {
@@ -568,8 +572,9 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         ...via,
       });
     }
-    // A viewer's read of a bundle is not the app opening the file: only the other links move the session to open.
-    if (used.record.purpose !== "bundle") await this.apply({ e: "fetched", now });
+    // A bundle read is the page's own viewer: it starts the session only while no app was launched (`approved`), since
+    // an app that has not fetched yet must still end as a missed start.
+    if (used.record.purpose !== "bundle" || m.state === "approved") await this.apply({ e: "fetched", now });
     return {
       ok: true,
       value: {

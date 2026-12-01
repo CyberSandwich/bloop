@@ -11,6 +11,7 @@ import {
   launchIndex,
   MAX_ITEMS,
   orderItems,
+  showOf,
   validDerived,
   validExtra,
   validLibraryRef,
@@ -33,6 +34,11 @@ function approveItems(
 ): Step {
   const ordered = withIds(orderItems(items));
   const launch = launchIndex(ordered);
+  // A live library deck is shown in the screen's page (`liveViewable`, public/js/core/states.js), never launched in an
+  // app: no protocol link is minted for it, and its first bundle read or report starts the session. The item's first
+  // link stays free for the fallback.
+  const launched = fileAt(ordered, launch);
+  const viewed = m.mode === "live" && launched?.source === "library" && showOf(launched) === "deck";
   const extraById: Record<string, PhoneItemExtra> = {};
   for (const i of ordered) {
     const found = i.kind === "file" && Object.hasOwn(extra, i.ref) ? extra[i.ref] : undefined;
@@ -44,7 +50,7 @@ function approveItems(
     session: {
       ...newSession(
         ordered,
-        ordered.map((_, i) => (i === launch ? 1 : 0)),
+        ordered.map((_, i) => (i === launch && !viewed ? 1 : 0)),
       ),
       extra: extraById,
       approvedAt: now,
@@ -57,7 +63,7 @@ function approveItems(
     offerAt: null,
   };
   return ok(next, [
-    ...(launch < 0 ? [] : [{ fx: "mint" as const, purpose: "protocol" as const, item: launch }]),
+    ...(launch < 0 || viewed ? [] : [{ fx: "mint" as const, purpose: "protocol" as const, item: launch }]),
     { fx: "audit", type: "approved", actor },
     { fx: "push", to: "both" },
   ]);

@@ -1,7 +1,7 @@
 // The screen's launch ladder (seam: open path). Every browser effect is injected.
 /** @import {LinkSet, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {LauncherDeps, Minted, ScreenLauncher} from "./types.js" */
-import { firstFile } from "./core/states.js";
+import { firstFile, liveViewable } from "./core/states.js";
 import { DOWNLOAD_REUSE_MS, DOWNLOAD_STARTS_PER_LINK, RELINK_WAIT_MS } from "./core/timing.js";
 import { PAIRING_OVER } from "./shared/session.js";
 
@@ -153,8 +153,15 @@ export function createLauncher(deps) {
     spent: (item) => s.spent.has(item ?? -1),
 
     onView(view) {
-      // A links-only session mints nothing at approval, so there is no link to recover.
-      if (view.state === "approved" && !s.haveLink && s.recovering === undefined && firstFile(view.items)) {
+      // A links-only session mints nothing at approval, so there is no link to recover; nor does a file the page shows
+      // itself, whose session starts on its first bundle read or report.
+      if (
+        view.state === "approved" &&
+        !s.haveLink &&
+        s.recovering === undefined &&
+        firstFile(view.items) &&
+        !liveViewable(view)
+      ) {
         // The `open` frame never came (a reload, a dropped socket): ask for the link again.
         s.recovering = setTimeout(() => {
           s.recovering = undefined;
