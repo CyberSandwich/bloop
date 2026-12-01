@@ -1,6 +1,6 @@
-// The Trusted Types policies. Each page's CSP names the one it needs and no other (src/worker/headers.ts): the screen
-// and library pages `bloop-worker` (`new Worker(url)` is a script-URL sink), the sign-in and report pages
-// `bloop-turnstile` (the one script they load from another origin). A policy passes only the URLs listed for it.
+// The Trusted Types policies. Each page's CSP names the one it needs and no other (src/worker/headers.ts): the sign-in
+// and report pages `bloop-turnstile` (the one script they load from another origin). A policy passes only the URLs
+// listed for it. The screen and library CSPs name `bloop-worker`, which no code creates until a viewer starts a Worker.
 
 /** @param {string} name @param {Set<string>} allowed @returns {(url: string) => string} */
 function urlPolicy(name, allowed) {
@@ -21,21 +21,6 @@ function urlPolicy(name, allowed) {
     return policy ? policy.createScriptURL(url) : url;
   };
 }
-
-/**
- * TRANSITIONAL(viewers): the first viewer that starts a Worker adds its file.
- * The exact worker script URLs the viewers may start. A viewer adds its own file here and nothing else can become a Worker.
- * @public
- */
-export const WORKER_URLS = new Set(/** @type {string[]} */ ([]));
-
-/**
- * TRANSITIONAL(viewers): the first viewer that starts a Worker calls it.
- * The worker URL as a Trusted Types script URL, or a thrown error when it is not listed.
- * @type {(url: string) => string}
- * @public
- */
-export const workerUrl = urlPolicy("bloop-worker", WORKER_URLS);
 
 /** The one script a page loads from Turnstile's origin. */
 export const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
