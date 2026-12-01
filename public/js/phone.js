@@ -13,7 +13,7 @@ import { loadFiles } from "./core/files.js";
 import { ago, countdown } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
 import { bindModal } from "./core/modal.js";
-import { linkRow, rowFace, tickMark, tile } from "./core/rows.js";
+import { linkRow, rowFace, splitAt, tickMark, tile } from "./core/rows.js";
 import { adopt, firstFile, leave, liveClaim, onRefusal, phoneKey, remoteable, retryStep } from "./core/states.js";
 import { dropPid, PID_KEY, pidStore, refOf, SID_KEY, sameScreen, sessionStore } from "./core/store.js";
 import { toast } from "./core/toast.js";
@@ -183,12 +183,16 @@ function buildRows(
 /** With the remote, a file's row is a button that puts it on the screen. */
 function buildItems(/** @type {Item[]} */ items) {
   const had = document.activeElement?.getAttribute("data-id");
+  const split = splitAt(items);
   fileList.replaceChildren(
-    ...items.map((item) => {
+    ...items.map((item, i) => {
       const face = rowFace(item, thumbOf(item, look()));
       // A link opens here, in a new tab: never a `shown` command (LINK-01), never marked as on the screen. With the
       // remote, its tap asks the screen to open it instead (LINK-02, core/link-ask.js).
-      if (item.kind === "link") return el("li", { "data-link": item.id }, [linkRow(item.url, "row", face)]);
+      if (item.kind === "link")
+        return el("li", { "data-link": item.id, ...(i === split ? { class: "split" } : {}) }, [
+          linkRow(item.url, "row", face),
+        ]);
       const tap = remote && item.kind === "file";
       /** @type {Record<string, string>} */
       const attrs = tap ? { type: "button", class: "row", "data-id": item.id } : { class: "row" };

@@ -8,7 +8,7 @@ import { halves, isVideoLink, openTarget, pageMode, pagesOf, placeControls, step
 import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
 import { loader, readAll, setProgress } from "./core/loader.js";
-import { linkRow, linkTo, rowFace, tile } from "./core/rows.js";
+import { linkRow, linkTo, rowFace, splitAt, tile } from "./core/rows.js";
 import { converting, onStage } from "./core/states.js";
 import { swipe } from "./core/swipe.js";
 import { byId, el, icon, setText, show } from "./core/ui.js";
@@ -398,7 +398,7 @@ export function createViewer(deps) {
   function buildList() {
     if (!shown) return;
     const v = shown;
-    let files = 0;
+    const split = splitAt(v.items);
     list.replaceChildren(
       ...v.items.map((item, i) => {
         const face = rowFace(item, thumbOf(item, v, bundles.get(item.id)));
@@ -407,11 +407,9 @@ export function createViewer(deps) {
             ? linkRow(item.url, "item", face)
             : el("button", { type: "button", class: "item" }, face);
         if (item.kind === "file") row.addEventListener("click", () => select(i));
-        const split = item.kind === "link" && files > 0 && files === i;
-        if (item.kind === "file") files += 1;
         // The demo's pages are files of this site; a live deck's are read from its bundle.
         if (v.mode === "demo") pagesOf(item, v)?.map((s) => (new Image().src = `${s}.avif`));
-        return el("li", split ? { class: "split" } : {}, [row]);
+        return el("li", i === split ? { class: "split" } : {}, [row]);
       }),
     );
   }

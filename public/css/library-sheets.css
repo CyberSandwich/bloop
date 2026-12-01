@@ -139,11 +139,6 @@
   inset: 0 0 0 50%;
   cursor: e-resize;
 }
-.lib-count {
-  position: absolute;
-  bottom: 8px;
-  font-variant-numeric: tabular-nums;
-}
 @media (hover: hover) {
   :is(.lib-menu > button, .lib-x):hover {
     background: var(--wash);

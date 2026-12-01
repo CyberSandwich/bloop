@@ -149,7 +149,7 @@ export function start(page) {
       prev.addEventListener("click", () => slide.go(-1));
       next.addEventListener("click", () => slide.go(1));
       paged = true;
-      stage.replaceChildren(img, prev, next, el("p", { class: "small lib-count" }, [`${n} / ${pages}`]));
+      stage.replaceChildren(img, prev, next, el("p", { class: "count-pill glass" }, [`${n} / ${pages}`]));
     }
 
     /** @param {number} delta */

@@ -4,8 +4,7 @@
 button.row {
   touch-action: manipulation;
 }
-/* A paged item's slide under the list and over the panel; its page count is a strip under the slide, so it never covers
-   the slide's own text. */
+/* A paged item's slide under the list and over the panel; its page count floats over its bottom right (`.count-pill`). */
 .preview {
   position: relative;
   flex: none;
@@ -38,14 +37,6 @@ button.row {
   position: absolute;
   top: 0;
   left: 0;
-}
-.preview .count {
-  display: block;
-  padding: 6px 12px;
-  text-align: right;
-  font-size: var(--fs-13);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .bubbles {
   display: flex;

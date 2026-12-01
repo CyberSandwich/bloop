@@ -270,6 +270,28 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/* A page count floating over the bottom right of a paged slide (with `.glass`): the phone remote's and the library
+   preview's. */
+.count-pill {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 8px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  box-shadow: var(--sh-pill);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.count-pill:empty {
+  display: none;
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .glass {
     background: var(--surface);

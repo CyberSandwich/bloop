@@ -18,6 +18,12 @@ export const linkTo = (
 export const linkRow = (/** @type {string} */ url, /** @type {string} */ cls, face) =>
   linkTo(url, { class: cls }, [...face, icon(ICONS["arrow-up-right"], true), el("span", { class: "sr" }, ["New Tab"])]);
 
+/** The index of the row that carries the rule above the links (app.css `.split`): the first link, when only files come before it; else -1. @param {readonly Item[]} items */
+export const splitAt = (items) => {
+  const i = items.findIndex((item) => item.kind === "link");
+  return i > 0 && items.slice(0, i).every((item) => item.kind === "file") ? i : -1;
+};
+
 /** The check a ticked row shows (app.css `.tick`). */
 export const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
 
