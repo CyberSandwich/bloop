@@ -231,7 +231,9 @@ describe("Add a File", () => {
 
   it("DROP-06 D10 a member owner's phone approves listed and staged files together with no tap, and an uploading file is wrong_state", async () => {
     const { pid, m, sock } = await memberOwner();
-    const file = await libraryFile(m.id);
+    // Files sort by name and the first launches. A live library deck mints no protocol link, so a random name that
+    // sorted before "a.pdf" left the session with no `open` frame. "z" keeps the staged PDF first.
+    const file = await libraryFile(m.id, { name: "z-deck.pptx" });
     const items = (await listed(pid, m.sid)).body.items;
     expect(items.map((i) => i.name)).toContain(file.name);
     const ready = await stage(pid);
