@@ -105,8 +105,9 @@ export interface NewInvite {
   note: string | null;
   createdBy: string;
   expiresAt: number;
-  /** The Idempotency-Key hash this create came with; a replay of it finds the row again. */
+  /** The Idempotency-Key hash this create came with and the hash of its body; a replay of the key finds them again. */
   idemKeyHash: string;
+  idemBodyHash: string;
   /**
    * In preview, open invites plus members may not pass this in total; null in open mode. Only a reissue of a live
    * invite is exempt: an expired row counts for nothing, so reviving it takes a place.
@@ -127,13 +128,13 @@ export async function createInvite(db: BatchDb, n: NewInvite, now: number): Prom
     db
       .prepare(
         `INSERT INTO invite (id, token_hash, email_norm, email, note, created_by, created_at, expires_at, last_sent_at,
-           sends, idem_key_hash)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+           sends)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1
          WHERE ? IS NULL OR EXISTS (SELECT 1 FROM invite WHERE email_norm = ? AND ${LIVE})
            OR ${OPEN_COUNT} + ${MEMBER_COUNT} < ?
          ON CONFLICT (email_norm) WHERE ${OPEN} DO UPDATE SET token_hash = excluded.token_hash,
            expires_at = excluded.expires_at, last_sent_at = excluded.last_sent_at, sends = sends + 1,
-           note = excluded.note, created_by = excluded.created_by, idem_key_hash = excluded.idem_key_hash`,
+           note = excluded.note, created_by = excluded.created_by`,
       )
       .bind(
         n.id,
@@ -145,7 +146,6 @@ export async function createInvite(db: BatchDb, n: NewInvite, now: number): Prom
         now,
         n.expiresAt,
         now,
-        n.idemKeyHash,
         n.cap,
         n.emailNorm,
         now,
@@ -158,6 +158,16 @@ export async function createInvite(db: BatchDb, n: NewInvite, now: number): Prom
          AND invite_id IN (SELECT id FROM invite WHERE token_hash = ?)`,
       )
       .bind(now, now, tokenHash),
+    // Keyed by the new token, so a refused upsert (full cap) finds no row and records no key. A reused key's expired
+    // record is replaced.
+    db
+      .prepare(
+        `INSERT INTO invite_idem (created_by, key_hash, invite_id, sends, body_hash, created_at)
+         SELECT ?, ?, id, sends, ?, ? FROM invite WHERE token_hash = ?
+         ON CONFLICT (created_by, key_hash) DO UPDATE SET invite_id = excluded.invite_id, sends = excluded.sends,
+           body_hash = excluded.body_hash, created_at = excluded.created_at`,
+      )
+      .bind(n.createdBy, n.idemKeyHash, n.idemBodyHash, now, tokenHash),
   ]);
   if (upsert?.meta.changes !== 1) return null;
   return db.prepare("SELECT id FROM invite WHERE token_hash = ?").bind(tokenHash).first<{ id: string }>();

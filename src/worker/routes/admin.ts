@@ -40,8 +40,9 @@ const inviteBody = z.object({ email: z.string().min(1).max(320), note: note.opti
 const inviteLink = (config: Config, token: string): string => `${config.origin}/invite#t=${token}`;
 
 /**
- * What a replayed create answers: the link while the row still holds the token the key derives; `token` is null once a
- * resend or a later create moved it, and the replay then gives the row's state and never a link (INV-05).
+ * What a replayed create answers: the link only while the key's own token is still the invite's live one; `token` is
+ * null once a resend, a later create, a revoke, an accept or the expiry ended it, and the replay then gives the row and
+ * never a link (INV-05).
  */
 interface Replayed {
   id: string;
@@ -49,32 +50,31 @@ interface Replayed {
   expiresAt: number;
 }
 
-/** The Idempotency-Key's store: the row that last took this key, whatever has happened to its token since. */
+/** The Idempotency-Key's store: every key this admin has used, whatever has happened to its invite since. */
 const inviteIdem = (db: ReturnType<typeof dbOf>, pepper: string): IdemStore<Replayed> => ({
   async find(owner, keyHash, since) {
     const row = await db
       .prepare(
-        `SELECT id, email_norm, note, expires_at, token_hash, sends FROM invite
-         WHERE created_by = ? AND idem_key_hash = ? AND last_sent_at >= ? ORDER BY last_sent_at DESC`,
+        `SELECT k.invite_id, k.sends, k.body_hash, i.expires_at, i.token_hash,
+           (i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > ?) AS open
+         FROM invite_idem k JOIN invite i ON i.id = k.invite_id
+         WHERE k.created_by = ? AND k.key_hash = ? AND k.created_at >= ?`,
       )
-      .bind(owner, keyHash, since)
+      .bind(Date.now(), owner, keyHash, since)
       .first<{
-        id: string;
-        email_norm: string;
-        note: string | null;
+        invite_id: string;
+        sends: number;
+        body_hash: string;
         expires_at: number;
         token_hash: string;
-        sends: number;
+        open: number;
       }>();
     if (!row) return null;
-    const token = await tokenFromKey(pepper, owner, keyHash, row.id, row.sends);
+    const token = await tokenFromKey(pepper, owner, keyHash, row.invite_id, row.sends);
+    const live = row.open === 1 && row.token_hash === (await sha256Hex(token));
     return {
-      bodyHash: await sha256Hex(`${row.email_norm}\n${row.note ?? ""}`),
-      stored: {
-        id: row.id,
-        token: row.token_hash === (await sha256Hex(token)) ? token : null,
-        expiresAt: row.expires_at,
-      },
+      bodyHash: row.body_hash,
+      stored: { id: row.invite_id, token: live ? token : null, expiresAt: row.expires_at },
     };
   },
 });
@@ -155,6 +155,7 @@ export const adminRoutes: readonly Route[] = [
             createdBy: member.userId,
             expiresAt,
             idemKeyHash: idem.keyHash,
+            idemBodyHash: idem.bodyHash,
             cap: mode === "preview" ? config.account.previewInviteCap : null,
           },
           now,

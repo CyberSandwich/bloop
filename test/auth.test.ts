@@ -1090,17 +1090,16 @@ describe("invites", () => {
     const replay = await post("/api/admin/invites", { email }, keyed(owner, key));
     expect([replay.status, await tokenHash(first.body.id)]).toEqual([201, hashBefore]);
     expect((await peek(tokenOf(first.body.link))).body.code).toBe("invite_dead");
-    // The token moved: the replay answers the row without a link, and the newer link still works.
-    if (typeof second.body.link === "string") {
-      expect([(await peek(tokenOf(second.body.link))).status, replay.body.link]).toEqual([200, null]);
-    } else expect(replay.body.link).toBe(first.body.link);
+    // The token moved or the invite closed: the replay answers the row without a link, and a newer link still works.
+    expect(replay.body.link).toBeNull();
+    if (typeof second.body.link === "string") expect((await peek(tokenOf(second.body.link))).status).toBe(200);
   });
 
   it("INV-05 replay: a key reused after its window and after the invite closed makes a new invite with a new link, and the old link stays dead", async () => {
     const [email, key] = [addr("old"), crypto.randomUUID()];
     const first = await post("/api/admin/invites", { email }, keyed(owner, key));
     await revoke(first.body.id);
-    await d1("UPDATE invite SET last_sent_at = 1 WHERE id = ?", first.body.id);
+    await d1("UPDATE invite_idem SET created_at = 1 WHERE invite_id = ?", first.body.id);
     const again = await post("/api/admin/invites", { email }, keyed(owner, key));
     expect([again.status, again.body.link === first.body.link]).toEqual([201, false]);
     expect((await peek(tokenOf(first.body.link))).body.code).toBe("invite_dead");
@@ -1109,8 +1108,14 @@ describe("invites", () => {
   it("INV-05 replay: K1, then K2 for the same address, then K1 again never brings the first link back", async () => {
     const [email, k1, k2] = [addr("two"), crypto.randomUUID(), crypto.randomUUID()];
     const first = await post("/api/admin/invites", { email }, keyed(owner, k1));
-    for (const key of [k2, k1]) await post("/api/admin/invites", { email }, keyed(owner, key));
+    const second = await post("/api/admin/invites", { email }, keyed(owner, k2));
+    const hashBefore = await tokenHash(first.body.id);
+    const replay = await post("/api/admin/invites", { email }, keyed(owner, k1));
+    expect([replay.status, replay.body.link, replay.body.mailed]).toEqual([201, null, false]);
+    expect(await tokenHash(first.body.id)).toBe(hashBefore);
+    expect(readDevMailbox(email)).toHaveLength(2);
     expect((await peek(tokenOf(first.body.link))).body.code).toBe("invite_dead");
+    expect((await peek(tokenOf(second.body.link))).status).toBe(200);
   });
 
   it("AUTH-10 config: the public Turnstile site key and which providers are on are served, nothing else", async () => {

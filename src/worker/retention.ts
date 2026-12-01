@@ -28,6 +28,7 @@ const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
   ["DELETE FROM report WHERE created_at < ?1 AND nca_ref IS NOT NULL", 1826],
   ["DELETE FROM admin_action WHERE at < ?1", 730],
   ["DELETE FROM invite WHERE COALESCE(accepted_at, revoked_at, expires_at) < ?1", 90],
+  ["DELETE FROM invite_idem WHERE created_at < ?1", 2],
   ["DELETE FROM email_code WHERE expires_at < ?1", 1],
   ["DELETE FROM waitlist WHERE COALESCE(invited_at, dismissed_at) < ?1", 90],
   ["DELETE FROM webhook_event WHERE at < ?1", 3],
