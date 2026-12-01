@@ -1,0 +1,16 @@
+{
+  "account": "audit connect-google connect-microsoft delete disconnect email-change passkey-add passkey-remove passkey-rename restore session-out signout-all",
+  "add": "cancel choose retry",
+  "admin": "breakers-reset gate invite-copy invite-new invite-resend invite-revoke lockout member-suspend mode-open mode-preview report-disable report-dismiss stop-all switch tab-invites tab-members tab-reports tab-settings tab-spend tab-status view-off view-on",
+  "ask": "cancel go",
+  "code": "cancel resend",
+  "email": "revert revert-skip",
+  "folder": "filter filter-field new new-in-picker path select upload",
+  "invite": "accept retry signout terms",
+  "passkey": "save skip",
+  "report": "link send",
+  "select": "all done move trash",
+  "signin": "email google microsoft passkey",
+  "stepup": "act close",
+  "upload": "keep-both pause resume skip"
+}

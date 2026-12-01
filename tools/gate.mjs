@@ -346,6 +346,53 @@ function copy() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
+/** tools/features.json lists every `data-feature` hook ("area": "suffix suffix"): each must still be in public/ (a literal,
+ * or the prefix of a template), and each id the pages and the gallery (public/dev) name must be listed, so a refactor
+ * cannot drop a control and a new one gets registered. State ids stay owned by public/dev/fixtures*.js and are not
+ * derived from feature ids, so there is no state-per-feature check. */
+function features() {
+  const read = (/** @type {string} */ f) => readFileSync(`${ROOT}${f}`, "utf8");
+  const listed = Object.entries(JSON.parse(read("tools/features.json"))).flatMap(([area, rest]) =>
+    String(rest)
+      .split(" ")
+      .map((s) => `${area}-${s}`),
+  );
+  const files = lines(git(["ls-files", "public"])).filter((f) => /\.(?:js|html)$/.test(f) && existsSync(`${ROOT}${f}`));
+  const page = files.filter((f) => !f.startsWith("public/dev/")).map(read);
+  const text = page.join("\n");
+  const bad = listed
+    .filter((id) => !new RegExp(`["'\`]${id}["'\`]|\`${id.replace(/[^-]*$/, "")}\\$\\{`).test(text))
+    .map((id) => `features.json: ${id} is in no public/ source`);
+  // An attribute or selector, or a helper call such as action(label, "admin-gate", run).
+  const named =
+    /data-feature(?:=|["']?\s*:\s*)["']([a-z0-9-]+)|\b(?:action|barButton|button)\([^\n]*?,\s*"([a-z]+-[a-z-]+)"/g;
+  for (const id of new Set(
+    [...page, ...files.map(read)].flatMap((t) => [...t.matchAll(named)].map((m) => m[1] ?? m[2])),
+  ))
+    if (!listed.includes(String(id))) bad.push(`public/ names data-feature ${id}: add it to tools/features.json`);
+  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
+}
+
+/** A comment in src/ or public/ that names a .md file names one that exists: a tracked path, or a bare name or internal/
+ * path in internal/ (gitignored: skipped where that folder is absent, as in CI). */
+function citations() {
+  const tracked = new Set(lines(git(["ls-files"])));
+  const hasInternal = existsSync(`${ROOT}internal`);
+  const bad = [];
+  for (const f of [...tracked].filter(
+    (f) => /^(?:src|public)\/.+\.(?:[jt]s|css|html)$/.test(f) && existsSync(`${ROOT}${f}`),
+  )) {
+    for (const [, path = ""] of readFileSync(`${ROOT}${f}`, "utf8").matchAll(/([\w./-]+\.md)\b/g)) {
+      const priv = !path.includes("/") || path.startsWith("internal/");
+      const ok =
+        path === "CLAUDE.md" ||
+        (priv ? !hasInternal || existsSync(`${ROOT}internal/${path.replace(/^internal\//, "")}`) : tracked.has(path));
+      if (!ok) bad.push(`${f}: cites ${path}, which does not exist`);
+    }
+  }
+  return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
+}
+
 /** @type {{ name: string, fn: () => Promise<{ code: number, out: string, show?: boolean }> }[][]} */
 const STAGES = [
   [{ name: "format+lint", fn: format }],
@@ -365,6 +412,8 @@ const STAGES = [
     { name: "tracked paths", fn: trackedPaths },
     { name: "copy", fn: copy },
     { name: "literals", fn: literals },
+    { name: "features", fn: features },
+    { name: "citations", fn: citations },
     { name: "leak-check", fn: leak },
   ],
 ];
