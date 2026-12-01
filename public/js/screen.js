@@ -659,9 +659,10 @@ async function boot(attempt = 0) {
 
 function start() {
   if (isFramed()) return;
-  // A phone may run the demo (it approves on itself); a live screen needs a room-sized window.
+  // A phone may run the demo (it approves on itself); a live screen needs room for the pane, which app.css takes away
+  // from a window too small for it.
   if (DEMO) document.body.classList.add("is-demo");
-  else if (matchMedia("(max-width: 599.98px)").matches) return;
+  else if (getComputedStyle(pane).display === "none") return;
   // The bar and footer wait for the first paint only once the script runs (app.css is-booting).
   document.body.classList.add("is-booting");
   main.dataset.mode = "idle";
