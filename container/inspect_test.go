@@ -247,6 +247,17 @@ func TestMagicOK(t *testing.T) {
 		{"heic", ftyp("avif", "mif1"), true}, // a mif1 compatible brand is still HEIF
 		{"heic", ftyp("avif"), false},
 		{"heic", ftyp("isom"), false},
+		{"jpg", []byte{0xFF, 0xD8, 0xFF, 0xE0}, true},
+		{"jpeg", []byte{0xFF, 0xD8, 0xFF, 0xE1}, true},
+		{"jpg", []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}, false},
+		{"png", []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0}, true},
+		{"png", []byte{0xFF, 0xD8, 0xFF}, false},
+		{"gif", []byte("GIF87a"), true},
+		{"gif", []byte("GIF89a"), true},
+		{"gif", []byte("GIF90a"), false},
+		{"webp", []byte("RIFF\x24\x00\x00\x00WEBPVP8 "), true},
+		{"webp", []byte("RIFF\x24\x00\x00\x00WAVEfmt "), false},
+		{"webp", []byte("RIFF"), false},
 		{"exe", []byte("MZ"), false},
 	}
 	for _, c := range cases {

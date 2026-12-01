@@ -19,6 +19,7 @@ var kindByExt = map[string]string{
 	"pdf": kindPDF,
 	"mp4": kindVideo, "mov": kindVideo, "m4v": kindVideo, "webm": kindVideo,
 	"heic": kindImage, "heif": kindImage,
+	"jpg": kindImage, "jpeg": kindImage, "png": kindImage, "webp": kindImage, "gif": kindImage,
 }
 
 // canonicalExt returns the allowlisted extension equal to ext, so a path is built from the table's own
@@ -51,6 +52,8 @@ var (
 	magicZip  = []byte("PK\x03\x04")
 	magicCFB  = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 	magicEBML = []byte{0x1A, 0x45, 0xDF, 0xA3}
+	magicJPEG = []byte{0xFF, 0xD8, 0xFF}
+	magicPNG  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}
 )
 
 var heicBrands = []string{"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"}
@@ -75,6 +78,14 @@ func magicOK(ext string, head []byte) bool {
 		return len(head) >= 8 && containsStr(movAtoms, string(head[4:8]))
 	case "heic", "heif":
 		return heicBrandOK(head)
+	case "jpg", "jpeg":
+		return bytes.HasPrefix(head, magicJPEG)
+	case "png":
+		return bytes.HasPrefix(head, magicPNG)
+	case "gif":
+		return bytes.HasPrefix(head, []byte("GIF87a")) || bytes.HasPrefix(head, []byte("GIF89a"))
+	case "webp":
+		return len(head) >= 12 && string(head[:4]) == "RIFF" && string(head[8:12]) == "WEBP"
 	}
 	return false
 }
