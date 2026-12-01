@@ -151,9 +151,13 @@ export function start(page) {
     anchor(dialog, opener);
   }
 
-  /** From 640 the menu opens beside its More button, inside the window. @param {HTMLDialogElement} dialog @param {HTMLElement | null} opener */
+  /**
+   * The menu opens beside its More button, inside the window. Only library-sheets.css acts on the class (where the
+   * sheet is a popover, not the phone's bottom sheet), so the numbers it sets are inert elsewhere.
+   * @param {HTMLDialogElement} dialog @param {HTMLElement | null} opener
+   */
   function anchor(dialog, opener) {
-    if (!opener || !matchMedia("(min-width: 640px)").matches) return;
+    if (!opener) return;
     const at = opener.getBoundingClientRect();
     dialog.classList.add("is-anchored");
     const height = dialog.getBoundingClientRect().height;

@@ -14,8 +14,11 @@ const EARLY_MS = 15_000;
 /** "Preparing" this long reads as slow (design.md). */
 const LONG_MS = 5 * MINUTE_MS;
 
+/** The width of the converter's small pages, which a stage no wider than that shows. */
+const SMALL_PAGE = 480;
+
 /**
- * Page `n` (1-based) of the converter's output under a bundle link, 1920 wide on a desk, 480 on a phone.
+ * Page `n` (1-based) of the converter's output under a bundle link, 1920 wide for a wide stage, 480 for a narrow one.
  * @param {string} base @param {number} n @param {boolean} wide
  */
 // transitional: P1: the /p/ handler's bundle layout is P1's; only t.webp is fixed so far, and this names its pages
@@ -63,7 +66,6 @@ export function start(page) {
   async function open(id, opener) {
     const row = page.row(id);
     if (!row || row.disabled) return;
-    const wide = matchMedia("(min-width: 900px)").matches;
     const title = el("h2", { id: "preview-title", tabindex: "-1" }, [row.name]);
     const line = el("p", { class: "small" }, []);
     const stage = el("div", { class: "lib-stage" });
@@ -75,6 +77,8 @@ export function start(page) {
       opener,
       "lib-preview",
     );
+    // The stage is the slot: wider than the small pages, it takes the large ones and has room for Rename.
+    const wide = () => stage.clientWidth > SMALL_PAGE;
     const started = Date.now();
     let n = 1;
     let shownState = "";
@@ -137,7 +141,7 @@ export function start(page) {
         return stage.replaceChildren(el("video", { src: got.base, controls: "", preload: "metadata" }));
       if (kind === "image") return stage.replaceChildren(el("img", { src: got.base, alt: now.name }));
       const img = el("img", {
-        src: pageUrl(got.base, n, wide),
+        src: pageUrl(got.base, n, wide()),
         alt: `${pagesWord(now.ext, 1).replace(/^1 /, "")} ${n}`,
       });
       const prev = el("button", { class: "lib-half", type: "button", "aria-label": "Previous" });
@@ -165,7 +169,7 @@ export function start(page) {
       ghost: (dir) => {
         const at = n + dir;
         return current && at >= 1 && at <= (page.row(id)?.derived.pages ?? 0)
-          ? el("img", { src: pageUrl(current.base, at, wide), alt: "" })
+          ? el("img", { src: pageUrl(current.base, at, wide()), alt: "" })
           : null;
       },
       can: (dir) => n + dir >= 1 && n + dir <= (page.row(id)?.derived.pages ?? 0),
@@ -184,7 +188,7 @@ export function start(page) {
       download.addEventListener("click", () => void page.download(id));
       /** @type {HTMLElement[]} */
       const parts = [download];
-      if (wide) {
+      if (wide()) {
         const rename = el("button", { class: "btn secondary", type: "button" }, [T.rename]);
         rename.addEventListener("click", () => {
           dialog.close();
