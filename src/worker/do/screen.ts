@@ -19,6 +19,7 @@ import type {
   Mode,
   PhoneItemExtra,
   PhoneView,
+  ScreenReport,
   ScreenView,
   ShownCommand,
 } from "../../shared/protocol.ts";
@@ -342,21 +343,12 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return this.phoneEvent(pid, () => ({ e: "listed", now: Date.now(), ids }));
   }
 
-  async control(pid: string, { seq, base: _, ...shown }: ShownCommand): Promise<Result<PhoneView>> {
+  async control(pid: string, { seq, ...shown }: ShownCommand): Promise<Result<PhoneView>> {
     return this.phoneEvent(pid, () => ({ e: "control", now: Date.now(), from: "phone", seq, shown }));
   }
 
-  async reportShown(sid: string, { seq, base, ...shown }: ShownCommand): Promise<Result<ScreenView>> {
-    const ev: Event = {
-      e: "control",
-      now: Date.now(),
-      from: "screen",
-      seq,
-      shown,
-      // transitional: removed in P2 (the screen sends `base` on every report, REL-13; then it is required)
-      ...(base === undefined ? {} : { base }),
-    };
-    return this.screenEvent(sid, ev);
+  async reportShown(sid: string, { seq, base, ...shown }: ScreenReport): Promise<Result<ScreenView>> {
+    return this.screenEvent(sid, { e: "control", now: Date.now(), from: "screen", seq, shown, base });
   }
 
   async openLink(pid: string, item: string): Promise<Result<PhoneView>> {

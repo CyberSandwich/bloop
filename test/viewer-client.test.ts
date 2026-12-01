@@ -19,10 +19,9 @@ const deck = (derived: object | null, show = "deck") =>
 const done = { slides: true, pdf: true, pages: 3, motion: false };
 const live = { mode: "live", kind: "owner" } as const;
 
-it("REL-13 a screen's report carries the view's version as `base`, and none before a view", () => {
+it("REL-13 a screen's report carries the view's version as `base`", () => {
   const at = { item: "i1", page: 2, present: false };
   expect(reportBody(at, 7, { v: 4 })).toEqual({ ...at, seq: 7, base: 4 });
-  expect(reportBody(at, 7, null)).toEqual({ ...at, seq: 7 });
 });
 
 // A release on a 400 px slide, between the first page (no previous) and the last (no next).

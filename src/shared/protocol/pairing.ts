@@ -91,8 +91,11 @@ export type Sound = "on" | "off" | "blocked";
  */
 export interface ShownCommand extends Shown {
   seq: number;
-  /** The screen's report: the `v` of the last view it applied, so a report from before a phone turn is dropped. */
-  base?: number | undefined;
+}
+
+/** The body of `POST /api/screen/shown`: `base` is the `v` of the last view the screen applied, so a report from before a phone turn is dropped (REL-13). */
+export interface ScreenReport extends ShownCommand {
+  base: number;
 }
 
 /**

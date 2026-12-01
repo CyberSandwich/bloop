@@ -13,6 +13,7 @@ import type {
   PhoneItemExtra,
   PhoneView,
   RoomView,
+  ScreenReport,
   ScreenView,
   ShownCommand,
 } from "../../shared/protocol.ts";
@@ -127,7 +128,7 @@ export interface PairingStore {
    */
   control(pid: string, command: ShownCommand): Promise<Result<PhoneView>>;
   /** The screen reports its own tap, so the phone's highlight stays true. Same rules as `control`, with its own `seq`. */
-  reportShown(sid: string, command: ShownCommand): Promise<Result<ScreenView>>;
+  reportShown(sid: string, command: ScreenReport): Promise<Result<ScreenView>>;
   /**
    * The phone asks the screen to open a link item in a new tab (LINK-02): the item's id only, never a URL. Live, only
    * a confirmed owner's phone; an id that is not an approved link is `file_not_found`. Each ask counts in `linkOpen.n`.

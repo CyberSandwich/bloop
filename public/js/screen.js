@@ -114,10 +114,12 @@ const reportable = () => {
 /** A tap here, so the phone's mark stays true (PAIR-13). */
 async function report() {
   const shown = viewer.shown();
-  if (!shown || !reportable()) return;
+  const { view } = s;
+  // A report names the view it was made on (REL-13), so none goes before the first view.
+  if (!shown || !view || !reportable()) return;
   reporting += 1;
-  seq = nextSeq(Math.max(seq, s.view?.seq ?? 0));
-  const res = await api.post("/api/screen/shown", reportBody(shown, seq, s.view), s.sid, true);
+  seq = nextSeq(Math.max(seq, view.seq));
+  const res = await api.post("/api/screen/shown", reportBody(shown, seq, view), s.sid, true);
   reporting -= 1;
   if (res.ok && res.value.v > (s.view?.v ?? -1)) onView(res.value);
   else render();

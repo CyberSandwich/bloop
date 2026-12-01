@@ -477,8 +477,13 @@ describe("a converted deck from the file origin", () => {
 
   it("PAIR-13 REL-13 the confirmed owner's phone commands a converted deck within its pages, the screen cannot, and an equal seq changes nothing", async () => {
     const { scr, pid } = await presentedDeck();
-    const send = async (path: string, auth: string, page: number, seq: number) =>
-      (await api(path, { body: { item: "i1", page, present: false, seq }, auth })).body.code ?? "ok";
+    const send = async (path: string, auth: string, page: number, seq: number, base?: number) =>
+      (
+        await api(path, {
+          body: { item: "i1", page, present: false, seq, ...(base === undefined ? {} : { base }) },
+          auth,
+        })
+      ).body.code ?? "ok";
     const page = async () => (await api<View>("/api/screen/state", { auth: scr.sid })).body.shown;
     expect(await send("/api/control", pid, 2, 5)).toBe("ok");
     expect(await page()).toEqual({ item: "i1", page: 2, present: false });
@@ -492,6 +497,11 @@ describe("a converted deck from the file origin", () => {
       await send("/api/screen/shown", scr.sid, n as number, seq as number);
       expect(await page(), `page ${n} seq ${seq}`).toEqual({ item: "i1", page: want, present: false });
     }
+    // A report on a view from before the phone's turn changes nothing; one from an old page, with no base, still applies.
+    expect(await send("/api/screen/shown", scr.sid, 1, 10, 0)).toBe("ok");
+    expect(await page()).toEqual({ item: "i1", page: 2, present: false });
+    expect(await send("/api/screen/shown", scr.sid, 1, 11)).toBe("ok");
+    expect(await page()).toEqual({ item: "i1", page: 1, present: false });
   });
 
   it("an approve before the conversion lists the screen, asks no bundle until the file is converted, and the push then opens it", async () => {

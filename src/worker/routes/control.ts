@@ -9,7 +9,7 @@
 // one Screen object call.
 import { z } from "zod";
 import { MIN_LENGTH_SECONDS } from "../../../public/js/shared/length.js";
-import type { ShownCommand } from "../../shared/protocol.ts";
+import type { ScreenReport, ShownCommand } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import { checkWrite, json, readJson } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
@@ -21,13 +21,16 @@ import type { screenStub } from "../stubs.ts";
 import { limited, withConfig, withScreen } from "./common.ts";
 
 const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const commandBody = z
-  .object({
-    ...shownSchema.shape,
-    seq: counter,
-    base: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-  })
-  .strict();
+const commandBody = z.object({ ...shownSchema.shape, seq: counter }).strict();
+/** `base` is optional on the wire only for a screen page loaded before it was required; `withBase` fills it. */
+const reportBody = commandBody.extend({ base: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() });
+
+/** A report without `base` (an old page) orders as the newest: it was never ordered against a phone turn before either (REL-13). */
+function withBase(report: z.infer<typeof reportBody>): ScreenReport {
+  if (report.base !== undefined) return { ...report, base: report.base };
+  console.log(JSON.stringify({ evt: "screen.report_no_base" }));
+  return { ...report, base: Number.MAX_SAFE_INTEGER };
+}
 
 /** The phone's Open on a link item: an id, never a URL (LINK-02). */
 const linkBody = z.object({ item: shownSchema.shape.item }).strict();
@@ -86,11 +89,17 @@ const control = <B, T>(path: string, body: (config: Config) => z.ZodType<B>, cal
     }),
   );
 
-const command = () => commandBody;
-
 export const controlRoutes: readonly Route[] = [
-  control("/api/control", command, (stub, pid, c: ShownCommand) => stub.control(pid, c)),
-  control("/api/screen/shown", command, (stub, sid, c: ShownCommand) => stub.reportShown(sid, c)),
+  control(
+    "/api/control",
+    () => commandBody,
+    (stub, pid, c: ShownCommand) => stub.control(pid, c),
+  ),
+  control(
+    "/api/screen/shown",
+    () => reportBody,
+    (stub, sid, c) => stub.reportShown(sid, withBase(c)),
+  ),
   control(
     "/api/control/link",
     () => linkBody,
