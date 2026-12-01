@@ -26,7 +26,6 @@ const MAX_MINUTES = 90;
 const CHOICES = ["17", "42", "85"];
 const T0 = 1_000_000;
 const DECK: FileRef = { source: "mock", ref: "deck-1", name: "Deck.pptx", type: "pptx" };
-const GUEST_FILE: FileRef = { source: "guest", ref: "g/abc", name: "Guest.pptx", type: "pptx", size: 2048 };
 const asItem = (file: FileRef): Omit<FileItemRef, "id"> => ({ kind: "file", ...file });
 const claimEvent = (
   now: number,
@@ -95,9 +94,6 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ k: "claimBogus" } as const) },
   plain(2, { e: "listed", ids: [DECK.ref] }),
   plain(3, fc.boolean().map(approve)),
-  plain(2, { e: "upload.start", timeoutSeconds: 900 }),
-  plain(2, { e: "upload.done", file: GUEST_FILE }),
-  plain(1, { e: "upload.failed", error: "bad_structure" }),
   plain(2, { e: "open.click", minutes: MAX_MINUTES }),
   plain(2, { e: "launched", mode: "protocol" }),
   plain(2, { e: "fetched" }),

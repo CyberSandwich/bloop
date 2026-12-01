@@ -93,9 +93,6 @@ export class D1AuditLog implements AuditLog {
       case "approved":
         await run("approved_at = ?, file_name = ?, source = ?", e.at, detail.fileName ?? null, detail.source ?? null);
         break;
-      case "guest.uploaded":
-        await run("file_name = ?, source = ?", detail.fileName ?? null, detail.source ?? null);
-        break;
       case "link.fetched":
         await run("first_open_at = COALESCE(first_open_at, ?), open_mode = ?", e.at, detail.purpose ?? null);
         break;

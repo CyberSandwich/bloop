@@ -63,7 +63,7 @@ export interface EffectContext {
 
 function auditDetail(fx: Extract<Effect, { fx: "audit" }>, { prev, next }: EffectContext): AuditEvent["detail"] {
   const session = next.session ?? prev.session;
-  const withFile = fx.type === "approved" || fx.type === "ended" || fx.type === "guest.uploaded";
+  const withFile = fx.type === "approved" || fx.type === "ended";
   const withReason = fx.type === "canceled" || fx.type === "ended";
   // One row per session: the item names in one field, and the source of its files (a session has one source).
   const names = session?.items.map((i) => (i.kind === "file" ? i.name : i.title)).join(", ");

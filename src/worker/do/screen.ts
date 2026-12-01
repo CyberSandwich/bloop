@@ -429,11 +429,6 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return this.phoneEvent(pid, () => ({ e: "stage.remove", now: Date.now(), id }));
   }
 
-  /** A guest upload's progress for the screen's pill (U's caller). Absolute, so a repeat or a late report is a no-op. */
-  async uploadProgress(pid: string, bytes: number, total: number): Promise<Result<PhoneView>> {
-    return this.phoneEvent(pid, () => ({ e: "upload.progress", now: Date.now(), bytes, total }));
-  }
-
   /**
    * Conversion finished for the file with `ref` (L's or V2's caller, object to object: no credential). A ref this
    * session does not hold, or no session, changes nothing.

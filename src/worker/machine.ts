@@ -25,7 +25,6 @@ import { approve, derivedReady, fallback, listed, openClick } from "./machine/li
 import { cancel, claim, codeNext, match, restart, socket, timer } from "./machine/pairing.ts";
 import { stageAdd, stageReady, stageRemove } from "./machine/stage.ts";
 import { closeAtFor, fail, SECOND } from "./machine/step.ts";
-import { uploadDone, uploadFailed, uploadProgress, uploadStart } from "./machine/upload.ts";
 
 export interface Code {
   value: string;
@@ -167,12 +166,8 @@ export type Event =
   | { e: "stage.add"; now: number; row: StagedRow }
   | { e: "stage.ready"; now: number; id: string; type: FileType; size: number }
   | { e: "stage.remove"; now: number; id: string }
-  | { e: "upload.start"; now: number; timeoutSeconds: number }
-  | { e: "upload.progress"; now: number; bytes: number; total: number }
   | { e: "derivedReady"; now: number; ref: string; derived: DerivedFlags; extra: PhoneItemExtra }
   | { e: "started"; now: number; cause: "fetch_refused" | "fo_fallback" } // a hint the Screen object saw
-  | { e: "upload.done"; now: number; file: FileRef }
-  | { e: "upload.failed"; now: number; error: ErrorCode }
   | { e: "open.click"; now: number; minutes: number } // the Open button on a guest offer
   | { e: "launched"; now: number; mode: OpenMode }
   | { e: "fetched"; now: number }
@@ -195,8 +190,6 @@ export type AuditType =
   | "link.refused"
   | "canceled"
   | "ended"
-  | "guest.uploaded"
-  | "guest.refused"
   | "guest.deleted"
   | "session.length";
 export type MetricName = "scan_to_open_ms" | "approve_to_open_ms" | "failure" | "fallback" | "session_minutes";
@@ -287,14 +280,6 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
       return fallback(m, ev);
     case "derivedReady":
       return derivedReady(m, ev);
-    case "upload.start":
-      return uploadStart(m, ev);
-    case "upload.progress":
-      return uploadProgress(m, ev);
-    case "upload.done":
-      return uploadDone(m, ev, cfg);
-    case "upload.failed":
-      return uploadFailed(m, ev);
     case "control":
       return control(m, ev);
     case "link.open":

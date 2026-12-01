@@ -116,8 +116,6 @@ export interface PairingStore {
   stageReady(pid: string, id: string, type: FileType, size: number): Promise<Result<PhoneView>>;
   /** The phone cancels a file it added; its object is deleted. An unknown id changes nothing. */
   stageRemove(pid: string, id: string): Promise<Result<PhoneView>>;
-  /** A guest upload's bytes so far, for the screen's pill; monotonic (a lower count changes nothing). */
-  uploadProgress(pid: string, bytes: number, total: number): Promise<Result<PhoneView>>;
   /** Where an item's notes live, for the paired phone only, or null for any miss (NOTES-01). */
   notesTarget(pid: string, itemId: string): Promise<NotesTarget | null>;
   /** The pinned user and sign-in, for the routes' cookie check. */
