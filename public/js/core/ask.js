@@ -13,9 +13,10 @@ import { el } from "./ui.js";
  * @param {string} o.action the button's label, which is also the feature id's tail
  * @param {boolean} [o.rose]
  * @param {{label: string, value?: string, max?: number, email?: boolean}} [o.field] required: the action waits for text
+ * @param {AbortSignal} [o.signal] closes the question unanswered, when the thing it asks about is already settled
  * @returns {Promise<string | null>}
  */
-export function ask({ title, line, action, rose = false, field }) {
+export function ask({ title, line, action, rose = false, field, signal }) {
   return new Promise((resolve) => {
     const input = field
       ? el("input", {
@@ -48,6 +49,7 @@ export function ask({ title, line, action, rose = false, field }) {
     // Escape, Cancel and any other close answer null; only the action's submit answers.
     dialog.addEventListener("close", () => resolve(dialog.returnValue ? (input ? input.value.trim() : "") : null));
     stop.addEventListener("click", () => dialog.close());
+    signal?.addEventListener("abort", () => dialog.close(), { once: true });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (!go.disabled) dialog.close("go");

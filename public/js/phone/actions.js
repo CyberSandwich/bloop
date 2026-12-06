@@ -3,7 +3,7 @@
 /** @import {ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
 import { MAIL_SUBJECT } from "../core/copy-phone.js";
 import { countdown } from "../core/format.js";
-import { bindModal } from "../core/modal.js";
+import { didntLoad } from "../core/refusal.js";
 import { leave, liveClaim, retryStep } from "../core/states.js";
 import { toast } from "../core/toast.js";
 import { ariaFlag, byId, el } from "../core/ui.js";
@@ -25,8 +25,8 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   const ends = byId("ends");
   const endsText = byId("ends-text");
   const actionsEl = byId("actions");
-  const revokeAsk = /** @type {HTMLDialogElement} */ (byId("revoke"));
-  const askRevoke = bindModal(revokeAsk, { keep: true, light: false });
+  /** The open Revoke question, so a second tap adds none and an end pushed meanwhile can close it. @type {AbortController | null} */
+  let asking = null;
   let offline = false;
 
   /** Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. */
@@ -143,6 +143,18 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     setView(res.value);
   }
 
+  /** Revoke asks first: the screen's own End Session question (core/ask.js), both loaded on the tap. */
+  async function revoke() {
+    if (asking) return;
+    const stop = new AbortController();
+    asking = stop;
+    const parts = await Promise.all([import("../core/ask.js"), import("../core/copy-screen.js")]).catch(() => null);
+    const answer = parts ? await parts[0].ask({ ...parts[1].END_QUESTION, rose: true, signal: stop.signal }) : null;
+    asking = null;
+    if (!parts) toast(didntLoad("Revoke"));
+    else if (answer !== null) await endSession();
+  }
+
   async function disconnect() {
     const res = await api.post("/api/me/disconnect", {});
     if (!res.ok) return fail(res.error, disconnect);
@@ -161,12 +173,7 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   ends.addEventListener("click", () =>
     import("../core/length.js").then(
       (m) => m.openLength(c, setView),
-      () =>
-        toast({
-          title: "You're Offline",
-          body: "Check your connection.",
-          error: true,
-        }),
+      () => toast(didntLoad("Length")),
     ),
   );
 
@@ -175,7 +182,7 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     const id = target?.getAttribute("data-action");
     if (id === "approve") approve();
     else if (id === "cancel") void cancelPairing();
-    else if (id === "end") askRevoke();
+    else if (id === "end") void revoke();
     else if (id === "done") void leave(c, io, "/", true);
     else if (id === "retry") retry();
     else if (id === "connect") location.assign("/auth/start");
@@ -183,14 +190,13 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     else if (id === "send-file") files.pickFile();
   });
   for (const type of ["pointerdown", "focusin"]) actionsEl.addEventListener(type, fillMail);
-  byId("revoke-end").addEventListener("click", endSession);
 
   return {
     renderActions,
     countDown,
     endSession,
     /** An end pushed meanwhile closes Revoke's question. */
-    closeRevoke: () => revokeAsk.close(),
+    closeRevoke: () => asking?.abort(),
     /** The channel's link: offline until it is ok again. */
     link: (/** @type {string} */ state) => {
       offline = state !== "ok";
