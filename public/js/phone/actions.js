@@ -30,6 +30,8 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   /** The open Revoke question, so a second tap adds none and an end pushed meanwhile can close it. @type {AbortController | null} */
   let asking = null;
   let offline = false;
+  /** Whether this panel has put its loader up; a render that changes nothing leaves core/match.js's alone. */
+  let loaderUp = false;
 
   /** Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. */
   function renderActions(/** @type {import("../types.js").PhoneAction[]} */ actions, /** @type {boolean} */ loading) {
@@ -53,7 +55,10 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
       actionsEl.hidden = !actions.length;
       fillMail();
     }
-    setBusy(panel, loading, "Approval");
+    if (loading !== loaderUp) {
+      loaderUp = loading;
+      setBusy(panel, loading, "Approval");
+    }
     for (const [i, a] of actions.entries()) {
       const node = actionsEl.children[i + 1];
       if (!node) continue;
