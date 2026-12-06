@@ -14,10 +14,13 @@ import {
 import { rowBody } from "../core/rows.js";
 import { el, focusTitle, setText, show } from "../core/ui.js";
 import { nameParts } from "./model.js";
+import { load } from "./nav.js";
+import { glyph, render, tile } from "./row-view.js";
+import { closer, sheet } from "./sheet.js";
+import { els, net, path, setView } from "./state.js";
+import { guard, refuse, say, send } from "./writes.js";
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
-  const { els } = page;
+export function start() {
   const view = /** @type {HTMLElement} */ (els.trashView);
   /** @type {List | null} */
   let trash = null;
@@ -25,7 +28,7 @@ export function start(page) {
   /** @param {string} title @param {string} line @param {string} action @returns {Promise<boolean>} */
   async function confirm(title, line, action) {
     // Cancel keeps focus (autofocus, no title stop): a delete is never one Enter from the dialog opening.
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "confirm-q",
       [
         el("div", { class: "lib-sheet-head" }, [el("h2", { id: "confirm-q" }, [title])]),
@@ -46,15 +49,15 @@ export function start(page) {
     /** @type {[Node, [string, string], string]} */
     const [pic, name, line] = folder
       ? [
-          el("span", { class: "thumb" }, [page.glyph("folder")]),
+          el("span", { class: "thumb" }, [glyph("folder")]),
           [row.name, ""],
           `${itemsWord(/** @type {Folder} */ (row).items)} · ${left.text}`,
         ]
-      : [page.tile({ .../** @type {Row} */ (row), thumb: undefined }), nameParts(row.name), left.text];
+      : [tile({ .../** @type {Row} */ (row), thumb: undefined }), nameParts(row.name), left.text];
     const more = el(
       "button",
       { class: "lib-more", type: "button", "aria-haspopup": "dialog", "aria-label": `${T.moreFor}${row.name}` },
-      [page.glyph("ellipsis")],
+      [glyph("ellipsis")],
     );
     more.addEventListener("click", () => void menu(row, more, folder));
     return el("li", { class: "lib-item", "data-trash": row.id }, [
@@ -68,10 +71,10 @@ export function start(page) {
   /** Restore and Delete Now for one file or folder. @param {Row | Folder} row @param {HTMLElement} opener @param {boolean} folder */
   async function menu(row, opener, folder) {
     const named = folder ? { folders: [row.id] } : { ids: [row.id] };
-    const restore = el("button", { type: "button" }, [page.glyph("rotate-ccw"), "Restore"]);
-    const remove = el("button", { type: "button", class: "lib-danger" }, [page.glyph("trash-2"), "Delete Now"]);
+    const restore = el("button", { type: "button" }, [glyph("rotate-ccw"), "Restore"]);
+    const remove = el("button", { type: "button", class: "lib-danger" }, [glyph("trash-2"), "Delete Now"]);
     const [head, tail] = folder ? [row.name, ""] : nameParts(row.name);
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "trash-menu",
       [
         el("div", { class: "lib-sheet-head" }, [
@@ -79,7 +82,7 @@ export function start(page) {
             el("span", { class: "head" }, [head]),
             el("span", { class: "tail" }, [tail]),
           ]),
-          page.closer(),
+          closer(),
         ]),
         el("div", { class: "lib-menu" }, [restore, remove]),
       ],
@@ -87,12 +90,12 @@ export function start(page) {
     );
     restore.addEventListener("click", async () => {
       dialog.close();
-      if (!page.guard()) return;
+      if (!guard()) return;
       const answer = folder
-        ? await page.send("POST", "/api/library/restore", { folders: [row.id] })
-        : await page.send("POST", `${page.path(row.id)}/restore`, {});
-      if (!answer.ok) return page.refuse(answer);
-      page.say({ title: T.restored, body: "" });
+        ? await send("POST", "/api/library/restore", { folders: [row.id] })
+        : await send("POST", `${path(row.id)}/restore`, {});
+      if (!answer.ok) return refuse(answer);
+      say({ title: T.restored, body: "" });
       await refresh();
     });
     remove.addEventListener("click", async () => {
@@ -103,18 +106,18 @@ export function start(page) {
 
   /** @param {{ids: string[]} | {folders: string[]} | {all: true}} body */
   async function purge(body) {
-    if (!page.guard()) return;
-    const answer = await page.send("POST", "/api/library/trash/delete", body);
-    if (!answer.ok) return page.refuse(answer);
+    if (!guard()) return;
+    const answer = await send("POST", "/api/library/trash/delete", body);
+    if (!answer.ok) return refuse(answer);
     await refresh();
   }
 
   async function refresh() {
-    const answer = await page.net.call("GET", "/api/library?view=trash");
-    if (!answer.ok) return page.refuse(answer);
+    const answer = await net.call("GET", "/api/library?view=trash");
+    if (!answer.ok) return refuse(answer);
     trash = /** @type {List} */ (answer.value);
     paint();
-    void page.load(true);
+    void load(true);
   }
 
   function paint() {
@@ -144,22 +147,20 @@ export function start(page) {
   }
 
   function close() {
-    page.view = "files";
+    setView("files");
     setText(els.title, T.title);
     show(els.back, false);
     show(els.emptyTrash, false);
     show(view, false);
     view.replaceChildren();
-    page.render();
+    render();
     focusTitle(els.title);
   }
 
-  // Back is also the folder's way up: this one only answers while the trash is showing.
-  els.back.addEventListener("click", () => page.view === "trash" && close());
   els.emptyTrash.addEventListener("click", () => void emptyAll());
 
   async function open() {
-    page.view = "trash";
+    setView("trash");
     setText(els.title, T.trashTitle);
     show(els.back, true);
     show(view, true);
@@ -168,5 +169,6 @@ export function start(page) {
     await refresh();
   }
 
-  return { open };
+  // Back is also the folder's way up: library/events.js calls `close` only while the trash is showing.
+  return { open, close };
 }

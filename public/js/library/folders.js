@@ -3,20 +3,24 @@
 // folders and opens one; everything that changes one is here.
 import { el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
+import { go, load, openMenu } from "./nav.js";
+import { glyph, setFilter, setList } from "./row-view.js";
+import { closer, sheet } from "./sheet.js";
+import { els, net, state } from "./state.js";
+import { guard, refuse, say, send, undoToast } from "./writes.js";
 
 /** What one bulk request takes (src/worker/routes/library.ts): it is one action, applied whole or not at all. */
 const FILES_MAX = 400;
 const FOLDERS_MAX = 90;
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
+export function start() {
   const url = (/** @type {string} */ id) => `/api/library/folders/${encodeURIComponent(id)}`;
 
   /** One request for the whole selection; a selection past the caps is told, and nothing is sent. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
   async function each(path, files, folders, extra = {}) {
     if (files.length <= FILES_MAX && folders.length <= FOLDERS_MAX)
-      return page.send("POST", path, { files, folders, ...extra });
-    page.say({
+      return send("POST", path, { files, folders, ...extra });
+    say({
       title: "Too Many Selected",
       body: `Choose up to ${FILES_MAX} files and ${FOLDERS_MAX} folders at once.`,
       error: true,
@@ -26,25 +30,25 @@ export function start(page) {
 
   /** A new folder in the open one, then its name field, as iOS Files does. */
   async function create() {
-    const list = page.list();
-    if (!list || !page.guard()) return;
+    const list = state.list;
+    if (!list || !guard()) return;
     const depth = list.limits.folderDepth;
     if ((list.path?.length ?? 0) >= depth)
-      return page.say({ title: "Folders Are Full Here", body: `Folders go ${depth} levels deep.` });
-    const made = await page.send("POST", "/api/library/folders", { name: "Untitled folder", parentId: page.folder });
-    if (!made.ok) return page.refuse(made);
-    await page.load();
-    await page.openMenu(made.value.id, null, "rename");
+      return say({ title: "Folders Are Full Here", body: `Folders go ${depth} levels deep.` });
+    const made = await send("POST", "/api/library/folders", { name: "Untitled folder", parentId: state.folder });
+    if (!made.ok) return refuse(made);
+    await load();
+    await openMenu(made.value.id, null, "rename");
   }
 
   /** @param {string} id @param {string} name @param {boolean} [quiet] an Undo's own rename says nothing */
   async function renameFolder(id, name, quiet = false) {
-    if (!page.guard()) return;
-    const was = page.list()?.folders?.find((/** @type {{id: string}} */ f) => f.id === id)?.name;
-    const answer = await page.send("PATCH", url(id), { name });
-    if (!answer.ok) return page.refuse(answer);
-    if (!quiet && was) page.undoToast("Renamed", "", () => void renameFolder(id, was, true));
-    await page.load(true);
+    if (!guard()) return;
+    const was = state.list?.folders?.find((/** @type {{id: string}} */ f) => f.id === id)?.name;
+    const answer = await send("PATCH", url(id), { name });
+    if (!answer.ok) return refuse(answer);
+    if (!quiet && was) undoToast("Renamed", "", () => void renameFolder(id, was, true));
+    await load(true);
   }
 
   /**
@@ -53,22 +57,22 @@ export function start(page) {
    * @param {string[]} files @param {string[]} folders
    */
   async function trashMany(files, folders) {
-    const list = page.list();
-    if (!list || !page.guard()) return false;
-    page.setList(withoutRows(list, [...files, ...folders]));
+    const list = state.list;
+    if (!list || !guard()) return false;
+    setList(withoutRows(list, [...files, ...folders]));
     const answer = await each("/api/library/trash", files, folders);
     if (!answer.ok) {
-      page.setList(list);
-      page.refuse(answer);
+      setList(list);
+      refuse(answer);
       return false;
     }
     const n = files.length + folders.length;
-    page.undoToast("Moved to Trash", n > 1 ? `${n} items` : "", async () => {
+    undoToast("Moved to Trash", n > 1 ? `${n} items` : "", async () => {
       const back = await each("/api/library/restore", files, folders);
-      if (!back.ok) page.refuse(back);
-      await page.load();
+      if (!back.ok) refuse(back);
+      await load();
     });
-    void page.load(true);
+    void load(true);
     return true;
   }
 
@@ -77,23 +81,23 @@ export function start(page) {
    * @param {string[]} files @param {string[]} folders @param {string | null} to @param {boolean} [quiet] an Undo's own move says nothing
    */
   async function moveTo(files, folders, to, quiet = false) {
-    if (!page.guard()) return false;
-    const from = page.folder;
+    if (!guard()) return false;
+    const from = state.folder;
     const answer = await each("/api/library/move", files, folders, { to });
     if (!answer.ok) {
       if (answer.code === "bad_request")
-        page.say({
+        say({
           title: "Can't Move Here",
-          body: `A folder can't go inside itself, and folders go ${page.list()?.limits.folderDepth ?? 8} levels deep.`,
+          body: `A folder can't go inside itself, and folders go ${state.list?.limits.folderDepth ?? 8} levels deep.`,
           error: true,
         });
-      else page.refuse(answer);
-      void page.load(true);
+      else refuse(answer);
+      void load(true);
       return false;
     }
     const n = files.length + folders.length;
-    if (!quiet) page.undoToast("Moved", n > 1 ? `${n} items` : "", () => void moveTo(files, folders, from, true));
-    await page.load();
+    if (!quiet) undoToast("Moved", n > 1 ? `${n} items` : "", () => void moveTo(files, folders, from, true));
+    await load();
     return true;
   }
 
@@ -103,11 +107,11 @@ export function start(page) {
    * @param {string[]} files @param {string[]} folders @param {HTMLElement | null} opener
    */
   async function moveSheet(files, folders, opener) {
-    const got = await page.net.call("GET", "/api/library/folders");
-    if (!got.ok) return page.refuse(got);
+    const got = await net.call("GET", "/api/library/folders");
+    if (!got.ok) return refuse(got);
     /** @type {{id: string, parentId: string | null, name: string}[]} */
     let tree = got.value.folders;
-    const depthMax = page.list()?.limits.folderDepth ?? 8;
+    const depthMax = state.list?.limits.folderDepth ?? 8;
     /** @param {string | null} id @returns {string[]} the folder and everything below it */
     const below = (id) =>
       id === null ? [] : [id, ...tree.filter((f) => f.parentId === id).flatMap((f) => below(f.id))];
@@ -129,10 +133,10 @@ export function start(page) {
     const add = el("button", { class: "btn secondary", type: "button", "data-feature": "folder-new-in-picker" }, [
       "New Folder",
     ]);
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "move-title",
       [
-        el("div", { class: "lib-sheet-head" }, [title, page.closer()]),
+        el("div", { class: "lib-sheet-head" }, [title, closer()]),
         note,
         list,
         el("div", { class: "buttons" }, [add, here]),
@@ -151,7 +155,7 @@ export function start(page) {
         .filter((f) => f.parentId === at)
         .map((f) => {
           const row = el("button", { type: "button", ...(frozen.has(f.id) ? { disabled: "" } : {}) }, [
-            page.glyph("folder"),
+            glyph("folder"),
             f.name,
           ]);
           row.addEventListener("click", () => {
@@ -161,7 +165,7 @@ export function start(page) {
           return row;
         });
       if (at !== null) {
-        const up = el("button", { type: "button" }, [page.glyph("arrow-up"), "Up One Level"]);
+        const up = el("button", { type: "button" }, [glyph("arrow-up"), "Up One Level"]);
         up.addEventListener("click", () => {
           at = place?.parentId ?? null;
           draw();
@@ -175,9 +179,9 @@ export function start(page) {
       void moveTo(files, folders, at);
     });
     add.addEventListener("click", async () => {
-      const made = await page.send("POST", "/api/library/folders", { name: "Untitled folder", parentId: at });
-      if (!made.ok) return page.refuse(made);
-      const again = await page.net.call("GET", "/api/library/folders");
+      const made = await send("POST", "/api/library/folders", { name: "Untitled folder", parentId: at });
+      if (!made.ok) return refuse(made);
+      const again = await net.call("GET", "/api/library/folders");
       if (again.ok) tree = again.value.folders;
       draw();
     });
@@ -186,27 +190,24 @@ export function start(page) {
 
   /** The way out of a deep folder: Library and each folder above the open one. @param {HTMLElement} opener */
   async function pathMenu(opener) {
-    const path = page.list()?.path ?? [];
+    const path = state.list?.path ?? [];
     const steps = [{ id: null, name: "Library" }, ...path];
     const rows = steps.map((step, i) => {
       const here = i === steps.length - 1;
       const row = el("button", { type: "button", ...(here ? { "aria-current": "page" } : {}) }, [
-        page.glyph(step.id === null ? "presentation" : "folder"),
+        glyph(step.id === null ? "presentation" : "folder"),
         step.name,
       ]);
       row.addEventListener("click", () => {
         dialog.close();
-        page.go(step.id);
+        go(step.id);
       });
       return row;
     });
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "path-title",
       [
-        el("div", { class: "lib-sheet-head" }, [
-          el("h2", { id: "path-title", tabindex: "-1" }, ["Path"]),
-          page.closer(),
-        ]),
+        el("div", { class: "lib-sheet-head" }, [el("h2", { id: "path-title", tabindex: "-1" }, ["Path"]), closer()]),
         el("div", { class: "lib-menu" }, rows),
       ],
       opener,
@@ -229,16 +230,16 @@ export function start(page) {
         })
       );
       input.addEventListener("input", () => {
-        page.filter = input.value.trim().toLowerCase();
+        setFilter(input.value.trim().toLowerCase());
       });
       input.addEventListener("keydown", (e) => {
         if (e.key !== "Escape") return;
         input.value = "";
-        page.filter = "";
+        setFilter("");
         reset();
       });
       box = el("div", { class: "lib-filter" }, [input]);
-      page.els.fileList.before(box);
+      els.fileList.before(box);
     }
     box.querySelector("input")?.focus();
   }

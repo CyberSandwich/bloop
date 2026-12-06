@@ -5,7 +5,13 @@
 // The Up Next tick is its own control and is never the selection. A bar at the foot holds Move and Trash for what is selected.
 import { ICONS } from "../core/icons.js";
 import { el, icon } from "../core/ui.js";
+import { need } from "./lazy.js";
+import { openMenu, openRow } from "./nav.js";
 import { range } from "./range.js";
+import { glyph, paintHooks } from "./row-view.js";
+import { closer, sheet } from "./sheet.js";
+import { els, state } from "./state.js";
+import { trashFile } from "./writes.js";
 
 const MOVE = "application/x-bloop-move";
 const HOLD_MS = 450;
@@ -13,8 +19,7 @@ const ROW = "#file-list > li[data-id]:not([data-upload])";
 /** A field takes its own keys: the list's never fire in one. */
 const FIELD = "input, textarea, select, [contenteditable]";
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
+export function start() {
   const desk = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const main = /** @type {HTMLElement} */ (document.getElementById("main"));
   /** @type {Set<string>} ids of files and folders both: they never collide */
@@ -59,7 +64,7 @@ export function start(page) {
   const ids = () => rows().map(idOf);
 
   /**
-   * Draws the selection on the rows as they stand: idempotent, so a repaint (page.after) and a click both call it.
+   * Draws the selection on the rows as they stand: idempotent, so a repaint (paintHooks.after) and a click both call it.
    * What is no longer listed leaves the selection.
    */
   function decorate() {
@@ -86,8 +91,8 @@ export function start(page) {
     }
     const shown = mode || picked.size > 0;
     bar.hidden = !shown;
-    page.els.body.classList.toggle("is-selecting", shown);
-    page.els.body.classList.toggle("is-selmode", mode);
+    els.body.classList.toggle("is-selecting", shown);
+    els.body.classList.toggle("is-selmode", mode);
     const select = document.getElementById("select");
     if (select) select.textContent = mode ? "Cancel" : "Select";
     count.textContent = picked.size ? `${picked.size} Selected` : "Select Items";
@@ -105,7 +110,7 @@ export function start(page) {
 
   /** The selection as the two lists the server takes. @param {string[]} [chosen] */
   const split = (chosen = [...picked]) => {
-    const folders = new Set(page.list()?.folders?.map((/** @type {{id: string}} */ f) => f.id));
+    const folders = new Set(state.list?.folders?.map((/** @type {{id: string}} */ f) => f.id));
     return { files: chosen.filter((id) => !folders.has(id)), folders: chosen.filter((id) => folders.has(id)) };
   };
 
@@ -126,15 +131,15 @@ export function start(page) {
   /** @param {HTMLElement | null} opener */
   async function moveSelected(opener) {
     const { files, folders } = split();
-    (await page.need("folders"))?.moveSheet(files, folders, opener);
+    (await need("folders"))?.moveSheet(files, folders, opener);
   }
 
   /** One file keeps trashFile's Undo, which puts it back in its Up Next place; anything else goes as a group. @param {string[]} [chosen] */
   async function trashSelected(chosen = targets()) {
     const { files, folders } = split(chosen);
     const [only] = files;
-    if (only && files.length + folders.length === 1) await page.trashFile(only);
-    else await (await page.need("folders"))?.trashMany(files, folders);
+    if (only && files.length + folders.length === 1) await trashFile(only);
+    else await (await need("folders"))?.trashMany(files, folders);
     if (mode) end();
   }
 
@@ -142,21 +147,21 @@ export function start(page) {
   async function manyMenu(opener) {
     /** @type {HTMLDialogElement | null} */
     let dialog = null;
-    /** @param {string} glyph @param {string} label @param {() => void} run @param {string} [cls] */
-    const item = (glyph, label, run, cls = "") => {
-      const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [page.glyph(glyph), label]);
+    /** @param {string} glyphName @param {string} label @param {() => void} run @param {string} [cls] */
+    const item = (glyphName, label, run, cls = "") => {
+      const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [glyph(glyphName), label]);
       button.addEventListener("click", () => {
         dialog?.close();
         run();
       });
       return button;
     };
-    dialog = await page.sheet(
+    dialog = await sheet(
       "many-title",
       [
         el("div", { class: "lib-sheet-head" }, [
           el("h2", { id: "many-title", tabindex: "-1" }, [`${picked.size} Selected`]),
-          page.closer(),
+          closer(),
         ]),
         el("div", { class: "lib-menu" }, [
           item("folder-input", "Move to Folder", () => void moveSelected(opener)),
@@ -199,7 +204,7 @@ export function start(page) {
     const target = /** @type {Element} */ (e.target);
     const row = target.closest(ROW);
     if (desk && !mode && row && target.closest(".lib-open"))
-      void page.open(idOf(row), /** @type {HTMLElement} */ (target.closest(".lib-open")));
+      void openRow(idOf(row), /** @type {HTMLElement} */ (target.closest(".lib-open")));
   });
 
   // Empty space clears the selection, as in Finder.
@@ -236,7 +241,7 @@ export function start(page) {
     if (row.closest("#file-list") && !picked.has(id)) pick([id], id);
     const opener = /** @type {HTMLElement | null} */ (row.querySelector(".lib-more") ?? row.querySelector(".lib-open"));
     if (picked.size > 1 && picked.has(id)) void manyMenu(opener);
-    else void page.openMenu(id, opener);
+    else void openMenu(id, opener);
   });
 
   // ---- Keys ---------------------------------------------------------------------------------------------------------
@@ -277,7 +282,7 @@ export function start(page) {
     if (meta && e.shiftKey && key.toLowerCase() === "n") {
       // Best effort: a browser may keep this shortcut for itself.
       e.preventDefault();
-      void page.need("folders").then((/** @type {any} */ f) => f?.create());
+      void need("folders").then((/** @type {any} */ f) => f?.create());
     } else if (!(desk || mode) || !scoped) {
       return;
     } else if (meta && key.toLowerCase() === "a") {
@@ -293,11 +298,11 @@ export function start(page) {
       void trashSelected();
     } else if (one && key === "F2") {
       e.preventDefault();
-      void page.openMenu(one, openerOf(one), "rename");
+      void openMenu(one, openerOf(one), "rename");
     } else if (row && key === "Enter" && desk && !mode) {
       // Enter opens the focused row on every platform; the button's own click would only select it.
       e.preventDefault();
-      void page.open(idOf(row), openerOf(idOf(row)));
+      void openRow(idOf(row), openerOf(idOf(row)));
     }
   });
 
@@ -340,7 +345,7 @@ export function start(page) {
     e.preventDefault();
     const { files, folders } = dragging;
     dragging = null;
-    void page.need("folders").then((/** @type {any} */ f) => f?.moveTo(files, folders, hit.to));
+    void need("folders").then((/** @type {any} */ f) => f?.moveTo(files, folders, hit.to));
   });
   document.addEventListener("dragend", () => {
     mark(null);
@@ -353,7 +358,7 @@ export function start(page) {
   move.addEventListener("click", () => void moveSelected(move));
   trash.addEventListener("click", () => void trashSelected());
 
-  page.after = decorate;
+  paintHooks.after = decorate;
   decorate();
 
   /** The Select button toggles the phone's mode. */

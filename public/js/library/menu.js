@@ -2,26 +2,33 @@
 // row holds only Cancel Upload and a disabled file only Move to Trash. From 640 it sits by its More button.
 /** @import {Row} from "./model.js" */
 import { el } from "../core/ui.js";
+import { need } from "./lazy.js";
 import { allRows, nameParts } from "./model.js";
+import { load } from "./nav.js";
+import { glyph } from "./row-view.js";
+import { closer, sheet } from "./sheet.js";
+import { state } from "./state.js";
+import { download, moveBy, refuse, rename, send, trashFile } from "./writes.js";
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
+export function start() {
   /** @param {string} glyphName @param {string} label @param {() => void} run @param {string} [cls] */
   const item = (glyphName, label, run, cls = "") => {
-    const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [page.glyph(glyphName), label]);
+    const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [glyph(glyphName), label]);
     button.addEventListener("click", run);
     return button;
   };
 
   /** A file's row, or a folder as a row-shaped name (`folder` set): the menu is the same sheet for both. @param {string} id @returns {(Row & {folder?: boolean}) | null} */
   const find = (id) => {
-    const list = page.list();
+    const list = state.list;
     if (!list) return null;
     const file = allRows(list).find((/** @type {Row} */ r) => r.id === id);
     const folder = list.folders?.find((/** @type {{id: string}} */ f) => f.id === id);
-    return file ?? (folder ? { ...folder, ext: "", folder: true } : null);
+    return /** @type {(Row & {folder?: boolean}) | null} */ (
+      file ?? (folder ? { ...folder, ext: "", folder: true } : null)
+    );
   };
-  const folders = () => page.need("folders");
+  const folders = () => need("folders");
 
   /** The file's name as the sheet's title, ellipsized in the middle so the extension stays. @param {string} name */
   const title = (name, folder = false) => {
@@ -37,9 +44,9 @@ export function start(page) {
     const row = find(id);
     if (!row) return;
     const body = el("div", { class: "lib-menu" });
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "menu-title",
-      [el("div", { class: "lib-sheet-head" }, [title(row.name, row.folder), page.closer()]), body],
+      [el("div", { class: "lib-sheet-head" }, [title(row.name, row.folder), closer()]), body],
       opener,
     );
     const close = () => dialog.close();
@@ -48,7 +55,7 @@ export function start(page) {
     const fill = () => {
       const now = find(id);
       if (!now) return close();
-      const order = page.list()?.upNext ?? [];
+      const order = state.list?.upNext ?? [];
       const at = order.indexOf(id);
       /** @type {HTMLElement[]} */
       const rows = [];
@@ -59,9 +66,9 @@ export function start(page) {
             "Cancel Upload",
             async () => {
               close();
-              const answer = await page.send("DELETE", `/api/uploads/${encodeURIComponent(now.upload ?? "")}`, {});
-              if (!answer.ok) page.refuse(answer);
-              void page.load(true);
+              const answer = await send("DELETE", `/api/uploads/${encodeURIComponent(now.upload ?? "")}`, {});
+              if (!answer.ok) refuse(answer);
+              void load(true);
             },
             "lib-danger",
           ),
@@ -78,7 +85,7 @@ export function start(page) {
           rows.push(
             item("download", "Download", () => {
               close();
-              void page.download(id);
+              void download(id);
             }),
           );
         rows.push(
@@ -95,7 +102,7 @@ export function start(page) {
           () => {
             close();
             if (now.folder) void folders().then((/** @type {any} */ f) => f?.trashMany([], [id]));
-            else void page.trashFile(id);
+            else void trashFile(id);
           },
           "lib-danger",
         ),
@@ -106,7 +113,7 @@ export function start(page) {
     /** Moves the row and keeps the menu open, focus on the same action (or the first, at an end). @param {number} delta */
     const moveAndKeep = async (delta) => {
       const label = delta < 0 ? "Move Up" : "Move Down";
-      const moving = page.moveBy(id, delta);
+      const moving = moveBy(id, delta);
       fill();
       const buttons = [...body.querySelectorAll("button")];
       (buttons.find((b) => b.textContent === label) ?? buttons[0])?.focus();
@@ -119,7 +126,7 @@ export function start(page) {
       if (!now) return close();
       const base = now.ext && now.name.endsWith(`.${now.ext}`) ? now.name.slice(0, -now.ext.length - 1) : now.name;
       const save = async (/** @type {string} */ name) =>
-        now.folder ? (await folders())?.renameFolder(id, name) : page.rename(id, name);
+        now.folder ? (await folders())?.renameFolder(id, name) : rename(id, name);
       const field = /** @type {HTMLInputElement} */ (
         el("input", { class: "field", type: "text", maxlength: "200", "aria-label": "Name", autocomplete: "off" })
       );

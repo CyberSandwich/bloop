@@ -8,6 +8,11 @@ import { swipe } from "../core/swipe.js";
 import { el, setText } from "../core/ui.js";
 import { MINUTE_MS } from "../shared/units.js";
 import { canTick, glyphOf } from "./model.js";
+import { openMenu } from "./nav.js";
+import { glyph, tile } from "./row-view.js";
+import { closer, sheet } from "./sheet.js";
+import { fileRow, net, path, state } from "./state.js";
+import { download, say, setTick } from "./writes.js";
 
 /** A link refreshes this long before it lapses, so a step never fetches with a dead one. */
 const EARLY_MS = 15_000;
@@ -24,8 +29,7 @@ const SMALL_PAGE = 480;
 // transitional: P1: the /p/ handler's bundle layout is P1's; only t.webp is fixed so far, and this names its pages
 const pageUrl = (base, n, wide) => `${base}/${wide ? 1920 : 480}/${n}.webp`;
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
+export function start() {
   /** @type {Map<string, Promise<{base: string, exp: number} | {code: string}>>} */
   const links = new Map();
 
@@ -33,7 +37,7 @@ export function start(page) {
   const assetOf = (row) => (["image", "film"].includes(glyphOf(row)) ? "original" : "bundle");
   /** @param {Row} row */
   const showable = (row) =>
-    page.list()?.switches.previews === "on" &&
+    state.list?.switches.previews === "on" &&
     !row.disabled &&
     (assetOf(row) === "original" || (row.derived.state === "ready" && (row.derived.pages ?? 0) > 0));
 
@@ -42,13 +46,13 @@ export function start(page) {
    * @param {string} id @param {boolean} [fresh] @returns {Promise<{base: string, exp: number} | {code: string}>}
    */
   async function link(id, fresh = false) {
-    const row = page.row(id);
+    const row = fileRow(id);
     if (!row) return { code: "not_found" };
     const key = `${id}:${assetOf(row)}`;
     const held = fresh ? null : await links.get(key);
     if (held && "exp" in held && held.exp - Date.now() > EARLY_MS) return held;
-    const made = page.net
-      .call("POST", `${page.path(id)}/preview`, { asset: assetOf(row) })
+    const made = net
+      .call("POST", `${path(id)}/preview`, { asset: assetOf(row) })
       .then((/** @type {any} */ a) =>
         a.ok ? { base: String(a.value.base), exp: Number(a.value.exp) } : { code: a.code },
       );
@@ -58,22 +62,22 @@ export function start(page) {
 
   /** The row's pointerdown: the link is on its way before the tap lands. @param {string} id */
   function prefetch(id) {
-    const row = page.row(id);
+    const row = fileRow(id);
     if (row && showable(row)) void link(id);
   }
 
   /** @param {string} id @param {HTMLElement | null} opener */
   async function open(id, opener) {
-    const row = page.row(id);
+    const row = fileRow(id);
     if (!row || row.disabled) return;
     const title = el("h2", { id: "preview-title", tabindex: "-1" }, [row.name]);
     const line = el("p", { class: "small" }, []);
     const stage = el("div", { class: "lib-stage" });
     const notes = el("div", { class: "lib-body" });
     const actions = el("div", { class: "buttons" });
-    const dialog = await page.sheet(
+    const dialog = await sheet(
       "preview-title",
-      [el("div", { class: "lib-sheet-head" }, [title, page.closer()]), line, stage, notes, actions],
+      [el("div", { class: "lib-sheet-head" }, [title, closer()]), line, stage, notes, actions],
       opener,
       "lib-preview",
     );
@@ -89,7 +93,7 @@ export function start(page) {
 
     const gone = () => {
       dialog.close();
-      page.say({ title: T.gone, body: "" });
+      say({ title: T.gone, body: "" });
     };
 
     /** The link for the next step, minted again once it is near its end; a refusal closes the sheet. */
@@ -105,7 +109,7 @@ export function start(page) {
     }
 
     async function paintStage() {
-      const now = page.row(id);
+      const now = fileRow(id);
       if (!now) return gone();
       shownState = now.derived.state;
       paged = false;
@@ -117,7 +121,7 @@ export function start(page) {
       );
       const fonts = now.derived.fontsMissing ?? [];
       notes.replaceChildren(
-        ...(fonts.length ? [el("p", { class: "lib-fonts" }, [page.glyph("triangle-alert"), fontSentence(fonts)])] : []),
+        ...(fonts.length ? [el("p", { class: "lib-fonts" }, [glyph("triangle-alert"), fontSentence(fonts)])] : []),
       );
       if (now.derived.state === "preparing" && kind !== "image" && kind !== "film") {
         const slow = Date.now() - started > LONG_MS || Date.now() - now.updatedAt > LONG_MS;
@@ -130,7 +134,7 @@ export function start(page) {
         const reason = now.derived.state === "failed" ? reasonOf(now.refusal) : "";
         return stage.replaceChildren(
           el("div", { class: "lib-card" }, [
-            page.tile({ ...now, thumb: undefined }),
+            tile({ ...now, thumb: undefined }),
             ...(reason ? [el("p", {}, [reason])] : []),
           ]),
         );
@@ -154,7 +158,7 @@ export function start(page) {
 
     /** @param {number} delta */
     function step(delta) {
-      const pages = page.row(id)?.derived.pages ?? 0;
+      const pages = fileRow(id)?.derived.pages ?? 0;
       const to = Math.min(pages, Math.max(1, n + delta));
       if (to === n) return;
       n = to;
@@ -168,11 +172,11 @@ export function start(page) {
       face: () => (paged ? stage.querySelector(":scope > img:not(.ghost):not([inert])") : null),
       ghost: (dir) => {
         const at = n + dir;
-        return current && at >= 1 && at <= (page.row(id)?.derived.pages ?? 0)
+        return current && at >= 1 && at <= (fileRow(id)?.derived.pages ?? 0)
           ? el("img", { src: pageUrl(current.base, at, wide()), alt: "" })
           : null;
       },
-      can: (dir) => n + dir >= 1 && n + dir <= (page.row(id)?.derived.pages ?? 0),
+      can: (dir) => n + dir >= 1 && n + dir <= (fileRow(id)?.derived.pages ?? 0),
       step,
       signal: gesture.signal,
     });
@@ -182,24 +186,24 @@ export function start(page) {
     });
 
     function paintActions() {
-      const now = page.row(id);
+      const now = fileRow(id);
       if (!now) return;
-      const download = el("button", { class: "btn secondary", type: "button" }, [T.download]);
-      download.addEventListener("click", () => void page.download(id));
+      const save = el("button", { class: "btn secondary", type: "button" }, [T.download]);
+      save.addEventListener("click", () => void download(id));
       /** @type {HTMLElement[]} */
-      const parts = [download];
+      const parts = [save];
       if (wide()) {
         const rename = el("button", { class: "btn secondary", type: "button" }, [T.rename]);
         rename.addEventListener("click", () => {
           dialog.close();
-          void page.openMenu(id, opener, "rename");
+          void openMenu(id, opener, "rename");
         });
         parts.push(rename);
       }
       if (canTick(now)) {
         const tick = el("button", { class: "btn primary", type: "button" }, [now.selected ? T.removeUp : T.addUp]);
         tick.addEventListener("click", async () => {
-          await page.setTick(id, !now.selected);
+          await setTick(id, !now.selected);
           paintActions();
           /** @type {HTMLElement | null} */ (actions.querySelector(".btn.primary"))?.focus();
         });
@@ -210,7 +214,7 @@ export function start(page) {
 
     // The socket's `ready` refetches the list; the sheet turns into the slides without closing.
     const watcher = setInterval(() => {
-      const now = page.row(id);
+      const now = fileRow(id);
       if (!now) return gone();
       if (now.derived.state !== shownState) void paintStage();
     }, 1000);

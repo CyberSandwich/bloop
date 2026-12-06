@@ -1,0 +1,180 @@
+// /library's navigation: reading the list, opening a folder or a row, the failed and deleting cards, and the live
+// updates (the socket while a row uploads or prepares, a 10 s poll when it cannot connect).
+/** @import {List} from "./model.js" */
+import { deletingLine, T } from "../core/copy-library.js";
+import { focusTitle, setText, show } from "../core/ui.js";
+import { loaded, need } from "./lazy.js";
+import * as M from "./model.js";
+import { render } from "./row-view.js";
+import { CACHE, CACHE_TAG, els, fileRow, net, state, store } from "./state.js";
+import { download, notLoaded, refuse, say, sayOffline, send, toSignIn } from "./writes.js";
+
+const POLL_MS = 10_000;
+const SLOW_MS = 4000;
+
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let slowTimer;
+
+/** Refetches the list (conditional), and paints what changed. @param {boolean} [quiet] a refresh nobody waits for */
+export async function load(quiet = false) {
+  const cold = !state.list;
+  if (cold && !quiet) slowTimer ??= setTimeout(() => setText(els.note, T.slow), SLOW_MS);
+  const folder = state.folder;
+  const query = `/api/library?sort=${state.sort}${state.reverse ? "&reverse=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`;
+  const mine = ++state.generation;
+  const answer = await net.call(
+    "GET",
+    query,
+    undefined,
+    state.etag && state.list ? { "If-None-Match": state.etag } : {},
+  );
+  if (mine !== state.generation) return;
+  clearTimeout(slowTimer);
+  slowTimer = undefined;
+  setText(els.note, "");
+  if (answer.ok) {
+    state.offline = false;
+    if (answer.status !== 304) {
+      const list = /** @type {List} */ (answer.value);
+      state.list = list;
+      state.etag = answer.headers.get("ETag");
+      store.set(CACHE, JSON.stringify(list));
+      if (state.etag) store.set(CACHE_TAG, state.etag);
+    }
+    show(els.card, false);
+    els.body.classList.remove("is-deleting");
+    render();
+    return;
+  }
+  if (answer.code === "auth_required") return toSignIn();
+  if (answer.code === "account_deleting") return deleting(Number(answer.body?.deleteAfter));
+  // The folder was trashed or never existed: the root, with a line saying so.
+  if (answer.code === "not_found" && state.folder) {
+    say({ title: T.folderGone, body: "" });
+    return go(null, "replace");
+  }
+  if (answer.code === "offline") {
+    const was = state.offline;
+    state.offline = true;
+    if (state.list && !was) sayOffline();
+  }
+  if (!state.list && !quiet) failed();
+}
+
+/** @param {string} title @param {string} line @param {string} action @param {() => void} run @param {boolean} alert */
+function showCard(title, line, action, run, alert) {
+  setText(els.cardTitle, title);
+  setText(els.cardLine, line);
+  show(els.cardLine, !!line);
+  setText(els.cardAction, action);
+  els.cardAction.onclick = run;
+  if (alert) els.card.setAttribute("role", "alert");
+  else els.card.removeAttribute("role");
+  show(els.card, true);
+}
+
+function failed() {
+  els.body.classList.add("is-failed");
+  showCard(
+    T.failedTitle,
+    T.checkConnection,
+    T.tryAgain,
+    () => {
+      els.body.classList.remove("is-failed");
+      show(els.card, false);
+      void load();
+    },
+    true,
+  );
+}
+
+/** The deletion grace: only the card and Cancel Deletion (plan 7.4). @param {number} at */
+function deleting(at) {
+  els.body.classList.add("is-deleting");
+  els.body.classList.remove("is-loading");
+  showCard(
+    Number.isFinite(at) ? deletingLine(at) : "",
+    "",
+    T.cancelDeletion,
+    async () => {
+      const answer = await send("POST", "/api/me/restore", {});
+      if (!answer.ok) return refuse(answer);
+      await load();
+    },
+    false,
+  );
+  focusTitle(els.cardTitle);
+}
+
+/**
+ * Opens a folder (null: the root) in place. `how`: push adds a history entry, pop follows the browser's own step, replace
+ * swaps the entry.
+ * @param {string | null} id @param {"push" | "pop" | "replace"} [how]
+ */
+export function go(id, how = "push") {
+  if (id === state.folder && how !== "replace") return;
+  state.folder = id;
+  state.filter = "";
+  void loaded.select?.then((m) => m?.reset());
+  void loaded.folders?.then((m) => m?.reset());
+  if (how !== "pop")
+    history[how === "push" ? "pushState" : "replaceState"](
+      null,
+      "",
+      id ? `/library?f=${encodeURIComponent(id)}` : "/library",
+    );
+  state.list = M.cached(store.get(CACHE), id);
+  state.etag = null;
+  setText(els.title, T.title);
+  render();
+  focusTitle(els.title);
+  void load();
+}
+
+/** @type {ReturnType<typeof setInterval> | undefined} */
+let pollTimer;
+/** @param {boolean} on */
+export function polling(on) {
+  if (on && pollTimer === undefined) pollTimer = setInterval(() => void load(true), POLL_MS);
+  if (!on) {
+    clearInterval(pollTimer);
+    pollTimer = undefined;
+  }
+}
+
+/** True while some row is on its way: an upload, a check, or a conversion. */
+const busy = () => !!state.list && M.allRows(state.list).some((r) => M.pending(r) || r.derived.state === "preparing");
+
+export function watch() {
+  const on = busy();
+  if (!on && !loaded.socket) return polling(false);
+  void need("socket").then((socket) => {
+    if (socket) socket.watch(busy());
+    else polling(busy());
+  });
+}
+
+/**
+ * The started module for an action with no fallback; when it did not load, the toast says so.
+ * @template {keyof import("./lazy.js").Modules} K @param {K} name
+ */
+export async function ready(name) {
+  const started = await need(name);
+  if (!started) notLoaded();
+  return started;
+}
+
+/** A row's menu, or the rename field straight away (F2). @param {string} id @param {HTMLElement | null} opener @param {"menu" | "rename"} [mode] */
+export async function openMenu(id, opener, mode = "menu") {
+  (await ready("menu"))?.open(id, opener, mode);
+}
+
+/** Opens a row: a folder in place, a file in the preview (the download when the preview did not load). @param {string} id @param {HTMLElement | null} opener */
+export async function openRow(id, opener) {
+  if (state.list?.folders?.some((f) => f.id === id)) return go(id);
+  const row = fileRow(id);
+  if (!row || row.upload !== undefined || M.pending(row)) return;
+  const preview = await need("preview");
+  if (preview) preview.open(id, opener);
+  else if (!row.disabled) void download(id);
+}

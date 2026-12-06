@@ -3,32 +3,35 @@
 // same without a pointer.
 import { positionText } from "../core/copy-library.js";
 import { withOrder } from "./model.js";
+import { load } from "./nav.js";
+import { polite, setList } from "./row-view.js";
+import { fileRow, state } from "./state.js";
+import { guard, refuse, send } from "./writes.js";
 
 const DEBOUNCE_MS = 400;
 
-/** @param {any} page the page object library.js passes */
-export function start(page) {
+export function start() {
   /** @param {PointerEvent} e @param {string} id */
   function grab(e, id) {
     const grip = /** @type {HTMLElement} */ (e.target instanceof Element ? e.target.closest(".lib-grip") : null);
     const item = /** @type {HTMLElement | null} */ (grip?.closest("li") ?? null);
     const listEl = /** @type {HTMLElement | null} */ (item?.parentElement ?? null);
-    if (!grip || !item || !listEl || !page.guard()) return;
+    if (!grip || !item || !listEl || !guard()) return;
     e.preventDefault();
     grip.setPointerCapture(e.pointerId);
     item.classList.add("is-dragging");
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
-    let sent = (page.list()?.upNext ?? []).join();
+    let sent = (state.list?.upNext ?? []).join();
     const order = () => [...listEl.children].map((li) => li.getAttribute("data-id") ?? "");
     const put = async () => {
       const ids = order();
       if (ids.join() === sent) return;
       sent = ids.join();
-      const answer = await page.send("PUT", "/api/library/up-next", { ids });
+      const answer = await send("PUT", "/api/library/up-next", { ids });
       if (!answer.ok) {
-        page.refuse(answer);
-        await page.load();
+        refuse(answer);
+        await load();
       }
     };
 
@@ -49,9 +52,9 @@ export function start(page) {
       clearTimeout(timer);
       void put();
       const ids = order();
-      const list = page.list();
-      if (list) page.setList(withOrder(list, ids));
-      page.polite(positionText(page.row(id)?.name ?? "", ids.indexOf(id) + 1, ids.length));
+      const list = state.list;
+      if (list) setList(withOrder(list, ids));
+      polite(positionText(fileRow(id)?.name ?? "", ids.indexOf(id) + 1, ids.length));
     };
     grip.addEventListener("pointermove", onMove);
     grip.addEventListener("pointerup", onUp, { once: true });

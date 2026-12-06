@@ -1,11 +1,11 @@
 // What /library does with files before the upload engine: the folder walk, what is refused and told as a group, and the
-// quota checked before any byte moves (public/js/library/intake.js). Project `node`: intake has no DOM at import.
+// quota checked before any byte moves (public/js/library/preflight.js). Project `node`: preflight has no DOM.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fileProblem, kindOf, PHONE_EXTS } from "../public/js/core/drop.js";
 import { thumbShelf } from "../public/js/core/thumb-shelf.js";
-import { groupByFolder, refusedToast, screen, walk } from "../public/js/library/intake.js";
+import { groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
 import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
 
