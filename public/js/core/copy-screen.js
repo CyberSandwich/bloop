@@ -11,6 +11,12 @@ export const CANT_PLAY = "This Video Can't Play Here";
 export const PREPARING = "Preparing Slides";
 /** The report link under a live file on stage. */
 export const REPORT = "Report";
+/** What the logo asks before it ends the session (core/ask.js). */
+export const END_QUESTION = {
+  title: "End This Session?",
+  line: "Your files leave this screen.",
+  action: "End Session",
+};
 
 /**
  * @param {ScreenStateKey} key

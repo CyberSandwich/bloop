@@ -1,0 +1,62 @@
+// The typed code and the ring: drawing a new code, copying it, and the ring that runs down the code's life.
+/** @import {CodeView} from "../../src/shared/protocol.ts" */
+import { qrLabel } from "./core/format.js";
+import { qrMatrix, qrPath } from "./core/qr.js";
+import { CODE_GRACE_MS, CODE_TTL_MS } from "./core/timing.js";
+import { setText } from "./core/ui.js";
+import { after, buttons, cancel, dom, s, serverNow } from "./screen-state.js";
+import { format } from "./shared/codes.js";
+
+function uncopied() {
+  buttons.copy.classList.remove("is-copied");
+  setText(dom.polite, "");
+}
+
+/** The ring's length is the code's life left; the transition glides between the 1 s steps. */
+export function updateRing() {
+  if (!s.view?.code) return;
+  const from = s.view.code.expiresAt - CODE_TTL_MS;
+  const left = 100 - 100 * Math.min(1, Math.max(0, (serverNow() - from) / (CODE_TTL_MS - CODE_GRACE_MS)));
+  dom.ringRect.setAttribute("stroke-dasharray", `${left} ${100 - left}`);
+  // A round cap would leave a dot on an empty ring.
+  dom.ring.classList.toggle("is-out", left <= 0);
+}
+
+export function drawCode(/** @type {CodeView} */ code) {
+  if (code.code === s.shown) return;
+  const first = s.shown === null;
+  s.shown = code.code;
+  // A check beside a code it never copied would lie.
+  cancel("copied");
+  uncopied();
+  const paint = () => {
+    dom.qrPathEl.setAttribute("d", qrPath(qrMatrix(code.qrUrl)));
+    dom.qrSvg.setAttribute("aria-label", qrLabel(code.code, location.host));
+    setText(dom.typedCode, format(code.code));
+    dom.ring.classList.add("snap");
+    updateRing();
+    void dom.ring.getBoundingClientRect();
+    dom.ring.classList.remove("snap");
+    dom.qrPanel.classList.remove("is-swapping");
+  };
+  if (first) paint();
+  else {
+    dom.qrPanel.classList.add("is-swapping");
+    setTimeout(paint, 150);
+  }
+}
+
+/** The copy button: the code to the clipboard, a check beside it for 1.5 s. */
+export function wireCopy() {
+  buttons.copy.addEventListener("click", () => {
+    if (!s.shown) return;
+    navigator.clipboard?.writeText(format(s.shown)).then(
+      () => {
+        buttons.copy.classList.add("is-copied");
+        setText(dom.polite, "Copied");
+        after("copied", 1500, uncopied);
+      },
+      () => {},
+    );
+  });
+}
