@@ -22,6 +22,7 @@ import {
 } from "../library/folders.ts";
 import { type Member, type Resolved, resolveMember } from "../library/member.ts";
 import { mintPreview } from "../library/preview.ts";
+import { limitsWire, wireRow } from "../library/response.ts";
 import { addSample } from "../library/sample.ts";
 import {
   CURSOR_MAX_CHARS,
@@ -42,7 +43,6 @@ import {
   upNext,
   upNextElsewhere,
 } from "../library/store.ts";
-import { limitsWire, wireRow } from "../library/wire.ts";
 import { type Route, route } from "../router.ts";
 import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
