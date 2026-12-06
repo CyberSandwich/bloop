@@ -18,6 +18,8 @@ const NOT_LIVE = ["paused", "refused", "canceled", "duplicate", "skipped"];
  * @param {object} [options]
  * @param {number} [options.maxMB] the file cap the "File Too Large" line names
  * @param {((fileId: string) => Promise<unknown>) | null} [options.upNext] ticks a file; null where Up Next is full
+ * @param {(name: string) => boolean} [options.canTick] whether a file of this name can join Up Next once saved: one
+ *   a screen shows only from its rendition cannot until that is made
  * @param {{append: (node: Node) => void}} [options.host]
  * @param {{focus: () => void} | null} [options.trigger] what opened the upload: it takes the focus when the pill leaves
  * @param {((batch: Batch) => void) | null} [options.onBatch] told of every change, for a page that draws the files itself
@@ -25,6 +27,7 @@ const NOT_LIVE = ["paused", "refused", "canceled", "duplicate", "skipped"];
 export async function mountUploads({
   maxMB,
   upNext = null,
+  canTick = () => true,
   host = document.body,
   trigger = null,
   onBatch = null,
@@ -214,7 +217,7 @@ export async function mountUploads({
   /** The Add to Up Next button of a saved file, while it is offered. @param {FileSnap} f */
   function nextAction(f) {
     const { fileId } = f;
-    if (f.state !== "saved" || !upNext || !fileId || ticks.has(f.id)) return null;
+    if (f.state !== "saved" || !upNext || !fileId || ticks.has(f.id) || !canTick(f.name)) return null;
     return keep(`next:${f.id}`, () =>
       button(T.button.upNext, async () => {
         if (ticking) return;
@@ -282,7 +285,7 @@ export async function mountUploads({
   function render(batch) {
     last = batch;
     for (const f of batch.files) {
-      if (f.state !== "saved" || !f.fileId || ticks.get(f.id) !== false) continue;
+      if (f.state !== "saved" || !f.fileId || ticks.get(f.id) !== false || !canTick(f.name)) continue;
       ticks.set(f.id, true);
       void upNext?.(f.fileId);
     }

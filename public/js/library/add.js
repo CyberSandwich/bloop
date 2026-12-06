@@ -1,7 +1,9 @@
 // Adding files to /library: U's upload pill, fetched by intent, and the checks Add Files makes before the picker.
 import { quotaShare, T } from "../core/copy-library.js";
+import { presentable } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
 import { need } from "./lazy.js";
+import { extOf } from "./model.js";
 import { ready } from "./nav.js";
 import { els, state } from "./state.js";
 import { guard, reloadAction, say, setTick } from "./writes.js";
@@ -16,6 +18,11 @@ export function uploads() {
       m.mountUploads({
         maxMB,
         upNext: (/** @type {string} */ id) => setTick(id, true),
+        // A file just saved has no rendition yet: only one a screen shows as it is can join Up Next now.
+        canTick: (/** @type {string} */ name) => {
+          const ext = extOf(name.split(".").pop() ?? "");
+          return ext !== null && presentable(ext, false);
+        },
         trigger: els.add,
         onBatch: (/** @type {import("../core/upload/rec.js").Batch} */ batch) =>
           void need("intake").then((i) => i?.onBatch(batch)),

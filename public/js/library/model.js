@@ -2,7 +2,7 @@
 // The server decides; these only shape the optimistic step and the words.
 import { choiceTail, DISABLED_REASON, dateText, fontsNote, preparingText, reasonOf, T } from "../core/copy-library.js";
 import { splitName } from "../core/format.js";
-import { FORMATS, isFormat } from "../shared/formats.js";
+import { FORMATS, isFormat, presentable } from "../shared/formats.js";
 import { sizeLabel } from "../shared/units.js";
 
 /** @import {Glyph} from "../shared/formats.js" */
@@ -24,11 +24,20 @@ import { sizeLabel } from "../shared/units.js";
  *   switches: {uploads: Switch, previews: Switch, export: Switch}, account: {state: string, admin?: boolean}}} List
  */
 
-/** A stored extension's format, any case; null for one the table does not name. @param {string} ext */
-const formatOf = (ext) => {
+/** A stored extension as the table's key, any case; null for one the table does not name. @param {string} ext */
+export const extOf = (ext) => {
   const key = ext.toLowerCase();
-  return isFormat(key) ? FORMATS[key] : null;
+  return isFormat(key) ? key : null;
 };
+
+/** @param {string} ext */
+const formatOf = (ext) => {
+  const key = extOf(ext);
+  return key ? FORMATS[key] : null;
+};
+
+/** The file's conversion has finished (a video's 720p counts: the server lists it ready). @param {Row} row */
+export const converted = (row) => row.derived.state === "ready";
 
 /** The row's glyph: the server's kind, else the extension's. @param {Row} row @returns {Glyph} */
 export const glyphOf = (row) => row.kind ?? formatOf(row.ext)?.glyph ?? "document";
@@ -63,9 +72,24 @@ export function nameParts(name) {
 /** A row still on its way: an open upload, or a settled file the server is still checking. @param {Row} row */
 export const pending = (row) => row.upload !== undefined || row.status === "checking";
 
-/** The tick exists only on a ready, enabled file the converter did not refuse (design-surfaces.md "Library"). @param {Row} row */
+/** A settled file, not still on its way. @param {Row} row */
+const settled = (row) => !pending(row) && row.status === "ready";
+
+/**
+ * Whether a screen can show the file now (formats.js `presentable`): false while its rendition is still to come, null
+ * for a type the table does not name. @param {Row} row
+ */
+const presentNow = (row) => {
+  const ext = extOf(row.ext);
+  return ext && presentable(ext, converted(row));
+};
+
+/**
+ * The tick exists only on a ready, enabled file the converter did not refuse whose present route is ready; a type the
+ * table does not name never ticks (design-surfaces.md "Library"). @param {Row} row
+ */
 export const canTick = (row) =>
-  !pending(row) && row.status === "ready" && !row.disabled && row.derived.state !== "failed";
+  settled(row) && !row.disabled && row.derived.state !== "failed" && presentNow(row) === true;
 
 /** Refused files never reach the list (design-surfaces.md "Library upload"); a stale answer may still name one. @param {Row} row */
 const listed = (row) => row.status !== "refused";
@@ -209,6 +233,7 @@ export function status(row) {
   if (row.derived.state === "failed") return { ...none, tone: "rose", chip: T.cantShow, reason: reasonOf(row.refusal) };
   if (row.derived.state === "preparing")
     return { ...none, tone: "amber", chip: preparingText(row.derived.done, row.derived.total) };
+  if (settled(row) && presentNow(row) === false) return { ...none, tone: "amber", chip: T.preparing };
   const missing = row.derived.fontsMissing?.length ?? 0;
   return missing ? { ...none, fonts: fontsNote(missing) } : none;
 }

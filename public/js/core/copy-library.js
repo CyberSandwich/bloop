@@ -2,7 +2,6 @@
 
 import { clockLabel, dateLabel } from "../shared/date.js";
 import { OFFLINE_TITLE } from "../shared/errors.js";
-import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS, GIB as GB, MIB as MB, shortNumber as short, sizeLabel } from "../shared/units.js";
 
 /** The limit with its unit: "5 GB". @param {number} limit */
@@ -60,18 +59,6 @@ export const DISABLED_REASON = "This file was disabled after a report.";
 /** "Missing 2 Fonts". @param {number} n */
 export const fontsNote = (n) => `Missing ${n} ${n === 1 ? "Font" : "Fonts"}`;
 
-/**
- * The preview's font warning (design-surfaces.md "Library"): one, two or three names, else the count.
- * @param {string[]} names
- */
-export function fontSentence(names) {
-  const tail = "so a close match is used. PowerPoint on the room PC may have";
-  if (names.length === 1) return `${names[0]} isn't on bloop's slides, ${tail} it.`;
-  const who =
-    names.length > 3 ? `${names.length} fonts` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${who} aren't on bloop's slides, ${tail} them.`;
-}
-
 /** "Deletes in 29 days", "Deletes tomorrow"; `soon` under 3 days. @param {number} purgeAfter @param {number} now */
 export function deletesIn(purgeAfter, now) {
   const days = Math.max(1, Math.ceil((purgeAfter - now) / DAY_MS));
@@ -109,13 +96,6 @@ export const choiceTail = (size) => `. The screen asks how to open it, since it'
 
 /** @param {string} name */
 export const stillUploading = (name) => `${name} is still uploading. Keep this page open until it says Saved.`;
-
-/** "24 slides", "1 page". @param {string} ext @param {number} n */
-export const pagesWord = (ext, n) => {
-  const key = ext.toLowerCase();
-  const unit = isFormat(key) && FORMATS[key].glyph === "deck" ? "slide" : "page";
-  return `${n} ${unit}${n === 1 ? "" : "s"}`;
-};
 
 /** Every fixed string. */
 export const T = {
@@ -157,8 +137,7 @@ export const T = {
   rename: "Rename",
   addUp: "Add to Up Next",
   removeUp: "Remove from Up Next",
-  previewPreparing: "Preparing slides. You can still present it in PowerPoint.",
-  previewSlow: "This one is taking longer than usual.",
+  preparing: "Preparing",
   emptyFolder: "This Folder Is Empty",
   emptyFolderLine: "Add files here, or move some in from another folder.",
   folderGone: "That Folder Isn't There",

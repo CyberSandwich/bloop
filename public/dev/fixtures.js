@@ -289,11 +289,34 @@ const library = (id, title, reply, steps = []) => ({
   steps,
 });
 const listed = (/** @type {object} */ o) => ok(list(o), { ETag: '"gallery"' });
-/** One file of three pages, whose images are dev/fixtures/preview/{480,1920}/N.webp. */
-const PAGED = listed({
-  files: [row("f1", "Quarterly Review.pptx", "pptx", 18 * MB, { kind: "deck", derived: { state: "ready", pages: 3 } })],
-  upNext: [],
+/**
+ * The preview sheet of one file, opened: its preview link is `base`, a dev/fixtures path (a phone opens on the tap,
+ * a desk on the double-click that follows).
+ * @param {string} id @param {string} title @param {ReturnType<typeof row>} file @param {string} base
+ */
+const preview = (id, title, file, base) => ({
+  ...library(id, title, listed({ files: [file], upNext: [] }), [
+    { click: `[data-key='all:${file.id}:open']` },
+    { dblclick: `[data-key='all:${file.id}:open']` },
+  ]),
+  api: {
+    "GET /api/library": () => listed({ files: [file], upNext: [] }),
+    [`POST /api/library/${file.id}/preview`]: () => ok({ base, exp: Date.now() + 5 * 60_000 }),
+  },
 });
+/** Three pages in one pack, read by range as a rendition's are. */
+const BUNDLE = "/dev/fixtures/bundle";
+/**
+ * A text file's preview, its original being dev/fixtures/text/<stem>.<ext>.
+ * @param {string} id @param {string} title @param {string} stem @param {"txt" | "csv" | "md"} ext @param {number} bytes
+ */
+const textPreview = (id, title, stem, ext, bytes) =>
+  preview(
+    id,
+    title,
+    row(id, `${stem}.${ext}`, ext, bytes, { kind: ext === "csv" ? "sheet" : "document" }),
+    `/dev/fixtures/text/${encodeURIComponent(stem)}.${ext}`,
+  );
 
 /** @type {ReturnType<typeof screen>[]} */
 export const STATES = [
@@ -581,17 +604,28 @@ export const STATES = [
     }),
   ),
   library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
-  {
-    ...library("l-preview-pages", "Preview of a three-page file", PAGED, [
-      // A phone opens on the tap; a desk on the double-click that follows.
-      { click: "[data-key='all:f1:open']" },
-      { dblclick: "[data-key='all:f1:open']" },
-    ]),
-    api: {
-      "GET /api/library": () => PAGED,
-      "POST /api/library/f1/preview": () => ok({ base: "/dev/fixtures/preview", exp: Date.now() + 5 * 60_000 }),
-    },
-  },
+  preview(
+    "l-preview-pages",
+    "Preview of a three-page deck",
+    row("f1", "Quarterly Review.pptx", "pptx", 18 * MB, { kind: "deck", derived: { state: "ready", pages: 3 } }),
+    BUNDLE,
+  ),
+  preview(
+    "l-preview-doc",
+    "Preview of a converted document, by its pages",
+    row("d1", "Field Report.docx", "docx", 2 * MB, { kind: "document", derived: { state: "ready", pages: 3 } }),
+    BUNDLE,
+  ),
+  preview(
+    "l-preview-preparing",
+    "Preview of a document still converting: Preparing, no tick",
+    row("d2", "Draft Contract.docx", "docx", 1 * MB, { kind: "document", derived: { state: "none" } }),
+    BUNDLE,
+  ),
+  // The row says 400 KB, so the start-only note shows.
+  textPreview("l-preview-text", "Preview of a text file, only its start", "Speaker Notes", "txt", 400 * 1024),
+  textPreview("l-preview-csv", "Preview of a csv, its first 500 rows", "Schedule", "csv", 19 * 1024),
+  textPreview("l-preview-md", "Preview of a Markdown file, as plain text", "Workshop Plan", "md", 1024),
   library("l-failed", "Couldn't load", OFFLINE),
   ...uploadStates({ library, listed }),
   ...folderStates({ library, listed, row }),

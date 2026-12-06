@@ -41,8 +41,9 @@ export const widthFor = (widths, device = WIDE) => {
  * than WINDOW from the last one asked for are freed.
  * @param {string} bundle `.../b/<token>/`
  * @param {() => void} onChange a page landed or failed
+ * @param {number} [device] the widest the page is shown, in device pixels: the window's by default
  */
-export function openDeck(bundle, onChange) {
+export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidth) {
   const abort = new AbortController();
   const get = (
     /** @type {string} */ path,
@@ -55,7 +56,7 @@ export function openDeck(bundle, onChange) {
     });
   /** The pack to read and where each page sits in it. */
   const where = get("slides.json", "json").then((meta) => {
-    const w = widthFor(Object.keys(meta.packs), devicePixelRatio * innerWidth);
+    const w = widthFor(Object.keys(meta.packs), device);
     const spans = meta.offsets?.[w];
     if (!Array.isArray(spans)) throw Error("slides.json");
     return {
