@@ -5,9 +5,6 @@ import { OFFLINE_TITLE } from "../shared/errors.js";
 import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS, GIB as GB, MIB as MB, shortNumber as short, sizeLabel } from "../shared/units.js";
 
-/** @public TRANSITIONAL: library/model.js and library/preview.js take `sizeLabel` from shared/units.js, then this goes. */
-export { sizeLabel as sizeText };
-
 /** The limit with its unit: "5 GB". @param {number} limit */
 const limitText = (limit) => (limit >= GB ? `${short(limit / GB)} GB` : sizeLabel(limit));
 
@@ -33,29 +30,6 @@ export const trashUses = (bytes, limit) => `Trash uses ${sizeLabel(Math.max(byte
 
 /** "A talk takes up to 12 files. Untick one first." @param {number} max */
 export const fullLine = (max) => `A talk takes up to ${max} files. Untick one first.`;
-
-/** formats.js's glyph by the name of its icon in icons.js and library/glyphs.js. @public TRANSITIONAL: model.js's GLYPH_OF_KIND is this table. */
-export const GLYPH_NAME = {
-  deck: "presentation",
-  document: "file-text",
-  sheet: "file-spreadsheet",
-  image: "image",
-  video: "film",
-};
-
-/**
- * @public TRANSITIONAL: library/model.js and library/preview.js read `FORMATS[ext]` (label, glyph) themselves, then
- * this goes.
- * @param {string} ext @returns {{word: string, glyph: string}}
- */
-export function kindOf(ext) {
-  const key = ext.toLowerCase();
-  const format = isFormat(key) ? FORMATS[key] : null;
-  return { word: format?.label ?? "File", glyph: GLYPH_NAME[format?.glyph ?? "document"] };
-}
-
-/** A deck, document or PDF: shown as slides or pages, so its tile is contained. @param {string} ext */
-export const isPaged = (ext) => isFormat(ext) && ["deck", "doc", "pdf"].includes(FORMATS[ext].kind);
 
 /** "Nov 3", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
 const dayMonth = (ms, timeZone) => dateLabel(ms, { timeZone });
@@ -138,7 +112,8 @@ export const stillUploading = (name) => `${name} is still uploading. Keep this p
 
 /** "24 slides", "1 page". @param {string} ext @param {number} n */
 export const pagesWord = (ext, n) => {
-  const unit = kindOf(ext).glyph === "presentation" ? "slide" : "page";
+  const key = ext.toLowerCase();
+  const unit = isFormat(key) && FORMATS[key].glyph === "deck" ? "slide" : "page";
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 };
 

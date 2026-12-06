@@ -2,12 +2,12 @@
 // behind a 5-minute `/p/` link minted on the row's pointerdown. A file it cannot show gets the file card with
 // Download. P2's viewers (sheets, text) are not here.
 /** @import {Row} from "./model.js" */
-import { fontSentence, kindOf, pagesWord, reasonOf, sizeText, T } from "../core/copy-library.js";
+import { fontSentence, pagesWord, reasonOf, T } from "../core/copy-library.js";
 import { loader } from "../core/loader.js";
 import { swipe } from "../core/swipe.js";
 import { el, setText } from "../core/ui.js";
-import { MINUTE_MS } from "../shared/units.js";
-import { canTick, glyphOf } from "./model.js";
+import { MINUTE_MS, sizeLabel } from "../shared/units.js";
+import { canTick, glyphOf, kindWord } from "./model.js";
 import { openMenu } from "./nav.js";
 import { glyph, tile } from "./row-view.js";
 import { closer, sheet } from "./sheet.js";
@@ -34,7 +34,7 @@ export function start() {
   const links = new Map();
 
   /** @param {Row} row */
-  const assetOf = (row) => (["image", "film"].includes(glyphOf(row)) ? "original" : "bundle");
+  const assetOf = (row) => (["image", "video"].includes(glyphOf(row)) ? "original" : "bundle");
   /** @param {Row} row */
   const showable = (row) =>
     state.list?.switches.previews === "on" &&
@@ -115,13 +115,13 @@ export function start() {
       const pages = now.derived.pages ?? 0;
       setText(
         line,
-        [kindOf(now.ext).word, sizeText(now.bytes), ...(pages ? [pagesWord(now.ext, pages)] : [])].join(" · "),
+        [kindWord(now.ext), sizeLabel(now.bytes), ...(pages ? [pagesWord(now.ext, pages)] : [])].join(" · "),
       );
       const fonts = now.derived.fontsMissing ?? [];
       notes.replaceChildren(
         ...(fonts.length ? [el("p", { class: "lib-fonts" }, [glyph("triangle-alert"), fontSentence(fonts)])] : []),
       );
-      if (now.derived.state === "preparing" && kind !== "image" && kind !== "film") {
+      if (now.derived.state === "preparing" && kind !== "image" && kind !== "video") {
         const slow = Date.now() - started > LONG_MS || Date.now() - now.updatedAt > LONG_MS;
         return stage.replaceChildren(
           loader(now.name, now.thumb ?? null),
@@ -139,7 +139,7 @@ export function start() {
       }
       const got = await fresh();
       if (!got) return;
-      if (kind === "film")
+      if (kind === "video")
         return stage.replaceChildren(el("video", { src: got.base, controls: "", preload: "metadata" }));
       if (kind === "image") return stage.replaceChildren(el("img", { src: got.base, alt: now.name }));
       const img = el("img", {

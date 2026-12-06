@@ -161,8 +161,8 @@ export async function mountUploads({
   /** What a refusal says: its words are loaded when there is one to say, and a plain line stands in if they cannot be.
    * @param {string} name @param {string} code @returns {Promise<{title: string, body: string}>} */
   const refusal = (name, code) =>
-    import("./upload-refusals.js").then(
-      ({ refusalToast }) => refusalToast(name, code, maxMB),
+    import("./refusal.js").then(
+      ({ codeToast }) => codeToast(name, code, maxMB),
       () => T.cantAdd(name),
     );
 

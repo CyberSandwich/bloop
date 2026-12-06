@@ -1,23 +1,17 @@
 // The library page's rules, without the DOM: what a row shows, who may be ticked, and how Up Next changes.
 // The server decides; these only shape the optimistic step and the words.
-import {
-  choiceTail,
-  DISABLED_REASON,
-  dateText,
-  fontsNote,
-  kindOf,
-  preparingText,
-  reasonOf,
-  sizeText,
-  T,
-} from "../core/copy-library.js";
+import { choiceTail, DISABLED_REASON, dateText, fontsNote, preparingText, reasonOf, T } from "../core/copy-library.js";
 import { splitName } from "../core/format.js";
+import { FORMATS, isFormat } from "../shared/formats.js";
+import { sizeLabel } from "../shared/units.js";
+
+/** @import {Glyph} from "../shared/formats.js" */
 
 /**
  * @typedef {{id: string, name: string, ext: string, bytes: number, status: string, refusal?: string, updatedAt: number,
  *   lastPresentedAt?: number, selected: boolean, trashedAt?: number, purgeAfter?: number, disabled: boolean,
  *   derived: {state: string, done?: number, total?: number, pages?: number, fontsMissing?: string[]}, thumb?: string,
- *   upload?: string, paused?: boolean, folder?: string, kind?: "deck" | "document" | "sheet" | "image" | "video"}} Row
+ *   upload?: string, paused?: boolean, folder?: string, kind?: Glyph}} Row
  * `upload` is set on a row the page made from an open upload: its upload id. `kind` is the server's; a row made here
  * has none, and the extension stands in.
  * @typedef {{uploadId: string, fileId: string, name: string, bytes: number, createdAt: number}} OpenUpload
@@ -30,16 +24,20 @@ import { splitName } from "../core/format.js";
  *   switches: {uploads: Switch, previews: Switch, export: Switch}, account: {state: string, admin?: boolean}}} List
  */
 
-const GLYPH_OF_KIND = {
-  deck: "presentation",
-  document: "file-text",
-  sheet: "file-spreadsheet",
-  image: "image",
-  video: "film",
+/** A stored extension's format, any case; null for one the table does not name. @param {string} ext */
+const formatOf = (ext) => {
+  const key = ext.toLowerCase();
+  return isFormat(key) ? FORMATS[key] : null;
 };
 
-/** The row's Lucide glyph: the server's kind, else the extension's. @param {Row} row */
-export const glyphOf = (row) => (row.kind ? GLYPH_OF_KIND[row.kind] : kindOf(row.ext).glyph);
+/** The row's glyph: the server's kind, else the extension's. @param {Row} row @returns {Glyph} */
+export const glyphOf = (row) => row.kind ?? formatOf(row.ext)?.glyph ?? "document";
+
+/** "PowerPoint", "PDF": the kind line 2 names. @param {string} ext */
+export const kindWord = (ext) => formatOf(ext)?.label ?? "File";
+
+/** A deck, document or PDF is shown as slides or pages, so its tile is contained. @param {string} ext */
+export const pagedTile = (ext) => ["deck", "doc", "pdf"].includes(formatOf(ext)?.kind ?? "");
 
 /**
  * The size the Present sheet names when the screen will ask how to open the first file (a deck over the server's
@@ -48,7 +46,7 @@ export const glyphOf = (row) => (row.kind ? GLYPH_OF_KIND[row.kind] : kindOf(row
  */
 function choiceSize(row, list) {
   const over = list.limits.largeFileChoiceBytes;
-  return over !== undefined && glyphOf(row) === "presentation" && row.bytes > over ? sizeText(row.bytes) : null;
+  return over !== undefined && glyphOf(row) === "deck" && row.bytes > over ? sizeLabel(row.bytes) : null;
 }
 
 /**
@@ -214,7 +212,7 @@ export function status(row) {
 export function rowLine(row, now, timeZone) {
   const s = status(row);
   if (s.reason) return "";
-  const parts = [kindOf(row.ext).word, sizeText(row.bytes)];
+  const parts = [kindWord(row.ext), sizeLabel(row.bytes)];
   if (!pending(row)) parts.push(dateText(row, now, timeZone));
   return parts.join(" · ");
 }

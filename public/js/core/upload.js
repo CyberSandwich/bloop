@@ -3,8 +3,7 @@
 // upload/transport.js, the page's effects upload/effects.js. No DOM: every browser effect comes through `deps`, so the
 // unit tests drive it with fakes.
 /** @import {Deps} from "./upload/deps.js" */
-/** @import {Rec, State} from "./upload/rec.js" */
-/** @typedef {import("./upload/rec.js").Batch} Batch the type's old home; library.js still reads it here */
+/** @import {Batch, Rec, State} from "./upload/rec.js" */
 import { createApi } from "./api.js";
 import { browserDeps } from "./upload/deps.js";
 import { createEffects } from "./upload/effects.js";

@@ -2,7 +2,7 @@
 // files, files the library cannot take told once as a group, and the quota checked before a byte leaves (the server
 // stays the authority, LIB-02). library/intake.js runs them on the page.
 import { fileProblem } from "../core/drop.js";
-import { refusalToast } from "../core/upload-refusals.js";
+import { codeToast } from "../core/refusal.js";
 
 /** A file system entry the browser hands over on a drop (webkitGetAsEntry). @typedef {{isFile: boolean, isDirectory: boolean, name: string, file?: (ok: (f: File) => void, no: (e: unknown) => void) => void, createReader?: () => {readEntries: (ok: (e: any[]) => void, no: (e: unknown) => void) => void}}} Entry */
 
@@ -95,7 +95,7 @@ export function screen(files, { accept, free, maxFileBytes }) {
  * @returns {import("../core/toast.js").Toast}
  */
 export function refusedToast(refused, maxMB) {
-  const said = refused.map((r) => refusalToast(r.name, r.code, maxMB));
+  const said = refused.map((r) => codeToast(r.name, r.code, maxMB));
   const [first] = said;
   if (refused.length === 1 && first) return { ...first, error: true };
   const reasons = [...new Set(said.map((s) => s.title))].join(", ");

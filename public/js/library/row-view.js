@@ -1,7 +1,7 @@
 // /library's drawing: the rows, the folders, and the page around them from a list. `paint` reads only its arguments
 // and the state; `render` repaints and keeps focus on the control it redrew.
 /** @import {Folder, List, Row} from "./model.js" */
-import { isPaged, itemsWord, quotaLine, quotaShare, T } from "../core/copy-library.js";
+import { itemsWord, quotaLine, quotaShare, T } from "../core/copy-library.js";
 import { ICONS } from "../core/icons.js";
 import { loader } from "../core/loader.js";
 import { rowBody } from "../core/rows.js";
@@ -45,6 +45,15 @@ export function initView() {
   crumbRoom.observe(els.crumbs);
 }
 
+/** A format glyph by the name of its icon in core/icons.js or library/glyphs.js. */
+const ICON_NAME = {
+  deck: "presentation",
+  document: "file-text",
+  sheet: "file-spreadsheet",
+  image: "image",
+  video: "film",
+};
+
 export const glyph = (/** @type {string} */ name) =>
   icon(
     GLYPHS[/** @type {keyof typeof GLYPHS} */ (name)] ??
@@ -62,9 +71,9 @@ export const polite = (/** @type {string} */ text) => setText(els.polite, text);
 export function tile(row) {
   if (row.upload !== undefined)
     return el("span", { class: "thumb lib-loading" }, [loader(row.name, row.thumb ?? null)]);
-  const plain = () => el("span", { class: "thumb" }, [glyph(M.glyphOf(row))]);
+  const plain = () => el("span", { class: "thumb" }, [glyph(ICON_NAME[M.glyphOf(row)])]);
   if (!row.thumb || state.list?.switches.previews !== "on") return plain();
-  const img = el("img", { class: `thumb${isPaged(row.ext) ? " fit" : ""}`, src: row.thumb, alt: "" });
+  const img = el("img", { class: `thumb${M.pagedTile(row.ext) ? " fit" : ""}`, src: row.thumb, alt: "" });
   // A link that lapsed or a thumbnail not written yet shows the glyph, never the broken-image box.
   img.addEventListener("error", () => img.replaceWith(plain()), { once: true });
   return img;

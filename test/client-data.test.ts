@@ -2,9 +2,9 @@
 // controls' placement, the refusal words and the format-table readers. Project `node`.
 import { describe, expect, it } from "vitest";
 import { createApi } from "../public/js/core/api.js";
-import { isPaged, kindOf } from "../public/js/core/copy-library.js";
 import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
+import { glyphOf, kindWord, pagedTile, type Row } from "../public/js/library/model.js";
 import { clockLabel } from "../public/js/shared/date.js";
 import { sizeLabel } from "../public/js/shared/units.js";
 
@@ -150,14 +150,14 @@ describe("what a refused file says", () => {
 
 describe("a row's kind, read from the format table", () => {
   it.each([
-    ["pptx", "PowerPoint", "presentation"],
-    ["docx", "Word document", "file-text"],
-    ["csv", "CSV spreadsheet", "file-spreadsheet"],
+    ["pptx", "PowerPoint", "deck"],
+    ["docx", "Word document", "document"],
+    ["csv", "CSV spreadsheet", "sheet"],
     ["PNG", "PNG image", "image"],
-    ["webm", "WebM video", "film"],
-    ["nope", "File", "file-text"],
+    ["webm", "WebM video", "video"],
+    ["nope", "File", "document"],
   ])("%s is %s with the %s glyph", (ext, word, glyph) => {
-    expect(kindOf(ext)).toEqual({ word, glyph });
+    expect([kindWord(ext), glyphOf({ ext } as Row)]).toEqual([word, glyph]);
   });
 
   it.each([
@@ -169,6 +169,6 @@ describe("a row's kind, read from the format table", () => {
     ["xlsx", false],
     ["jpg", false],
   ])("%s tile is contained: %s", (ext, paged) => {
-    expect(isPaged(ext)).toBe(paged);
+    expect(pagedTile(ext)).toBe(paged);
   });
 });

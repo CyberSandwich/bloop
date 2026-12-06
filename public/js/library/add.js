@@ -17,7 +17,7 @@ export function uploads() {
         maxMB,
         upNext: (/** @type {string} */ id) => setTick(id, true),
         trigger: els.add,
-        onBatch: (/** @type {import("../core/upload.js").Batch} */ batch) =>
+        onBatch: (/** @type {import("../core/upload/rec.js").Batch} */ batch) =>
           void need("intake").then((i) => i?.onBatch(batch)),
       }),
     )
