@@ -6,9 +6,9 @@ import { ask } from "../core/ask.js";
 import { T } from "../core/copy-library.js";
 import { openMenu } from "../core/menu.js";
 import { need } from "./lazy.js";
-import { allRows } from "./model.js";
+import { allRows, findRow } from "./model.js";
 import { load } from "./nav.js";
-import { partsOf } from "./row-view.js";
+import { paintHooks, partsOf } from "./row-view.js";
 import { state } from "./state.js";
 import { download, moveBy, refuse, rename, send, trashFile } from "./writes.js";
 
@@ -16,14 +16,14 @@ export function start() {
   /** @param {string} glyphName @param {string} label @param {() => void} run @param {boolean} [danger] @returns {MenuItem} */
   const item = (glyphName, label, run, danger = false) => ({ icon: partsOf(glyphName), label, run, danger });
 
-  /** A file's row, or a folder as a row-shaped name (`folder` set): the menu is the same for both. @param {string} id @returns {(Row & {folder?: boolean}) | null} */
+  /** A file's row, or a folder as a row-shaped name (`isFolder` set; a file's own `folder` is its folder's name): the menu is the same for both. @param {string} id @returns {(Row & {isFolder?: boolean}) | null} */
   const find = (id) => {
     const list = state.list;
     if (!list) return null;
-    const file = allRows(list).find((/** @type {Row} */ r) => r.id === id);
+    const file = findRow(list, id) ?? paintHooks.rowsOf(allRows(list)).find((r) => r.id === id);
     const folder = list.folders?.find((/** @type {{id: string}} */ f) => f.id === id);
-    return /** @type {(Row & {folder?: boolean}) | null} */ (
-      file ?? (folder ? { ...folder, ext: "", folder: true } : null)
+    return /** @type {(Row & {isFolder?: boolean}) | null} */ (
+      file ?? (folder ? { ...folder, ext: "", isFolder: true } : null)
     );
   };
   const folders = () => need("folders");
@@ -35,7 +35,7 @@ export function start() {
     const base = now.ext && now.name.endsWith(`.${now.ext}`) ? now.name.slice(0, -now.ext.length - 1) : now.name;
     const name = await ask({ title: T.rename, action: "Save", field: { label: "Name", value: base, max: 200 } });
     if (!name || name === base) return;
-    if (now.folder) await (await folders())?.renameFolder(id, name);
+    if (now.isFolder) await (await folders())?.renameFolder(id, name);
     else await rename(id, name);
   }
 
@@ -53,6 +53,9 @@ export function start() {
           "x",
           "Cancel Upload",
           async () => {
+            // A file this page is still sending stops in the engine, which purges it; one this page holds no file
+            // for (paused since a reload) is the server's alone.
+            if (await (await need("intake"))?.cancel(now)) return;
             const answer = await send("DELETE", `/api/uploads/${encodeURIComponent(now.upload ?? "")}`, {});
             if (!answer.ok) refuse(answer);
             void load(true);
@@ -70,10 +73,10 @@ export function start() {
     }
     if (!now.disabled) {
       items.push(item("pencil", T.rename, () => void renaming(id)));
-      if (!now.folder) items.push(item("download", T.download, () => void download(id)));
+      if (!now.isFolder) items.push(item("download", T.download, () => void download(id)));
       items.push(
         item("folder-input", "Move to Folder", async () => {
-          (await folders())?.moveSheet(now.folder ? [] : [id], now.folder ? [id] : [], opener);
+          (await folders())?.moveSheet(now.isFolder ? [] : [id], now.isFolder ? [id] : [], opener);
         }),
       );
     }
@@ -82,7 +85,7 @@ export function start() {
         "trash-2",
         "Move to Trash",
         () => {
-          if (now.folder) void folders().then((f) => f?.trashMany([], [id]));
+          if (now.isFolder) void folders().then((f) => f?.trashMany([], [id]));
           else void trashFile(id);
         },
         true,

@@ -5,7 +5,7 @@ import { itemsWord, quotaLine, quotaShare, T } from "../core/copy-library.js";
 import { ICONS } from "../core/icons.js";
 import { loader } from "../core/loader.js";
 import { tile as glyphTile, moreButton, rowBody, thumb, tickBox } from "../core/rows.js";
-import { el, icon, setText, show } from "../core/ui.js";
+import { el, focusTitle, icon, lostFocus, setText, show } from "../core/ui.js";
 import { GLYPHS } from "./glyphs.js";
 import { need } from "./lazy.js";
 import * as M from "./model.js";
@@ -16,6 +16,8 @@ export const paintHooks = {
   rowsOf: /** @type {(rows: Row[]) => Row[]} */ ((rows) => rows),
   /** Select mode's hook (library/select.js): runs after every list paint, to draw its checkboxes. */
   after: /** @type {(() => void) | null} */ (null),
+  /** The filter's empty result (library/folders.js, which owns the filter). */
+  none: /** @type {(() => Node) | null} */ (null),
 };
 
 /** The root's empty tile as the page ships it: a folder says its own, and the root's comes back. @type {string[]} */
@@ -159,11 +161,21 @@ function folderItem(f) {
   ]);
 }
 
-/** Focus survives a repaint: the control with the same key gets it back. */
+/** The same control on the file's row in the other list: an unticked Up Next row leaves, its All Files row stays. @param {string} key */
+const twin = (key) =>
+  key.startsWith("up:") ? `all:${key.slice(3)}` : key.startsWith("all:") ? `up:${key.slice(4)}` : null;
+
+/**
+ * Focus survives a repaint: the control with the same key gets it back, else the same control on the file's other row,
+ * else the title, so a repaint never drops focus to the page.
+ */
 function keep(/** @type {() => void} */ paintFn) {
   const key = document.activeElement?.getAttribute("data-key");
   paintFn();
-  byKey(key)?.focus({ preventScroll: true });
+  if (!key) return;
+  const next = byKey(key) ?? byKey(twin(key));
+  if (next) next.focus({ preventScroll: true });
+  else if (lostFocus()) focusTitle(els.title);
 }
 
 export function render() {
@@ -187,7 +199,7 @@ export function setFilter(text) {
  * The page for a list (null while it loads) in a view: what it reads is its arguments, and the DOM is all it touches.
  * @param {List | null} shown @param {string} at
  */
-export function paint(shown, at) {
+function paint(shown, at) {
   const loading = !shown;
   els.body.classList.toggle("is-loading", loading);
   if (!shown) return;
@@ -253,7 +265,8 @@ export function paint(shown, at) {
 
   show(els.empty, bare);
   show(els.sample, empty);
-  els.add.className = `btn ${bare ? "primary" : "secondary"}`;
+  // One primary per view: Add Files only in the empty library; an empty folder keeps Present as its primary.
+  els.add.className = `btn ${empty ? "primary" : "secondary"}`;
   show(els.present, !empty);
   els.present.disabled = false;
   els.presentCard.disabled = false;
@@ -264,7 +277,10 @@ export function paint(shown, at) {
   show(els.clear, upRows.length > 0);
   const first = upRows[0];
   els.first.replaceChildren(...(first ? [T.opensFirst, el("strong", {}, [first.name])] : []));
-  els.fileList.replaceChildren(...folders.map(folderItem), ...rows.map((r) => rowItem(r, "all")));
+  const none = filterText && folders.length + rows.length === 0 ? paintHooks.none?.() : null;
+  els.fileList.replaceChildren(
+    ...(none ? [none] : [...folders.map(folderItem), ...rows.map((r) => rowItem(r, "all"))]),
+  );
   paintHooks.after?.();
 
   const trash = shown.trash.count;

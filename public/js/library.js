@@ -4,7 +4,6 @@
 // First load: its pointerdown records a tap's opener (Safari focuses no button) before any sheet's module loads.
 import "./core/modal.js";
 import { listen } from "./library/events.js";
-import { need } from "./library/lazy.js";
 import { load, watch } from "./library/nav.js";
 import { initView, render } from "./library/row-view.js";
 import { hooks, init, state } from "./library/state.js";
@@ -16,5 +15,3 @@ hooks.watch = watch;
 listen();
 if (state.list) render();
 void load();
-// The selection and its keys are the page's on a desk from the first paint, so they load at idle, not on an intent.
-setTimeout(() => void need("select"), 0);

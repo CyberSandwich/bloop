@@ -132,7 +132,8 @@ export const T = {
   cleared: "Up Next Cleared",
   fullTitle: "Up Next Is Full",
   restored: "Restored",
-  gone: "This File Was Moved to Trash",
+  gone: "That Isn't Here Anymore",
+  goneLine: "It was moved or deleted somewhere else.",
   notLoaded: "That Didn't Load",
   reloadLine: "Reload the page, then try again.",
   reload: "Reload",
@@ -160,6 +161,8 @@ export const T = {
   emptyFolder: "This Folder Is Empty",
   emptyFolderLine: "Add files here, or move some in from another folder.",
   folderGone: "That Folder Isn't There",
+  noMatches: "Nothing in this folder matches the filter.",
+  clearFilter: "Clear Filter",
 };
 
 /** "3 items": line 2 of a folder row. @param {number} n */

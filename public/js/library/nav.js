@@ -6,7 +6,7 @@ import { focusTitle, setText, show } from "../core/ui.js";
 import { loaded, need } from "./lazy.js";
 import * as M from "./model.js";
 import { render } from "./row-view.js";
-import { CACHE, CACHE_TAG, codeOf, els, fileRow, read, state, store } from "./state.js";
+import { CACHE, CACHE_TAG, codeOf, els, fileRow, listUrl, read, setView, state, store } from "./state.js";
 import { download, notLoaded, refuse, say, sayOffline, send, toSignIn } from "./writes.js";
 
 const POLL_MS = 10_000;
@@ -19,10 +19,10 @@ let slowTimer;
 export async function load(quiet = false) {
   const cold = !state.list;
   if (cold && !quiet) slowTimer ??= setTimeout(() => setText(els.note, T.slow), SLOW_MS);
-  const folder = state.folder;
-  const query = `/api/library?sort=${state.sort}${state.reverse ? "&reverse=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`;
+  const pages = state.pages;
   const mine = ++state.generation;
-  const answer = await read(query, state.etag && state.list ? { "If-None-Match": state.etag } : {});
+  // The ETag names page 1 alone: with later pages loaded, a 304 would keep rows of theirs the server has changed.
+  const answer = await read(listUrl(), state.etag && state.list && pages === 1 ? { "If-None-Match": state.etag } : {});
   if (mine !== state.generation) return;
   clearTimeout(slowTimer);
   slowTimer = undefined;
@@ -30,10 +30,20 @@ export async function load(quiet = false) {
   if (answer.ok) {
     state.offline = false;
     if (answer.status !== 304) {
-      const list = /** @type {List} */ (answer.value);
+      const first = /** @type {List} */ (answer.value);
+      // As many pages as were loaded are read again, so the rows `more` brought in do not vanish.
+      let list = first;
+      let n = 1;
+      for (; n < pages && list.next; n++) {
+        const page = await read(listUrl(list.next));
+        if (mine !== state.generation) return;
+        if (!page.ok) break;
+        list = M.appendPage(list, /** @type {List} */ (page.value));
+      }
+      state.pages = n;
       state.list = list;
       state.etag = answer.headers.get("ETag");
-      store.set(CACHE, JSON.stringify(list));
+      store.set(CACHE, JSON.stringify(first));
       if (state.etag) store.set(CACHE_TAG, state.etag);
     }
     show(els.card, false);
@@ -108,9 +118,12 @@ function deleting(at) {
  * @param {string | null} id @param {"push" | "pop" | "replace"} [how]
  */
 export function go(id, how = "push") {
-  if (id === state.folder && how !== "replace") return;
+  const trash = state.view === "trash";
+  if (id === state.folder && how !== "replace" && !trash) return;
+  if (trash) leaveTrash();
   state.folder = id;
   state.filter = "";
+  state.pages = 1;
   void loaded.select?.then((m) => m?.reset());
   void loaded.folders?.then((m) => m?.reset());
   if (how !== "pop")
@@ -125,6 +138,14 @@ export function go(id, how = "push") {
   render();
   focusTitle(els.title);
   void load();
+}
+
+/** Back to the list from the trash view: its own parts go, and the list's paint brings the title and Back. */
+export function leaveTrash() {
+  setView("files");
+  show(els.emptyTrash, false);
+  show(els.trashView, false);
+  els.trashView.replaceChildren();
 }
 
 /** @type {ReturnType<typeof setInterval> | undefined} */

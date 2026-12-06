@@ -5,7 +5,7 @@ import { fullLine, positionText, T } from "../core/copy-library.js";
 import { toast, toastShowing } from "../core/toast.js";
 import { el, focusTitle, lostFocus } from "../core/ui.js";
 import * as M from "./model.js";
-import { byKey, paint, polite, render } from "./row-view.js";
+import { byKey, polite, render } from "./row-view.js";
 import { api, broadcast, codeOf, els, fileRow, hooks, path, state } from "./state.js";
 
 const UNDO_MS = 8000;
@@ -43,7 +43,11 @@ export const pendingUndo = () => (undoing && toastShowing() ? undoing : null);
 export const reloadAction = { label: T.reload, run: () => location.reload() };
 export const notLoaded = () => say({ title: T.notLoaded, body: T.reloadLine, action: reloadAction, error: true });
 export const sayOffline = () => say({ title: T.offline, body: T.offlineBody });
-export const toSignIn = () => location.assign("/signin?next=/library");
+/** Sign-in comes back to the open folder, as far as src/worker/auth/signin.ts safeNext lets it. */
+export const toSignIn = () =>
+  location.assign(
+    `/signin?next=${encodeURIComponent(state.folder ? `/library?f=${encodeURIComponent(state.folder)}` : "/library")}`,
+  );
 
 /** Offline is known from a failed request: writes are refused up front, and nothing queues. */
 export function guard() {
@@ -83,7 +87,11 @@ export function refuse(answer) {
   if (code === "offline") return sayOffline();
   if (code === "auth_required") return toSignIn();
   if (code === "account_deleting") return void hooks.load();
-  if (code === "not_found") return say({ title: T.gone, body: "" });
+  // Moved, trashed or deleted elsewhere: the list is read again so it shows what is there.
+  if (code === "not_found") {
+    say({ title: T.gone, body: T.goneLine });
+    return void hooks.load(true);
+  }
   if (code === "up_next_full") return say({ title: T.fullTitle, body: fullLine(state.list?.limits.upNext ?? 0) });
   // The Sample Deck's refusals (seam: library, POST /sample): it is a file like any other.
   if (code === "library_full" || code === "quota_exceeded")
@@ -124,7 +132,7 @@ export async function setTick(id, on) {
   const row = await optimistic(M.withOrder(list, result.order), "PATCH", path(id), { selected: on });
   if (row && state.list) {
     state.list = M.withRow(state.list, row);
-    paint(state.list, state.view);
+    render();
   }
 }
 
@@ -134,7 +142,7 @@ async function setOrder(order) {
   const answer = await optimistic(M.withOrder(state.list, order), "PUT", "/api/library/up-next", { ids: order });
   if (answer && state.list && Array.isArray(answer.upNext)) {
     state.list = M.withOrder(state.list, answer.upNext);
-    paint(state.list, state.view);
+    render();
   }
   return answer;
 }
@@ -194,7 +202,7 @@ export async function rename(id, base, quiet = false) {
   const answer = await optimistic(M.withRow(state.list, named), "PATCH", path(id), { name: base });
   if (answer && state.list) {
     state.list = M.withRow(state.list, answer);
-    paint(state.list, state.view);
+    render();
     if (!quiet) undoToast(T.renamed, "", () => void rename(id, was, true));
   }
   return !!answer;

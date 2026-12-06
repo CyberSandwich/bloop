@@ -2,10 +2,10 @@
 // #main; Cmd+Z, files dragged or pasted, and the page coming back are the window's or the document's.
 import { byId, show } from "../core/ui.js";
 import { addFiles, canAdd } from "./add.js";
-import { need } from "./lazy.js";
+import { loaded, need } from "./lazy.js";
 import * as M from "./model.js";
 import { go, load, openMenu, openRow, ready } from "./nav.js";
-import { els, fileRow, folderOf, onBroadcast, state } from "./state.js";
+import { clickSelects, els, fileRow, folderOf, onBroadcast, state } from "./state.js";
 import { clearUpNext, guard, moveBy, pendingUndo, setTick } from "./writes.js";
 
 /** The row id and part a control belongs to. @param {EventTarget | null} target */
@@ -30,6 +30,14 @@ function partOf(target) {
   };
 }
 
+/**
+ * Selection, once its module has started and listens for itself; until then this file hands it a click or right click it
+ * missed. Its keys act on a focused row, whose focus already asked for it.
+ * @type {import("./lazy.js").Started<"select"> | null}
+ */
+let select = null;
+const wantSelect = () => need("select").then((s) => (select = s));
+
 /** The intent that fetches a module: pointerdown, or focus for the buttons that name one. @param {Event} e */
 function intent(e) {
   const t = /** @type {Element | null} */ (e.target instanceof Element ? e.target : null);
@@ -41,7 +49,8 @@ function intent(e) {
     void need("reorder").then((r) => r?.grab(/** @type {PointerEvent} */ (e), at.id));
   if (t.closest("#sort")) void need("sort");
   if (t.closest("#new-folder, #filter-open, #path")) void need("folders");
-  if (t.closest("#select")) void need("select");
+  // On a desk a row is the selection's from its first press or focus (a click there picks, keys walk).
+  if (t.closest("#select") || (clickSelects() && t.closest("#file-list > li[data-id], #crumbs"))) void wantSelect();
   if (t.closest("#present, #present-card")) void need("present");
   if (t.closest("#add, #add-folder, #sample")) void need("intake");
   if (t.closest("#sample")) void need("sample");
@@ -84,6 +93,8 @@ async function press(button) {
       return (await ready("folders"))?.create();
     case "filter-open":
       return (await ready("folders"))?.filter();
+    case "filter-clear":
+      return (await ready("folders"))?.clearFilter();
     case "select":
       return (await ready("select"))?.start();
   }
@@ -97,7 +108,14 @@ async function click(e) {
   const button = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("button"));
   if (!at) return button && press(button);
   if (at.part === "more") await openMenu(at.id, button);
-  if (at.part === "open" && !at.upload) await openRow(at.id, button);
+  if (at.part !== "open" || at.upload) return;
+  // A desk click picks, and so does a tap once Select has been pressed: one that landed before the selection listened
+  // is handed to it, else the row opens. A key's click (Enter) opens.
+  if (!select && !at.up && (loaded.select || (e.detail > 0 && clickSelects()))) {
+    const s = await wantSelect();
+    if (s?.claim(e, at.id)) return;
+  }
+  await openRow(at.id, button);
 }
 
 /** @param {Event} e */
@@ -175,6 +193,13 @@ export function listen() {
   main.addEventListener("focusin", intent);
   main.addEventListener("change", change);
   main.addEventListener("click", click);
+  // A right click on a row before the selection listened: its menu, once the module is here.
+  main.addEventListener("contextmenu", (e) => {
+    const row = e.target instanceof Element ? e.target.closest("li[data-id]:not([data-upload])") : null;
+    if (select || !row || !clickSelects()) return;
+    e.preventDefault();
+    void wantSelect().then((s) => s?.context(e));
+  });
   document.addEventListener("keydown", (e) => keydown(main, e));
   for (const type of ["dragenter", "dragover", "dragleave", "drop"]) addEventListener(type, drag);
   addEventListener("paste", paste);

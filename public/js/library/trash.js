@@ -17,9 +17,9 @@ import { openMenu } from "../core/menu.js";
 import { tile as glyphTile, moreButton, rowBody } from "../core/rows.js";
 import { el, focusTitle, setText, show } from "../core/ui.js";
 import { nameParts } from "./model.js";
-import { load } from "./nav.js";
+import { leaveTrash, load } from "./nav.js";
 import { partsOf, render, tile } from "./row-view.js";
-import { els, path, read, setView } from "./state.js";
+import { els, path, read, setView, state } from "./state.js";
 import { guard, refuse, say, send } from "./writes.js";
 
 export function start() {
@@ -89,7 +89,8 @@ export function start() {
   }
 
   function paint() {
-    if (!trash) return;
+    // A read that lands after the page left the trash (a folder opened, Back) draws nothing.
+    if (!trash || state.view !== "trash") return;
     const days = trash.limits.trashDays;
     const rows = trash.files;
     const folders = trash.folders ?? [];
@@ -115,12 +116,7 @@ export function start() {
   }
 
   function close() {
-    setView("files");
-    setText(els.title, T.title);
-    show(els.back, false);
-    show(els.emptyTrash, false);
-    show(view, false);
-    view.replaceChildren();
+    leaveTrash();
     render();
     focusTitle(els.title);
   }

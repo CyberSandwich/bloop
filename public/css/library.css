@@ -240,13 +240,20 @@
 .lib-present,
 .is-empty .lib-up,
 .is-empty .lib-files > :not(.lib-trash-link),
-.page-library:not(.has-up) .lib-up,
-.is-trash :is(.lib-up, .lib-files, .lib > .lib-empty, .panel, .lib-bar),
+.is-trash :is(.lib-up, .lib-files, .lib > .lib-empty, .panel, .lib-bar, .lib-crumbs, #path),
 :is(.is-deleting, .is-failed) :is(.lib-up, .lib-files, .lib-empty, .panel, .lib-quota, .lib-bar) {
   display: none;
 }
 .is-loading .lib-up {
   display: none;
+}
+/* One column: Up Next shows only with files in it, and the selection bar stands in for the panel at the foot. From 900
+   the card stays as the list's neighbour, empty or not, and the panel is in the head, beside the bar. */
+@media (max-width: 899.98px) {
+  .page-library:not(.has-up) .lib-up,
+  .is-selecting .panel {
+    display: none;
+  }
 }
 /* The phone on its side keeps the one column. With no list the panel is no bar: its two buttons sit in flow under the
    line, one group with the title, so nothing is covered. */
@@ -295,9 +302,6 @@
     border-radius: var(--r-list);
     background: var(--glass-firm);
     box-shadow: var(--glass-edge), var(--sh-pill);
-  }
-  .page-library:not(.has-up, .is-empty, .is-trash) .lib-up {
-    display: block;
   }
   .lib-up .list {
     padding: 0;
@@ -397,11 +401,21 @@
 .lib-filter .field {
   width: 100%;
 }
+/* The filter's empty result, in the list's place. */
+.lib-nomatch {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  padding: var(--space-4) 0;
+  color: var(--muted);
+}
+.lib-nomatch .btn {
+  margin-left: -12px;
+}
 .lib-titles #path {
   margin-right: auto;
 }
-.is-selmode :is(.tick-box:not(.lib-pick), .row-more, .lib-grip),
-.is-selecting .panel {
+.is-selmode :is(.tick-box:not(.lib-pick), .row-more, .lib-grip) {
   display: none;
 }
 .lib-selbar[hidden] {
@@ -461,7 +475,10 @@
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  /* Click selects here, so Select mode has no button. */
+  /* Click selects here, so Select mode has no button; library/state.js clickSelects reads the flag. */
+  .page-library {
+    --click-selects: 1;
+  }
   #select {
     display: none;
   }
@@ -484,4 +501,13 @@
 .lib-selcount {
   flex: 1 1 100%;
   font-size: var(--fs-15);
+}
+/* From 900 the bar is the list's own: it sticks to the foot of the files column, so it never covers the Up Next card. */
+@media (min-width: 900px) {
+  .lib-selbar {
+    position: sticky;
+    inset: auto 0 calc(var(--inset) + env(safe-area-inset-bottom));
+    max-width: none;
+    margin: var(--space-3) 0 0;
+  }
 }

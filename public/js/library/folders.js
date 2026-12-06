@@ -1,11 +1,12 @@
 // The folder tools (design-surfaces.md "Library"), fetched on the first New Folder, Filter, Path or Move: new and renamed
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
+import { T } from "../core/copy-library.js";
 import { openMenu as showMenu } from "../core/menu.js";
-import { el } from "../core/ui.js";
+import { byId, el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
 import { go, load, openMenu } from "./nav.js";
-import { glyph, partsOf, setFilter, setList } from "./row-view.js";
+import { glyph, paintHooks, partsOf, setFilter, setList } from "./row-view.js";
 import { head, sheet } from "./sheet.js";
 import { codeOf, els, read, state } from "./state.js";
 import { guard, refuse, say, send, undoToast } from "./writes.js";
@@ -217,15 +218,19 @@ export function start() {
         setFilter(input.value.trim().toLowerCase());
       });
       input.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") return;
-        input.value = "";
-        setFilter("");
-        reset();
+        if (e.key === "Escape") clearFilter();
       });
       box = el("div", { class: "lib-filter" }, [input]);
       els.fileList.before(box);
     }
     box.querySelector("input")?.focus();
+  }
+
+  /** The filter ends (Escape, Clear Filter): the whole folder again, and focus back on Filter. */
+  function clearFilter() {
+    setFilter("");
+    reset();
+    byId("filter-open").focus();
   }
 
   /** The page left this folder: the filter field goes with its text. */
@@ -234,5 +239,14 @@ export function start() {
     box = null;
   }
 
-  return { create, renameFolder, trashMany, moveTo, moveSheet, pathMenu, filter, reset };
+  // A filter that matches nothing says so, with the way out, instead of a blank list; Clear Filter is library/events.js's.
+  paintHooks.none = () =>
+    el("li", { class: "lib-nomatch" }, [
+      el("p", {}, [T.noMatches]),
+      el("button", { class: "btn text", id: "filter-clear", type: "button", "data-key": "filter-clear" }, [
+        T.clearFilter,
+      ]),
+    ]);
+
+  return { create, renameFolder, trashMany, moveTo, moveSheet, pathMenu, filter, clearFilter, reset };
 }

@@ -24,7 +24,8 @@ export function start() {
   /** @type {Map<number, File>} */
   const files = new Map();
   let shown = "";
-  let savedFiles = 0;
+  /** Files the server has registered plus files it has saved: each step up is something new for the list. */
+  let known = 0;
   /** @type {Batch | null} */
   let last = null;
   /** The rows of files on their way. @type {any[]} */
@@ -51,10 +52,11 @@ export function start() {
   /** @param {Batch} batch */
   function onBatch(batch) {
     last = batch;
-    // A saved file is a row the server has now: the list is read again.
-    const saved = batch.files.filter((f) => f.state === "saved").length;
-    if (saved > savedFiles) void load(true);
-    savedFiles = saved;
+    // A registered upload (its open row, the space it reserves) and a saved file are the server's now: the list is
+    // read again.
+    const now = batch.files.filter((f) => f.uploadId).length + batch.files.filter((f) => f.state === "saved").length;
+    if (now > known) void load(true);
+    known = now;
     for (const f of batch.files) {
       const key = `local:${f.id}`;
       const file = files.get(f.id);
@@ -137,10 +139,22 @@ export function start() {
 
   /** @param {{id: string, upload?: string}} row the picture being added, for its tile */
   const thumbOf = (row) => previews.get(row.id) ?? previews.get(row.upload ?? "");
+
+  /**
+   * Stops a row's upload in the engine when this page is sending it (a local row, or the server's row of one of ours);
+   * false when it is not ours to stop. @param {{id: string, upload?: string}} row
+   */
+  async function cancel(row) {
+    const f = last?.files.find((x) => `local:${x.id}` === row.id || (!!x.uploadId && x.uploadId === row.upload));
+    const up = f && !SETTLED.includes(f.state) ? await uploads() : null;
+    if (!f || !up) return false;
+    up.cancel(f.id);
+    return true;
+  }
   // Last: the page draws with `merge` at once, and it reads what is declared above.
   paintHooks.rowsOf = merge;
   render();
   // The pill is fetched with the first intent, so a drop does not wait for it.
   void uploads();
-  return { add, onBatch, thumbOf };
+  return { add, onBatch, thumbOf, cancel };
 }

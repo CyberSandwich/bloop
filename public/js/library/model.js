@@ -183,6 +183,15 @@ export const withOrder = (list, order) => {
   };
 };
 
+/**
+ * The list with a later page's files after its own (a file already there is not listed twice) and that page's cursor.
+ * @param {List} list @param {List} page @returns {List}
+ */
+export function appendPage(list, page) {
+  const have = new Set(list.files.map((f) => f.id));
+  return { ...list, files: [...list.files, ...page.files.filter((f) => !have.has(f.id))], next: page.next };
+}
+
 /** A row of this list wherever it sits: the folder's own files, or Up Next's from other folders. @param {List} list @param {string} id */
 export const findRow = (list, id) =>
   list.files.find((f) => f.id === id) ?? list.others?.find((f) => f.id === id) ?? null;

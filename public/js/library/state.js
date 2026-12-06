@@ -84,6 +84,8 @@ export const state = {
   generation: 0,
   /** The open folder: `/library?f=<id>`, so Back, reload and a shared link land in it; null is the root. */
   folder: /** @type {string | null} */ (null),
+  /** How many pages of the list are loaded: a refresh reads as many again, so rows `more` brought in stay. */
+  pages: 1,
   /** The name filter's text (library/folders.js sets it); rows and folders show only the names that hold it. */
   filter: "",
   get view() {
@@ -136,6 +138,16 @@ export function chooseSort(v) {
   prefs?.setItem(SORT_KEY, v);
   prefs?.setItem(`${SORT_KEY}.reverse`, reverse ? "1" : "0");
 }
+
+/**
+ * The list's read for the open folder in the sort in force, from `cursor` (a later page) or the top.
+ * @param {string | null} [cursor]
+ */
+export const listUrl = (cursor = null) =>
+  `/api/library?sort=${sort}${reverse ? "&reverse=1" : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}${state.folder ? `&folder=${encodeURIComponent(state.folder)}` : ""}`;
+
+/** Whether a click picks a row instead of opening it (a desk), as library.css draws it: never a media query here. */
+export const clickSelects = () => getComputedStyle(els.body).getPropertyValue("--click-selects").trim() === "1";
 
 export const folderOf = () => new URLSearchParams(location.search).get("f");
 export const fileRow = (/** @type {string} */ id) => (state.list ? findRow(state.list, id) : null);

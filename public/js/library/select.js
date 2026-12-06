@@ -1,16 +1,16 @@
-// Selection and its keys (design-surfaces.md "Library"), loaded at idle. On a desk, as in Finder and Explorer: a click selects,
+// Selection and its keys (design-surfaces.md "Library"), loaded on intent (library/events.js). On a desk, as in Finder and Explorer: a click selects,
 // Cmd/Ctrl toggles, Shift takes a range, a double click or Enter opens, Delete trashes, F2 renames, a right click is the
 // row's menu, and the selection drags onto a folder or a crumb to move. On a phone a selection is a mode, as in iOS
 // Files: a long press or Select starts it, circles stand in for the Up Next ticks, and a tap selects instead of opening.
 // The Up Next tick is its own control and is never the selection. A bar at the foot holds Move and Trash for what is selected.
 import { openMenu as showMenu } from "../core/menu.js";
 import { tickBox } from "../core/rows.js";
-import { el } from "../core/ui.js";
+import { byId, el } from "../core/ui.js";
 import { need } from "./lazy.js";
 import { openMenu, openRow } from "./nav.js";
 import { range } from "./range.js";
 import { paintHooks, partsOf } from "./row-view.js";
-import { els, state } from "./state.js";
+import { clickSelects, els, state } from "./state.js";
 import { trashFile } from "./writes.js";
 
 const MOVE = "application/x-bloop-move";
@@ -20,7 +20,6 @@ const ROW = "#file-list > li[data-id]:not([data-upload])";
 const FIELD = "input, textarea, select, [contenteditable]";
 
 export function start() {
-  const desk = matchMedia("(hover: hover) and (pointer: fine)").matches;
   const main = /** @type {HTMLElement} */ (document.getElementById("main"));
   /** @type {Set<string>} ids of files and folders both: they never collide */
   const picked = new Set();
@@ -57,7 +56,8 @@ export function start() {
     trash,
     done,
   ]);
-  document.body.append(bar);
+  // The list's own: on a desk it sticks to the foot of the files column (library.css), never over the Up Next card.
+  byId("files").append(bar);
 
   const rows = () => [...main.querySelectorAll(ROW)];
   const idOf = (/** @type {Element} */ row) => row.getAttribute("data-id") ?? "";
@@ -68,6 +68,7 @@ export function start() {
    * What is no longer listed leaves the selection.
    */
   function decorate() {
+    const desk = clickSelects();
     const present = new Set(ids());
     for (const id of [...picked]) if (!present.has(id)) picked.delete(id);
     for (const row of rows()) {
@@ -176,7 +177,7 @@ export function start() {
     if (!row) return;
     const open = target.closest(".lib-open");
     const circle = target.closest(".lib-pick");
-    if (e.type === "change" ? !circle : !open || !(desk || mode)) return;
+    if (e.type === "change" ? !circle : !open || !(clickSelects() || mode)) return;
     e.stopPropagation();
     e.preventDefault?.();
     choose(/** @type {MouseEvent} */ (e), idOf(row));
@@ -186,14 +187,19 @@ export function start() {
   main.addEventListener("dblclick", (e) => {
     const target = /** @type {Element} */ (e.target);
     const row = target.closest(ROW);
-    if (desk && !mode && row && target.closest(".lib-open"))
+    if (clickSelects() && !mode && row && target.closest(".lib-open"))
       void openRow(idOf(row), /** @type {HTMLElement} */ (target.closest(".lib-open")));
   });
 
   // Empty space clears the selection, as in Finder.
   document.addEventListener("click", (e) => {
     const target = /** @type {Element} */ (e.target);
-    if (desk && !mode && picked.size && !target.closest("button, a, input, label, li, dialog, .lib-selbar, [popover]"))
+    if (
+      clickSelects() &&
+      !mode &&
+      picked.size &&
+      !target.closest("button, a, input, label, li, dialog, .lib-selbar, [popover]")
+    )
       pick([], null);
   });
 
@@ -214,7 +220,8 @@ export function start() {
   for (const type of ["pointerup", "pointercancel", "pointermove", "scroll"])
     main.addEventListener(type, cancelHold, true);
 
-  main.addEventListener("contextmenu", (e) => {
+  /** A right click on a row: its menu, or the selection's. @param {MouseEvent} e */
+  function context(e) {
     const row = /** @type {Element} */ (e.target).closest("li[data-id]:not([data-upload])");
     if (!row) return;
     e.preventDefault();
@@ -226,7 +233,8 @@ export function start() {
     if (!opener) return;
     if (picked.size > 1 && picked.has(id)) manyMenu(opener);
     else void openMenu(id, opener);
-  });
+  }
+  main.addEventListener("contextmenu", context);
 
   // ---- Keys ---------------------------------------------------------------------------------------------------------
   /** @param {string} id */
@@ -254,9 +262,10 @@ export function start() {
   const openerOf = (id) =>
     /** @type {HTMLElement | null} */ (document.querySelector(`li[data-id="${CSS.escape(id)}"] .lib-open`));
 
-  document.addEventListener("keydown", (e) => {
+  /** The list's keys. @param {KeyboardEvent} e */
+  function onKey(e) {
     const target = /** @type {Element} */ (e.target);
-    if (e.defaultPrevented || target.closest?.(FIELD) || document.querySelector("dialog[open]")) return;
+    if (target.closest?.(FIELD) || document.querySelector("dialog[open]")) return;
     const meta = e.metaKey || e.ctrlKey;
     const key = e.key;
     const one = targets().length === 1 ? targets()[0] : undefined;
@@ -267,7 +276,7 @@ export function start() {
       // Best effort: a browser may keep this shortcut for itself.
       e.preventDefault();
       void need("folders").then((/** @type {any} */ f) => f?.create());
-    } else if (!(desk || mode) || !scoped) {
+    } else if (!(clickSelects() || mode) || !scoped) {
       return;
     } else if (meta && key.toLowerCase() === "a") {
       e.preventDefault();
@@ -283,11 +292,14 @@ export function start() {
     } else if (one && key === "F2") {
       e.preventDefault();
       void openMenu(one, openerOf(one), "rename");
-    } else if (row && key === "Enter" && desk && !mode) {
+    } else if (row && key === "Enter" && clickSelects() && !mode) {
       // Enter opens the focused row on every platform; the button's own click would only select it.
       e.preventDefault();
       void openRow(idOf(row), openerOf(idOf(row)));
     }
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!e.defaultPrevented) onKey(e);
   });
 
   // ---- Drag to move -------------------------------------------------------------------------------------------------
@@ -309,7 +321,7 @@ export function start() {
 
   document.addEventListener("dragstart", (e) => {
     const row = /** @type {Element} */ (e.target).closest?.(ROW);
-    if (!desk || !row || !e.dataTransfer) return;
+    if (!clickSelects() || !row || !e.dataTransfer) return;
     if (!picked.has(idOf(row))) pick([idOf(row)], idOf(row));
     dragging = split();
     e.dataTransfer.setData(MOVE, [...picked].join(","));
@@ -345,7 +357,7 @@ export function start() {
   paintHooks.after = decorate;
   decorate();
 
-  /** The Select button toggles the phone's mode. */
+  /** `start`: the Select button toggles the phone's mode. */
   return {
     start: () => {
       if (mode) return end();
@@ -353,5 +365,13 @@ export function start() {
       decorate();
     },
     reset: end,
+    // What happened before this module listened: library/events.js hands it over once it has loaded.
+    /** A row's click, taken when the model in force picks (a desk, or the mode). */
+    claim(/** @type {MouseEvent} */ e, /** @type {string} */ id) {
+      if (!clickSelects() && !mode) return false;
+      choose(e, id);
+      return true;
+    },
+    context,
   };
 }

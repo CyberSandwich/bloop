@@ -86,7 +86,7 @@ export function start() {
 
     const gone = () => {
       dialog.close();
-      say({ title: T.gone, body: "" });
+      say({ title: T.gone, body: T.goneLine });
     };
 
     /** The link for the next step, minted again once it is near its end; a refusal closes the sheet. */
