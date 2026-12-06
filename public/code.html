@@ -9,7 +9,7 @@
     <title>bloop: Enter the Code</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
-    <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="/css/components.css">
     <script type="module" src="/js/code.js"></script>
   </head>
   <body>
@@ -22,7 +22,7 @@
       <h1 class="title" id="title" tabindex="-1">Enter the Code</h1>
       <form class="code-form" id="code-form" novalidate>
         <div class="paste-row">
-          <input class="field" id="code" name="code" type="text" inputmode="text" autocapitalize="characters" autocomplete="one-time-code" autocorrect="off" spellcheck="false" maxlength="8" aria-labelledby="title" aria-describedby="code-error">
+          <input class="field code" id="code" name="code" type="text" inputmode="text" autocapitalize="characters" autocomplete="one-time-code" autocorrect="off" spellcheck="false" maxlength="8" aria-labelledby="title" aria-describedby="code-error">
           <button type="button" class="paste" id="paste" aria-label="Paste" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></button>
         </div>
         <p class="field-error" id="code-error">

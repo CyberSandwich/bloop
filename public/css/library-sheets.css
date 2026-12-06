@@ -1,40 +1,25 @@
 /* The library's sheets (menu, rename, sort, Present, preview, trash), loaded with the first of them: a modal dialog
-   holding one glass bubble: app.css's .sheet places it. Its fill is base.css's .glass: a fill set here would win over
+   holding one glass bubble: components.css's .sheet places it. Its fill is base.css's .glass: a fill set here would win over
    the blur's, and the page would read through. */
 .lib-sheet {
   max-height: calc(100dvh - 2 * var(--inset));
-  padding: 8px;
-  border-radius: var(--r-panel);
   box-shadow: var(--glass-edge), var(--sh-pill);
   overflow: auto;
-  animation: toast-in 250ms var(--ease-out) backwards;
 }
 .lib-sheet-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 16px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
 }
 .lib-sheet-head h2 {
   flex: 1;
   min-width: 0;
   font-size: var(--fs-17);
 }
-.lib-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-}
 .lib-menu {
   display: grid;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border-radius: var(--r-menu);
   background: var(--surface);
   overflow: hidden;
@@ -42,9 +27,9 @@
 .lib-menu > button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 52px;
-  padding: 0 16px;
+  padding: 0 var(--space-4);
   border: 0;
   background: none;
   text-align: left;
@@ -74,27 +59,24 @@
 }
 .lib-form {
   display: grid;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 .lib-form .field {
   height: 52px;
   border-radius: var(--r-pill);
-  font-size: var(--fs-17);
-  letter-spacing: 0;
-  text-transform: none;
 }
 .lib-body {
   display: grid;
-  gap: 12px;
-  padding: 8px 16px 16px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   color: var(--ink-2);
 }
 .lib-body .icon {
   vertical-align: -6px;
 }
 .lib-sheet .buttons {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 /* The preview: the phone's full-height sheet, a centered stage panel from 640. */
 .lib-preview {
@@ -102,13 +84,13 @@
   border-radius: var(--r-stage);
 }
 .lib-preview > .small {
-  padding: 0 16px;
+  padding: 0 var(--space-4);
 }
 .lib-stage {
   position: relative;
   display: grid;
   place-items: center;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
   aspect-ratio: 16 / 9;
   border-radius: var(--r-card);
   background: var(--surface);

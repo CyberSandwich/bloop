@@ -1,38 +1,31 @@
-/* The sign-in, invite and admin pages, after base.css and app.css: the 480 column and the code field are the phone's
-   own (app.css); this file holds only what they lack. */
+/* The sign-in, invite and admin pages, after base.css and components.css: the 480 column and the code field are the phone's
+   own (components.css); this file holds only what they lack. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
 .column.auth {
   justify-content: center;
-  padding-bottom: calc(var(--inset) + var(--frame-h) + 24px);
+  padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
 }
 .auth :is(form, #step) {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .auth .title + .body {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .auth .small a {
   text-underline-offset: 2px;
 }
 /* The skeleton stands where the heading will be, so the page does not move when the invite is read. */
 .auth .skel-title {
-  margin-bottom: 8px;
-}
-/* An address and a link read as typed, not as the code field's upper-case digits. */
-.field:is(.email, .link, .area, .menu) {
-  font-size: var(--fs-17);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
+  margin-bottom: var(--space-2);
 }
 /* The report form: a menu, a few lines of text and an optional address, one field after another. */
 #report-form > .field:not(:first-child) {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .field.area {
   height: auto;
   min-height: 140px;
-  padding-block: 16px;
+  padding-block: var(--space-4);
   resize: vertical;
   font-family: inherit;
 }
@@ -43,20 +36,20 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 /* An invisible challenge shows nothing; one that needs a tap shows in flow under the form. */
 .captcha {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .captcha:empty {
   display: none;
 }
 .leave .code-step {
-  margin-block: 16px;
+  margin-block: var(--space-4);
 }
 .leave .field {
-  margin-top: 16px;
+  margin-top: var(--space-4);
   text-align: center;
 }
 .up-pill .up-tile:empty {
@@ -69,8 +62,8 @@
 }
 .tabs {
   display: flex;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -89,7 +82,7 @@
   box-shadow: 0 0 0 1px var(--hairline);
 }
 [role="tabpanel"] {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 
 /* The provider buttons under the email form: the secondary button with the provider's own mark, which its brand
@@ -97,14 +90,14 @@
 .providers {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 16px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
 }
 .providers .btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: var(--space-3);
   text-decoration: none;
 }
 .providers img {
@@ -117,21 +110,21 @@
   justify-content: flex-start;
 }
 .card {
-  margin-top: 16px;
-  padding: 20px 12px 12px;
+  margin-top: var(--space-4);
+  padding: 20px var(--space-3) var(--space-3);
   border-radius: var(--r-card);
   background: var(--surface);
 }
 .card h2 {
-  margin: 0 8px 8px;
+  margin: 0 var(--space-2) var(--space-2);
   font-size: var(--fs-17);
   line-height: 1.3;
 }
 .card > .small {
-  margin: 0 8px;
+  margin: 0 var(--space-2);
 }
 .card .actions {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .card .row > .btn,
 .card .row > .field,
@@ -143,31 +136,20 @@
   height: 44px;
   font-size: var(--fs-15);
 }
-/* A status chip, as the landing's Connect group wears it: the site stylesheet is not on these pages. */
+/* A status chip as the landing's Connect group wears it: components.css .chip holds its colors, this the page's size. */
 .status {
-  padding: 6px 12px;
+  padding: 6px var(--space-3);
   border-radius: var(--r-pill);
-  background: var(--amber);
-  color: var(--amber-ink);
   font-size: var(--fs-14);
-  font-weight: 600;
-}
-.status.on {
-  background: var(--mint);
-  color: var(--mint-ink);
-}
-.status.off {
-  background: var(--rose);
-  color: var(--rose-ink);
 }
 .copy-frame {
-  margin-top: 24px;
-  padding: 16px;
+  margin-top: var(--space-5);
+  padding: var(--space-4);
   border-radius: var(--r-card);
   background: var(--surface);
 }
 .copy-frame .paste-row {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   align-items: center;
 }
 .copy-frame .field {
@@ -176,13 +158,13 @@
 #list,
 #list-error,
 #empty {
-  margin-top: 24px;
+  margin-top: var(--space-5);
 }
 /* A control under a table (Show More): the gap a form has under its heading. */
 .legal + .btn {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 #rows .btn.text {
   min-height: 36px;
-  padding: 0 12px 0 0;
+  padding: 0 var(--space-3) 0 0;
 }

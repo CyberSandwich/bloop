@@ -3,9 +3,9 @@
 /* The box: its own height where the page flows (it scrolls inside itself); the bands below let it take what is left. */
 .notes {
   position: relative;
-  z-index: 1;
-  margin: 16px 0 0;
-  padding: 16px 20px;
+  z-index: var(--z-lift);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 20px;
   height: clamp(6em, 28dvh, 14em);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -43,7 +43,7 @@
 }
 .notes-none {
   margin: 0;
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--r-pill);
   box-shadow: var(--glass-edge), var(--sh-pill);
   font-weight: 600;
@@ -51,18 +51,6 @@
 @media (min-width: 900px) {
   .column > .notes {
     grid-area: notes;
-  }
-}
-/* The band (remote.css): the page is the window, so the box takes what is left above the panel, from under the slide down
-   to 16 above the floating panel, the gap the slide leaves above it. The slide's shadow falls on the page, so the box
-   stacks over it. */
-@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
-  .notes {
-    order: 2;
-    flex: 1 1 0;
-    min-height: 6em;
-    height: auto;
-    margin: 0 0 16px;
   }
 }
 @media (max-width: 639.98px) {
@@ -95,6 +83,6 @@
     transform: rotate(180deg);
   }
   .column > .preview:has(+ .notes) {
-    margin-bottom: 16px;
+    margin-bottom: var(--space-4);
   }
 }

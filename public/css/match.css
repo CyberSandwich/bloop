@@ -1,4 +1,4 @@
-/* The match pick's look (core/match.js, loaded with it); its boxes are app.css's, so nothing moves when this lands. */
+/* The match pick's look (core/match.js, loaded with it); its boxes are components.css's, so nothing moves when this lands. */
 /* No side padding: three share 256 at 320, and the 1fr columns must not grow to fit it. */
 .pick .choice {
   padding: 0;
@@ -11,7 +11,7 @@
 .pick-slow {
   grid-row: 1;
   grid-column: 1 / -1;
-  padding: 0 12px 4px;
+  padding: 0 var(--space-3) var(--space-1);
 }
 .pick-slow:empty {
   position: absolute;

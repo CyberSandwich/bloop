@@ -1,27 +1,27 @@
-/* /library, after base.css and app.css: the item rows, Up Next, the quota and the panel. Under
+/* /library, after base.css and components.css: the item rows, Up Next, the quota and the panel. Under
    900 one column with the panel at the foot; from 900 the list and the Up Next card side by side. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
 .lib {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-5);
   width: 100%;
   max-width: calc(640px + 2 * var(--pad));
   min-height: 100dvh;
   margin: 0 auto;
-  padding: calc(var(--inset) + var(--frame-h) + 24px) max(var(--pad), env(safe-area-inset-right))
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-5)) max(var(--pad), env(safe-area-inset-right))
     calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
 }
 .lib-head {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .lib-titles,
 .lib-group {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .lib-danger {
   color: var(--rose-ink);
@@ -47,7 +47,7 @@
   transform-origin: left;
 }
 .lib-bar > .lib-used {
-  z-index: 1;
+  z-index: var(--z-lift);
   background: var(--ink);
 }
 .is-near .lib-quota {
@@ -77,7 +77,7 @@
   font-size: var(--fs-14);
 }
 .lib .list {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .lib-item {
   display: flex;
@@ -95,48 +95,6 @@
   outline: none;
   border-color: var(--ink);
 }
-.lib-tick,
-.lib-more {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: none;
-  cursor: pointer;
-}
-.lib-tick input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-label.lib-tick::before {
-  content: "";
-  position: absolute;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 2px var(--g2);
-}
-.lib-tick .icon {
-  visibility: hidden;
-}
-.lib-tick:has(:checked)::before {
-  box-shadow: none;
-}
-.lib-tick:has(:checked) .icon {
-  visibility: visible;
-}
-.lib-tick:has(:focus-visible) {
-  outline: 2px solid var(--ink);
-}
-.lib-more:active,
 .lib-open:active {
   background: var(--wash);
 }
@@ -163,7 +121,7 @@ label.lib-tick::before {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 /* The words show while they fit; a narrow row keeps the glyph and leaves the words to screen readers. */
 @container (max-width: 280px) {
@@ -204,23 +162,10 @@ label.lib-tick::before {
     display: none;
   }
 }
-.lib-chip {
-  padding: 0 8px;
-  border-radius: var(--r-chip);
-  font-weight: 600;
-}
-.lib-chip.amber {
-  background: var(--amber);
-  color: var(--amber-ink);
-}
-.lib-chip.rose {
-  background: var(--rose);
-  color: var(--rose-ink);
-}
 .lib-fonts {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .lib-fonts .icon {
   width: 16px;
@@ -235,7 +180,7 @@ label.lib-tick::before {
 }
 .lib-trash-link {
   align-self: flex-start;
-  margin: 8px 0 0 -12px;
+  margin: var(--space-2) 0 0 -12px;
 }
 .lib-back {
   justify-self: start;
@@ -243,7 +188,7 @@ label.lib-tick::before {
 }
 .lib-card {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   justify-items: start;
   padding: 20px;
   border-radius: var(--r-card);
@@ -256,14 +201,14 @@ label.lib-tick::before {
   color: var(--muted);
 }
 .lib-card .btn {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .lib-empty {
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   max-width: 560px;
-  margin: 24px auto 0;
+  margin: var(--space-5) auto 0;
   text-align: center;
 }
 .lib-empty h2 {
@@ -280,21 +225,14 @@ label.lib-tick::before {
   border-radius: var(--r-tile);
   box-shadow: var(--glass-edge), var(--sh-pill);
 }
+/* components.css .panel is the box; the library's still takes the drop shadow the room screen's pills do. */
 .lib-panel {
-  position: sticky;
-  z-index: 5;
-  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
-  display: flex;
-  gap: 8px;
-  margin-top: auto;
-  padding: 8px;
-  border-radius: var(--r-panel);
   box-shadow: var(--glass-edge), var(--sh-pill);
 }
 .lib-panel .btn {
   flex: 1;
   min-width: 0;
-  padding: 0 16px;
+  padding: 0 var(--space-4);
 }
 .is-empty .lib-panel {
   flex-direction: column-reverse;
@@ -339,7 +277,7 @@ label.lib-tick::before {
     grid-template-columns: minmax(0, 1fr) var(--side);
     grid-template-areas: "head panel" "note note" "files up";
     align-content: start;
-    column-gap: 24px;
+    column-gap: var(--space-5);
   }
   .lib-head {
     grid-area: head;
@@ -370,10 +308,10 @@ label.lib-tick::before {
     background: none;
   }
   .lib-up .lib-group {
-    padding-left: 8px;
+    padding-left: var(--space-2);
   }
   .lib-up .lib-first {
-    margin: 12px 8px;
+    margin: var(--space-3) var(--space-2);
   }
   .lib-up .lib-line {
     display: none;
@@ -406,7 +344,7 @@ label.lib-tick::before {
   }
   .lib-panel .btn {
     flex: none;
-    padding: 0 24px;
+    padding: 0 var(--space-5);
   }
   .lib-panel #present {
     display: none;
@@ -454,11 +392,11 @@ label.lib-tick::before {
 .lib-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 8px;
+  gap: 0 var(--space-2);
   margin: 0 0 0 -12px;
 }
 .lib-filter {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 .lib-filter .field {
   width: 100%;
@@ -508,7 +446,7 @@ label.lib-tick::before {
 }
 .lib-crumbs li:not(:first-child)::before {
   content: "/" / "";
-  margin-right: 12px;
+  margin-right: var(--space-3);
   color: var(--muted);
 }
 .lib-titles:not(.has-crumbs) .lib-crumbs {
@@ -534,16 +472,16 @@ label.lib-tick::before {
 }
 .lib-selbar {
   position: fixed;
-  z-index: 6;
+  z-index: var(--z-over);
   inset: auto max(var(--pad), env(safe-area-inset-left)) calc(var(--inset) + env(safe-area-inset-bottom));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0 8px;
+  gap: 0 var(--space-2);
   max-width: 560px;
   margin: 0 auto;
-  padding: 8px 8px 8px 16px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   border-radius: var(--r-panel);
   box-shadow: var(--glass-edge), var(--sh-pill);
 }

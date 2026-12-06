@@ -1,0 +1,1004 @@
+/* What the task pages share (/s, /a, /code, sign-in, account, admin, library): rows, the loader, dialogs, toasts, the phone's
+   column and panel. After base.css; screen.css and viewer.css follow it on /s. */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
+.nojs {
+  padding: var(--pad);
+  font-size: var(--fs-21);
+}
+.small {
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.btn.text {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+}
+.rose.rose {
+  background: var(--rose);
+  color: var(--rose-ink);
+}
+.framed:active {
+  transform: scale(0.97);
+}
+.framed:disabled {
+  opacity: 0.38;
+  cursor: default;
+  transform: none;
+}
+@media (hover: hover) {
+  .btn.secondary:not(:disabled):hover,
+  button.framed:not(:disabled):hover,
+  a.framed:hover {
+    box-shadow: 0 0 0 1px var(--g2);
+  }
+  .btn.text:hover {
+    text-decoration: underline;
+  }
+}
+/* In a busy button or the pick's legend; base.css's reduced-motion net stops it (client-match.test.ts holds that). */
+:is(.btn, .pick) .spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The house frame, design.md section 6. */
+.framed {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: var(--frame-h);
+  height: var(--frame-h);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--dur-quick) var(--ease-ui);
+}
+/* A leading glyph sits concentric with the frame's rounded end: start padding (frame - glyph) / 2. */
+.framed:not(.square):has(> .icon:first-child) {
+  padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
+}
+#b-home {
+  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
+  font-size: var(--wordmark);
+  letter-spacing: -0.03em;
+}
+.framed.square {
+  padding: 0;
+}
+.framed:disabled .icon {
+  animation: spin 0.8s linear infinite;
+}
+
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--inset) var(--inset) 0;
+}
+.bar :is(#b-here, #b-end, #b-account) {
+  margin-left: auto;
+}
+/* The phone's dialogs (Revoke's question, the Session Expiry sheet) float on this one surface, with .glass. */
+.glass-pane {
+  box-shadow: var(--glass-edge), var(--sh-pill);
+}
+/* Focus moved by a dialog's opening rings only after a key (core/ui.js sets .keyed; WCAG 2.4.7). */
+:root:not(.keyed) :is(.leave, .sheet) :focus-visible {
+  outline: none;
+}
+.leave {
+  width: min(100% - 2 * var(--pad), 420px);
+  padding: var(--space-5);
+  border: 0;
+  border-radius: var(--r-stage);
+  color: inherit;
+  text-align: center;
+}
+.leave:not(.glass) {
+  background: var(--surface);
+  box-shadow: var(--sh-pill);
+}
+.leave h2 {
+  font-size: var(--fs-22);
+  line-height: 1.2;
+}
+.leave p {
+  margin-top: var(--space-2);
+  color: var(--muted);
+}
+:is(.leave, .sheet)::backdrop {
+  background: var(--scrim);
+}
+/* Stacked (the .buttons default, the rose primary on top) until two columns hold "End Session" with its 16 padding. */
+.leave .buttons {
+  margin-top: var(--space-5);
+}
+@media (min-width: 480px) {
+  .leave .buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.leave .btn {
+  padding: 0 var(--space-4);
+}
+/* The sheet (core/modal.js): a modal dialog holding one bubble, --pad in and --inset above the foot under 640,
+   centered from 640. The Session Expiry, upload and library sheets add their own bubble. */
+.sheet {
+  width: min(100% - 2 * var(--pad), 432px);
+  max-width: none;
+  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: var(--ink);
+}
+/* A sheet that is itself the glass keeps base.css's fill. */
+.sheet:not(.glass) {
+  background: none;
+}
+.sheet h2:focus-visible {
+  outline: none;
+}
+@media (max-height: 360px) {
+  .sheet {
+    max-height: calc(100dvh - 2 * var(--inset));
+    overflow-y: auto;
+  }
+}
+@media (min-width: 640px) {
+  .sheet {
+    margin: auto;
+  }
+}
+
+/* The one loading part (core/loader.js, design.md section 6). Under reduced transparency the glass is --surface, so
+   the fill and the sheen's band (--tint, --band) turn ink. */
+.loader {
+  --tint: var(--glass);
+  --band: var(--sheen);
+  position: relative;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--g1);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .loader {
+    --tint: var(--ink-a10);
+    --band: var(--ink-a08);
+  }
+}
+.loader > *,
+.loader::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.loader-thumb {
+  object-fit: cover;
+}
+.loader-fill {
+  background: var(--tint);
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  transition: transform var(--dur-in) var(--ease-out);
+}
+.loader::after {
+  content: "";
+  background: linear-gradient(100deg, transparent 32%, var(--band) 50%, transparent 68%) 100% 0 / 300% 100% no-repeat;
+  animation: sheen 2.2s linear infinite;
+}
+/* A 1 s sweep, the first 45 percent of 2.2 s, then a rest (design.md section 8). */
+@keyframes sheen {
+  0% {
+    background-position: 100% 0;
+    animation-timing-function: var(--ease-out);
+  }
+  45%,
+  100% {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader::after {
+    content: none;
+  }
+}
+
+/* One list row, concentric in a --r-list box padded --list-pad (design.md section 6). The 2 px border is
+   transparent until focus, so focus never moves the layout. */
+.item,
+.handle,
+.row {
+  --r-row: calc(var(--r-list) - var(--list-pad));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row);
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: var(--r-row);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.item,
+.handle,
+:is(label, button, a).row {
+  cursor: pointer;
+}
+.item,
+.row {
+  background: none;
+}
+.item:focus-visible,
+a.row:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+}
+.thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: calc(var(--r-row) - 8px);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--hairline);
+  object-fit: cover;
+}
+.thumb.fit {
+  object-fit: contain;
+}
+/* A file on its way (core/add-rows.js): the loader under the row's face, over its border box, rounded as the row. */
+.row.upload {
+  isolation: isolate;
+}
+.row.upload > .loader {
+  position: absolute;
+  z-index: var(--z-under);
+  inset: -2px;
+  border-radius: inherit;
+}
+/* An added file's own buttons sit at the row's right edge, beside the row and never inside it. A refused or failed
+   row is dimmed, and its line says why. */
+li.has-tools {
+  position: relative;
+}
+.has-tools > .row {
+  padding-right: 56px;
+}
+.has-tools.wide > .row {
+  padding-right: 152px;
+}
+.row-tools {
+  position: absolute;
+  inset-block: 0;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.row-act {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  cursor: pointer;
+}
+.row-act:active {
+  background: var(--wash);
+}
+.row-act:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.row.is-off .thumb,
+.row.is-off .row-name {
+  opacity: 0.55;
+}
+.row-text .small {
+  overflow: hidden;
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-col {
+  display: none;
+}
+/* A desk compares files: in a .row-cols list kind and size are columns beside the name, line 2 under it. */
+@media (min-width: 1024px) {
+  .row-cols .row-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10em 5em;
+    column-gap: var(--space-3);
+  }
+  /* Placed outright: an auto-placed name would drop under the cells that already took row 1. */
+  .row-cols .row-name {
+    grid-area: 1 / 1;
+  }
+  .row-cols .row-text .small {
+    grid-area: 2 / 1;
+  }
+  .row-cols .row-col {
+    display: block;
+    grid-row: 1 / span 2;
+    align-self: center;
+    color: var(--muted);
+    font-size: var(--fs-13);
+    line-height: 1.45;
+  }
+}
+.row-text {
+  display: flex;
+  flex-flow: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.row-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.items,
+.list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The links under one inset rule, 8 clear of the rows on both sides (the grid gap 2 + 6 above; 1 for the rule + 9
+   below). */
+.split {
+  margin-top: 6px;
+  padding-top: 9px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+/* Selected and hover are a light fill, never ink: a link row is never selected, only hovered. */
+.item[aria-current] {
+  background: var(--g-select);
+}
+@media (hover: hover) and (pointer: fine) {
+  .item:not([aria-current]):hover,
+  :is(label, button, a).row:hover {
+    background: var(--wash);
+  }
+}
+:is(.item, a.row) > .icon:last-of-type {
+  color: var(--muted);
+}
+.title {
+  font-size: var(--fs-34);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+.is-ended .title {
+  font-size: var(--fs-44);
+}
+/* A result centers title, line and Done as one group; where the band shows, Done keeps it. */
+.is-ended .column {
+  text-align: center;
+}
+/* ---- /a and /code ---- */
+.column {
+  display: flex;
+  flex-flow: column;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-5)) max(var(--pad), env(safe-area-inset-right))
+    calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
+}
+.flow {
+  display: flex;
+  flex-flow: column;
+  gap: var(--space-4);
+}
+.flow > .title + :is(.body, .sub) {
+  margin-top: -8px;
+}
+.skel {
+  background: var(--g1);
+  border-radius: var(--r-chip);
+}
+.skel-title {
+  height: 36px;
+  width: 70%;
+}
+.body,
+.sub,
+.scope {
+  color: var(--muted);
+}
+.body {
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.body:empty {
+  display: none;
+}
+.warn {
+  display: flex;
+  gap: var(--space-3);
+  padding: 20px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  font-weight: 600;
+}
+.scope {
+  margin-top: var(--space-3);
+  font-size: var(--fs-14);
+}
+/* Approved: "Ends in" leads Revoke's row at its height (phone.js fits its words); a primary after them (the way back
+   to the screen) wraps above, so stacked it is on top. */
+.buttons:has(> .ends:not([hidden])) {
+  flex-flow: wrap-reverse;
+}
+#ends {
+  flex: none;
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+.ends.soon,
+.ends.offline {
+  color: var(--robin-ink);
+}
+/* core/toast.js: a .glass card in the top layer (a popover), bottom center; --toast-lift clears the panel. */
+.toast {
+  position: fixed;
+  z-index: var(--z-toast);
+  inset: auto 0 calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
+  border: 0;
+  color: inherit;
+  overflow: visible;
+  display: flex;
+  flex-flow: column;
+  gap: var(--space-1);
+  width: min(calc(100% - 2 * var(--pad)), 360px);
+  margin: 0 auto;
+  padding: var(--space-4) 20px;
+  border-radius: var(--r-sheet);
+  box-shadow:
+    var(--glass-edge),
+    0 0 0 1px var(--hairline);
+  animation: toast-in var(--dur-in) var(--ease-out) both;
+}
+.toast span {
+  color: var(--muted);
+  font-size: var(--fs-15);
+}
+.toast .btn {
+  margin-top: var(--space-2);
+}
+.toast.out {
+  animation: toast-out var(--dur-out) var(--ease-out) both;
+}
+.toast-live {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* The card's width, so a long name ellipsizes. */
+.list {
+  grid-template-columns: minmax(0, 1fr);
+  margin: var(--space-4) 0 0;
+  padding: var(--list-pad);
+  border-radius: var(--r-list);
+  background: var(--surface);
+}
+.list > li.skel {
+  height: var(--row);
+  border-radius: calc(var(--r-list) - var(--list-pad));
+}
+:is(label, button).row:active {
+  background: var(--wash);
+}
+.row input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.row:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.tick {
+  flex: none;
+  display: grid;
+  visibility: hidden;
+}
+.row:has(input:checked) .tick {
+  visibility: visible;
+}
+/* Side by side the primary is last; stacked, first. */
+.actions,
+.buttons {
+  display: flex;
+  flex-flow: column-reverse;
+  gap: var(--space-2);
+}
+.actions {
+  flex: none;
+  flex-flow: column;
+  margin-top: var(--space-5);
+}
+/* The band, written here once for every file (base.css lists the breakpoints): /a's buttons stay in reach, a result
+   above Done is centered; the remote's list scrolls inside itself, held at two rows, with the spacer keeping the section
+   gap under it, the preview --inset over the panel, and the notes box taking what is left above the panel (16 above it,
+   the gap the slide leaves; the slide's shadow falls on the page, so the box stacks over it). */
+@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
+  .column:has(> .actions > .bubbles) {
+    height: 100dvh;
+  }
+  .column:has(> .actions > .bubbles) > .list {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .column:has(> .actions > .bubbles) > .list:has(> li + li) {
+    min-height: calc(var(--row) * 2 + var(--list-pad) * 2);
+  }
+  .column:has(> .actions > .bubbles)::after {
+    margin-top: auto;
+  }
+  .column > .actions:has(> .bubbles) {
+    margin-top: 0;
+  }
+  .column > .preview {
+    order: 2;
+    margin: 0 0 var(--inset);
+  }
+  .column > .notes {
+    order: 2;
+    flex: 1 1 0;
+    min-height: 6em;
+    height: auto;
+    margin: 0 0 var(--space-4);
+  }
+  .is-ended .flow {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: var(--pad);
+  }
+  /* A floating glass panel like the viewer's controls: inset from the sides and the bottom, its radius a button's (26)
+     plus its padding (8). The spacer keeps it 24 under the content once the page is scrolled to the end. */
+  .column > .actions {
+    position: sticky;
+    z-index: var(--z-panel);
+    order: 2;
+    bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+    margin: auto 0 0;
+    padding: var(--space-2);
+    border-radius: var(--r-panel);
+    box-shadow:
+      var(--glass-edge),
+      0 0 0 1px var(--hairline);
+  }
+  .column > .actions:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+  .page-phone .column::after {
+    content: "";
+    order: 1;
+    flex: none;
+    height: 24px;
+  }
+  /* Just above the panel, whatever it holds: phone.js measures it. */
+  .page-phone:has(.actions > :not([hidden])) {
+    --toast-lift: calc(var(--panel, 68px) + 8px);
+  }
+}
+/* The match pick (design-surfaces.md "Phone"): the legend over three choices sharing a row; one row on a short, wide window
+   (a phone held landscape; a 320 x 568 phone is short too, but too narrow). Its boxes are here, so a.html's skeleton
+   pills and core/match.js's choices are the same size. `all: unset` drops a fieldset's border, padding, margin and
+   min-content width. */
+.pick {
+  all: unset;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 64, a step over a page action's 52: read at arm's length, hit with a thumb while the eye is on the wall. */
+.choice {
+  min-height: var(--choice-h);
+  border-radius: var(--r-pill);
+}
+/* Unfloated, the fieldset draws its legend over the grid; floated, it is laid out as a grid item and shares the row.
+   12 in at every width, as the line under the choices, so both sit in from the pills' rounded ends. */
+.pick legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-3);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+/* The legend's track is a share of the row, never its words' width: "Approving..." is narrower than the legend it
+   replaces, and an auto track would widen the choices under the finger. 3fr keeps the legend to two lines, inside the
+   choices' 64. */
+@media (min-width: 640px) and (max-height: 599.98px) {
+  .pick {
+    grid-template-columns: 3fr repeat(3, 1fr);
+  }
+  .pick legend {
+    float: left;
+    margin: 0;
+  }
+}
+/* A file dragged over /a, from 640 wide (core/drag.js); it never takes the pointer. */
+.drop-hint {
+  display: none;
+}
+@media (min-width: 640px) {
+  .drop-hint:not([hidden]) {
+    position: fixed;
+    z-index: var(--z-float);
+    inset: var(--inset);
+    display: grid;
+    place-content: center;
+    border: 2px dashed var(--ink);
+    border-radius: var(--r-sheet);
+    background: var(--glass-firm);
+    font-size: var(--fs-22);
+    font-weight: 600;
+    pointer-events: none;
+  }
+}
+/* Approved hides Back: its first content at --inset, mirroring the panel. */
+@media (max-width: 899.98px) {
+  .page-phone:not(.is-ended):has(#back[hidden]) .column {
+    justify-content: flex-start;
+    padding-top: var(--inset);
+  }
+}
+/* Its complement: buttons on the page, no fill, the column centered (in a short window that would push them past the fold). */
+@media (min-width: 640px) and (min-height: 600px), (min-width: 900px) {
+  .page-phone .column {
+    justify-content: center;
+    padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
+  }
+  .column > .actions.glass {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* A page action is .btn's 52, a text one .btn.text's 44; nothing here sets a height, so the pick's choices keep theirs. */
+.actions .btn {
+  flex: 1;
+}
+@media (min-width: 640px) {
+  /* Wraps: four overflow the 480 column in one row, so the text pair takes a row over the buttons. */
+  .buttons {
+    flex-flow: wrap;
+    align-items: center;
+  }
+  .actions .text {
+    flex: none;
+  }
+  .buttons > .text:first-child {
+    margin-left: -12px;
+  }
+}
+@media (min-width: 900px) {
+  .column:has(> .list:not([hidden])) {
+    display: grid;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 1040px;
+    padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
+    grid-template: 1fr auto auto auto 1fr / minmax(0, 400px) minmax(0, 1fr);
+    grid-template-areas: ". list" "flow list" "scope list" "actions list" ". list";
+    column-gap: 64px;
+  }
+  .column:has(> .list:not([hidden])) .title {
+    font-size: var(--fs-48);
+  }
+  .column > .flow {
+    grid-area: flow;
+  }
+  .column > .list {
+    grid-area: list;
+    align-self: center;
+    max-height: 100%;
+    margin: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .column > .scope {
+    grid-area: scope;
+  }
+  .column > .actions {
+    grid-area: actions;
+  }
+}
+/* A short window spends no bar-height of paper under the list, so it shows more rows. */
+@media (min-width: 900px) and (max-height: 599.98px) {
+  .column:has(> .list:not([hidden])) {
+    padding-bottom: var(--inset);
+  }
+}
+/* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
+.column:has(> .code-form) {
+  justify-content: center;
+  padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
+}
+.code-form {
+  margin-top: var(--space-4);
+}
+.paste-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.field,
+.paste {
+  height: 56px;
+  border: 0;
+  border-radius: var(--r-field);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--g2);
+}
+.paste {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+}
+/* The one text field: neutral, as typed. `.code` is the access code's, set large in upper-case digits. */
+.field {
+  width: 100%;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  font-size: var(--fs-17);
+}
+.field.code {
+  font-size: var(--fs-22);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+.field:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.field-error:not(.is-on) {
+  visibility: hidden;
+}
+.field-error {
+  display: flex;
+  line-height: 24px;
+  gap: var(--space-2);
+  /* 8 under the field; the bottom pulls Continue's own 24 up to the 8 the design gives it. */
+  margin: var(--space-2) 0 -16px;
+  font-weight: 600;
+}
+
+/* ---- Shared owners. Each concern has one rule here; the older class beside it is a surface still to move onto the new one. ---- */
+
+/* The beside-row tick and More (core/rows.js tickBox, moreButton): a 44 target, the tick drawing its own 22 ring. */
+:is(.tick-box, .row-more, .lib-tick, .lib-more) {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  cursor: pointer;
+}
+:is(.row-more, .lib-more):active {
+  background: var(--wash);
+}
+:is(.tick-box, .lib-tick) input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+label:is(.tick-box, .lib-tick)::before {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--g2);
+}
+:is(.tick-box, .lib-tick) .icon {
+  visibility: hidden;
+}
+:is(.tick-box, .lib-tick):has(:checked)::before {
+  box-shadow: none;
+}
+:is(.tick-box, .lib-tick):has(:checked) .icon {
+  visibility: visible;
+}
+:is(.tick-box, .lib-tick):has(:focus-visible) {
+  outline: 2px solid var(--ink);
+}
+
+/* The one close button (core/modal.js closeButton): a round 44 target, on a sheet, a pill or a card. */
+:is(.close, .up-close, .lib-x) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+:is(.close, .up-close, .lib-x, .up-press):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+/* The sheet's one bubble, inside .sheet: padded, radius a button's plus its padding, rising in as a toast does. */
+:is(.sheet-bubble, .until, .up-list, .lib-sheet) {
+  padding: var(--space-2);
+  border-radius: var(--r-panel);
+  animation: toast-in var(--dur-in) var(--ease-out) backwards;
+}
+
+/* The one bottom panel: floating glass --inset above the bottom and the safe area, its radius a button's plus its
+   padding. The phone's `.column > .actions` writes the same in the band above, until its markup takes `.panel`. */
+:is(.panel, .lib-panel) {
+  position: sticky;
+  z-index: var(--z-panel);
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  display: flex;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-2);
+  border-radius: var(--r-panel);
+  box-shadow:
+    var(--glass-edge),
+    0 0 0 1px var(--hairline);
+}
+
+/* The one status chip: amber is not yet, mint is available, rose is stop (design.md, Ground and surfaces). */
+:is(.chip, .lib-chip, .status) {
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+:is(.chip, .lib-chip) {
+  padding: 0 var(--space-2);
+  border-radius: var(--r-chip);
+}
+:is(.chip.mint, .status.on) {
+  background: var(--mint);
+  color: var(--mint-ink);
+}
+:is(.chip.rose, .lib-chip.rose, .status.off) {
+  background: var(--rose);
+  color: var(--rose-ink);
+}
+
+/* The one anchored menu (core/menu.js): glass over the page, placed by --left, --top and --max-h from the slot's
+   measure. A popover is `inset: 0; margin: auto` until it says otherwise. */
+.menu {
+  position: fixed;
+  inset: auto;
+  left: var(--left, 0);
+  top: var(--top, 0);
+  display: grid;
+  min-width: 200px;
+  max-height: var(--max-h, none);
+  margin: 0;
+  padding: var(--space-1);
+  overflow: auto;
+  border: 0;
+  border-radius: var(--r-menu);
+  color: var(--ink);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--r-field);
+  background: none;
+  font-size: var(--fs-16);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item .icon {
+  color: var(--muted);
+}
+.menu-item.danger {
+  color: var(--rose-ink);
+}
+.menu-item[aria-disabled="true"] {
+  opacity: 0.38;
+  cursor: default;
+}
+.menu-item[aria-checked="false"] .icon {
+  visibility: hidden;
+}
+.menu-item:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-item:not([aria-disabled="true"]):hover {
+    background: var(--wash);
+  }
+}

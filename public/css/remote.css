@@ -8,7 +8,7 @@ button.row {
 .preview {
   position: relative;
   flex: none;
-  margin-top: 24px;
+  margin-top: var(--space-5);
   width: min(100%, 64dvh);
   overflow: hidden;
   border-radius: var(--r-list);
@@ -40,7 +40,7 @@ button.row {
 }
 .bubbles {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -50,30 +50,6 @@ button.row {
   flex: none;
   width: 52px;
   padding: 0;
-}
-/* The band (app.css): the page is the window. The list under the title scrolls inside itself, held at two rows; the
-   spacer keeps the section gap under it, and the preview sits --inset over the panel, both at the bottom. */
-@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
-  .column:has(> .actions > .bubbles) {
-    height: 100dvh;
-  }
-  .column:has(> .actions > .bubbles) > .list {
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .column:has(> .actions > .bubbles) > .list:has(> li + li) {
-    min-height: calc(var(--row) * 2 + var(--list-pad) * 2);
-  }
-  .column:has(> .actions > .bubbles)::after {
-    margin-top: auto;
-  }
-  .column > .actions:has(> .bubbles) {
-    margin-top: 0;
-  }
-  .column > .preview {
-    order: 2;
-    margin: 0 0 var(--inset);
-  }
 }
 /* Two columns: the preview and the notes (notes.css) under the flow, over the buttons. */
 @media (min-width: 900px) {

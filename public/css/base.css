@@ -116,10 +116,44 @@
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-ui: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-quick: 150ms;
+  --dur-out: 200ms;
+  --dur-in: 250ms;
+  --dur-fade: 300ms;
+  --dur-slide: 350ms;
+  --dur-enter: 380ms;
 
+  /* Stacking, lowest first. A new layer takes a name here; a raw z-index is never written. */
+  --z-under: -1;
+  --z-lift: 1;
+  --z-panel: 5;
+  --z-over: 6;
+  --z-rail: 10;
+  --z-bar: 20;
+  --z-nav: 40;
+  --z-present: 50;
+  --z-float: 55;
+  --z-toast: 60;
+  --z-skip: 90;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
   --pad: 24px;
   --section: 80px;
 }
+/* Breakpoints. A media query cannot read a property, so this is the one list; a layout class switches only here, a
+   control's placement never does (a slot check measures it), and no file adds a width of its own.
+   480   two question buttons side by side
+   640   a handset against wider: --inset and --pad above, the phone's buttons wrap, sheets center
+   768   the nav and the viewer's rail
+   900   the phone's two columns
+   1024  a desk's row columns and the legal pages' margin
+   The band, written once in components.css: (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px),
+   the phone upright or on its side, where the action panel floats. */
 @media (min-width: 640px) {
   :root {
     --inset: 12px;
@@ -205,10 +239,10 @@ h1[tabindex="-1"]:focus {
 }
 .skip {
   position: absolute;
-  z-index: 90;
+  z-index: var(--z-skip);
   top: 8px;
   left: 8px;
-  padding: 12px 20px;
+  padding: var(--space-3) 20px;
   border-radius: var(--r-pill);
   background: var(--surface);
   box-shadow: var(--sh-pill);
@@ -225,9 +259,9 @@ h1[tabindex="-1"]:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-height: 52px;
-  padding: 0 24px;
+  padding: 0 var(--space-5);
   border: 0;
   border-radius: var(--r-pill);
   background: none;
@@ -239,7 +273,7 @@ h1[tabindex="-1"]:focus {
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: transform 150ms var(--ease-ui);
+  transition: transform var(--dur-quick) var(--ease-ui);
 }
 .btn.primary {
   background: var(--ink);
@@ -274,11 +308,11 @@ h1[tabindex="-1"]:focus {
    preview's. */
 .count-pill {
   position: absolute;
-  z-index: 1;
+  z-index: var(--z-lift);
   right: 8px;
   bottom: 8px;
   margin: 0;
-  padding: 4px 10px;
+  padding: var(--space-1) 10px;
   border-radius: var(--r-pill);
   box-shadow: var(--sh-pill);
   color: var(--ink);

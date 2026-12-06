@@ -1,0 +1,305 @@
+/* The room screen, /s (screen.js). After base.css and components.css. */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+:is([data-mode="waiting"], [data-mode="scanned"]) h1,
+.narrow-title {
+  font-size: var(--fs-44);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+/* ---- /s, the room screen ---- */
+/* The page never scrolls: the bar is fixed, and only the side list scrolls inside its own box. */
+.page-screen {
+  display: flex;
+  flex-flow: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.page-screen .bar {
+  position: fixed;
+}
+.page-screen main {
+  --top: calc(var(--inset) + var(--frame-h) + 16px);
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: var(--top) var(--pad);
+}
+/* The fitted card leaves no slack, so the title would sit 16 under the corner pills; fitQr reads this padding. */
+.page-screen main:is([data-mode="waiting"], [data-mode="scanned"]) {
+  padding-block: calc(var(--top) + var(--space-2));
+}
+.pane {
+  position: relative;
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 1136px;
+  text-align: center;
+}
+.pane h1 {
+  font-size: var(--display);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.line {
+  margin-top: var(--space-2);
+  font-size: var(--fs-19);
+  color: var(--muted);
+}
+[data-mode="ended"] .line {
+  margin-top: var(--space-4);
+}
+.line:empty {
+  display: none;
+}
+:is([data-mode="waiting"], [data-mode="scanned"]) .pane {
+  gap: var(--space-5);
+}
+main:has(> .side:not([hidden])) #stage {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The QR's quiet zone is the card's padding. */
+.qr-card {
+  grid-area: qr;
+  position: relative;
+  border-radius: var(--r-stage);
+  background: var(--surface);
+  box-shadow: var(--sh-frame);
+  line-height: 0;
+}
+#qr {
+  display: block;
+  border-radius: inherit;
+  transition: opacity var(--dur-quick) linear;
+}
+#qr rect {
+  fill: var(--surface);
+}
+#qr-path {
+  fill: var(--ink);
+}
+.is-swapping #qr {
+  opacity: 0;
+}
+/* A reloaded claim cannot redraw its code, so a live one hides its QR too: one look. */
+:is(.is-empty, .is-scanned) :is(#qr, .ring) {
+  visibility: hidden;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.ring rect {
+  fill: none;
+  stroke: var(--robin-deep);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dasharray 1s linear;
+}
+.ring.is-out rect {
+  visibility: hidden;
+}
+.ring.snap rect {
+  transition: none;
+}
+/* Claimed: the card, blank of its QR, shows the digits to compare, sized by the card (fitQr sets --qr). */
+.match {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: calc(var(--qr) * 0.4);
+  font-weight: 600;
+  line-height: 1;
+}
+.code-row,
+[data-mode="scanned"] #controls {
+  grid-area: code;
+}
+.code-row {
+  display: flex;
+  gap: var(--space-3);
+}
+/* New Code comes first, so the card's own width never moves it. */
+#b-copy {
+  padding: 0 var(--space-4);
+  font-size: var(--fs-22);
+  font-variant-numeric: tabular-nums;
+}
+.code {
+  letter-spacing: 0.06em;
+}
+.code-card .done,
+.code-card.is-copied .icon:not(.done) {
+  display: none;
+}
+.code-card.is-copied .done {
+  display: block;
+}
+.hint {
+  grid-area: hint;
+}
+/* The longest line (about 23 em) holds one line within the QR card (fitQr sets --qr). */
+:is(.hint, .awaiting) {
+  font-size: clamp(13px, calc(var(--qr, 360px) / 24), 15px);
+  color: var(--muted);
+}
+[data-mode="idle"] .pane,
+.page-screen main:not([data-mode]) .pane {
+  visibility: hidden;
+}
+.page-screen main:not([data-mode="waiting"], [data-mode="scanned"]) :is(.code-row, .hint, .qr-card) {
+  display: none;
+}
+/* A scan moves nothing: the code row keeps its height, under Continue or empty. */
+[data-mode="scanned"] :is(.code-row, .hint) {
+  visibility: hidden;
+}
+:is([data-mode="waiting"], [data-mode="scanned"]) .pane {
+  display: grid;
+  grid-template-areas: "stage" "qr" "hint" "code";
+  justify-items: center;
+}
+:is([data-mode="waiting"], [data-mode="scanned"]) #stage {
+  grid-area: stage;
+}
+/* A claim shows the title and the match number alone; the line keeps the status for screen readers. */
+.is-claimed #line {
+  position: absolute;
+  clip-path: inset(50%);
+}
+/* Beside, where fitQr's slot check finds it holds the QR at least as large as stacking. The gap and the lines shrink
+   with a short window, so a phone held on its side keeps the title, the lines and the code row beside the card. Each
+   item starts the column at its own width, so the code row and Continue's row sit on its left edge. */
+.is-beside .pane {
+  grid-template: 1fr auto auto auto 1fr / auto fit-content(600px);
+  grid-template-areas: "qr ." "qr stage" "qr hint" "qr code" "qr .";
+  column-gap: clamp(48px, 6vw, 112px);
+  row-gap: min(var(--space-5), 3vh);
+  justify-content: center;
+  justify-items: start;
+  text-align: left;
+}
+.is-beside .qr-card {
+  align-self: center;
+}
+.is-beside :is(.hint, .awaiting) {
+  font-size: clamp(13px, 3vh, 22px);
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+/* Another phone's claim: the title alone, centered on the card. The hidden hint and code row share its cell, so
+   the column keeps its width and the card never moves. */
+.is-pending.is-beside .pane {
+  grid-template-rows: 1fr auto 1fr;
+  grid-template-areas: "qr ." "qr stage" "qr .";
+}
+.is-pending.is-beside :is(#stage, .hint, .code-row) {
+  grid-area: stage;
+  align-self: center;
+}
+.is-beside h1 {
+  font-size: var(--display);
+}
+/* Session Ended sits at the true center of the viewport, whatever the bar and footer take. */
+[data-mode="ended"] .pane {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: var(--space-5);
+  max-width: none;
+  padding: var(--pad);
+}
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.actions-row:not(:has(.btn:not([hidden]))) {
+  display: none;
+}
+[data-mode="viewer"] #controls .btn {
+  min-height: 44px;
+}
+/* Unseen until the first paint: no Back in a session. */
+.is-booting:not(.is-ready) .bar > * {
+  visibility: hidden;
+}
+/* Over the blank hint, so the card keeps its place and the status sits under it. */
+.awaiting {
+  grid-area: hint;
+  align-self: center;
+}
+.narrow,
+.phone-way {
+  display: none;
+}
+.narrow {
+  text-align: center;
+}
+.narrow-title {
+  font-weight: 600;
+  text-wrap: balance;
+}
+.narrow .line {
+  margin-top: var(--space-4);
+}
+.narrow-actions {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+@media (max-width: 599.98px) {
+  .page-screen:not(.is-demo) :is(.pane, .bar > *) {
+    display: none;
+  }
+  .page-screen:not(.is-demo) .narrow {
+    display: block;
+  }
+  /* A phone can be the share screen: the QR, lines and code row stay, and Approve on This Phone sits under them (the
+     corner has no room for it beside Back at 360). */
+  .is-demo #b-here {
+    display: none;
+  }
+  /* Claimed, the button's 52 stays empty, so the card never moves. A flex row has no line box, so the inline
+     button adds no strut below its 52. */
+  .is-demo :is([data-mode="waiting"], [data-mode="scanned"]) .phone-way {
+    display: flex;
+    justify-content: center;
+    min-height: 52px;
+  }
+}
+/* No forwards fill: it would keep containing the presenting view's fixed box. */
+.pane.enter {
+  animation: in var(--dur-enter) var(--ease-out) backwards;
+}
+.is-presenting .pane.enter {
+  animation: none;
+}
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

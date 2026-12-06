@@ -1,12 +1,9 @@
-/* The Session Expiry sheet (design.md section 7): one glass pane (app.css .glass-pane), a 2 x 2 grid of shapes. Left,
+/* The Session Expiry sheet (design.md section 7): one glass pane (components.css .glass-pane), a 2 x 2 grid of shapes. Left,
    the title and time card over the presets; right, Close and Set in one column. */
 .until {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px;
-  gap: 8px;
-  padding: 8px;
-  border-radius: var(--r-panel);
-  animation: toast-in 250ms var(--ease-out) backwards;
+  gap: var(--space-2);
 }
 /* The shapes: the pane's radius less its padding, so they sit concentric in it. */
 .sheet-card,
@@ -31,7 +28,7 @@
   min-height: 60px;
 }
 .sheet h2 {
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
   font-size: var(--fs-17);
   text-align: center;
 }
@@ -57,7 +54,7 @@
 .sheet-hint {
   flex-basis: 100%;
   margin: 0;
-  padding: 10px 16px;
+  padding: 10px var(--space-4);
   border-top: 1px solid var(--hairline);
   color: var(--muted);
   font-size: var(--fs-13);

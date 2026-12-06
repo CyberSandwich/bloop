@@ -1,0 +1,361 @@
+/* The room screen's viewer and its list rail, /s (viewer.js). After base.css and components.css. */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+/* /s?mode=demo, the viewer */
+/* Outranks `.page-screen main`'s padding, so the stage ends --inset above the bottom with no page scroll. */
+.page-screen main[data-mode="viewer"] {
+  --pill: 60px;
+  --stack: 140px;
+  /* One inset all round: the bar's corner, the list's edge, the stage's edges, and the gaps between them. */
+  --top: calc(var(--inset) * 2 + var(--frame-h));
+  padding-bottom: var(--inset);
+  /* A glide past the window's edge never scrolls the page. */
+  overflow: clip;
+}
+[data-mode="viewer"] .pane {
+  height: calc(100dvh - var(--top) - var(--inset));
+}
+[data-mode="viewer"] .pane h1 {
+  max-width: 100%;
+  font-size: var(--fs-22);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+/* At its own ratio, as large as fits, clear of the control pill: never cut. */
+.frame {
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+/* While a swipe moves the page, its neighbour waits outside the stage (core/swipe.js). */
+.frame.swiping {
+  overflow: clip;
+}
+.pane.is-under .frame {
+  padding-bottom: calc(var(--pill) + var(--inset));
+}
+/* A portrait document scrolls as one column at a readable width. */
+.frame.is-scroll {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.frame.is-scroll img {
+  width: min(100%, 860px);
+  max-height: none;
+}
+/* Invisible halves of the slide's box (viewer.js places them) that page the slides; a fine pointer sees which way. */
+.zone {
+  position: absolute;
+  border: 0;
+  background: none;
+  cursor: w-resize;
+}
+#next {
+  cursor: e-resize;
+}
+/* The outer 20% of the slide's width (40% of a half): the only part that shows the arrow. The rest of the half still pages. */
+.zone .edge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  padding: 0 var(--space-4);
+}
+#next .edge {
+  inset: 0 0 0 auto;
+  justify-items: end;
+}
+/* The disc's fill is the one glass recipe (.glass in the markup), so reduced transparency reaches it. */
+.zone .icon {
+  box-sizing: content-box;
+  padding: var(--space-2);
+  border-radius: 50%;
+  box-shadow: var(--glass-edge), var(--sh-pill);
+  opacity: 0;
+  transition: opacity var(--dur-quick) var(--ease-ui);
+}
+.zone:disabled {
+  visibility: hidden;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .zone .edge:hover .icon {
+    opacity: 1;
+  }
+}
+.frame picture {
+  display: contents;
+}
+/* A photo or video and its loader: one box, as large as fits at --ratio (viewer.js), so nothing jumps. */
+.frame:has(> :is(.stand-in, canvas, video)) {
+  container-type: size;
+}
+.frame > :is(.stand-in, canvas, video) {
+  width: min(100cqw, 100cqh * var(--ratio, 1.5));
+  aspect-ratio: var(--ratio, 1.5);
+}
+.frame > .stand-in,
+.frame :is(picture img, canvas, video) {
+  grid-area: 1 / 1;
+  border-radius: var(--r-list);
+  box-shadow: var(--sh-frame);
+}
+.frame :is(picture img, canvas, video) {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  background: var(--surface);
+}
+/* Presenting (viewer.js present): the item on pure black (the body too, for the strip a phone tints) in the safe area. */
+.is-presenting :is(.bar, .side, .handle, #controls) {
+  display: none;
+}
+.is-presenting {
+  background: var(--black);
+}
+.is-presenting .view {
+  background: var(--black);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-present);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: pan-y;
+}
+.is-presenting .view .frame {
+  padding: 0;
+}
+/* Contained in the whole window, so a small picture grows to two opposite edges; a scrolling document keeps its column. */
+.is-presenting .view .frame:not(.is-scroll) :is(picture img, canvas, video) {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+#b-stop,
+#b-link {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 50%;
+  /* Over the bar (20): its full-width box covers the stage's top, where the pill sits. */
+  z-index: calc(var(--z-bar) + 1);
+  min-height: 44px;
+  translate: -50%;
+  /* Neutral over any slide: the saturating blur would tint it with the picture. */
+  background: var(--glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--glass-edge), var(--sh-pill);
+  /* --stop-o: viewer.js sets it from the pointer's distance to the top. */
+  opacity: var(--stop-o, 0);
+  pointer-events: none;
+  transition: opacity var(--dur-fade) var(--ease-ui);
+}
+#b-stop:not([hidden]) ~ #b-link {
+  margin-top: 52px;
+}
+.is-reach #b-stop {
+  pointer-events: auto;
+  transition-duration: var(--dur-out);
+}
+.is-awake #b-stop,
+#b-stop:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Absolute: a placed grid item would push the frame to an empty row. */
+#b-sound {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-over);
+  translate: -50% -50%;
+  min-height: 44px;
+  white-space: nowrap;
+}
+/* viewer.js swaps the label for the glyph when the label is wider than the clip. */
+#b-sound .icon {
+  display: none;
+}
+#b-sound.is-icon {
+  width: 44px;
+  padding: 0;
+}
+#b-sound.is-icon .label {
+  display: none;
+}
+#b-sound.is-icon .icon {
+  display: block;
+}
+.is-presenting .view.is-idle {
+  cursor: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #b-stop {
+    transition: none;
+  }
+}
+.parked {
+  place-self: center;
+  font-size: var(--fs-22);
+  font-weight: 600;
+  color: var(--surface);
+}
+.view.is-card {
+  flex: none;
+  margin: auto 0;
+  width: min(100%, 440px);
+}
+.item-card {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-6);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.item-title {
+  margin-top: var(--space-3);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.item-card .btn {
+  margin-top: 20px;
+}
+/* Present and Download in one glass pill, `--inset` under the item (viewer.js sets its top). */
+[data-mode="viewer"] #controls {
+  position: absolute;
+  width: max-content;
+  bottom: 0;
+  left: 50%;
+  z-index: var(--z-panel);
+  flex-wrap: nowrap;
+  align-items: center;
+  height: var(--pill);
+  padding: var(--space-2);
+  border-radius: var(--r-pill);
+  box-shadow: var(--glass-edge), var(--sh-pill);
+  /* The centering, never animated: viewer.js glides the pill with `transform` (fit), so it is always this. */
+  translate: -50% 0;
+}
+/* A --stack wide column (viewer.js fit): at the stage's bottom right, or under the side list. */
+.pane.is-stacked #controls {
+  bottom: auto;
+  flex-direction: column;
+  align-items: stretch;
+  width: var(--stack);
+  height: auto;
+  border-radius: var(--r-stage);
+  translate: none;
+}
+.dots {
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.side {
+  z-index: var(--z-rail);
+  inset: var(--top) auto auto var(--inset);
+  width: var(--side);
+  height: auto;
+  max-height: calc(100dvh - var(--top) - var(--inset));
+  margin: 0;
+  padding: var(--list-pad);
+  border: 0;
+  border-radius: var(--r-list);
+  box-shadow: var(--sh-pill);
+  color: inherit;
+}
+.side:not(:popover-open) {
+  position: fixed;
+  display: block;
+  overflow: auto;
+}
+.handle {
+  display: none;
+  order: 9;
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+/* Wide, with the list a side panel: a left rail (logo, list, End at the foot) beside the stage. */
+@media (min-width: 768px) {
+  .page-screen main[data-mode="viewer"]:has(> .side:not([hidden])) {
+    padding: var(--inset) var(--inset) var(--inset) calc(var(--side) + var(--inset) * 2);
+  }
+  .page-screen main[data-mode="viewer"]:has(> .side:not([hidden])) .pane {
+    height: calc(100dvh - var(--inset) * 2);
+  }
+  .page-screen:has(main[data-mode="viewer"] > .side:not([hidden])) #b-end {
+    position: fixed;
+    bottom: var(--inset);
+    left: var(--inset);
+    margin: 0;
+  }
+  /* --reserve: the rail's stack (viewer.js fit). */
+  .side {
+    max-height: calc(100dvh - var(--top) - var(--inset) * 2 - max(var(--frame-h), var(--reserve, 0px)));
+  }
+}
+@media (max-width: 767.98px) {
+  .side:not(:popover-open) {
+    display: none;
+  }
+  .side {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: min(72dvh, 600px);
+    padding: 20px var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    transition: transform var(--dur-slide) cubic-bezier(0, 0, 0, 1);
+  }
+  @starting-style {
+    .side:popover-open {
+      transform: translateY(100%);
+    }
+  }
+  .side::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: var(--r-2xs);
+    background: var(--g1);
+  }
+  .side::backdrop {
+    background: var(--scrim);
+  }
+  .handle:not([hidden]) {
+    display: flex;
+  }
+}

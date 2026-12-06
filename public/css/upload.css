@@ -2,25 +2,25 @@
    them. The pill sits where the toast does; a toast that arrives meanwhile stacks above it. */
 .up-pill {
   position: fixed;
-  z-index: 55;
+  z-index: var(--z-float);
   inset-inline: 0;
   bottom: calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
   display: flex;
   flex-flow: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   width: fit-content;
   min-width: 240px;
   max-width: min(calc(100% - 2 * var(--pad)), 360px);
   margin: 0 auto;
-  padding: 8px;
+  padding: var(--space-2);
   overflow: hidden;
   border-radius: var(--r-pill);
   box-shadow: var(--glass-edge), var(--sh-pill);
-  animation: toast-in 250ms var(--ease-out) both;
+  animation: toast-in var(--dur-in) var(--ease-out) both;
 }
 .up-pill.out {
-  animation: toast-out 200ms var(--ease-out) both;
+  animation: toast-out var(--dur-out) var(--ease-out) both;
 }
 :root:has(.up-pill) .toast {
   bottom: calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px) + 64px);
@@ -35,7 +35,7 @@
 /* The loader is the pill's ground; the sheen sweeps only while bytes move. */
 .up-pill .loader {
   position: absolute;
-  z-index: -1;
+  z-index: var(--z-under);
   inset: 0;
   border-radius: inherit;
 }
@@ -99,7 +99,7 @@
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
 }
-.up-pill:not(:has(.up-close)) .up-line {
+.up-pill:not(:has(:is(.up-close, .close))) .up-line {
   -webkit-line-clamp: 1;
 }
 .up-bad {
@@ -118,45 +118,32 @@
   flex: none;
   align-items: center;
 }
-.up-close {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+:is(.up-close, .up-pill .close) {
   margin: -2px;
 }
 /* The press fills the pill, so the pill's radius is its own. */
-.up-press,
-.up-close {
+.up-press {
   border: 0;
   border-radius: var(--r-pill);
   background: none;
   color: var(--ink);
   cursor: pointer;
 }
-.up-press:focus-visible,
-.up-close:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
-}
 
-/* The batch's sheet (app.css .sheet): the Session Expiry sheet's bubble, one row per file. */
+/* The batch's sheet (components.css .sheet): the shared bubble, one row per file. */
 .up-list {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   max-height: 60dvh;
   margin: 0;
-  padding: 8px;
   overflow: auto;
   list-style: none;
-  border-radius: var(--r-panel);
-  animation: toast-in 250ms var(--ease-out) backwards;
 }
 .up-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: var(--row);
-  padding: 6px 6px 6px 12px;
+  padding: 6px 6px 6px var(--space-3);
   border-radius: var(--r-menu);
 }

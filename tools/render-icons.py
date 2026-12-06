@@ -23,8 +23,10 @@ USED = {
     'link': 'link',
     'check': 'check',
     'plus': 'plus',
+    'x': 'x',
     'arrow-up-right': 'arrow-up-right',
     'chevron-up': 'chevron-up',
+    'ellipsis': 'ellipsis',
 }
 LIBRARY_OUT = ROOT / 'public' / 'js' / 'library' / 'glyphs.js'
 LIBRARY_USED = {

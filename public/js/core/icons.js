@@ -33,4 +33,9 @@ export const ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
   x: ["M18 6 6 18", "m6 6 12 12"],
   "arrow-up-right": ["M7 7h10v10", "M7 17 17 7"],
   "chevron-up": ["m18 15-6-6-6 6"],
+  ellipsis: [
+    ["circle", { cx: "12", cy: "12", r: "1" }],
+    ["circle", { cx: "19", cy: "12", r: "1" }],
+    ["circle", { cx: "5", cy: "12", r: "1" }],
+  ],
 });
