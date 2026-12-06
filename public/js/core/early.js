@@ -10,7 +10,7 @@ import { KEPT } from "./boot-code.js";
 import { WAITLIST_FORM } from "./copy.js";
 import { phoneCopy } from "./copy-phone.js";
 
-/** Reading order, the primary last (copy-phone.js); stacked, app.css puts Sign In on top. @type {PhoneAction[]} */
+/** Reading order, the primary last (copy-phone.js); stacked, components.css puts Sign In on top. @type {PhoneAction[]} */
 const EARLY = [
   { id: "demo", label: "Try the Demo", kind: "text", href: "/demo" },
   { id: "waitlist", label: "Join the Waitlist", kind: "text", href: `${WAITLIST_FORM}?source=phone`, waitlist: true },

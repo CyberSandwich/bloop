@@ -1,12 +1,13 @@
 // The upload pill's face: a glass pill over the loader, with no engine behind it, so the
 // room screen's receiving pill can wear it too.
 import { splitName } from "./format.js";
+import { ICONS } from "./icons.js";
 import { loader, setProgress } from "./loader.js";
+import { still } from "./still.js";
 import { el, icon, setText } from "./ui.js";
 
 const LEAVE_MS = 200;
-/** Lucide `x`: no glyph of icons.js, which every page loads, is spent on the one lazy part that needs it. */
-export const CLOSE = /** @type {import("../types.js").IconPart[]} */ (["M18 6 6 18", "m6 6 12 12"]);
+export const CLOSE = ICONS.x;
 
 /**
  * @typedef {object} Face
@@ -84,8 +85,7 @@ export function pill({ host = document.body, ...first }) {
     node,
     update,
     leave() {
-      const calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      if (calm) return node.remove();
+      if (still()) return node.remove();
       node.classList.add("out");
       setTimeout(() => node.remove(), LEAVE_MS);
     },

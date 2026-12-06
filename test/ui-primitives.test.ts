@@ -1,0 +1,175 @@
+// The client's shared UI parts that hold logic: the menu's keys and placement, and the toast's life and focus return.
+// Project `node`: the toast runs against a small stand-in for the document.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { place, step, typeahead } from "../public/js/core/menu-keys.js";
+
+describe("menu keys (APG Menu)", () => {
+  it.each([
+    ["ArrowDown", 0, 3, 1],
+    ["ArrowDown", 2, 3, 0],
+    ["ArrowUp", 0, 3, 2],
+    ["ArrowUp", 2, 3, 1],
+    ["Home", 2, 3, 0],
+    ["End", 0, 3, 2],
+    ["a", 0, 3, null],
+  ])("%s from item %i of %i goes to %s", (key, at, count, to) => {
+    expect(step(key, at, count)).toBe(to);
+  });
+
+  it("a typed letter jumps to the next item starting with it, wrapping, and ignores letters nothing starts with", () => {
+    const labels = ["Rename", "Move", "Move to Trash", "Download"];
+    expect(typeahead("m", 0, labels)).toBe(1);
+    expect(typeahead("m", 1, labels)).toBe(2);
+    expect(typeahead("M", 2, labels)).toBe(1);
+    expect(typeahead("d", 3, labels)).toBe(3);
+    expect(typeahead("z", 0, labels)).toBe(-1);
+  });
+});
+
+describe("menu placement", () => {
+  const slot = { w: 400, h: 600 };
+  const size = { w: 200, h: 150 };
+  it.each([
+    ["under the opener from its start edge", { left: 20, right: 64, top: 100, bottom: 144 }, { left: 20, top: 148 }],
+    [
+      "ending at the opener's end when it would leave the slot",
+      { left: 340, right: 384, top: 100, bottom: 144 },
+      { left: 184, top: 148 },
+    ],
+    [
+      "above the opener when there is no room below",
+      { left: 20, right: 64, top: 500, bottom: 544 },
+      { left: 20, top: 346 },
+    ],
+    [
+      "against the slot's foot when neither side has room",
+      { left: 20, right: 64, top: 100, bottom: 500 },
+      { left: 20, top: 442 },
+    ],
+  ])("opens %s", (_, anchor, at) => {
+    expect(place(anchor, size, slot)).toMatchObject(at);
+  });
+
+  it("holds a menu taller than the slot inside it and scrolls it", () => {
+    const at = place({ left: 20, right: 64, top: 100, bottom: 144 }, { w: 200, h: 900 }, slot);
+    expect(at).toEqual({ left: 20, top: 8, maxHeight: 584 });
+  });
+});
+
+// A stand-in for the page: just what core/toast.js touches.
+class Node {
+  parentNode: Node | null = null;
+  children: Node[] = [];
+  listeners: Record<string, ((e: object) => void)[]> = {};
+  classes = new Set<string>();
+  className = "";
+  textContent = "";
+  classList = { add: (c: string) => this.classes.add(c) };
+  append(...nodes: Node[]) {
+    for (const n of nodes) {
+      n.remove();
+      n.parentNode = this;
+      this.children.push(n);
+    }
+  }
+  remove() {
+    this.parentNode?.children.splice(this.parentNode.children.indexOf(this), 1);
+    this.parentNode = null;
+  }
+  get isConnected(): boolean {
+    return this === page.body || !!this.parentNode?.isConnected;
+  }
+  contains(n: Node | null): boolean {
+    return n === this || this.children.some((c) => c.contains(n));
+  }
+  addEventListener(type: string, fn: (e: object) => void) {
+    this.listeners[type] = [...(this.listeners[type] ?? []), fn];
+  }
+  fire(type: string, e: object = {}) {
+    for (const fn of this.listeners[type] ?? []) fn(e);
+  }
+  setAttribute() {}
+  showPopover() {}
+  focus() {
+    page.activeElement = this;
+  }
+}
+const page = {
+  body: new Node(),
+  activeElement: null as Node | null,
+  createElement: () => new Node(),
+  querySelector: () => null,
+};
+
+const shown = () => page.body.children.find((n) => n.className.startsWith("toast "));
+
+describe("toast", async () => {
+  vi.stubGlobal("document", page);
+  const { toast } = await import("../public/js/core/toast.js");
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const n of [...page.body.children]) n.remove();
+  });
+
+  it("an action toast lives 8 s, then leaves; it never stays until tapped", () => {
+    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    vi.advanceTimersByTime(7999);
+    expect(shown()?.classes.has("out")).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(shown()?.classes.has("out")).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(shown()).toBeUndefined();
+  });
+
+  it("a plain toast keeps its 8 s life", () => {
+    toast({ title: "Saved", body: "" });
+    vi.advanceTimersByTime(7999);
+    expect(shown()?.classes.has("out")).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(shown()?.classes.has("out")).toBe(true);
+  });
+
+  it("the pointer or focus resting on it pauses the clock, and leaving starts a whole life again", () => {
+    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    const t = shown() as Node;
+    vi.advanceTimersByTime(5000);
+    t.fire("pointerenter");
+    t.fire("focusin", { relatedTarget: null });
+    vi.advanceTimersByTime(60_000);
+    expect(t.classes.has("out")).toBe(false);
+    t.fire("pointerleave");
+    vi.advanceTimersByTime(60_000);
+    expect(t.classes.has("out")).toBe(false);
+    t.fire("focusout", { relatedTarget: null });
+    vi.advanceTimersByTime(7999);
+    expect(t.classes.has("out")).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(t.classes.has("out")).toBe(true);
+  });
+
+  it("focus goes back to where it was once an action toast leaves with focus inside it", () => {
+    const opener = new Node();
+    page.body.append(opener);
+    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    const t = shown() as Node;
+    const undo = t.children[2] as Node;
+    undo.focus();
+    t.fire("focusin", { relatedTarget: opener });
+    undo.fire("click");
+    t.fire("click");
+    expect(page.activeElement).toBe(opener);
+  });
+
+  it("focus that was never inside the toast is left where it is", () => {
+    const field = new Node();
+    page.body.append(field);
+    field.focus();
+    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    vi.advanceTimersByTime(8200);
+    expect(page.activeElement).toBe(field);
+  });
+});

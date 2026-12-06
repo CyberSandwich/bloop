@@ -1,8 +1,9 @@
 // Another item over the last (design.md section 8): the stage and the phone's preview, loaded once either can change
 // item. Not loaded, or under reduced motion, an item swaps at once.
 
-import { still } from "./swipe.js";
+import { still } from "./still.js";
 
+/** @public TRANSITIONAL: viewer.js reads it as `fader.still()`; wave 3 imports still.js there and drops this. */
 export { still };
 
 /**

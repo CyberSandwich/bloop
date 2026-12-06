@@ -3,8 +3,9 @@
 // once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
 import { COPY } from "../core/copy-auth.js";
 import { styled } from "../core/lazy.js";
-import { CLOSE, pill } from "../core/pill.js";
-import { el, icon, setText } from "../core/ui.js";
+import { closeButton } from "../core/modal.js";
+import { pill } from "../core/pill.js";
+import { el, setText } from "../core/ui.js";
 import { codeDialog } from "./code-entry.js";
 import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "./net.js";
 import { refusalLine } from "./rules.js";
@@ -53,11 +54,7 @@ async function prove() {
   const fetched = passkey ? signInOptions("reauth") : Promise.resolve(null);
   return new Promise((resolve) => {
     const act = el("button", { class: "btn primary", type: "button", "data-feature": "stepup-act" }, []);
-    const close = el(
-      "button",
-      { class: "up-close", type: "button", "aria-label": COPY.close, "data-feature": "stepup-close" },
-      [icon(CLOSE)],
-    );
+    const close = closeButton(COPY.close, { "data-feature": "stepup-close" });
     const face = pill({ title: COPY.stepTitle, line: COPY.stepLine, wrap: true, slot: [act, close] });
     const end = (/** @type {boolean} */ proved) => {
       face.leave();

@@ -1,11 +1,26 @@
 // The one modal dialog (WAI-ARIA APG, Dialog (Modal)): a native `<dialog>` the caller labels (aria-labelledby its h2, or
 // aria-label), opened with showModal(). It closes on Escape, on a tap outside its box (unless `light` is off) and on
 // any [data-close], and returns focus to what opened it. A toast showing is lifted into or out of it, so no caller does.
+// Its sheet is components.css's `.sheet` holding one `.sheet-bubble`; the one close button is `closeButton`.
+import { ICONS } from "./icons.js";
 import { liftToast } from "./toast.js";
+import { el, icon } from "./ui.js";
+
+/**
+ * The sheet's one close button: a round X that closes the dialog holding it.
+ * @public until the library's and the phone's sheets take it
+ * @param {string} label its accessible name @param {Record<string, string>} [attrs]
+ */
+export const closeButton = (label, attrs = {}) =>
+  el("button", { class: "close", type: "button", "aria-label": label, "data-close": "", ...attrs }, [icon(ICONS.x)]);
 
 /** The control last pressed: Safari does not focus a button on a click, so a tap's opener is not the active element. @type {Element | null} */
 let tapped = null;
-addEventListener("pointerdown", (e) => (tapped = /** @type {Element} */ (e.target).closest("button, a, [tabindex]")), true);
+addEventListener(
+  "pointerdown",
+  (e) => (tapped = /** @type {Element} */ (e.target).closest("button, a, [tabindex]")),
+  true,
+);
 
 /**
  * Wires the dialog once and returns the function that opens it (a no-op while it is open).

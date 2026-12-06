@@ -18,21 +18,55 @@ export const linkTo = (
 export const linkRow = (/** @type {string} */ url, /** @type {string} */ cls, face) =>
   linkTo(url, { class: cls }, [...face, icon(ICONS["arrow-up-right"], true), el("span", { class: "sr" }, ["New Tab"])]);
 
-/** The index of the row that carries the rule above the links (app.css `.split`): the first link, when only files come before it; else -1. @param {readonly Item[]} items */
+/** The index of the row that carries the rule above the links (components.css `.split`): the first link, when only files come before it; else -1. @param {readonly Item[]} items */
 export const splitAt = (items) => {
   const i = items.findIndex((item) => item.kind === "link");
   return i > 0 && items.slice(0, i).every((item) => item.kind === "file") ? i : -1;
 };
 
-/** The check a ticked row shows (app.css `.tick`). */
+/** The check a ticked row shows, inside the row (components.css `.tick`). */
 export const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
+
+/**
+ * The tick beside a row, never inside its button: a 44 target over a ring that fills with a check once ticked.
+ * @public until the library's rows take it
+ * @param {string} name the accessible name @param {boolean} checked @param {Record<string, string>} [attrs] on the input
+ */
+export const tickBox = (name, checked, attrs = {}) =>
+  el("label", { class: "tick-box" }, [
+    el("input", { type: "checkbox", "aria-label": name, ...(checked ? { checked: "" } : {}), ...attrs }),
+    icon(ICONS.check),
+  ]);
+
+/**
+ * The More button beside a row: it opens that row's menu (core/menu.js).
+ * @public until the library's rows take it
+ * @param {string} name the accessible name @param {Record<string, string>} [attrs]
+ */
+export const moreButton = (name, attrs = {}) =>
+  el("button", { class: "row-more", type: "button", "aria-haspopup": "menu", "aria-label": name, ...attrs }, [
+    icon(ICONS.ellipsis),
+  ]);
 
 /** A 40 px tile holding the type glyph. @param {import("../types.js").IconPart[]} parts */
 export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 
 /**
+ * The 40 px picture of an item, or its glyph tile when it has none or it fails to load: never a broken-image box.
+ * @public until the library's rows take it
+ * @param {import("../types.js").IconPart[]} parts the glyph @param {string | null} src a same-origin picture
+ * @param {boolean} [fit] a page shown whole (contained) rather than a photo filling the tile (cover)
+ */
+export function thumb(parts, src, fit = false) {
+  if (!src) return tile(parts);
+  const pic = el("img", { class: `thumb${fit ? " fit" : ""}`, src, alt: "" });
+  pic.addEventListener("error", () => pic.replaceWith(tile(parts)), { once: true });
+  return pic;
+}
+
+/**
  * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
- * `cols` (kind, size) are cells beside the name that show only inside a `.row-cols` list from 1024 (app.css), where
+ * `cols` (kind, size) are cells beside the name that show only inside a `.row-cols` list from 1024 (components.css), where
  * line 2 leaves them out.
  * @param {Node} pic @param {[string, string]} name @param {Node} line @param {string[]} [cols]
  * @returns {Node[]}
@@ -48,23 +82,15 @@ export const rowBody = (pic, [head, tail], line, cols = []) => [
 
 /**
  * @param {Item} item
- * @param {string | null} thumb a same-origin picture, or null for the type tile
+ * @param {string | null} src a same-origin picture, or null for the type tile
  * @param {string | null} [date]
  * @returns {Node[]}
  */
-export function rowFace(item, thumb, date = null) {
+export function rowFace(item, src, date = null) {
   // A page is shown whole on the tile (contained); a photo or a link's preview fills it (cover).
-  const pic = thumb
-    ? el("img", {
-        class: `thumb${item.kind === "file" && (item.type === "pptx" || item.type === "pdf") ? " fit" : ""}`,
-        src: thumb,
-        alt: "",
-      })
-    : null;
-  // A picture that fails to load gives way to the type tile.
-  pic?.addEventListener("error", () => pic.replaceWith(tile(itemIcon(item))), { once: true });
+  const fit = item.kind === "file" && (item.type === "pptx" || item.type === "pdf");
   return rowBody(
-    pic ?? tile(itemIcon(item)),
+    thumb(itemIcon(item), src, fit),
     splitName(itemName(item)),
     el("span", { class: "small" }, [itemLine(item, date)]),
   );

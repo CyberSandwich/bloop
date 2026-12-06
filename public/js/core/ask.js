@@ -1,6 +1,7 @@
 // One question in a dialog: a title, a line, optionally one text field, Cancel and the action (rose when it destroys
 // something). Resolves with the typed text ("" when there is no field), or null when canceled. The same `.leave` card
-// as the screen's End Session question; needs /css/app.css on the page.
+// as the screen's End Session question; needs /css/components.css on the page. Every confirm is this with `rose`; every
+// rename is this with a `field` holding the current name, selected, so typing replaces it.
 import { COPY } from "./copy-auth.js";
 import { openModal } from "./modal.js";
 import { el } from "./ui.js";
@@ -53,5 +54,6 @@ export function ask({ title, line, action, rose = false, field }) {
     });
     openModal(dialog, { light: false });
     (input ?? stop).focus();
+    input?.select();
   });
 }

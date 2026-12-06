@@ -86,6 +86,7 @@ export default defineConfig({
             "test/framed.test.ts",
             "test/viewer-client.test.ts",
             "test/client-data.test.ts",
+            "test/ui-primitives.test.ts",
           ],
         },
       },

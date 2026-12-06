@@ -2,8 +2,8 @@
 // trackpad with its neighbour beside it, and a release past a quarter of the width, or a flick, finishes the turn.
 // Pointer Events and transform only; the surface keeps its own render and is told the step once the slide has landed.
 
-/** Under reduced motion a step is made at once; a drag still tracks. */
-export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Under reduced motion a step is made at once; a drag still tracks.
+import { still } from "./still.js";
 
 /** Past this share of the width a release commits; a quicker flick commits from any distance. */
 const COMMIT = 0.25;
