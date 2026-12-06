@@ -18,7 +18,8 @@ export type Policy =
   | "file-pptx"
   | "file-pdf"
   | "file-image"
-  | "file-bundle";
+  | "file-bundle"
+  | "file-original";
 
 const PERMISSION_FEATURES = [
   "accelerometer",
@@ -119,6 +120,8 @@ export const CSP: Readonly<Record<Policy, string>> = {
   // A converted page, a pack, `slides.json` or a preview, read by the app's own pages from the file origin: never a
   // document of its own, so it is sandboxed whatever its type (LIB-05, OPEN-08).
   "file-bundle": "default-src 'none'; sandbox; frame-ancestors 'none'",
+  // A preview's original, read by the same pages or saved by Download: sandboxed the same way.
+  "file-original": "default-src 'none'; sandbox; frame-ancestors 'none'",
 };
 
 const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
@@ -146,6 +149,8 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
     "Cache-Control": "no-store",
     "Cross-Origin-Resource-Policy": "cross-origin",
   },
+  // The handler sets `Content-Disposition: attachment` with the file's own name, which no fixed policy can hold.
+  "file-original": { "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "cross-origin" },
 };
 
 export function headersFor(policy: Policy): Record<string, string> {

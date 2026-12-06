@@ -1,34 +1,10 @@
 // What the library routes send: a file row as the page reads it, and the list answer around it (seam: library).
 // Null fields are left out, so a row names only what is true of it.
+import { type Glyph as FileKind, FORMATS, isFormat } from "../../../public/js/shared/formats.js";
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 
-/** What the row's glyph and label say it is (design-surfaces.md "Library"): one word per glyph the page draws. */
-type FileKind = "deck" | "document" | "sheet" | "image" | "video";
-
-// transitional: U: the extension-to-kind table moves into formats.ts (FORMATS), the one list of types
-const KINDS: Readonly<Record<string, FileKind>> = {
-  pptx: "deck",
-  ppt: "deck",
-  pdf: "document",
-  doc: "document",
-  docx: "document",
-  txt: "document",
-  md: "document",
-  xls: "sheet",
-  xlsx: "sheet",
-  csv: "sheet",
-  jpg: "image",
-  png: "image",
-  gif: "image",
-  webp: "image",
-  heic: "image",
-  mp4: "video",
-  mov: "video",
-  webm: "video",
-};
-
-/** A type the table does not name reads as a document, so a new format shows a sensible row before its entry lands. */
-const kindOf = (ext: string): FileKind => KINDS[ext] ?? "document";
+/** What the row's glyph says it is (design-surfaces.md "Library"); a stored type outside the table reads as a document. */
+const kindOf = (ext: string): FileKind => (isFormat(ext) ? FORMATS[ext].glyph : "document");
 
 export interface WireRow {
   id: string;

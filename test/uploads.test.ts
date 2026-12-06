@@ -95,6 +95,15 @@ const rels = (type: string, extra = ' TargetMode="External"') =>
 const withRels = (xml: string) => validDeck([{ name: "ppt/_rels/presentation.xml.rels", data: xml, method: 8 }]);
 type Row = [row: string, label: string, bytes: () => Uint8Array, declared: Declared, expected: string];
 const heic = () => concat([new Uint8Array([0, 0, 0, 0x18]), enc.encode("ftypheic"), new Uint8Array(64)]);
+/** A HEIF still's head: its `ftyp` box, then the `meta` box a still opens with. */
+const heif = () =>
+  concat([
+    new Uint8Array([0, 0, 0, 0x18]),
+    enc.encode("ftypmif1\0\0\0\0mif1heic"),
+    new Uint8Array([0, 0, 0, 8]),
+    enc.encode("meta"),
+    new Uint8Array(32),
+  ]);
 const zip64 = () => {
   const z = validDeck();
   const locator = new Uint8Array([0x50, 0x4b, 0x06, 0x07, ...new Array(16).fill(0)]);
@@ -109,6 +118,25 @@ const docm = () =>
     { name: "[Content_Types].xml", method: 8, data: DOCM_TYPES },
     { name: "word/document.xml", data: "<root/>", method: 8 },
   ]);
+const ODF_TEXT = "application/vnd.oasis.opendocument.text";
+const fileEntry = (path: string, type: string) =>
+  `<manifest:file-entry manifest:full-path="${path}" manifest:media-type="${type}"/>`;
+/** An ODF package of `mimetype`, its manifest (holding `entries`) and content, plus `extra` parts. */
+const odf = (mimetype = ODF_TEXT, entries = "", extra: { name: string; data: string }[] = []) =>
+  buildZip([
+    { name: "mimetype", data: mimetype, method: 0 },
+    { name: "content.xml", data: "<office:document-content/>", method: 8 },
+    {
+      name: "META-INF/manifest.xml",
+      data: `<manifest:manifest>${fileEntry("/", mimetype)}${fileEntry("content.xml", "text/xml")}${entries}</manifest:manifest>`,
+      method: 8,
+    },
+    ...extra.map((e) => ({ ...e, method: 8 as const })),
+  ]);
+const ENCRYPTED = `<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"><manifest:encryption-data manifest:checksum="x"/></manifest:file-entry>`;
+const rtf = (body: string) => enc.encode(`{\\rtf1\\ansi ${body}}`);
+/** `\objdata` split by the RTF scan's first window edge (8 MiB): its backslash the window's last byte. */
+const rtfAcrossWindows = () => rtf(`${" ".repeat(8 * MIB - 14)}{\\objdata 01}`);
 // biome-ignore format: one action name list
 const ACTIONS = "JS,JavaScript,Launch,SubmitForm,ImportData,RichMedia,GoToR,GoToE,EmbeddedFile,EmbeddedFiles,XFA".split(",");
 // biome-ignore format: one verdict per line
@@ -134,6 +162,26 @@ const TABLE: Row[] = [
   ["DROP-12", "a macro storage", () => buildCfb(["WordDocument", "Macros", "VBA"]), "doc", "macro_content"],
   ["DROP-12", "an ObjectPool", () => buildCfb(["WordDocument", "ObjectPool"]), "doc", "macro_content"],
   ["DROP-12", "a document stream that is a storage", () => buildCfb(["WordDocument"], { storages: ["WordDocument"] }), "doc", "bad_structure"],
+  ["DROP-12", "a clean .pps", () => buildCfb(["PowerPoint Document", "Current User"]), "pps", OK],
+  ["DROP-12", "a clean .rtf", () => rtf("Hello {\\b world}\\par"), "rtf", OK],
+  ["DROP-12", "an RTF OLE object", () => rtf("{\\object\\objemb{\\*\\objdata 0105000002000000}}"), "rtf", "macro_content"],
+  ["DROP-12", "RTF raw binary", () => rtf("{\\bin4 abcd}"), "rtf", "macro_content"],
+  ["DROP-12", "an RTF attached template", () => rtf("{\\*\\template http://example.com/t.dotm}"), "rtf", "macro_content"],
+  ["DROP-12", "an RTF object across the scan's window edge", rtfAcrossWindows, "rtf", "macro_content"],
+  ["DROP-02", "text under an RTF name", () => enc.encode("plain words"), "rtf", "bad_type"],
+  ["DROP-02", "an RTF under a text name", () => rtf("x"), "txt", "bad_structure"],
+  ["DROP-14", "a clean .odt", () => odf(), "odt", OK],
+  ["DROP-14", "a clean .ods", () => odf("application/vnd.oasis.opendocument.spreadsheet"), "ods", OK],
+  ["DROP-02", "an .odt under an .odp name", () => odf(), "odp", "bad_type"],
+  ["DROP-02", "an ODF with no manifest", () => buildZip([{ name: "mimetype", data: ODF_TEXT }, { name: "content.xml", data: "<x/>" }]), "odt", "bad_structure"],
+  ["DROP-14", "an ODF Basic macro", () => odf(ODF_TEXT, "", [{ name: "Basic/Standard/Module1.xml", data: "<x/>" }]), "odt", "macro_content"],
+  ["DROP-14", "an ODF script", () => odf(ODF_TEXT, "", [{ name: "Scripts/python/run.py", data: "x" }]), "odt", "macro_content"],
+  ["DROP-14", "an ODF OLE object", () => odf(ODF_TEXT, fileEntry("Object 1", "application/vnd.sun.star.oleobject")), "odt", "macro_content"],
+  ["DROP-14", "an encrypted ODF", () => odf(ODF_TEXT, ENCRYPTED), "odt", "encrypted"],
+  ["DROP-14", "a clean .ppsx", () => validDeck(), "ppsx", OK],
+  ["VID-01", "an .m4v keeps its own type", () => validVideo("M4V "), "m4v", OK],
+  ["DROP-02", "a .heif keeps its own type", heif, "heif", OK],
+  ["DROP-11", "a .jpeg keeps its own type", () => validJpeg(), "jpeg", OK],
   ["DROP-13", "a clean PDF with an OpenAction to a page", () => pdfBody("<< /OpenAction [ 1 0 R /Fit ] >>"), "pdf", OK],
   ["DROP-13", "a hex-escaped /JavaScript", () => pdfBody("<< /J#61vaScript 1 0 R >>"), "pdf", "macro_content"],
   ["DROP-13", "/Encrypt", () => pdfBody("trailer << /Encrypt 9 0 R >>"), "pdf", "encrypted"],

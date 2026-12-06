@@ -1,5 +1,5 @@
 // FileSource seam (seam: file source). The route layer talks to this interface only.
-import type { FileEntry, FileType, Mode, SourceError } from "../../../shared/protocol.ts";
+import type { FileEntry, FileType, LinkPurpose, Mode, SourceError } from "../../../shared/protocol.ts";
 import type { Pinned } from "../../library/store.ts";
 import type { ByteRange } from "../open-path/range.ts";
 
@@ -11,14 +11,15 @@ export interface SourceContext {
   /** Graph only: returns a fresh access token from the vault, refreshing with compare-and-swap. */
   accessToken(): Promise<{ ok: true; token: string } | { ok: false; error: SourceError }>;
   /**
-   * Library only: the phone session the fetch is on behalf of, so a signed-out phone stops serving. `null` is for the
-   * `/p/` preview fetch, which carries no session; left out, the library source finds nothing.
+   * Library only: the phone session the fetch is on behalf of (the pairing's, or the one a `/p/` token names), so a
+   * signed-out phone stops serving; left out, the library source finds nothing.
    */
-  pinned?: Pinned | null;
+  pinned?: Pinned;
 }
 
 export interface Resolved {
   name: string;
+  /** The type of the bytes served: the original's, or a rendition's (`jpg`, `mp4`, `pdf`). */
   type: FileType;
   size: number | null;
   /** Pre-authenticated URL, host already checked against GRAPH_DOWNLOAD_HOSTS. Null when only streaming is possible. */
@@ -38,10 +39,15 @@ export interface FileSource {
     ctx: SourceContext,
     limit: number,
   ): Promise<{ ok: true; files: FileEntry[] } | { ok: false; error: SourceError }>;
-  /** Called at fetch time (the /f/ request), never at approve time: download URLs expire in minutes. */
+  /**
+   * Called at fetch time (the /f/ request), never at approve time: download URLs expire in minutes. A `view` is what a
+   * screen shows, which for a file presented from a rendition is that rendition, with the rendition's own `type`; any
+   * other purpose, or none, is the original.
+   */
   resolve(
     ctx: SourceContext,
     fileId: string,
+    purpose?: LinkPurpose,
   ): Promise<{ ok: true; file: Resolved } | { ok: false; error: SourceError }>;
   /** A PDF rendition, for the last fallback. Graph converts it; mock serves a fixture. */
   resolvePdf(

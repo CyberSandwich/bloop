@@ -1,39 +1,22 @@
 // The conversion container's job contract as the Worker reads it. container/README.md owns it; change
 // both together. Pure: no Workers types.
 import { z } from "zod";
+import { EXTS, FORMATS, type Ext as FormatExt } from "../../../public/js/shared/formats.js";
 import { GIB, HOUR_MS, MIB } from "../../../public/js/shared/units.js";
 import { int, outputFile, sha } from "../shapes.ts";
 
+/** The kinds the deployed image converts. A format of any other kind (formats.js) is `unsupported` until it is added. */
 const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const KIND_BY_EXT = {
-  pptx: "deck",
-  ppsx: "deck",
-  ppt: "deck",
-  pps: "deck",
-  odp: "deck",
-  docx: "doc",
-  doc: "doc",
-  odt: "doc",
-  rtf: "doc",
-  xlsx: "sheet",
-  xls: "sheet",
-  ods: "sheet",
-  pdf: "pdf",
-  mp4: "video",
-  mov: "video",
-  m4v: "video",
-  webm: "video",
-  heic: "image",
-  heif: "image",
-  jpg: "image",
-  jpeg: "image",
-  png: "image",
-  webp: "image",
-  gif: "image",
-} as const satisfies Record<string, Kind>;
-export type Ext = keyof typeof KIND_BY_EXT;
+/** The formats whose kind the image converts. */
+export type Ext = { [E in FormatExt]: (typeof FORMATS)[E]["kind"] extends Kind ? E : never }[FormatExt];
+
+const converts = (ext: FormatExt): ext is Ext => (KINDS as readonly string[]).includes(FORMATS[ext].kind);
+
+export const KIND_BY_EXT = Object.fromEntries(EXTS.filter(converts).map((ext) => [ext, FORMATS[ext].kind])) as Readonly<
+  Record<Ext, Kind>
+>;
 
 export const isExt = (ext: string): ext is Ext => Object.hasOwn(KIND_BY_EXT, ext);
 /** The kinds that render to pages (a PDF, slide images, notes). */

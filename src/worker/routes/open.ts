@@ -93,7 +93,7 @@ async function resolveFor(env: Env, config: Config, used: UsedLink): Promise<Res
   const resolved =
     used.purpose === "pdf"
       ? await access.source.resolvePdf(access.ctx, used.file.ref)
-      : await access.source.resolve(access.ctx, used.file.ref);
+      : await access.source.resolve(access.ctx, used.file.ref, used.purpose);
   return resolved.ok ? resolved.file : sourceFailure(resolved.error);
 }
 

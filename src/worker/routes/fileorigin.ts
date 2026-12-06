@@ -2,9 +2,10 @@
 // to minting links on PUBLIC_ORIGIN when it does not answer in time (FO-01). `/f/` (routes/open.ts) serves the original,
 // `/b/<token>/<asset>` a converted item's bundle to the screen that holds its link, and `/p/<token>[/<asset>]` a library
 // page's preview to the member whose session minted the token. None reads or sets a cookie (LIB-05): a bundle is
-// authorized by the link's own token and the pairing's session, a preview by its token and the session it names.
+// authorized by the link's own token and the pairing's session, a preview by its token and the session it names. A
+// preview's `original` is the file itself for every type, as a download (the page's Download, and the inline tier's
+// picture, film or text); its `bundle` is the rendition, pages or a picture or film made from the file.
 // Every answer runs the one serving predicate, so a trashed, foreign, unready or signed-out file is a bad token's 404.
-import type { FileType } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { withPolicy } from "../headers.ts";
@@ -42,8 +43,12 @@ async function serveBundle(request: Request, env: Env, config: Config, match: UR
   return asset ? forApp(await serveAsset(request, asset), config) : gone();
 }
 
-/** The types a preview of an original shows: a photo or a film. */
-const SHOWN_ORIGINALS: ReadonlySet<FileType> = new Set(["jpg", "png", "mp4", "mov"]);
+/** RFC 6266: an ASCII fallback and the UTF-8 name, so a navigation to the original saves it under its own name. */
+function attachment(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
 
 async function servePreview(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
   const tooMany = await limited(env, "RL_FETCH", request, config);
@@ -79,9 +84,11 @@ async function servePreview(request: Request, env: Env, config: Config, match: U
     },
     `${claims.f}:${claims.v}`,
   );
-  return found.ok && SHOWN_ORIGINALS.has(found.file.type)
-    ? forApp(await serveOriginal(request, found.file), config)
-    : gone();
+  if (!found.ok) return gone();
+  const response = forApp(await serveOriginal(request, found.file), config);
+  if (!response.ok) return response;
+  response.headers.set("Content-Disposition", attachment(found.file.name));
+  return withPolicy(response, "file-original");
 }
 
 export const fileOriginRoutes: readonly Route[] = [

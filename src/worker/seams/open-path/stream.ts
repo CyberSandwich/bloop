@@ -1,22 +1,20 @@
+import { EXTS, FORMATS } from "../../../../public/js/shared/formats.js";
 import type { FileType, OpenMode } from "../../../shared/protocol.ts";
 import { type Policy, withPolicy } from "../../headers.ts";
 import type { Resolved } from "../file-source/index.ts";
 import { type OpenPath, sourceFailure } from "./index.ts";
 import { type ByteRange, parseRange } from "./range.ts";
 
-/** The types answered with `Accept-Ranges` and 206. */
-const RANGED: ReadonlySet<FileType> = new Set(["mp4", "mov"]);
+/** The types answered with `Accept-Ranges` and 206: the films. */
+const readsInRanges = (type: FileType): boolean => FORMATS[type].glyph === "video";
 
-/** Fixed per type, never from the bytes or the name: with `nosniff`, an image cannot run as anything else (IMG-01). */
-export const CONTENT_TYPES: Record<FileType, string> = {
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  pdf: "application/pdf",
-  jpg: "image/jpeg",
-  png: "image/png",
-  // A .mov is served as MP4 too: the bytes decide nothing about the served type.
-  mp4: "video/mp4",
-  mov: "video/mp4",
-};
+/**
+ * Fixed per type (formats.js), never from the bytes or the name: with `nosniff`, an image cannot run as anything else
+ * (IMG-01).
+ */
+export const CONTENT_TYPES = Object.fromEntries(EXTS.map((ext) => [ext, FORMATS[ext].mime])) as Readonly<
+  Record<FileType, string>
+>;
 
 /** Only the PDF view and the image view are inline; every other purpose is an attachment, whatever the type. */
 const policyFor = (purpose: OpenMode): Policy =>
@@ -96,7 +94,7 @@ export class StreamOpenPath implements OpenPath {
     return serveBytes(request, {
       contentType: CONTENT_TYPES[file.type],
       size: file.size,
-      ranged: RANGED.has(file.type),
+      ranged: readsInRanges(file.type),
       policy: policyFor(purpose),
       body: (range) => file.body(range),
     });

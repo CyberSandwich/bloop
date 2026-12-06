@@ -1,0 +1,295 @@
+// The one format table, for the Worker and the pages: one row per extension the library accepts. pptm is not one
+// (macros). A type the table does not name is not a file bloop takes, lists or serves.
+
+/**
+ * @typedef {"zip" | "cfb" | "pdf" | "rtf" | "jpg" | "png" | "gif" | "webp" | "heic" | "mp4" | "mov" | "webm"} Family
+ *   what the first bytes must show (guest-drop's signature check); text has none
+ * @typedef {"deck" | "doc" | "sheet" | "pdf" | "video" | "image" | "text"} ConvertKind the converter's job kind
+ * @typedef {"native" | "pages" | "image" | "video"} Present how a screen shows it: the original itself, or the
+ *   rendition's pages, its 1920 JPEG or its encode
+ * @typedef {"inline" | "pages"} Tier what the preview shows once it can: the file in the browser, or the rendition's pages
+ * @typedef {"deck" | "document" | "sheet" | "image" | "video"} Glyph the row's glyph
+ * @typedef {{family: Family | null, label: string, glyph: Glyph, kind: ConvertKind, present: Present, tier: Tier,
+ *   mime: string}} Format
+ */
+
+const OOXML = "application/vnd.openxmlformats-officedocument";
+const ODF = "application/vnd.oasis.opendocument";
+
+export const FORMATS = Object.freeze(
+  /** @satisfies {Record<string, Format>} */ ({
+    pptx: {
+      family: "zip",
+      label: "PowerPoint",
+      glyph: "deck",
+      kind: "deck",
+      present: "native",
+      tier: "pages",
+      mime: `${OOXML}.presentationml.presentation`,
+    },
+    ppsx: {
+      family: "zip",
+      label: "PowerPoint",
+      glyph: "deck",
+      kind: "deck",
+      present: "pages",
+      tier: "pages",
+      mime: `${OOXML}.presentationml.slideshow`,
+    },
+    ppt: {
+      family: "cfb",
+      label: "PowerPoint",
+      glyph: "deck",
+      kind: "deck",
+      present: "pages",
+      tier: "pages",
+      mime: "application/vnd.ms-powerpoint",
+    },
+    pps: {
+      family: "cfb",
+      label: "PowerPoint",
+      glyph: "deck",
+      kind: "deck",
+      present: "pages",
+      tier: "pages",
+      mime: "application/vnd.ms-powerpoint",
+    },
+    odp: {
+      family: "zip",
+      label: "OpenDocument presentation",
+      glyph: "deck",
+      kind: "deck",
+      present: "pages",
+      tier: "pages",
+      mime: `${ODF}.presentation`,
+    },
+    pdf: {
+      family: "pdf",
+      label: "PDF",
+      glyph: "document",
+      kind: "pdf",
+      present: "native",
+      tier: "pages",
+      mime: "application/pdf",
+    },
+    docx: {
+      family: "zip",
+      label: "Word document",
+      glyph: "document",
+      kind: "doc",
+      present: "pages",
+      tier: "pages",
+      mime: `${OOXML}.wordprocessingml.document`,
+    },
+    doc: {
+      family: "cfb",
+      label: "Word document",
+      glyph: "document",
+      kind: "doc",
+      present: "pages",
+      tier: "pages",
+      mime: "application/msword",
+    },
+    odt: {
+      family: "zip",
+      label: "OpenDocument text",
+      glyph: "document",
+      kind: "doc",
+      present: "pages",
+      tier: "pages",
+      mime: `${ODF}.text`,
+    },
+    rtf: {
+      family: "rtf",
+      label: "Rich Text document",
+      glyph: "document",
+      kind: "doc",
+      present: "pages",
+      tier: "pages",
+      mime: "application/rtf",
+    },
+    txt: {
+      family: null,
+      label: "Text",
+      glyph: "document",
+      kind: "text",
+      present: "pages",
+      tier: "inline",
+      mime: "text/plain; charset=utf-8",
+    },
+    md: {
+      family: null,
+      label: "Markdown",
+      glyph: "document",
+      kind: "text",
+      present: "pages",
+      tier: "inline",
+      mime: "text/markdown; charset=utf-8",
+    },
+    xlsx: {
+      family: "zip",
+      label: "Excel spreadsheet",
+      glyph: "sheet",
+      kind: "sheet",
+      present: "pages",
+      tier: "pages",
+      mime: `${OOXML}.spreadsheetml.sheet`,
+    },
+    xls: {
+      family: "cfb",
+      label: "Excel spreadsheet",
+      glyph: "sheet",
+      kind: "sheet",
+      present: "pages",
+      tier: "pages",
+      mime: "application/vnd.ms-excel",
+    },
+    ods: {
+      family: "zip",
+      label: "OpenDocument spreadsheet",
+      glyph: "sheet",
+      kind: "sheet",
+      present: "pages",
+      tier: "pages",
+      mime: `${ODF}.spreadsheet`,
+    },
+    csv: {
+      family: null,
+      label: "CSV spreadsheet",
+      glyph: "sheet",
+      kind: "text",
+      present: "pages",
+      tier: "inline",
+      mime: "text/csv; charset=utf-8",
+    },
+    jpg: {
+      family: "jpg",
+      label: "JPEG image",
+      glyph: "image",
+      kind: "image",
+      present: "native",
+      tier: "inline",
+      mime: "image/jpeg",
+    },
+    jpeg: {
+      family: "jpg",
+      label: "JPEG image",
+      glyph: "image",
+      kind: "image",
+      present: "native",
+      tier: "inline",
+      mime: "image/jpeg",
+    },
+    png: {
+      family: "png",
+      label: "PNG image",
+      glyph: "image",
+      kind: "image",
+      present: "native",
+      tier: "inline",
+      mime: "image/png",
+    },
+    gif: {
+      family: "gif",
+      label: "GIF image",
+      glyph: "image",
+      kind: "image",
+      present: "image",
+      tier: "inline",
+      mime: "image/gif",
+    },
+    webp: {
+      family: "webp",
+      label: "WebP image",
+      glyph: "image",
+      kind: "image",
+      present: "image",
+      tier: "inline",
+      mime: "image/webp",
+    },
+    heic: {
+      family: "heic",
+      label: "HEIC image",
+      glyph: "image",
+      kind: "image",
+      present: "image",
+      tier: "inline",
+      mime: "image/heic",
+    },
+    heif: {
+      family: "heic",
+      label: "HEIF image",
+      glyph: "image",
+      kind: "image",
+      present: "image",
+      tier: "inline",
+      mime: "image/heif",
+    },
+    // A .mov is served as MP4: the bytes decide nothing about the served type.
+    mp4: {
+      family: "mp4",
+      label: "MP4 video",
+      glyph: "video",
+      kind: "video",
+      present: "native",
+      tier: "inline",
+      mime: "video/mp4",
+    },
+    mov: {
+      family: "mov",
+      label: "QuickTime video",
+      glyph: "video",
+      kind: "video",
+      present: "native",
+      tier: "inline",
+      mime: "video/mp4",
+    },
+    m4v: {
+      family: "mp4",
+      label: "MPEG-4 video",
+      glyph: "video",
+      kind: "video",
+      present: "video",
+      tier: "inline",
+      mime: "video/mp4",
+    },
+    webm: {
+      family: "webm",
+      label: "WebM video",
+      glyph: "video",
+      kind: "video",
+      present: "video",
+      tier: "inline",
+      mime: "video/webm",
+    },
+  }),
+);
+
+/** @typedef {keyof typeof FORMATS} Ext */
+
+/** Own keys only, so a stored ext such as `constructor` names no format. @param {string} ext @returns {ext is Ext} */
+export const isFormat = (ext) => Object.hasOwn(FORMATS, ext);
+
+/** @type {readonly Ext[]} */
+export const EXTS = /** @type {Ext[]} */ (Object.keys(FORMATS));
+
+/** Whether a screen shows the original itself, so nothing has to finish converting first. @param {Ext} ext */
+export const isNative = (ext) => FORMATS[ext].present === "native";
+
+/**
+ * Whether the file can be presented now: a native one always, any other once its conversion is done. Up Next ticks
+ * only such a file, and the screen's listing names only such files.
+ * @param {Ext} ext @param {boolean} converted its conversion finished
+ */
+export const presentable = (ext, converted) => isNative(ext) || converted;
+
+/**
+ * What the preview shows now: the file inline, the rendition's pages, or only the thumbnail while what it needs is
+ * still converting. An inline preview reads the original for a native or text file and the rendition otherwise.
+ * @param {Ext} ext @param {boolean} converted @returns {Tier | "thumb-only"}
+ */
+export function previewTier(ext, converted) {
+  const { tier, present } = FORMATS[ext];
+  const fromRendition = tier === "pages" || present === "image" || present === "video";
+  return fromRendition && !converted ? "thumb-only" : tier;
+}

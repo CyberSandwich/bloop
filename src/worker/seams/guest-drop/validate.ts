@@ -9,7 +9,9 @@ import { inflate, latin1 } from "./bytes.ts";
 import { scanCfb } from "./cfb.ts";
 import {
   type Check,
+  checkOdf,
   checkOoxml,
+  checkRtf,
   checkText,
   decodeXml,
   detect,
@@ -18,6 +20,8 @@ import {
   isRefusedPart,
   isRelsPart,
   MAX_TEXT_BYTES,
+  ODF_MANIFEST,
+  ODF_MIMETYPE,
   type Refusal,
 } from "./formats.ts";
 import { checkImageSize } from "./image.ts";
@@ -98,29 +102,79 @@ async function packageXml(
   return types === null ? null : { types, rels };
 }
 
+/** A zip's directory once its head, sizes and methods pass, else the refusal. */
+async function packageEntries(r: RangeReader, head: Uint8Array): Promise<ZipEntry[] | Refusal> {
+  if (latin1.decode(head).includes("%PDF")) return "bad_structure";
+  const dir = await readCentralDirectory(r);
+  if (!dir.ok) return dir.error;
+  const sizes = checkSizes(dir.entries);
+  if (sizes) return sizes;
+  return dir.entries.some((e) => e.method !== 0 && e.method !== 8) ? "bad_structure" : dir.entries;
+}
+
 async function validatePackage<T extends FormatType>(
   r: RangeReader,
   head: Uint8Array,
   type: T,
   part: string,
 ): Promise<Verdict<T>> {
-  if (latin1.decode(head).includes("%PDF")) return refuse("bad_structure");
-  const dir = await readCentralDirectory(r);
-  if (!dir.ok) return refuse(dir.error);
-  const sizes = checkSizes(dir.entries);
-  if (sizes) return refuse(sizes);
-  const names = new Map(dir.entries.map((e) => [e.name, e]));
-  if (dir.entries.some((e) => e.method !== 0 && e.method !== 8)) return refuse("bad_structure");
-  if (dir.entries.some((e) => isRefusedPart(e.name))) return refuse("macro_content");
+  const entries = await packageEntries(r, head);
+  if (typeof entries === "string") return refuse(entries);
+  const names = new Map(entries.map((e) => [e.name, e]));
+  if (entries.some((e) => isRefusedPart(e.name))) return refuse("macro_content");
   if (!names.has(CONTENT_TYPES_PART) || !names.has(part)) return refuse("bad_structure");
-  const xml = await packageXml(r, dir.entries, names.get(CONTENT_TYPES_PART) as ZipEntry);
+  const xml = await packageXml(r, entries, names.get(CONTENT_TYPES_PART) as ZipEntry);
   if (xml === null) return refuse("bad_structure");
   const verdict = checkOoxml(
-    dir.entries.map((e) => e.name),
+    entries.map((e) => e.name),
     xml.types,
     xml.rels,
   );
   return verdict.ok ? { ok: true, type } : refuse(verdict.error);
+}
+
+/** The longest `mimetype` entry read: the ODF media types are under 50 characters. */
+const MAX_MIMETYPE_BYTES = 128;
+
+/** An ODF package: its `mimetype` and manifest, the two parts inflated, read in one plan (`checkOdf`). */
+async function validateOdf<T extends FormatType>(
+  r: RangeReader,
+  head: Uint8Array,
+  type: T,
+  expected: string,
+): Promise<Verdict<T>> {
+  const entries = await packageEntries(r, head);
+  if (typeof entries === "string") return refuse(entries);
+  const mimetype = entries.find((e) => e.name === ODF_MIMETYPE);
+  const manifest = entries.find((e) => e.name === ODF_MANIFEST);
+  if (!mimetype || !manifest) return refuse("bad_structure");
+  const stored = await readParts(r, [mimetype, manifest], PART_LIMITS);
+  const mimeBytes = await unpack(stored?.[0] ?? null, mimetype.method, MAX_MIMETYPE_BYTES);
+  const manifestBytes = await unpack(stored?.[1] ?? null, manifest.method, ZIP_LIMITS.maxContentTypesBytes);
+  const manifestXml = manifestBytes === null ? null : decodeXml(manifestBytes);
+  if (mimeBytes === null || manifestXml === null) return refuse("bad_structure");
+  const verdict = checkOdf(
+    entries.map((e) => e.name),
+    latin1.decode(mimeBytes),
+    expected,
+    manifestXml,
+  );
+  return verdict.ok ? { ok: true, type } : refuse(verdict.error);
+}
+
+/** Each window repeats this many bytes of the last, so a control word split across two is still seen whole. */
+const RTF_OVERLAP_BYTES = 32;
+
+/** An RTF file, scanned in `PDF_WINDOW_BYTES` windows (`checkRtf`): within the read plan up to `MAX_OBJECT_BYTES`. */
+async function validateRtf<T extends FormatType>(r: RangeReader, type: T): Promise<Verdict<T>> {
+  for (let at = 0; at < r.size; ) {
+    const from = Math.max(0, at - RTF_OVERLAP_BYTES);
+    const window = await readExact(r, from, Math.min(PDF_WINDOW_BYTES, r.size - at) + (at - from));
+    const checked = checkRtf(window);
+    if (!checked.ok) return refuse(checked.error);
+    at = from + window.length;
+  }
+  return { ok: true, type };
 }
 
 /** A PDF's active content, its encryption and its structure: the first refusal that applies. */
@@ -236,8 +290,9 @@ async function validateText<T extends FormatType>(r: RangeReader, type: T): Prom
 export async function validate<T extends FormatType>(r: RangeReader, declared: T): Promise<Verdict<T>> {
   if (r.size > MAX_OBJECT_BYTES) return refuse("too_large");
   try {
-    // A PDF is read whole only up to one window, so its scan never holds a whole read beside its window buffer.
-    const whole = FORMATS[declared].family === "pdf" ? PDF_WINDOW_BYTES : READ_PLAN.smallObjectBytes;
+    // A PDF or RTF is read whole only up to one window, so its scan never holds a whole read beside its window buffer.
+    const windowed = FORMATS[declared].family === "pdf" || FORMATS[declared].family === "rtf";
+    const whole = windowed ? PDF_WINDOW_BYTES : READ_PLAN.smallObjectBytes;
     return await validatePlanned(planReads(r, whole), declared);
   } catch (error) {
     const reason =
@@ -248,29 +303,39 @@ export async function validate<T extends FormatType>(r: RangeReader, declared: T
   }
 }
 
+/** A verdict names the declared type, never its family's: an m4v that passes as MP4 stays an m4v. */
 async function validatePlanned<T extends FormatType>(r: PlannedReader, declared: T): Promise<Verdict<T>> {
+  const verdict = await validateFamily(r, declared);
+  return verdict.ok ? { ok: true, type: declared } : verdict;
+}
+
+async function validateFamily(r: PlannedReader, declared: FormatType): Promise<Verdict> {
   const format = FORMATS[declared];
   if (format.family === null) return validateText(r, declared);
   const head = await readExact(r, 0, Math.min(r.size, HEAD_BYTES));
   if (detect(head) !== format.family) return refuse("bad_type");
   switch (format.family) {
     case "zip":
-      return validatePackage(r, head, declared, format.part as string);
+      return format.odf
+        ? validateOdf(r, head, declared, format.odf)
+        : validatePackage(r, head, declared, format.part as string);
+    case "rtf":
+      return validateRtf(r, declared);
     case "cfb": {
       const scanned = await scanCfb(r, format.streams as readonly string[]);
       return scanned.ok ? { ok: true, type: declared } : refuse(scanned.error);
     }
     case "pdf":
-      return validatePdf(r) as Promise<Verdict<T>>;
+      return validatePdf(r);
     case "mp4":
     case "mov":
     case "heic":
-      return validateIsoMedia(r, head, format.family) as Promise<Verdict<T>>;
+      return validateIsoMedia(r, head, format.family);
     case "webm":
       return (await carriesAnother(r, head, await readTail(r)))
         ? refuse("bad_structure")
         : { ok: true, type: declared };
     default:
-      return validateImage(r, head, format.family) as Promise<Verdict<T>>;
+      return validateImage(r, head, format.family);
   }
 }

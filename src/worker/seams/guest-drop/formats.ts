@@ -1,49 +1,48 @@
-// The one formats list (DROP-14, DROP-15): per type, the container family its first bytes must show and the part or
-// stream that makes it that type, plus the pure checks over what a validator already holds: OOXML relationships and
-// content types, magic bytes and brands, plain text. Nothing here reads storage.
+// The validators' view of the one format table (DROP-14, DROP-15): per type, the family its first bytes must show
+// (formats.js) and the part, stream or mimetype that makes it that type, plus the pure checks over what a validator
+// already holds: OOXML relationships and content types, ODF packages, magic bytes and brands, plain text and RTF.
+// Nothing here reads storage.
 
+import { EXTS, type Family, FORMATS as TABLE } from "../../../../public/js/shared/formats.js";
 import { MIB } from "../../../../public/js/shared/units.js";
-import type { DropError, FileType, PlannedFileType } from "../../../shared/protocol.ts";
-import { ascii, majorBrand, startsWith } from "./bytes.ts";
+import type { DropError, FileType } from "../../../shared/protocol.ts";
+import { ascii, latin1, majorBrand, startsWith } from "./bytes.ts";
 import { ZIP_LIMITS } from "./index.ts";
 
-/** Every type the validators know. The library takes them all; a guest takes the six `FileType`s. */
-export type FormatType = FileType | PlannedFileType;
+/** Every type the validators know. The library takes them all; a guest takes the few names.js lists. */
+export type FormatType = FileType;
 /** A refusal code: a `DropError`, plus `encrypted` (a password protected file; the library's own copy). */
 export type Refusal = DropError | "encrypted";
 /** The code a guest's phone knows for a refusal: it has no copy for `encrypted`. */
 export const dropError = (error: Refusal): DropError => (error === "encrypted" ? "bad_structure" : error);
 
-/** What the first bytes say a file is. `zip` and `cfb` hold several types; the part or stream tells which. */
-type Family = "zip" | "cfb" | "pdf" | "jpg" | "png" | "gif" | "webp" | "heic" | "mp4" | "mov" | "webm";
 interface Format {
-  /** Null for text, which has no magic. */
+  /** What the first bytes say the file is; null for text, which has no magic. `zip` and `cfb` hold several types. */
   family: Family | null;
-  /** Zip: the part that makes the package this type. */
+  /** OOXML: the part that makes the package this type. */
   part?: string;
+  /** ODF: the `mimetype` entry's exact text. */
+  odf?: string;
   /** Compound file: the directory entries (lower case) of which the file must hold one. */
   streams?: readonly string[];
 }
-export const FORMATS: Record<FormatType, Format> = {
-  pptx: { family: "zip", part: "ppt/presentation.xml" },
-  docx: { family: "zip", part: "word/document.xml" },
-  xlsx: { family: "zip", part: "xl/workbook.xml" },
-  ppt: { family: "cfb", streams: ["powerpoint document"] },
-  doc: { family: "cfb", streams: ["worddocument"] },
-  xls: { family: "cfb", streams: ["workbook", "book"] },
-  pdf: { family: "pdf" },
-  jpg: { family: "jpg" },
-  png: { family: "png" },
-  gif: { family: "gif" },
-  webp: { family: "webp" },
-  heic: { family: "heic" },
-  mp4: { family: "mp4" },
-  mov: { family: "mov" },
-  webm: { family: "webm" },
-  txt: { family: null },
-  md: { family: null },
-  csv: { family: null },
+/** What tells one type of a family from another; a type not named here is told by its family alone. */
+const DETAIL: Readonly<Partial<Record<FormatType, Omit<Format, "family">>>> = {
+  pptx: { part: "ppt/presentation.xml" },
+  ppsx: { part: "ppt/presentation.xml" },
+  docx: { part: "word/document.xml" },
+  xlsx: { part: "xl/workbook.xml" },
+  odp: { odf: TABLE.odp.mime },
+  odt: { odf: TABLE.odt.mime },
+  ods: { odf: TABLE.ods.mime },
+  ppt: { streams: ["powerpoint document"] },
+  pps: { streams: ["powerpoint document"] },
+  doc: { streams: ["worddocument"] },
+  xls: { streams: ["workbook", "book"] },
 };
+export const FORMATS = Object.fromEntries(
+  EXTS.map((ext) => [ext, { family: TABLE[ext].family, ...DETAIL[ext] }]),
+) as Readonly<Record<FormatType, Format>>;
 
 /** The verdict shape shared by cfb.ts, pdf-scan.ts and this file; `reason` names the rule for logs and tests. */
 export type Check = { ok: true } | { ok: false; error: Refusal; reason: string };
@@ -180,6 +179,55 @@ function checkContentTypes(xml: string): Check {
   return OK;
 }
 
+/** A package's entry names: one spelling each, and none an extractor could read as another path. */
+function checkNames(names: readonly string[]): Check {
+  // A `\` or `%` can spell a separator an extractor honors but `isRelsPart` does not see (`word\_rels\x.rels`).
+  if (names.some((n) => /[\\%]/.test(n))) return fail("bad_structure", "entry name");
+  // Two parts of one name: the reader may pick either, and only one was checked.
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return fail("bad_structure", "duplicate name");
+  return OK;
+}
+
+export const ODF_MIMETYPE = "mimetype";
+export const ODF_MANIFEST = "META-INF/manifest.xml";
+/** Where an ODF package keeps Basic macros and scripts. */
+const ODF_SCRIPT_PART = /^(?:basic|scripts)\//i;
+/** Manifest media types of a macro library, a script or an embedded OLE object. */
+const ODF_REFUSED_MEDIA = /basic|script|oleobject/i;
+
+/**
+ * An ODF package (odp, odt, ods) is its declared type only when its `mimetype` entry says so exactly (else `bad_type`)
+ * and it has its content and manifest. It is refused when it holds a macro or script part or an OLE object, or when
+ * its manifest names encryption. Links in its content are not read here: the converter never follows them (CONV-01).
+ */
+export function checkOdf(names: readonly string[], mimetype: string, expected: string, manifestXml: string): Check {
+  const named = checkNames(names);
+  if (!named.ok) return named;
+  if (mimetype !== expected) return fail("bad_type", "ODF mimetype");
+  if (!names.includes("content.xml")) return fail("bad_structure", "ODF content");
+  if (names.some((n) => isRefusedPart(n) || ODF_SCRIPT_PART.test(n))) return fail("macro_content", "ODF script part");
+  const entries = elements(manifestXml, "file-entry");
+  if (entries === null) return fail("bad_structure", "ODF manifest");
+  const media = entries.map((a) => a.get("manifest:media-type") ?? a.get("media-type") ?? "");
+  if (media.some((m) => m.includes("&"))) return fail("bad_structure", "ODF manifest");
+  if (media.some((m) => ODF_REFUSED_MEDIA.test(m))) return fail("macro_content", "ODF script or object");
+  if ((elements(manifestXml, "encryption-data") ?? []).length > 0) return fail("encrypted", "ODF encryption");
+  return OK;
+}
+
+/** RTF control words that embed or carry what a reader acts on: an OLE object, raw binary, an attached template. */
+const RTF_REFUSED = /\\(?:obj[a-z]|bin(?![a-z])|template(?![a-z]))/;
+
+/**
+ * One window of an RTF file: no NUL (RTF is text) and none of the refused control words. A literal backslash before
+ * such a word in the text is refused too: the check is a scan, not a parser.
+ */
+export function checkRtf(bytes: Uint8Array): Check {
+  const text = latin1.decode(bytes);
+  if (text.includes("\0")) return fail("bad_structure", "NUL in RTF");
+  return RTF_REFUSED.test(text) ? fail("macro_content", "RTF object") : OK;
+}
+
 /**
  * An OOXML package (docx, xlsx, pptx and their macro twins) is refused when its content types name a macro-enabled
  * main part or a VBA project, when a macro or ActiveX part or relationship is present, or when a relationship other
@@ -194,10 +242,8 @@ export function checkOoxml(
   contentTypesXml: string,
   rels: ReadonlyMap<string, string>,
 ): Check {
-  // A `\` or `%` can spell a separator an extractor honors but `isRelsPart` does not see (`word\_rels\x.rels`).
-  if (names.some((n) => /[\\%]/.test(n))) return fail("bad_structure", "entry name");
-  // Two parts of one name: the reader may pick either, and only one was checked.
-  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return fail("bad_structure", "duplicate name");
+  const named = checkNames(names);
+  if (!named.ok) return named;
   const types = checkContentTypes(contentTypesXml);
   if (!types.ok) return types;
   if (names.some(isRefusedPart)) return fail("macro_content", "macro part");
@@ -247,6 +293,7 @@ export function detect(head: Uint8Array): Family | null {
   if (startsWith(head, "PK\x03\x04")) return "zip";
   if (hasMagic(head, CFB_MAGIC)) return "cfb";
   if (startsWith(head, "%PDF-")) return "pdf";
+  if (startsWith(head, "{\\rtf")) return "rtf";
   if (hasMagic(head, JPEG_MAGIC)) return "jpg";
   if (hasMagic(head, PNG_MAGIC)) return "png";
   if (startsWith(head, "GIF87a") || startsWith(head, "GIF89a")) return "gif";

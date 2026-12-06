@@ -3,6 +3,7 @@
 // rename, trash, restore and purge can resurrect a row or leave a ghost (LIB-12). Bytes move only through U's quota
 // builders, never here.
 
+import { EXTS, isNative } from "../../../public/js/shared/formats.js";
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
@@ -38,6 +39,15 @@ export const SERVABLE_WHERE =
   "f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL";
 /** The same rule for one owner: ?1 is the owner. */
 const SERVABLE_SQL = `f.user_id = ?1 AND ${SERVABLE_WHERE}`;
+
+/** The table's own constant extensions, never input, as an SQL list. */
+const sqlList = (exts: readonly string[]): string => exts.map((e) => `'${e}'`).join(", ");
+/**
+ * A servable file a screen can show now (formats.js `presentable`): a format of the table, and native or its
+ * version's conversion done. Not part of the serving rule, which a conversion must pass before it can be done.
+ */
+const PRESENTABLE_SQL = `f.ext IN (${sqlList(EXTS)}) AND (f.ext IN (${sqlList(EXTS.filter(isNative))})
+  OR EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version AND d.owner_kind = 'library' AND d.status = 'done'))`;
 /**
  * A fetch on behalf of a screen also needs the pairing's session to be alive, neither expired nor idle as `lookup` reads
  * it: ?2 is its public id, ?3 the time.
@@ -553,7 +563,7 @@ export async function makeDue(db: Db, userId: string, ids: readonly string[] | "
   return n;
 }
 
-/** What the library source lists: Up Next first in its order, then the newest, at most `limit`. */
+/** What the library source lists: Up Next first in its order, then the newest, at most `limit`, every one presentable. */
 export async function servableRecent(
   db: Db,
   userId: string,
@@ -563,6 +573,7 @@ export async function servableRecent(
   const { results } = await db
     .prepare(
       `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)}
+       AND ${PRESENTABLE_SQL}
        ORDER BY f.selected_at IS NULL, f.selected_at, f.updated_at DESC, f.id LIMIT ?${pinned ? 4 : 2}`,
     )
     .bind(userId, ...pinnedBinds(pinned), limit)

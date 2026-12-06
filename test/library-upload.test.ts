@@ -100,8 +100,12 @@ it("UP-15 what is not added is told once: one file keeps its own toast, several 
   expect(many.body).toBe("This File Type Isn't Supported, Not Enough Space");
 });
 
-it("the picker accepts exactly every format the validators know, and .jpeg", () => {
+it("the picker accepts exactly every format the validators know", () => {
   const html = readFileSync(join(import.meta.dirname, "..", "public", "library.html"), "utf8");
   const accept = /id="pick"[^>]*accept="([^"]+)"/.exec(html)?.[1]?.split(",") ?? [];
-  expect(accept.sort()).toEqual([...Object.keys(FORMATS), "jpeg"].map((t) => `.${t}`).sort());
+  expect(accept.sort()).toEqual(
+    Object.keys(FORMATS)
+      .map((t) => `.${t}`)
+      .sort(),
+  );
 });

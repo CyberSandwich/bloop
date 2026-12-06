@@ -1,6 +1,7 @@
 // Pure formatting shared by the pages.
 /** @import {Item} from "../../../src/shared/protocol.ts" */
 
+import { FORMATS } from "../shared/formats.js";
 import { MINUTE_MS } from "../shared/units.js";
 import { ICONS } from "./icons.js";
 
@@ -84,15 +85,6 @@ export function hostOf(url) {
   }
 }
 
-const KINDS = {
-  pptx: "PowerPoint",
-  pdf: "PDF",
-  jpg: "JPEG image",
-  png: "PNG image",
-  mp4: "MP4 video",
-  mov: "QuickTime video",
-};
-
 /**
  * A row's second line: the kind, then the size when the item has bytes, then the date only when the source gave one.
  * A link reads "Link" and its host.
@@ -103,7 +95,7 @@ export function itemLine(item, date = null) {
   const parts =
     item.kind === "link"
       ? ["Link", hostOf(item.url)]
-      : [KINDS[item.type], item.size === null ? "" : sizeLabel(item.size), date ?? ""];
+      : [FORMATS[item.type].label, item.size === null ? "" : sizeLabel(item.size), date ?? ""];
   return parts.filter(Boolean).join(" · ");
 }
 

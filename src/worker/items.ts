@@ -2,6 +2,7 @@
 // Pure, so the machine, the routes and the unit tests share one definition.
 import { z } from "zod";
 import { pagesOf } from "../../public/js/core/demo.js";
+import { type ConvertKind, FORMATS, isFormat, type Present } from "../../public/js/shared/formats.js";
 import { orderItems as byLabel, MAX_ITEMS, tuneOf } from "../../public/js/shared/session.js";
 import type {
   DerivedFlags,
@@ -60,14 +61,21 @@ export function allowedLink(raw: string): string | null {
   return allowed && url.href.length <= MAX_URL_CHARS ? url.href : null;
 }
 
-/** The viewer each type is shown in. A `Record`, so a type added to `FileType` fails the typecheck until it has one. */
-const KINDS: Readonly<Record<FileType, ItemKind>> = {
-  pptx: "deck",
+/**
+ * The viewer a present route opens in: a rendition's pages are a deck's slides, its JPEG a photo, its encode a film.
+ * A native file opens as its own kind.
+ */
+const SHOWN_AS: Readonly<Record<Present, ItemKind | null>> = {
+  native: null,
+  pages: "deck",
+  image: "image",
+  video: "video",
+};
+const NATIVE_AS: Readonly<Partial<Record<ConvertKind, ItemKind>>> = {
+  deck: "deck",
   pdf: "pdf",
-  jpg: "image",
-  png: "image",
-  mp4: "video",
-  mov: "video",
+  image: "image",
+  video: "video",
 };
 
 /**
@@ -85,7 +93,11 @@ const allowedPreview = (raw: string): string | null => (previewId(raw) ? raw : n
 
 /** What a file of this type is shown as: derived on the server, never taken from a client. */
 // Own keys only: a stored type such as "constructor" must not read Object.prototype.
-export const kindOf = (type: FileType): ItemKind | null => (Object.hasOwn(KINDS, type) ? KINDS[type] : null);
+export function kindOf(type: string): ItemKind | null {
+  if (!isFormat(type)) return null;
+  const { present, kind } = FORMATS[type];
+  return SHOWN_AS[present] ?? NATIVE_AS[kind] ?? null;
+}
 
 /** The viewer an item opens in: the stored kind, or its type's for an item stored before kinds were. */
 export const showOf = (file: FileRef): ItemKind | null => file.show ?? kindOf(file.type);
@@ -205,13 +217,14 @@ export const launchIndex = (items: readonly ItemRef[]): number => items.findInde
 
 /**
  * The purpose a link for this type really serves. Download is a download for every type. A PDF file is its own
- * inline view, an image is only ever shown (`view`), and a deck's view is its PDF rendition.
+ * inline view, a photo or film is only ever shown (`view`), a pptx's view is its PDF rendition, and a file shown from
+ * its rendition's pages has no app to open in, so it opens as that PDF.
  */
 export function effectivePurpose(type: FileType, purpose: OpenMode): OpenMode {
   if (purpose === "download") return purpose;
   if (type === "pdf") return "pdf";
   if (type === "pptx") return purpose === "view" ? "pdf" : purpose;
-  return "view";
+  return kindOf(type) === "deck" ? "pdf" : "view";
 }
 
 /** The file at `index`, or null for a link or an index out of range. */

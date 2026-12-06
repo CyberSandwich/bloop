@@ -4,10 +4,12 @@
 import { dbOf } from "../auth/db.ts";
 import { bundleAllowlist, outputKey, prefixOf } from "../convert/keys.ts";
 import { type Outputs, outputsSchema, readRun } from "../convert/results.ts";
-import type { Env } from "../env.ts";
 import type { Asset } from "../seams/open-path/bundle.ts";
 import { bucketOf } from "./bucket.ts";
 import { libDbOf, type Pinned, servable } from "./store.ts";
+
+/** The bindings a read needs: the routes pass their Env, the library source its own. */
+type Stores = { DB: unknown; LIBRARY: unknown };
 
 /** A library version that may be served now: the prefix its outputs sit under, and what its conversion stored. */
 export interface Stored {
@@ -17,7 +19,7 @@ export interface Stored {
 
 /** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
 export async function storedBundle(
-  env: Env,
+  env: Stores,
   userId: string,
   fileId: string,
   version: number,
@@ -33,7 +35,7 @@ export async function storedBundle(
 }
 
 /** The asset `rel` of a stored bundle, or null when the item has no such asset: the allowlist is the stored set minus the notes. */
-export function assetOf(env: Env, stored: Stored, rel: string): Asset | null {
+export function assetOf(env: Stores, stored: Stored, rel: string): Asset | null {
   const size = bundleAllowlist(stored.outputs).includes(rel)
     ? stored.outputs.files.find((f) => f.path === rel)?.size
     : undefined;

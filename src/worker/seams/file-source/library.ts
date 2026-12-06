@@ -1,13 +1,17 @@
 // The library as a FileSource (seam: file source): what a screen lists and fetches is exactly what the serving
 // predicate allows, checked at fetch time against the owner's row, never from a cached listing. An entry's id is the
-// file's ref, `<id>:<version>`, so a newer version of the same file is a different, unlisted file.
+// file's ref, `<id>:<version>`, so a newer version of the same file is a different, unlisted file. The listing names
+// only presentable files (formats.js); a file shown from a rendition is served that rendition, read from the
+// version's finished conversion the one way the bundle is (library/bundle.ts).
+import { FORMATS, isFormat, type Present } from "../../../../public/js/shared/formats.js";
 import { MIB } from "../../../../public/js/shared/units.js";
-import type { FileEntry, FileType, SourceError } from "../../../shared/protocol.ts";
+import type { FileEntry, FileType, LinkPurpose, SourceError } from "../../../shared/protocol.ts";
 import { notesSchema } from "../../convert/contract.ts";
 import { outputKey, prefixOf } from "../../convert/keys.ts";
-import { kindOf, validLibraryRef } from "../../items.ts";
+import { validLibraryRef } from "../../items.ts";
 import type { LibraryBucket } from "../../library/bucket.ts";
-import { type LibDb, type Servable, servable, servableRecent } from "../../library/store.ts";
+import { assetOf, storedBundle } from "../../library/bundle.ts";
+import { type LibDb, type Pinned, type Servable, servable, servableRecent } from "../../library/store.ts";
 import type { FileSource, Resolved, SourceContext } from "./index.ts";
 
 export interface LibrarySourceEnv {
@@ -18,11 +22,22 @@ export interface LibrarySourceEnv {
 /** A notes file is validated when stored; a larger one is not read. */
 const NOTES_MAX_BYTES = MIB;
 
-/** `kindOf` reads own keys only, so a stored ext such as `constructor` is not a type. */
-const isFileType = (ext: string): ext is FileType => kindOf(ext as FileType) !== null;
+interface Rendition {
+  /** Stored names, the first one present served. */
+  rels: readonly string[];
+  type: FileType;
+}
+/** What a screen is served for a file presented from a rendition. */
+const SHOWN: Readonly<Partial<Record<Present, Rendition>>> = {
+  image: { rels: ["i/1920.jpg"], type: "jpg" },
+  // The full encode, or the 720p when it is the final one.
+  video: { rels: ["m/0.mp4", "m/720.mp4"], type: "mp4" },
+};
+/** A converted document's PDF: the PDF fallback of a file that is not one. */
+const PDF_RENDITION: Rendition = { rels: ["doc.pdf"], type: "pdf" };
 
 const entryOf = (s: Servable): FileEntry | null =>
-  isFileType(s.ext)
+  isFormat(s.ext)
     ? { kind: "file", id: `${s.id}:${s.version}`, name: s.name, type: s.ext, modifiedAt: s.updatedAt, size: s.bytes }
     : null;
 
@@ -41,6 +56,14 @@ function resolvedOf(env: LibrarySourceEnv, s: Servable, type: FileType): Resolve
   };
 }
 
+interface Found {
+  ok: true;
+  row: Servable;
+  type: FileType;
+  userId: string;
+  pinned: Pinned;
+}
+
 export class LibraryFileSource implements FileSource {
   readonly kind = "library";
   constructor(private readonly env: LibrarySourceEnv) {}
@@ -52,18 +75,22 @@ export class LibraryFileSource implements FileSource {
     return files.length === 0 ? ({ ok: false, error: "no_files" } as const) : ({ ok: true, files } as const);
   }
 
-  async resolve(ctx: SourceContext, fileId: string) {
+  async resolve(ctx: SourceContext, fileId: string, purpose?: LinkPurpose) {
     const found = await this.find(ctx, fileId);
     if (!found.ok) return found;
-    return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
+    const shown = purpose === "view" ? SHOWN[FORMATS[found.type].present] : undefined;
+    if (!shown) return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
+    const file = await this.rendition(found, shown);
+    return file ? ({ ok: true, file } as const) : ({ ok: false, error: "file_not_found" } as const);
   }
 
-  /** A PDF is its own rendition; the library keeps no other (the converter's bundle is not a PDF). */
+  /** A PDF is its own rendition; any other file's is its finished conversion's PDF. */
   async resolvePdf(ctx: SourceContext, fileId: string) {
     const found = await this.find(ctx, fileId);
     if (!found.ok) return found;
-    if (found.type !== "pdf") return { ok: false, error: "pdf_unavailable" } as const;
-    return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
+    if (found.type === "pdf") return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
+    const file = await this.rendition(found, PDF_RENDITION);
+    return file ? ({ ok: true, file } as const) : ({ ok: false, error: "pdf_unavailable" } as const);
   }
 
   /** The converter's notes for a servable file, one entry per page up to the last that has a note; none stored is `[]`. */
@@ -81,15 +108,23 @@ export class LibraryFileSource implements FileSource {
     return { ok: true as const, notes: Array.from(notes, (t) => t ?? "") };
   }
 
-  private async find(
-    ctx: SourceContext,
-    ref: string,
-  ): Promise<{ ok: true; row: Servable; type: FileType } | { ok: false; error: SourceError }> {
-    if (ctx.userId === null || ctx.pinned === undefined) return { ok: false, error: "auth_required" };
+  /** The first stored name of `want` the version's finished conversion holds, or null when it holds none. */
+  private async rendition(found: Found, want: Rendition): Promise<Resolved | null> {
+    const { row, userId, pinned } = found;
+    const stored = await storedBundle(this.env, userId, row.id, row.version, pinned);
+    const asset = stored && want.rels.map((rel) => assetOf(this.env, stored, rel)).find((a) => a !== null);
+    return asset ? { name: row.name, type: want.type, size: asset.size, url: null, body: asset.body } : null;
+  }
+
+  private async find(ctx: SourceContext, ref: string): Promise<Found | { ok: false; error: SourceError }> {
+    const { userId, pinned } = ctx;
+    if (userId === null || pinned === undefined) return { ok: false, error: "auth_required" };
     if (!validLibraryRef(ref)) return { ok: false, error: "file_not_found" };
     const [id = "", version = ""] = ref.split(":");
-    const row = (await servable(this.env.DB, ctx.userId, [{ id, version: Number(version) }], ctx.pinned)).get(id);
+    const row = (await servable(this.env.DB, userId, [{ id, version: Number(version) }], pinned)).get(id);
     if (!row) return { ok: false, error: "file_not_found" };
-    return isFileType(row.ext) ? { ok: true, row, type: row.ext } : { ok: false, error: "file_type_refused" };
+    return isFormat(row.ext)
+      ? { ok: true, row, type: row.ext, userId, pinned }
+      : { ok: false, error: "file_type_refused" };
   }
 }
