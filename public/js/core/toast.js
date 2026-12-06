@@ -1,9 +1,11 @@
-// One toast at a time: a title and a line, in the top layer. It goes after 8 s (or `ms`) or on a tap; the pointer or
-// focus resting on it pauses the clock, and when it leaves with focus inside (an action was pressed, or its time came
-// while focus rested there), focus goes back to where it was before it entered. The toast showing, passed again, stays as
-// it is. One live region that outlives every toast announces it; an error interrupts.
+// One toast at a time: a title and a line, in the top layer. A plain one goes after 5 s, one with an action after 8 s
+// (or `ms`), or on a tap; the pointer or focus resting on it pauses the clock, and when it leaves with focus inside (an
+// action was pressed, or its time came while focus rested there), focus goes back to where it was before it entered. The
+// toast showing, passed again, stays as it is. One live region that outlives every toast announces it; an error
+// interrupts.
 
-const LIFE_MS = 8000;
+const PLAIN_MS = 5000;
+const ACTION_MS = 8000;
 const OUT_MS = 200;
 
 /** `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. `label` is its accessible name when the words on it are not all it says. @typedef {{title: string, body: string, label?: string, error?: boolean, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast */
@@ -93,7 +95,7 @@ export function toast(t) {
     dismiss(made);
     t.tappedAway?.();
   });
-  const ms = t.ms ?? LIFE_MS;
+  const ms = t.ms ?? (action ? ACTION_MS : PLAIN_MS);
   // The clock runs only while neither the pointer nor focus rests on the toast.
   let hovered = false;
   let focused = false;

@@ -1,13 +1,12 @@
 /* The Session Expiry sheet (design.md section 7): one glass pane (components.css .glass-pane), a 2 x 2 grid of shapes. Left,
    the title and time card over the presets; right, Close and Set in one column. */
-.until {
+#length .sheet-bubble {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 72px;
   gap: var(--space-2);
 }
 /* The shapes: the pane's radius less its padding, so they sit concentric in it. */
 .sheet-card,
-.sheet-x,
 .chips {
   display: flex;
   min-width: 0;
@@ -62,10 +61,8 @@
 .keyed .sheet-card:has(.field:focus) {
   box-shadow: 0 0 0 2px var(--ink);
 }
-.sheet-x {
-  display: grid;
-  place-items: center;
-  cursor: pointer;
+#length .close {
+  place-self: center;
 }
 .chips button {
   flex: 1;
@@ -81,17 +78,17 @@
 .chips button + button {
   border-left: 1px solid var(--hairline);
 }
-:is(.sheet-x, .chips button):focus-visible {
+.chips button:focus-visible {
   outline-offset: -4px;
 }
-:is(.sheet-x, .chips button):active {
+.chips button:active {
   background: var(--wash);
 }
-.until .btn {
+#length .btn {
   padding: 0;
 }
 @media (hover: hover) {
-  :is(.sheet-x, .chips button):hover {
+  .chips button:hover {
     background: var(--wash);
   }
 }

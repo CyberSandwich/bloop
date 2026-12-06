@@ -5,7 +5,7 @@ import { clockLabel } from "../shared/date.js";
 import { clampLength, fitPresets } from "../shared/length.js";
 import { createApi } from "./api.js";
 import { refused, styled } from "./lazy.js";
-import { bindModal } from "./modal.js";
+import { bindModal, closeButton } from "./modal.js";
 
 const api = createApi();
 const sheet = /** @type {HTMLDialogElement} */ (document.getElementById("length"));
@@ -68,6 +68,7 @@ sheet.querySelector("form")?.addEventListener("submit", (e) => {
 at.addEventListener("input", refresh);
 at.addEventListener("change", refresh);
 sheet.addEventListener("close", () => clearInterval(tick));
+sheet.querySelector(".sheet-card")?.after(closeButton("Close"));
 const show = bindModal(sheet, { keep: true });
 // It goes when the page hides "Ends in" (an end, an error, a reconnect).
 new MutationObserver(() => {

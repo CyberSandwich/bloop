@@ -33,7 +33,7 @@
       </div>
       <ul class="list" id="file-list" aria-label="Items" hidden></ul>
       <p class="scope" id="scope" hidden></p>
-      <div class="actions glass">
+      <div class="actions panel glass">
         <fieldset class="pick" id="pick" hidden>
           <legend>Tap the Screen's Number</legend>
           <span class="choice skel"></span><span class="choice skel"></span><span class="choice skel"></span>
@@ -57,14 +57,13 @@
       </fieldset>
     </template>
     <dialog class="sheet" id="length" aria-labelledby="length-h">
-      <form class="until glass glass-pane">
+      <form class="sheet-bubble glass glass-pane">
         <div class="sheet-card">
           <h2 id="length-h" tabindex="-1">Set Session Expiry <span id="length-shown" aria-hidden="true"></span></h2>
           <label class="sr" for="length-at">Expires At</label>
           <input class="field" id="length-at" type="time" required aria-describedby="length-hint">
           <p class="sheet-hint" id="length-hint" hidden></p>
         </div>
-        <button class="sheet-x" type="button" aria-label="Close" data-close><svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         <fieldset class="chips">
           <legend class="sr">End the Session In</legend>
           <button type="button" data-minutes="30" aria-label="30 minutes">30m</button>

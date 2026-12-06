@@ -2,6 +2,7 @@
 // every effect is injected, so it runs under test with no DOM.
 /** @import {ErrorCode, MatchResponse, PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {Toast} from "./toast.js" */
+import { OFFLINE_LINE, OFFLINE_TITLE } from "../shared/errors.js";
 
 /** From here a line under the choices says the approve is still on its way; no stop, since it may have landed. */
 const SLOW_MS = 4000;
@@ -9,12 +10,8 @@ const SLOW_MS = 4000;
 export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
 export const SLOW = "Still approving. Keep this page open.";
-/** Not lazy.js's refused(): that toast says "try again", and here the retry is a tap on the number. @type {Toast} */
-const OFFLINE = {
-  title: "You're Offline",
-  body: "Check your connection, then tap the number again.",
-  error: true,
-};
+/** @type {Toast} */
+const OFFLINE = { title: OFFLINE_TITLE, body: OFFLINE_LINE, error: true };
 
 /**
  * @typedef {{ok: true, value: MatchResponse} | {ok: false, error: ErrorCode, code?: unknown}} Answer

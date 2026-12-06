@@ -1,7 +1,6 @@
 // How the phone page gets its pairing: it claims the QR's code (it leaves the address bar first, core/boot-code.js) or
 // resumes the tab's pid, then follows the pairing live until it ends.
 /** @import {ClaimResponse, ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
-import { createApi } from "../core/api.js";
 import { bootCode, KEPT, takeClaim } from "../core/boot-code.js";
 import { openChannel, refusal } from "../core/channel.js";
 import { onRefusal } from "../core/states.js";
@@ -78,8 +77,7 @@ export function createClaim({ render, fail, setView }, { list, link }) {
   }
 
   /**
-   * One claim attempt is one Idempotency-Key, sent again by Try Again, so a lost answer replays (REL-14); api.js stays
-   * as the room screen loads it. A live code refused signed out, or a code gone (unknown or expired) after sign-in, is
+   * One claim attempt is one Idempotency-Key, sent again by Try Again, so a lost answer replays (REL-14). A live code refused signed out, or a code gone (unknown or expired) after sign-in, is
    * core/early.js's, with `/api/me` asked beside its load; if it cannot load, a dead code reads as its error and a live
    * one goes the guest way, which asks for no account.
    * @param {string} code
@@ -88,9 +86,7 @@ export function createClaim({ render, fail, setView }, { list, link }) {
    */
   async function claim(code, kind = "owner", key = crypto.randomUUID(), resumed = false) {
     const headers = { "Idempotency-Key": key, "X-Bloop-Nonce": nonce() };
-    const res = await createApi({
-      fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, ...headers } }),
-    }).post("/api/claim", { code, kind });
+    const res = await api.call("POST", "/api/claim", { body: { code, kind }, headers });
     if (res.ok) return paired(res.value);
     const auth = res.error === "auth_required";
     if (auth || (resumed && (res.error === "code_unknown" || res.error === "code_expired"))) {

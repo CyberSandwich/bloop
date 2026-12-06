@@ -1,4 +1,4 @@
-// The one loading part. The phone's upload rows move onto it with c-phone.
+// The one loading part.
 import { el } from "./ui.js";
 
 /** @param {string} label @param {string | null} thumb a same-origin thumbnail, or none */
@@ -9,6 +9,17 @@ export function loader(label, thumb) {
     el("span", { class: "glass" }),
     el("span", { class: "loader-fill" }),
   ]);
+}
+
+/**
+ * The loader under a panel's own words while its request is in flight: the panel keeps its buttons, the sheen runs behind
+ * them. No length is known, so no fill.
+ * @param {HTMLElement} panel @param {boolean} on @param {string} label what is loading
+ */
+export function setBusy(panel, on, label) {
+  const had = panel.querySelector(":scope > .loader");
+  if (on && !had) panel.prepend(loader(label, null));
+  else if (!on) had?.remove();
 }
 
 /** @param {HTMLElement} part @param {number | null} fraction 0 to 1, or null while the length is unknown */

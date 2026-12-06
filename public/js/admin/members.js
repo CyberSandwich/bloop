@@ -6,7 +6,7 @@ import { failed } from "../auth/notify.js";
 import { ADMIN as T } from "../core/copy-account.js";
 import { ago } from "../core/format.js";
 import { el } from "../core/ui.js";
-import { MIB } from "../shared/units.js";
+import { sizeLabel } from "../shared/units.js";
 import { change, fault, read } from "./kit.js";
 
 /** @param {HTMLElement} host */
@@ -51,7 +51,7 @@ export async function mount(host) {
               : chip(m.status === "active" ? T.active : T.deleting, m.status === "active" ? "mint" : ""),
           ],
           [ago(Date.now(), m.lastSeenAt)],
-          [`${(m.usedBytes / MIB).toFixed(1)} MB`],
+          [sizeLabel(m.usedBytes)],
           [action(m.suspendedAt !== null ? T.unsuspend : T.suspend, "admin-member-suspend", flip(m))],
         ]),
       ),

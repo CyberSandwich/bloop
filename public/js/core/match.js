@@ -6,6 +6,7 @@
 /** @import {PickCtx, PickIo} from "./pick.js" */
 import { createApi } from "./api.js";
 import { styled } from "./lazy.js";
+import { setBusy } from "./loader.js";
 import { createPick, LEGEND, SENDING, SLOW } from "./pick.js";
 import { toast } from "./toast.js";
 
@@ -30,9 +31,7 @@ export async function mount(c, io) {
   legend.after(...buttons);
   // A live region is in the page, empty, before its words: one shown and filled in the same tick is often not read.
   line.hidden = false;
-  const spinner = document.createElement("span");
-  spinner.className = "spinner";
-  spinner.setAttribute("aria-hidden", "true");
+  const panel = /** @type {HTMLElement} */ (box.parentElement);
 
   const pick = createPick(c, {
     ...io,
@@ -46,7 +45,8 @@ export async function mount(c, io) {
         b.classList.toggle("secondary", !on);
         b.disabled = tapped !== null && !on;
       }
-      legend.replaceChildren(...(tapped === null ? [LEGEND] : [spinner, SENDING]));
+      legend.textContent = tapped === null ? LEGEND : SENDING;
+      setBusy(panel, tapped !== null, "Approval");
       if (tapped === null) box.removeAttribute("aria-busy");
       else box.setAttribute("aria-busy", "true");
       polite.textContent = tapped && SENDING;

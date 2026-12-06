@@ -7,8 +7,7 @@
 /** @import {createStore} from "./store.js" */
 /** @import {Kept} from "./boot-code.js" */
 import { KEPT } from "./boot-code.js";
-import { WAITLIST_FORM } from "./copy.js";
-import { phoneCopy } from "./copy-phone.js";
+import { phoneCopy, WAITLIST_FORM } from "./copy-phone.js";
 
 /** Reading order, the primary last (copy-phone.js); stacked, components.css puts Sign In on top. @type {PhoneAction[]} */
 const EARLY = [

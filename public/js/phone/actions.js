@@ -3,6 +3,7 @@
 /** @import {ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
 import { MAIL_SUBJECT } from "../core/copy-phone.js";
 import { countdown } from "../core/format.js";
+import { setBusy } from "../core/loader.js";
 import { didntLoad } from "../core/refusal.js";
 import { leave, liveClaim, retryStep } from "../core/states.js";
 import { toast } from "../core/toast.js";
@@ -25,6 +26,7 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   const ends = byId("ends");
   const endsText = byId("ends-text");
   const actionsEl = byId("actions");
+  const panel = /** @type {HTMLElement} */ (actionsEl.parentElement);
   /** The open Revoke question, so a second tap adds none and an end pushed meanwhile can close it. @type {AbortController | null} */
   let asking = null;
   let offline = false;
@@ -51,11 +53,12 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
       actionsEl.hidden = !actions.length;
       fillMail();
     }
+    setBusy(panel, loading, "Approval");
     for (const [i, a] of actions.entries()) {
       const node = actionsEl.children[i + 1];
       if (!node) continue;
       const busy = loading && a.id === "approve";
-      node.replaceChildren(...(busy ? [el("span", { class: "spinner", "aria-hidden": "true" }), a.label] : [a.label]));
+      node.textContent = a.label;
       if (node instanceof HTMLButtonElement) node.disabled = loading || !!a.disabled;
       ariaFlag(node, "aria-busy", busy);
     }
