@@ -75,7 +75,7 @@ export function createApi(deps = {}) {
       res = await doFetch(path, init);
       if (options.as === "blob" && res.ok)
         body = options.onProgress
-          ? await (await import("./loader.js")).readAll(res, options.onProgress)
+          ? await (await import("./read-all.js")).readAll(res, options.onProgress)
           : await res.blob();
       else body = JSON.parse((await res.text()) || "{}");
     } catch {
