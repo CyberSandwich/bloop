@@ -13,7 +13,7 @@ export const api = createApi({ extra: APP_ERRORS });
  * @param {() => Promise<R>} call
  * @returns {Promise<R>}
  */
-export const withProof = (call) => withStepUp(call, async () => (await import("../core/stepup.js")).proveFresh());
+export const withProof = (call) => withStepUp(call, async () => (await import("./stepup.js")).proveFresh());
 
 export const me = () => api.get("/api/me");
 export const signOut = () => api.post("/api/me/signout", {});

@@ -32,20 +32,21 @@ const THREATS = /^threats.*\.md$/;
 const COPY = [
   "content",
   "public/*.html",
-  "public/js/core/copy*.js",
+  "public/js",
+  ":(exclude)public/js/vendor",
   "src/worker/auth/templates.ts",
   "src/worker/auth/error-page.ts",
 ];
+// Files that fail `copy` today: a ratchet, so an entry leaves in the change that cleans the file (gate fails on a clean one).
+/** @type {readonly string[]} */
+const COPY_ALLOW = ["public/js/core/length-extra.js", "public/js/phone.js", "public/js/viewer.js"];
 
 // Literals with one owner: a copy elsewhere in these paths fails the `literals` step. Each rule's owner is the only file
 // that may hold it (an owner holds none of the others' literals). Comment text is not tested.
-const LITERAL_SCOPE = [
-  "src",
-  "public/js/core",
-  "public/js/shared",
-  "public/js/library.js",
-  "public/js/library/preview.js",
-];
+const LITERAL_SCOPE = ["src", "public/js", ":(exclude)public/js/vendor"];
+// Files that fail `literals` today: the same ratchet.
+/** @type {readonly string[]} */
+const LITERAL_ALLOW = [];
 const LITERAL_RULES = [
   { re: /\b86_?400_?000\b|24 \* 3_600_000|24 \* 60 \* 60 \* 1000/, owner: "public/js/shared/units.js", use: "DAY_MS" },
   { re: /\b60_000\b/, owner: "public/js/shared/units.js", use: "MINUTE_MS" },
@@ -315,20 +316,40 @@ function trackedPaths() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
+/**
+ * A ratchet: an allowlisted file's findings are let through, and the list only shrinks: a listed file that is clean or
+ * gone fails, so the entry is removed in the change that fixes it.
+ * @param {string} name the allowlist's name @param {readonly string[]} allow
+ * @param {Map<string, string[]>} found findings by file, for the files with any @param {string[]} scanned
+ * @returns {string[]}
+ */
+function ratchet(name, allow, found, scanned) {
+  const bad = [...found].filter(([f]) => !allow.includes(f)).flatMap(([, problems]) => problems);
+  for (const f of allow) {
+    if (!scanned.includes(f)) bad.push(`${f}: gone from the scope; remove it from ${name}`);
+    else if (!found.has(f)) bad.push(`${f}: clean now; remove it from ${name}`);
+  }
+  return bad;
+}
+
 /** A repeated literal has one owner: a copy elsewhere names the owner to import. */
 function literals() {
-  /** @type {string[]} */
-  const bad = [];
   const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
     (f) => /\.(?:js|ts)$/.test(f) && existsSync(`${ROOT}${f}`),
   );
+  /** @type {Map<string, string[]>} */
+  const found = new Map();
   for (const f of files) {
     const rules = LITERAL_RULES.filter((r) => r.owner !== f && (r.only?.test(f) ?? true));
+    /** @type {string[]} */
+    const problems = [];
     lines(readFileSync(`${ROOT}${f}`, "utf8")).forEach((line, i) => {
       const text = code(line);
-      for (const r of rules) if (r.re.test(text)) bad.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);
+      for (const r of rules) if (r.re.test(text)) problems.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);
     });
+    if (problems.length) found.set(f, problems);
   }
+  const bad = ratchet("LITERAL_ALLOW", LITERAL_ALLOW, found, files);
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
@@ -337,13 +358,20 @@ function copy() {
   const phrases = lines(readFileSync(`${ROOT}tools/never-say.txt`, "utf8"))
     .map((l) => l.trim().toLowerCase())
     .filter((l) => l && !l.startsWith("#"));
-  const bad = [];
-  for (const f of lines(git(["ls-files", "--", ...COPY])).filter((f) => existsSync(`${ROOT}${f}`))) {
+  const files = lines(git(["ls-files", "--", ...COPY])).filter((f) => existsSync(`${ROOT}${f}`));
+  /** @type {Map<string, string[]>} */
+  const found = new Map();
+  for (const f of files) {
     const text = readFileSync(`${ROOT}${f}`, "utf8").toLowerCase();
-    if (/[\u2013\u2014]/.test(text)) bad.push(`${f}: an en or em dash`);
+    /** @type {string[]} */
+    const problems = [];
+    if (/[\u2013\u2014]/.test(text)) problems.push(`${f}: an en or em dash`);
     for (const p of phrases)
-      if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text)) bad.push(`${f}: never say "${p}"`);
+      if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text))
+        problems.push(`${f}: never say "${p}"`);
+    if (problems.length) found.set(f, problems);
   }
+  const bad = ratchet("COPY_ALLOW", COPY_ALLOW, found, files);
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 

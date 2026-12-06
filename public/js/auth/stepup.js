@@ -1,13 +1,13 @@
 // Step-up (loaded on intent): a sensitive action answered `reauth_required` shows one "Confirm It's You" pill. Its one
 // action is Use Passkey (this member has one and the browser can) or Email Me a Code; on success the queued action runs
 // once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
-import { codeDialog } from "../auth/code-entry.js";
-import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "../auth/net.js";
-import { refusalLine } from "../auth/rules.js";
-import { COPY } from "./copy-auth.js";
-import { styled } from "./lazy.js";
-import { CLOSE, pill } from "./pill.js";
-import { el, icon, setText } from "./ui.js";
+import { COPY } from "../core/copy-auth.js";
+import { styled } from "../core/lazy.js";
+import { CLOSE, pill } from "../core/pill.js";
+import { el, icon, setText } from "../core/ui.js";
+import { codeDialog } from "./code-entry.js";
+import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "./net.js";
+import { refusalLine } from "./rules.js";
 
 /** @type {Promise<boolean> | null} */
 let proving = null;
@@ -49,7 +49,7 @@ async function prove() {
   const [member] = await Promise.all([me(), styled("/css/upload.css")]);
   let passkey = member.ok && member.value.passkeys > 0 && !!globalThis.PublicKeyCredential;
   // Both are ready before the tap, so create/get is the first thing the tap awaits (Safari's user activation).
-  const webauthn = passkey ? import("./webauthn.js") : Promise.resolve(null);
+  const webauthn = passkey ? import("../core/webauthn.js") : Promise.resolve(null);
   const fetched = passkey ? signInOptions("reauth") : Promise.resolve(null);
   return new Promise((resolve) => {
     const act = el("button", { class: "btn primary", type: "button", "data-feature": "stepup-act" }, []);
