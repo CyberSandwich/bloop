@@ -1,7 +1,6 @@
 // The folder tools (design-surfaces.md "Library"), fetched on the first New Folder, Filter, Path or Move: new and renamed
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
-import { T } from "../core/copy-library.js";
 import { openMenu as showMenu } from "../core/menu.js";
 import { byId, el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
@@ -241,11 +240,13 @@ export function start() {
 
   // A filter that matches nothing says so, with the way out, instead of a blank list; Clear Filter is library/events.js's.
   paintHooks.none = () =>
-    el("li", { class: "lib-nomatch" }, [
-      el("p", {}, [T.noMatches]),
-      el("button", { class: "btn text", id: "filter-clear", type: "button", "data-key": "filter-clear" }, [
-        T.clearFilter,
-      ]),
+    el("li", {}, [
+      el("p", { class: "lib-first" }, ["Nothing in this folder matches the filter."]),
+      el(
+        "button",
+        { class: "btn text lib-trash-link", id: "filter-clear", type: "button", "data-key": "filter-clear" },
+        ["Clear Filter"],
+      ),
     ]);
 
   return { create, renameFolder, trashMany, moveTo, moveSheet, pathMenu, filter, clearFilter, reset };

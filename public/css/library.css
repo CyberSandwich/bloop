@@ -401,17 +401,6 @@
 .lib-filter .field {
   width: 100%;
 }
-/* The filter's empty result, in the list's place. */
-.lib-nomatch {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-1);
-  padding: var(--space-4) 0;
-  color: var(--muted);
-}
-.lib-nomatch .btn {
-  margin-left: -12px;
-}
 .lib-titles #path {
   margin-right: auto;
 }
