@@ -125,9 +125,9 @@ describe("toast", async () => {
     expect(shown()).toBeUndefined();
   });
 
-  it("a plain toast keeps its 8 s life", () => {
+  it("a plain toast leaves at 5 s", () => {
     toast({ title: "Saved", body: "" });
-    vi.advanceTimersByTime(7999);
+    vi.advanceTimersByTime(4999);
     expect(shown()?.classes.has("out")).toBe(false);
     vi.advanceTimersByTime(1);
     expect(shown()?.classes.has("out")).toBe(true);
