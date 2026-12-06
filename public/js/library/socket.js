@@ -1,6 +1,6 @@
-// The library socket (seam: library), open only while a row uploads or prepares: progress frames move the
-// row's count in place; `first`, `ready`, `failed` and `quota` refetch the list. Until it is open, and whenever it
-// drops, the page polls every 10 s; a blocked socket (a campus proxy) shows nothing, since nothing is wrong.
+// The library socket (seam: library), open while the page is visible: progress frames move the row's count in place;
+// `first`, `ready`, `failed`, `quota` and `changed` (a write from another device) refetch the list. Until it is open,
+// and whenever it drops, the page polls every 10 s; a blocked socket (a campus proxy) shows nothing, since nothing is wrong.
 import { wsUrl } from "../core/ui.js";
 import { withRow } from "./model.js";
 import { load, polling } from "./nav.js";
@@ -14,7 +14,6 @@ const RETRY_CAP_MS = 30_000;
 export function start() {
   /** @type {WebSocket | null} */
   let ws = null;
-  let wanted = false;
   let retries = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -40,13 +39,13 @@ export function start() {
       for (const p of f.progress) progress(String(p?.id), Number(p?.done), Number(p?.total));
     } else if (f?.t === "progress") {
       progress(String(f.id), Number(f.done), Number(f.total));
-    } else if (["first", "ready", "failed", "quota"].includes(f?.t)) {
+    } else if (["first", "ready", "failed", "quota", "changed"].includes(f?.t)) {
       void load(true);
     }
   }
 
   function connect() {
-    if (ws || !wanted) return;
+    if (ws || document.visibilityState !== "visible") return;
     try {
       ws = new WebSocket(wsUrl("/api/library/ws"));
     } catch {
@@ -61,17 +60,16 @@ export function start() {
     socket.onmessage = (e) => frame(e.data);
     socket.onclose = (e) => {
       if (ws === socket) ws = null;
-      if (!wanted) return;
+      if (document.visibilityState !== "visible") return;
       polling(true);
       if (e.code === SESSION_ENDED) return void load(true);
       timer = setTimeout(connect, Math.min(RETRY_CAP_MS, 1000 * 2 ** retries++));
     };
   }
 
-  /** Opens the socket while something is on its way, and closes it once nothing is. @param {boolean} on */
-  function watch(on) {
-    wanted = on;
-    if (on) return connect();
+  /** Open while the page is visible, closed while it is hidden: a hidden page costs nothing. */
+  function watch() {
+    if (document.visibilityState === "visible") return connect();
     clearTimeout(timer);
     const socket = ws;
     ws = null;
@@ -79,5 +77,6 @@ export function start() {
     polling(false);
   }
 
+  document.addEventListener("visibilitychange", watch);
   return { watch };
 }

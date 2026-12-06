@@ -6,6 +6,7 @@ import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
 import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
+import { tellChanged } from "../stubs.ts";
 import { convertWhenReady } from "./convert-ready.ts";
 import { multipartOver, type UploadBucket } from "./multipart.ts";
 import type { Deps } from "./pipeline.ts";
@@ -34,7 +35,7 @@ export async function uploadContext(
       spend: spendFor(env, () => capOverridesOf(settings)),
       config,
       now: Date.now,
-      afterReady: convertWhenReady(env, ctx),
+      afterReady: convertWhenReady(env, ctx, (userId) => tellChanged(env, userId)),
     },
     uploads: switches.uploads,
     guestFiles: switches.guest_files,

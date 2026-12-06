@@ -151,6 +151,11 @@ export class UserLibrary extends DurableObject<Env> {
     this.broadcast({ t: "quota" });
   }
 
+  /** A library write landed on another request: every open page refetches. The frame carries nothing of the write (LIB-16). */
+  async changed(): Promise<void> {
+    this.broadcast({ t: "changed" });
+  }
+
   // ---- Live screens (P1) ---------------------------------------------------------------------
 
   async screenStarted(row: ScreenRow): Promise<void> {

@@ -29,6 +29,12 @@ export function userLibraryStub(
   return ns.get(ns.idFromName(userId));
 }
 
+/** The user's open pages refetch; a socket that cannot be told reconnects and polls, so a failure is only logged. */
+export const tellChanged = (env: Pick<Env, "USER_LIBRARY" | "PUBLIC_ORIGIN">, userId: string): Promise<void> =>
+  userLibraryStub(env, userId)
+    .changed()
+    .catch(() => console.error(JSON.stringify({ evt: "library_changed_failed" })));
+
 export function directoryStub(env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN">): DurableObjectStub<Directory> {
   const ns = inJurisdiction(env.DIRECTORY as DurableObjectNamespace<Directory>, env.PUBLIC_ORIGIN);
   return ns.get(ns.idFromName("directory"));

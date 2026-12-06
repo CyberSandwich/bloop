@@ -38,7 +38,12 @@ export async function convertGuestDecks(
 
 /** The owner comes from the file's row, so `scope` and `target` only fill the type. */
 export const convertWhenReady =
-  (env: Env, ctx: Pick<ExecutionContext, "waitUntil"> | null): NonNullable<Deps["afterReady"]> =>
+  (
+    env: Env,
+    ctx: Pick<ExecutionContext, "waitUntil"> | null,
+    /** Where no request waits: told once a run was queued, since no route answered for it. */
+    queued?: (userId: string) => Promise<void>,
+  ): NonNullable<Deps["afterReady"]> =>
   async ({ id, userId, version }) => {
     // startConversion catches its own errors, not those of building its deps.
     const start = (async () =>
@@ -51,5 +56,5 @@ export const convertWhenReady =
         target: { kind: "library", userId },
       }))().catch((e) => console.error(JSON.stringify({ evt: "convert_start_error", error: String(e) })));
     if (ctx) ctx.waitUntil(start);
-    else await start;
+    else if ((await start)?.state === "queued") await queued?.(userId);
   };

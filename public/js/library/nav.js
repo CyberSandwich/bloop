@@ -1,5 +1,5 @@
 // /library's navigation: reading the list, opening a folder or a row, the failed and deleting cards, and the live
-// updates (the socket while a row uploads or prepares, a 10 s poll when it cannot connect).
+// updates (the socket while the page is visible, a 10 s poll when it cannot connect).
 /** @import {List} from "./model.js" */
 import { deletingLine, T } from "../core/copy-library.js";
 import { focusTitle, setText, show } from "../core/ui.js";
@@ -166,12 +166,7 @@ export function polling(on) {
 const busy = () => !!state.list && M.allRows(state.list).some((r) => M.pending(r) || r.derived.state === "preparing");
 
 export function watch() {
-  const on = busy();
-  if (!on && !loaded.socket) return polling(false);
-  void need("socket").then((socket) => {
-    if (socket) socket.watch(busy());
-    else polling(busy());
-  });
+  void need("socket").then((socket) => (socket ? socket.watch() : polling(busy())));
 }
 
 /**

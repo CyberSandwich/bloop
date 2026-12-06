@@ -16,6 +16,7 @@ import { sha256Hex } from "../ids.ts";
 import type { Route } from "../router.ts";
 import { route } from "../router.ts";
 import { sha } from "../shapes.ts";
+import { tellChanged } from "../stubs.ts";
 import { uploadContext } from "../uploads/deps.ts";
 import * as pipeline from "../uploads/pipeline.ts";
 import * as store from "../uploads/store.ts";
@@ -118,7 +119,7 @@ export type Handler = (c: Call) => Promise<Response>;
 /** A write on one upload: the guard, the caller and the row, then the switch (`off` refuses all but `always`). */
 export const ownedBy =
   (loader: Loader) =>
-  (rate: Rate, kind: "json" | "raw", handler: Handler, options: { always?: boolean } = {}) =>
+  (rate: Rate, kind: "json" | "raw", handler: Handler, options: { always?: boolean; announce?: boolean } = {}) =>
     withConfig(async (request, env, config, ctx) => {
       const refused = guard(request, config, kind);
       if (refused) return refused;
@@ -126,7 +127,19 @@ export const ownedBy =
       if (!loaded.ok) return loaded.response;
       const { d, uploads } = await uploadContext(env, config, ctx);
       if (!options.always && uploads === "off") return fail("service_busy");
-      return handler({ request, config, env, row: loaded.row, n: loaded.n, d, uploads, screen: loaded.screen });
+      const answer = await handler({
+        request,
+        config,
+        env,
+        row: loaded.row,
+        n: loaded.n,
+        d,
+        uploads,
+        screen: loaded.screen,
+      });
+      // The list shows open uploads and the file they become: the user's other open pages refetch.
+      if (options.announce && answer.ok && loaded.row.userId) ctx.waitUntil(tellChanged(env, loaded.row.userId));
+      return answer;
     });
 const owned = ownedBy(load);
 
@@ -186,6 +199,7 @@ const create = withConfig(async (request, env, config, ctx) => {
     folderId: body.value.folderId ?? null,
     idemKey: idem.kind === "fresh" ? idem.keyHash : null,
   });
+  if (made.ok && made.value.created) ctx.waitUntil(tellChanged(env, userId));
   return reply(made, made.ok && made.value.created ? 201 : 200, (v) => v.answer);
 });
 
@@ -239,7 +253,12 @@ export const uploadRoutes: readonly Route[] = [
   route(["POST"], "/api/uploads/:id/urls", "api", owned("RL_UPLOAD_PART", "json", urls)),
   route(["PUT"], "/api/uploads/:id/parts/:n", "api", owned("RL_UPLOAD_PART", "raw", putPart)),
   route(["POST"], "/api/uploads/:id/parts/:n/done", "api", owned("RL_UPLOAD_PART", "json", done)),
-  route(["POST"], "/api/uploads/:id/complete", "api", owned("RL_LIBRARY", "json", complete)),
+  route(["POST"], "/api/uploads/:id/complete", "api", owned("RL_LIBRARY", "json", complete, { announce: true })),
   route(["GET"], "/api/uploads/:id", "api", read),
-  route(["DELETE"], "/api/uploads/:id", "api", owned("RL_UPLOAD_PART", "raw", cancel, { always: true })),
+  route(
+    ["DELETE"],
+    "/api/uploads/:id",
+    "api",
+    owned("RL_UPLOAD_PART", "raw", cancel, { always: true, announce: true }),
+  ),
 ];

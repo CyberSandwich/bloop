@@ -6,6 +6,7 @@ import { isPrefs } from "../../../public/js/shared/prefs.js";
 import type { Config } from "../config.ts";
 import { cancelTrashed } from "../convert/cancel.ts";
 import { convertDepsFor } from "../convert/deps.ts";
+import { startConversion } from "../convert/start.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
@@ -52,7 +53,7 @@ import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
 import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
-import { userLibraryStub } from "../stubs.ts";
+import { tellChanged, userLibraryStub } from "../stubs.ts";
 import { convertWhenReady } from "../uploads/convert-ready.ts";
 import { listOpen } from "../uploads/store.ts";
 import { limited, withConfig } from "./common.ts";
@@ -176,7 +177,10 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
         if (!who.ok) return who.response;
         const tooMany = await limited(e, "RL_LIBRARY", req, config, who.member.userId);
         if (tooMany) return tooMany;
-        return handler({ request: req, execution, env: e, config, member: who.member, now }, match);
+        const answer = await handler({ request: req, execution, env: e, config, member: who.member, now }, match);
+        // The one seam of live changes: an accepted write tells the user's other open pages; a refusal changed nothing.
+        if (kind === "write" && answer.ok) execution.waitUntil(tellChanged(e, who.member.userId));
+        return answer;
       })(request, env, match, execution);
 
   const fileId = (match: URLPatternResult) => match.pathname.groups.id ?? "";
@@ -385,6 +389,38 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     return row ? json(await wireOf(ctx, row)) : fail("not_found");
   };
 
+  /**
+   * Try Again on a failed conversion: the same start every caller uses, so its switches, queue caps, attempt limit and
+   * the user's per-day take all apply and nothing here meters on its own. `exists`: no run may start (out of attempts).
+   */
+  const retry: Handler = async (ctx, match) => {
+    const parsed = await readJson(ctx.request, empty);
+    if (!parsed.ok) return parsed.response;
+    const { userId } = ctx.member;
+    const db = libDbOf(ctx.env.DB);
+    const row = await fileRow(db, userId, fileId(match));
+    if (!row || row.trashedAt !== null) return fail("not_found");
+    if (row.disabled) return fail("file_disabled");
+    if (row.derived.state !== "failed") return fail("bad_request");
+    const started = await startConversion(convertDepsFor(ctx.env), {
+      ownerKind: "library",
+      fileId: row.id,
+      version: row.version,
+      profile: "full",
+      scope: userId,
+      target: { kind: "library", userId },
+      retry: true,
+    });
+    if (started.state === "exists") return fail("bad_request");
+    if (started.state === "skipped") {
+      if (started.code === "gone") return fail("not_found");
+      if (started.code === "daily_limit") return fail("rate_limited", undefined, started.retryAfterSeconds);
+      return fail("convert_unavailable", undefined, started.retryAfterSeconds);
+    }
+    const again = await fileRow(db, userId, row.id);
+    return again ? json(await wireOf(ctx, again), 202) : fail("not_found");
+  };
+
   const deleteNow: Handler = async (ctx) => {
     const parsed = await readJson(ctx.request, deleteBody);
     if (!parsed.ok) return parsed.response;
@@ -523,6 +559,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     route(["PATCH"], "/api/library/:id", "api", member(patch, "write")),
     route(["POST"], "/api/library/:id/trash", "api", member(moveToTrash, "write")),
     route(["POST"], "/api/library/:id/restore", "api", member(restoreFile, "write")),
+    route(["POST"], "/api/library/:id/retry", "api", member(retry, "write")),
     route(["POST"], "/api/library/:id/preview", "api", member(preview, "write")),
     route(["GET"], "/api/me/screens", "api", member(screens, "read")),
     route(["DELETE"], "/api/me/screens/:sessionId", "api", member(endScreen, "write")),

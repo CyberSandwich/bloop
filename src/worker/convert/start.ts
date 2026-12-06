@@ -18,6 +18,8 @@ export interface StartRequest {
   /** What the per-day take counts: the user id (library), or the IP hash (guest and demo). */
   scope: string;
   target: Target;
+  /** A user's Try Again on a failed run: a refusal before the run is claimed writes nothing to the row. */
+  retry?: boolean;
 }
 
 export type StartResult =
@@ -60,6 +62,8 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
     claimRun(deps.db, { fileId: req.fileId, version: req.version, ownerKind: req.ownerKind, runId, now });
   /** Records a refusal on the row: the claim first, so a live run is never overwritten. */
   const refuse = async (code: string, final = false): Promise<StartResult> => {
+    // A user's Try Again that is refused leaves the failed row as it is, so the button stays.
+    if (req.retry) return { state: "skipped", code };
     if (!(await claim())) return { state: "exists" };
     await (final ? markFailed : markSkipped)(deps.db, key, code, now);
     return { state: "skipped", code };
