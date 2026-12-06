@@ -2,6 +2,7 @@
 // by the user, and answers `no-store`. The user id comes from the session and nowhere else (LIB-01): a foreign file id gets
 // the same 404 as an unknown one. Every write is an absolute state, so a doubled request lands the same result.
 import { z } from "zod";
+import { isPrefs } from "../../../public/js/shared/prefs.js";
 import type { Config } from "../config.ts";
 import { cancelTrashed } from "../convert/cancel.ts";
 import { convertDepsFor } from "../convert/deps.ts";
@@ -21,10 +22,12 @@ import {
   trashItems,
 } from "../library/folders.ts";
 import { type Member, type Resolved, resolveMember } from "../library/member.ts";
+import { type Prefs, prefsOf, savePrefs } from "../library/prefs.ts";
 import { mintPreview } from "../library/preview.ts";
 import { limitsWire, wireRow } from "../library/response.ts";
 import { addSample } from "../library/sample.ts";
 import {
+  allFiles,
   CURSOR_MAX_CHARS,
   type FileRow,
   fileRow,
@@ -32,6 +35,7 @@ import {
   libDbOf,
   listFiles,
   makeDue,
+  markOpened,
   overview,
   rename,
   restore,
@@ -104,6 +108,7 @@ const deleteBody = z.union([
   z.strictObject({ all: z.literal(true) }),
 ]);
 const previewBody = z.strictObject({ asset: z.enum(["bundle", "original"]) });
+const prefsBody = z.custom<Prefs>(isPrefs);
 
 /**
  * Where preview links point: the file origin, which keeps a served file out of the app's own origin (LIB-05). Without one
@@ -210,6 +215,13 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       ),
     );
 
+  /** What a list of rows shares: the previews switch and the live conversion progress, read once. */
+  const sharedOf = async (ctx: Ctx, rows: readonly FileRow[], switches: Switches) => {
+    const preparing = rows.some((f) => f.derived.state === "preparing");
+    const live = preparing ? await userLibraryStub(ctx.env, ctx.member.userId).currentProgress() : [];
+    return { previewsOn: switches.previews === "on", progress: new Map(live.map((p) => [p.id, p])) };
+  };
+
   const list: Handler = async (ctx) => {
     const parsed = query.safeParse(Object.fromEntries(new URL(ctx.request.url).searchParams));
     if (!parsed.success) return fail("bad_request");
@@ -223,11 +235,9 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const page = await listFiles(db, userId, view, sort, cursor ?? null, folder, reverse);
     if (!page.ok) return fail("bad_request");
     const elsewhere = view === "files" ? await upNextElsewhere(db, userId, new Set(page.files.map((f) => f.id))) : [];
-    const preparing = page.files.some((f) => f.derived.state === "preparing");
-    const live = preparing ? await userLibraryStub(ctx.env, userId).currentProgress() : [];
     const { quota, trash: trashed } = await overview(db, userId, ctx.config.library.quotaBytes);
     const switches = await deps.switches(ctx.env);
-    const shared = { previewsOn: switches.previews === "on", progress: new Map(live.map((p) => [p.id, p])) };
+    const shared = await sharedOf(ctx, page.files, switches);
     const answer = {
       view,
       sort,
@@ -253,6 +263,40 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       account: { state: "active", admin: ctx.member.admin },
     };
     return revalidated(ctx.request, answer);
+  };
+
+  /**
+   * The whole library in one answer: every live folder and file, the trash (its own rows and top folders), the quota,
+   * the limits and the account's preferences. The file manager sorts, searches and groups it in the page.
+   */
+  const tree: Handler = async (ctx) => {
+    const { userId } = ctx.member;
+    const db = libDbOf(ctx.env.DB);
+    const [files, trashed] = [await allFiles(db, userId, "files"), await allFiles(db, userId, "trash")];
+    const switches = await deps.switches(ctx.env);
+    const shared = await sharedOf(ctx, files, switches);
+    const { quota, trash } = await overview(db, userId, ctx.config.library.quotaBytes);
+    return revalidated(ctx.request, {
+      folders: await folderTree(db, userId),
+      files: await Promise.all(files.map((f) => wireOf(ctx, f, shared))),
+      trash: {
+        ...trash,
+        files: await Promise.all(trashed.map((f) => wireOf(ctx, f, shared))),
+        folders: await childFolders(db, userId, null, "trash", ctx.now),
+      },
+      quota,
+      limits: limitsWire(ctx.config.library),
+      prefs: await prefsOf(db, userId),
+      switches,
+      account: { state: "active", admin: ctx.member.admin },
+    });
+  };
+
+  const putPrefs: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, prefsBody);
+    if (!parsed.ok) return parsed.response;
+    const saved = await savePrefs(libDbOf(ctx.env.DB), ctx.member.userId, parsed.value, ctx.now);
+    return saved ? json({ prefs: saved }) : fail("bad_request");
   };
 
   /** The Sample Deck, once per Idempotency-Key: a replay answers the row the first request made. */
@@ -425,6 +469,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     }
     const claims = { f: row.id, v: row.version, a: parsed.value.asset, s: sessionPublicId };
     const { token, exp } = await mintPreview(key, claims, ctx.now);
+    await markOpened(db, userId, row.id, ctx.now);
     return json({ base: `${base}/p/${token}`, exp });
   };
 
@@ -464,6 +509,8 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   return [
     route(["GET"], "/api/library/ws", "api", member(socket, "upgrade")),
     route(["GET"], "/api/library", "api", member(list, "read")),
+    route(["GET"], "/api/library/tree", "api", member(tree, "read")),
+    route(["PUT"], "/api/me/prefs", "api", member(putPrefs, "write")),
     route(["PUT"], "/api/library/up-next", "api", member(putUpNext, "write")),
     route(["POST"], "/api/library/trash/delete", "api", member(deleteNow, "write")),
     route(["POST"], "/api/library/sample", "api", member(sample, "write")),

@@ -148,6 +148,9 @@ export interface FileRow {
   refusal: string | null;
   updatedAt: number;
   lastPresentedAt: number | null;
+  openedAt: number | null;
+  /** The folder it sits in; null at the root. */
+  folderId: string | null;
   selected: boolean;
   trashedAt: number | null;
   purgeAfter: number | null;
@@ -167,6 +170,8 @@ interface DbFile {
   refusal: string | null;
   updated_at: number;
   last_presented_at: number | null;
+  opened_at: number | null;
+  folder_id: string | null;
   selected_at: number | null;
   trashed_at: number | null;
   purge_after: number | null;
@@ -178,7 +183,7 @@ interface DbFile {
 }
 
 const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.updated_at, f.last_presented_at,
-  f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
+  f.opened_at, f.folder_id, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
   d.status AS d_status, d.stage AS d_stage, d.pages AS d_pages, d.fonts_missing AS d_fonts
   FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
   WHERE f.user_id = ?1 AND f.status != 'purged'`;
@@ -211,6 +216,8 @@ const rowOf = (r: DbFile): FileRow => ({
   refusal: r.refusal,
   updatedAt: r.updated_at,
   lastPresentedAt: r.last_presented_at,
+  openedAt: r.opened_at,
+  folderId: r.folder_id,
   selected: r.selected_at !== null && r.trashed_at === null,
   trashedAt: r.trashed_at,
   purgeAfter: r.purge_after,
@@ -332,6 +339,20 @@ export async function listFiles(
     files,
     next: rest.length > PAGE_SIZE && last ? cursorOf(last, field) : null,
   };
+}
+
+/** Every file of the owner in one view, for the whole-library read: the files view's rows in every folder, or the trash's own rows. */
+export async function allFiles(db: Db, userId: string, view: View): Promise<FileRow[]> {
+  const { results } = await db
+    .prepare(`${ROW_SQL} AND f.trashed_at IS ${view === "trash" ? "NOT NULL AND f.trashed_via IS NULL" : "NULL"}`)
+    .bind(userId)
+    .all<DbFile>();
+  return results.map(rowOf).sort(view === "trash" ? trashOrder : orders.updated);
+}
+
+/** Opening a file (a preview or download link minted) is its last use; only this owner's row can change. */
+export async function markOpened(db: Db, userId: string, id: string, now: number): Promise<void> {
+  await db.prepare("UPDATE library_file SET opened_at = ?3 WHERE user_id = ?1 AND id = ?2").bind(userId, id, now).run();
 }
 
 /** Up Next as ids, in tick order, trashed rows left out. */

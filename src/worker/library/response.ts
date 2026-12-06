@@ -16,6 +16,8 @@ export interface WireRow {
   refusal?: string;
   updatedAt: number;
   lastPresentedAt?: number;
+  openedAt?: number;
+  folderId?: string;
   selected: boolean;
   trashedAt?: number;
   purgeAfter?: number;
@@ -45,6 +47,8 @@ export function wireRow(
   };
   if (row.refusal !== null) out.refusal = row.refusal;
   if (row.lastPresentedAt !== null) out.lastPresentedAt = row.lastPresentedAt;
+  if (row.openedAt !== null) out.openedAt = row.openedAt;
+  if (row.folderId !== null) out.folderId = row.folderId;
   if (row.trashedAt !== null) out.trashedAt = row.trashedAt;
   if (row.purgeAfter !== null) out.purgeAfter = row.purgeAfter;
   if (derived.pages !== null) out.derived.pages = derived.pages;

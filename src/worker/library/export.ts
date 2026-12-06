@@ -6,6 +6,7 @@ import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { hmacHex } from "../ids.ts";
 import type { LibraryBucket } from "./bucket.ts";
 import { exportPath } from "./names.ts";
+import { type Prefs, prefsOf } from "./prefs.ts";
 import type { LibDb } from "./store.ts";
 import { type Archive, type EntryInput, layoutArchive, type Piece, piecesOf } from "./zip.ts";
 
@@ -53,6 +54,7 @@ export interface Snapshot {
   files: FileRecord[];
   /** The live folders, which place a live file in the archive. */
   folders: { id: string; parent_id: string | null; name: string }[];
+  prefs: Prefs;
   /** The rows `/api/me/audit` shows: `at` is the row's time, `record` the shape that route answers. */
   audit: readonly { at: number; record: unknown }[];
   defaultQuotaBytes: number;
@@ -104,6 +106,7 @@ export async function takeSnapshot(
     passkeys: passkeys.results,
     files: files.results,
     folders: folders.results,
+    prefs: await prefsOf(db, userId),
     audit: audit.filter((a) => a.at <= takenAt),
     defaultQuotaBytes,
     takenAt,
@@ -149,7 +152,7 @@ const readme = (snapshotAt: number, counts: { files: number; trash: number; disa
     "",
     `Files/      your ${counts.files} file${counts.files === 1 ? "" : "s"}, in the folders and with the names they have in your library.`,
     `Trash/      ${counts.trash} file${counts.trash === 1 ? "" : "s"} in your trash, which bloop deletes for good after its retention period.`,
-    "data.json   your account details, sessions, passkeys (names only, no keys), your audit trail (without the exports themselves) and one line per file.",
+    "data.json   your account details, sessions, passkeys (names only, no keys), your library preferences, your audit trail (without the exports themselves) and one line per file.",
     "",
     counts.disabled > 0
       ? `${counts.disabled} file${counts.disabled === 1 ? " was" : "s were"} disabled after a report. ${counts.disabled === 1 ? "It is" : "They are"} listed in data.json and their contents are not included.`
@@ -251,6 +254,7 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
         fontsMissing: parseList(f.fonts_missing),
       },
     })),
+    prefs: s.prefs,
     audit: s.audit.map((a) => a.record),
   };
   const encoder = new TextEncoder();

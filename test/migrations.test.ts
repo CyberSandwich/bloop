@@ -75,6 +75,54 @@ describe("D1 migrations", () => {
     });
   });
 
+  it("0020 turns each user's ticked files into one pins pref, in tick order, and a second run adds nothing", async () => {
+    await inScreen((sql) => {
+      apply(sql, upTo("0020"));
+      for (const u of ["u1", "u2", "u3"])
+        sql.exec(
+          `INSERT INTO app_user (id, tid, oid, created_at, last_seen_at) VALUES ('${u}', 'email', '${u}', 0, 0)`,
+        );
+      const file = (
+        id: string,
+        user: string,
+        selected: number | null,
+        over: { trashed?: number; status?: string } = {},
+      ) =>
+        sql.exec(
+          `INSERT INTO library_file (id, user_id, name, ext, bytes, r2_key, status, created_at, updated_at, selected_at, trashed_at)
+           VALUES (?, ?, ?, 'pptx', 1, ?, ?, 0, 0, ?, ?)`,
+          id,
+          user,
+          `${id}.pptx`,
+          `k/${id}`,
+          over.status ?? "ready",
+          selected,
+          over.trashed ?? null,
+        );
+      file("b", "u1", 20);
+      file("a", "u1", 10);
+      file("c", "u1", null);
+      file("t", "u1", 5, { trashed: 9 });
+      file("p", "u1", 6, { status: "purged" });
+      file("x", "u2", 7);
+      file("n", "u3", null);
+      const queries = named("0020").flatMap((m) => m.queries);
+      for (const q of queries) sql.exec(q);
+      const prefs = () => sql.exec("SELECT user_id, prefs FROM account_pref ORDER BY user_id").toArray();
+      expect(prefs()).toEqual([
+        { user_id: "u1", prefs: '{"pins":["a","b"]}' },
+        { user_id: "u2", prefs: '{"pins":["x"]}' },
+      ]);
+      sql.exec("UPDATE account_pref SET prefs = '{\"pins\":[\"b\"]}' WHERE user_id = 'u1'");
+      sql.exec(queries.at(-1) ?? "");
+      expect(prefs()).toEqual([
+        { user_id: "u1", prefs: '{"pins":["b"]}' },
+        { user_id: "u2", prefs: '{"pins":["x"]}' },
+      ]);
+      expect(sql.exec("SELECT selected_at FROM library_file WHERE id = 'a'").toArray()).toEqual([{ selected_at: 10 }]);
+    });
+  });
+
   it("expand then contract: no migration drops or renames, but the two shipped table rebuilds", () => {
     // 0003 and 0005 rebuilt guest_file before any rollback rule existed; a new migration needing a DROP fails here.
     const shipped = ["0003_guest_file_images.sql", "0005_accounts_library.sql"];

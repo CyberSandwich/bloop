@@ -106,17 +106,18 @@ export async function childFolders(
     .map(({ purgeAfter, ...f }) => (trash && purgeAfter !== null ? { ...f, purgeAfter } : f));
 }
 
-/** Every live folder, for the move sheet. */
+/** Every live folder, for the move sheet and the whole-library read. */
 export async function folderTree(
   db: Db,
   userId: string,
-): Promise<{ id: string; parentId: string | null; name: string }[]> {
+): Promise<{ id: string; parentId: string | null; name: string; createdAt: number; updatedAt: number }[]> {
   const { results } = await db
     .prepare(
-      "SELECT id, parent_id AS parentId, name FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL ORDER BY name COLLATE NOCASE, id",
+      `SELECT id, parent_id AS parentId, name, created_at AS createdAt, updated_at AS updatedAt
+       FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL ORDER BY name COLLATE NOCASE, id`,
     )
     .bind(userId)
-    .all<{ id: string; parentId: string | null; name: string }>();
+    .all<{ id: string; parentId: string | null; name: string; createdAt: number; updatedAt: number }>();
   return results;
 }
 

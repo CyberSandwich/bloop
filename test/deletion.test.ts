@@ -376,6 +376,8 @@ describe("the library", () => {
     const f = await libFile(u.id);
     await env.LIBRARY.put(`u/${u.id}/stray`, "x");
     const keep = await libFile(other.id);
+    for (const who of [u, other])
+      await d1("INSERT INTO account_pref (user_id, prefs, updated_at) VALUES (?, '{}', 0)", who.id);
     await env.LIBRARY.put(`h/keep-${u.id}`, "hold");
     const calls: string[] = [];
     const deps = purgeDeps(NOW, {
@@ -388,6 +390,8 @@ describe("the library", () => {
     expect(await env.LIBRARY.head(`h/keep-${u.id}`)).not.toBeNull();
     expect(await count("SELECT count(*) AS n FROM app_user WHERE id = ?", u.id)).toBe(0);
     expect(await count("SELECT count(*) AS n FROM library_file WHERE id = ?", f.id)).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM account_pref WHERE user_id = ?", u.id)).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM account_pref WHERE user_id = ?", other.id)).toBe(1);
     expect(calls).toEqual([`screens:${u.id}`, `erase:${u.id}`]);
     const stone = await env.LIBRARY.get(`purged/${u.id}`);
     expect(await stone?.json()).toEqual({ purgedAt: NOW, resweepAfter: NOW + LATE_WRITE_WINDOW_MS });
@@ -639,6 +643,11 @@ describe("the library", () => {
     await libFile(eve.id, { name: "Lecture.pptx" });
     await libFile(eve.id, { name: "Old.pptx", trashed_at: 1, purge_after: Date.now() + DAY });
     await libFile(fay.id, { name: "Secret.pptx" });
+    for (const [who, pin] of [
+      [eve, "pin-of-eve"],
+      [fay, "pin-of-fay"],
+    ] as const)
+      await d1("INSERT INTO account_pref (user_id, prefs, updated_at) VALUES (?, ?, 0)", who.id, `{"pins":["${pin}"]}`);
     const first = await get(eve.sid);
     const head = (h: string) => first.headers.get(h);
     expect([first.status, head("content-type"), head("cache-control")]).toEqual([200, "application/zip", "no-store"]);
@@ -651,6 +660,8 @@ describe("the library", () => {
     for (const n of ["README.txt", "Files/Lecture.pptx", "Trash/Old.pptx", "data.json"])
       expect(text(a), n).toContain(n);
     expect(text(a)).not.toContain("Secret");
+    expect(text(a)).toContain("pin-of-eve");
+    expect(text(a)).not.toContain("pin-of-fay");
     // CRC-32 of "hello" is 0x3610a686, little-endian in the entry headers.
     expect(text(a)).toContain("\x86\xa6\x10\x36");
     // The first stream's lease (15 minutes) lapses with the clock, and the proof is renewed at the new time.
