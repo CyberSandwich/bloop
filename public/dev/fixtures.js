@@ -4,6 +4,7 @@ import { CODE_TTL_MS } from "../js/core/timing.js";
 import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { addStates } from "./fixtures-add.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
+import { FILES_STATES } from "./fixtures-files.js";
 import { folderStates } from "./fixtures-folders.js";
 import { liveStates } from "./fixtures-live.js";
 import { REPORT_STATES } from "./fixtures-report.js";
@@ -632,6 +633,7 @@ export const STATES = [
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
   ...REPORT_STATES,
+  ...FILES_STATES,
   ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry }),
   ...addStates({ phone, phoneView, demo, file, ends }),
 ];

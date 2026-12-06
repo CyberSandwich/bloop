@@ -39,5 +39,16 @@ function list() {
   }
 }
 
-if (state) location.replace(`${PATH[state.surface]}?state=${state.id}${state.search ? `&${state.search}` : ""}`);
+/** A state whose port is not built yet (`missing`) answers with this note, so a parity run lists what is left. */
+function missing() {
+  document.getElementById("index")?.append(
+    Object.assign(document.createElement("p"), {
+      id: "missing",
+      textContent: `${state?.id}: missing (not ported yet).`,
+    }),
+  );
+}
+
+if (state && "missing" in state && state.missing) missing();
+else if (state) location.replace(`${PATH[state.surface]}?state=${state.id}${state.search ? `&${state.search}` : ""}`);
 else list();
