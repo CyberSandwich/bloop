@@ -261,7 +261,8 @@ export async function caseTimeoutAndCaps() {
   } finally {
     stop(c);
   }
-  c = start({ env: { BLOOP_TIMEOUT_CONVERT: "1" } });
+  // The limit is whole seconds, so a fifth of a CPU makes the convert stage run many times longer than it.
+  c = start({ env: { BLOOP_TIMEOUT_CONVERT: "1" }, cpus: 0.2 });
   try {
     check(await healthy(c), "convert timeout: container is healthy");
     const r = await runJob(c, join(GEN, "deck-100.pptx"), "pptx");
@@ -422,16 +423,24 @@ export function pdfFacts(pdf) {
   return { text, images: Number(images) };
 }
 
-const registryWith = (items) => `<?xml version="1.0" encoding="UTF-8"?>
-<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-${items}
-</oor:items>
-`;
+const LINK_DEFENSES = ["BlockUntrustedRefererLinks", "SecureURL", "Office.Writer/Content/Update"];
 
-/** The one setting production and the control differ in: whether a document may pull in a file it links to. */
-const LINKS_ALLOWED = registryWith(
+/**
+ * The production registry with its link defenses swapped for the loosest settings: a linked picture may be
+ * fetched, the document's folder is a trusted location, and Writer updates links on load. LibreOffice 26.8 loads
+ * a link only when updates are allowed and the document is trusted, so the control needs all three. Every other
+ * line is production's, so a zero under production is judged against a control that differs only there.
+ */
+const LINKS_ALLOWED = [
+  ...readFileSync(join(here, "..", "lo-registry.xcu"), "utf8")
+    .split("\n")
+    .filter((l) => !LINK_DEFENSES.some((d) => l.includes(d)) && !l.includes("</oor:items>")),
   `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>false</value></prop></item>`,
-);
+  `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///fx</it></value></prop></item>`,
+  `<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>`,
+  "</oor:items>",
+  "",
+].join("\n");
 
 /**
  * Converts linked-image.odt under a registry, with strace on openat in a control-only image (the converter
@@ -445,7 +454,8 @@ function followTrial(registry) {
     'P=$(mktemp -d); mkdir -p "$P/user" "$P/out"',
     `cp ${registry} "$P/user/registrymodifications.xcu"`,
     `HOME="$P" timeout 120 strace -f -qq -e trace=openat -o /tmp/st soffice --headless --norestore --nolockcheck --nodefault --nologo -env:UserInstallation=file://$P --convert-to pdf --outdir "$P/out" /fx/linked-image.odt >/dev/null 2>&1`,
-    `echo "opens=$(grep -c '${LINK_IMAGE_PATH}' /tmp/st) images=$(pdfimages -list "$P/out/linked-image.pdf" | tail -n +3 | wc -l)"`,
+    "rc=$?",
+    `echo "opens=$(grep -c '${LINK_IMAGE_PATH}' /tmp/st) images=$(pdfimages -list "$P/out/linked-image.pdf" | tail -n +3 | wc -l) rc=$rc"`,
   ].join("\n");
   const dir = join(work, `trial-${uniq()}`);
   mkdirSync(dir, { recursive: true });
@@ -470,9 +480,9 @@ function followTrial(registry) {
     "-c",
     script,
   ).out;
-  const m = out.match(/opens=(\d+) images=(\d+)/);
+  const m = out.match(/opens=(\d+) images=(\d+) rc=(\d+)/);
   if (!m) throw new Error(`link trial gave no result: ${out}`);
-  return { opens: Number(m[1]), images: Number(m[2]) };
+  return { opens: Number(m[1]), images: Number(m[2]), rc: Number(m[3]) };
 }
 
 /**
@@ -498,11 +508,11 @@ export async function caseLinks() {
   const production = followTrial("/opt/bloop/lo-registry.xcu");
   console.log(`  linked image: allowed ${JSON.stringify(allowed)}, production ${JSON.stringify(production)}`);
   check(
-    allowed.opens > 0 && allowed.images > 0,
+    allowed.rc === 0 && allowed.opens > 0 && allowed.images > 0,
     `DROP-14 links: the control fires, LibreOffice opens the linked image when links are allowed (${JSON.stringify(allowed)})`,
   );
   check(
-    production.opens === 0 && production.images === 0,
+    production.rc === 0 && production.opens === 0 && production.images === 0,
     `DROP-14 links: the production registry never opens the linked image (${JSON.stringify(production)})`,
   );
 
