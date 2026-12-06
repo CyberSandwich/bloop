@@ -39,7 +39,7 @@ const COPY = [
 ];
 // Files that fail `copy` today: a ratchet, so an entry leaves in the change that cleans the file (gate fails on a clean one).
 /** @type {readonly string[]} */
-const COPY_ALLOW = ["public/js/core/length-extra.js", "public/js/phone.js", "public/js/viewer.js"];
+const COPY_ALLOW = ["public/js/phone.js"];
 
 // Literals with one owner: a copy elsewhere in these paths fails the `literals` step. Each rule's owner is the only file
 // that may hold it (an owner holds none of the others' literals). Comment text is not tested.

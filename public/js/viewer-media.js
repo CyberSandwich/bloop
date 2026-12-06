@@ -1,9 +1,12 @@
 // What the viewer puts on the stage besides pages: a photo read by script and drawn on a canvas, a video (viewer-video.js),
 // and the fetch PowerPoint would make. Each is a Shot the viewer keeps by the item's id.
 /** @import {Sound} from "../../src/shared/protocol.ts" */
+import { createApi } from "./core/api.js";
 import { openTarget } from "./core/demo.js";
-import { readAll } from "./core/loader.js";
+import { MEDIA_READ_MS } from "./core/timing.js";
 import { el } from "./core/ui.js";
+
+const api = createApi();
 
 /** @typedef {{play: boolean, sound: Sound}} Tune */
 /** @typedef {{node?: HTMLCanvasElement | HTMLVideoElement, ratio?: number | null, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean, tune?: (want: Tune, retune: (next: Tune) => void) => void}} Shot */
@@ -33,20 +36,21 @@ export function shoot(url, onProgress, onDone) {
       canvas.width = 0;
     },
   };
-  fetch(url, {
-    signal: abort.signal,
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  })
-    .then((res) => {
-      if (!res.ok) throw Error(res.statusText);
-      return readAll(res, (f) => {
+  api
+    .call("GET", url, {
+      file: true,
+      as: "blob",
+      signal: abort.signal,
+      timeout: MEDIA_READ_MS,
+      onProgress: (f) => {
         shot.fraction = f;
         onProgress(shot);
-      });
+      },
     })
-    .then((blob) => createImageBitmap(blob, { imageOrientation: "from-image" }))
+    .then((res) => {
+      if (!res.ok) throw Error(res.error);
+      return createImageBitmap(res.value, { imageOrientation: "from-image" });
+    })
     .then((bitmap) => {
       if (abort.signal.aborted) return bitmap.close();
       canvas.width = bitmap.width;
@@ -90,11 +94,6 @@ export function film(url, onChange) {
 export function fetchOpen(/** @type {string} */ link) {
   const url = openTarget(link, location.origin);
   if (!url) return false;
-  fetch(url, {
-    method: "HEAD",
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  }).catch(() => {});
+  void api.call("HEAD", url, { file: true });
   return true;
 }

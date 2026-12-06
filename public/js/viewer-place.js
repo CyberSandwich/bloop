@@ -1,6 +1,8 @@
 // Where the viewer's controls sit: the pill under, beside or over the item, or the column under the rail, glided from
 // where it was drawn; the slide's tap zones; the Tap for Sound badge's fit; the page count's segment of the pill.
-import { halves, placeControls } from "./core/demo.js";
+import { halves } from "./core/demo.js";
+import { placeControls } from "./core/placement.js";
+import { still } from "./core/still.js";
 import { show } from "./core/ui.js";
 import { STAGED } from "./viewer-media.js";
 
@@ -14,22 +16,8 @@ const easeOut = () => getComputedStyle(document.documentElement).getPropertyValu
  * @param {HTMLElement} parts.dots @param {HTMLElement} parts.tapSound
  * @param {HTMLButtonElement} parts.prev @param {HTMLButtonElement} parts.next
  * @param {() => boolean} parts.presenting
- * @param {MediaQueryList} parts.reduced
  */
-export function createPlacement({
-  view,
-  frame,
-  pill,
-  pane,
-  side,
-  end,
-  dots,
-  tapSound,
-  prev,
-  next,
-  presenting,
-  reduced,
-}) {
+export function createPlacement({ view, frame, pill, pane, side, end, dots, tapSound, prev, next, presenting }) {
   // Placement is `placeControls` (core/demo.js), applied and glided here. Offsets, not client rects: the swap scales the img.
   let lastPlace = "";
   /** @type {DOMRect | null} where the controls were last drawn */
@@ -119,7 +107,7 @@ export function createPlacement({
       /** @type {const} */ (["left", "top", "width", "height"]).some((k) => Math.abs(from[k] - now[k]) >= 1) &&
       from.width &&
       !presenting() &&
-      !reduced.matches
+      !still()
     )
       pill.animate(
         [
@@ -160,18 +148,18 @@ export function createPlacement({
    */
   function setDots(on, now = false) {
     const running = dots.getAnimations?.() ?? [];
-    const instant = now || reduced.matches || presenting() || pane.classList.contains("is-stacked");
+    const atOnce = now || still() || presenting() || pane.classList.contains("is-stacked");
     // Every scroll repaints: the same target leaves a running segment alone, or the width would restart from 0.
-    if (on === dotsOn && !(instant && running.length)) return;
+    if (on === dotsOn && !(atOnce && running.length)) return;
     dotsOn = on;
     const [flight] = running;
-    if (flight && !instant && running.length === 1) {
+    if (flight && !atOnce && running.length === 1) {
       flight.onfinish = on ? null : () => show(dots, false);
       return flight.reverse();
     }
     for (const a of running) a.cancel();
     show(dots, true);
-    if (instant) return show(dots, on);
+    if (atOnce) return show(dots, on);
     const css = getComputedStyle(dots);
     const full = {
       width: `${dots.offsetWidth}px`,

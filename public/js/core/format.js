@@ -5,9 +5,6 @@ import { FORMATS } from "../shared/formats.js";
 import { MINUTE_MS, sizeLabel } from "../shared/units.js";
 import { ICONS } from "./icons.js";
 
-/** @public TRANSITIONAL: length.js and screen.js take `clockLabel` from shared/date.js, then this goes. */
-export { clockLabel as clock } from "../shared/date.js";
-
 /** The pairing code in a QR link's query string (`?c=K7MQ9X`), or null. @param {string} search */
 export const codeFromSearch = (search) => new URLSearchParams(search).get("c");
 

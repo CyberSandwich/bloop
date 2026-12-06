@@ -1,6 +1,7 @@
 // The Session Expiry sheet, loaded on the first tap on "Ends in"; markup in a.html.
 /** @import {PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {PhonePage} from "../types.js" */
+import { clockLabel } from "../shared/date.js";
 import { clampLength, fitPresets } from "../shared/length.js";
 import { createApi } from "./api.js";
 import { refused, styled } from "./lazy.js";
@@ -22,11 +23,9 @@ let rules;
 /** @type {ReturnType<typeof setInterval> | undefined} */
 let tick;
 
-const pad = (/** @type {number} */ n) => String(n).padStart(2, "0");
-const clock = (/** @type {Date} */ d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const failed = refused("The Session Expiry Didn't Change");
 /** A server time on this phone's clock, as HH:MM. @param {number | null | undefined} at */
-const clockOf = (at) => (at == null ? "" : clock(new Date(at - page.skew)));
+const clockOf = (at) => (at == null ? "" : clockLabel(at - page.skew));
 /** Seconds the server still allows an end to move: it stops at approval plus the cap. */
 const room = () => ((page.view?.latestEnd ?? Infinity) - page.skew - Date.now()) / 1000;
 

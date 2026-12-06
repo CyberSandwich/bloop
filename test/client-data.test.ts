@@ -51,6 +51,28 @@ describe("the one fetch wrapper", () => {
     expect(await gone).toMatchObject({ ok: false, error: "service_down", status: 503 });
   });
 
+  it("a HEAD on the file origin goes without a body, and a blob read reports its bytes as they land", async () => {
+    const sent: RequestInit[] = [];
+    const api = createApi({
+      fetch: (async (_url: string, init: RequestInit) => {
+        sent.push(init);
+        return init.method === "HEAD" ? reply(200, null) : reply(200, "abcd", { "Content-Length": "4" });
+      }) as unknown as typeof fetch,
+    });
+    expect(await api.call("HEAD", "https://files.example.test/f", { file: true })).toMatchObject({ ok: true });
+    expect(sent[0]).toMatchObject({ method: "HEAD", credentials: "omit" });
+    expect(sent[0]?.body).toBeUndefined();
+    const fractions: (number | null)[] = [];
+    const res = await api.call("GET", "https://files.example.test/p.jpg", {
+      file: true,
+      as: "blob",
+      onProgress: (f) => fractions.push(f),
+    });
+    expect(res.ok && (await (res.value as Blob).text())).toBe("abcd");
+    expect(fractions.at(0)).toBe(0);
+    expect(fractions.at(-1)).toBe(1);
+  });
+
   it("no answer at all is offline", async () => {
     const api = createApi({
       fetch: (async () => {

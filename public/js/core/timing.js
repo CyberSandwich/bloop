@@ -21,6 +21,8 @@ export const DOWNLOAD_STARTS_PER_LINK = 3;
 export const RELINK_WAIT_MS = 1500;
 /** A request with no answer by now counts as offline. */
 export const FETCH_TIMEOUT_MS = 10_000;
+/** A photo's read on the stage, which may be large on a slow link. */
+export const MEDIA_READ_MS = 5 * MINUTE_MS;
 
 /** A hidden tab's socket quiet this long is dropped (its timers are throttled, so pings are not counted); the Worker's window too. */
 export const SILENCE_MS = 70_000;

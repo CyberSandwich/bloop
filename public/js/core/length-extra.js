@@ -7,7 +7,7 @@ import { toast } from "./toast.js";
 /**
  * Whole seconds from `now` to the next `HH:MM:00` on this phone's clock: today while it is still ahead, otherwise
  * tomorrow (a time just past is about a day away, never shortened to the minimum). In the hour a clock change
- * repeats, a time whose first instant has passed is still ahead at its second.
+ * repeats, a time whose first pass has gone is still ahead at its second.
  * @param {string} value an `<input type="time">` value
  * @param {Date} [now]
  */

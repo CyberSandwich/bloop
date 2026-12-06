@@ -3,9 +3,6 @@
 
 import { still } from "./still.js";
 
-/** @public TRANSITIONAL: viewer.js reads it as `fader.still()`; wave 3 imports still.js there and drops this. */
-export { still };
-
 /**
  * Fades `into` in and `out` (already placed over it, in one box) away over 200 ms, opacity only; the last leaves at
  * the end unless a later change took it back (it is no longer inert). A picture is `display: contents`: its img fades.

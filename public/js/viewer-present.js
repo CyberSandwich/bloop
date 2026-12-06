@@ -1,5 +1,6 @@
 // Present mode: the page's layout (pure black, edge to edge, chrome hidden) which browser full screen then joins, and
 // the Stop Presenting control that appears near the top edge or on a tap.
+import { still } from "./core/still.js";
 import { show } from "./core/ui.js";
 
 // Stop Presenting: opacity follows the pointer's distance from the top (0 beyond BAND + RAMP, 1 within BAND), a click
@@ -10,26 +11,25 @@ const RAMP = 96;
 /**
  * @param {object} parts
  * @param {HTMLElement} parts.view @param {HTMLElement} parts.frame @param {HTMLElement} parts.stop
- * @param {MediaQueryList} parts.reduced
  * @param {(on: boolean) => void} parts.ask what Escape, full screen's exit and Stop ask of the viewer
  * @param {() => boolean} parts.parked
  * @param {() => void} parts.hide
  * @param {() => boolean} parts.dragged a swipe is under way
  */
-export function createPresenter({ view, frame, stop, reduced, ask, parked, hide, dragged }) {
+export function createPresenter({ view, frame, stop, ask, parked, hide, dragged }) {
   const body = document.body;
   const presenting = () => body.classList.contains("is-presenting");
   let band = BAND;
   let frameAsked = 0;
   let sleep = 0;
-  let still = 0;
+  let settle = 0;
   let cursor = 0;
   /** @type {HTMLElement | null} */
   let opener = null;
 
   /** @param {number} y the pointer's distance from the window's top; Infinity when it is away */
   function aim(y) {
-    const o = reduced.matches ? Number(y <= band) : Math.min(1, Math.max(0, (band + RAMP - y) / RAMP));
+    const o = still() ? Number(y <= band) : Math.min(1, Math.max(0, (band + RAMP - y) / RAMP));
     view.style.setProperty("--stop-o", String(o));
     view.classList.toggle("is-reach", o >= 0.5);
   }
@@ -40,9 +40,9 @@ export function createPresenter({ view, frame, stop, reduced, ask, parked, hide,
     cancelAnimationFrame(frameAsked);
     frameAsked = requestAnimationFrame(() => aim(y));
     view.classList.remove("is-idle");
-    clearTimeout(still);
+    clearTimeout(settle);
     clearTimeout(cursor);
-    still = setTimeout(() => y > band && aim(Number.POSITIVE_INFINITY), 1000);
+    settle = setTimeout(() => y > band && aim(Number.POSITIVE_INFINITY), 1000);
     cursor = setTimeout(() => view.classList.add("is-idle"), 2000);
   }
 
@@ -79,7 +79,7 @@ export function createPresenter({ view, frame, stop, reduced, ask, parked, hide,
           .catch(() => {});
     } else {
       clearTimeout(sleep);
-      clearTimeout(still);
+      clearTimeout(settle);
       clearTimeout(cursor);
       view.classList.remove("is-awake", "is-idle");
       aim(Number.POSITIVE_INFINITY);

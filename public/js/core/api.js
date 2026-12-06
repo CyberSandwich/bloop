@@ -29,12 +29,14 @@ export function createApi(deps = {}) {
   /**
    * A 304 answers a conditional read (an `If-None-Match` header) as `{ok: true, status: 304, value: null}`: nothing
    * changed.
-   * @param {"GET" | "POST" | "PUT" | "PATCH" | "DELETE"} method
+   * @param {"GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE"} method
    * @param {string} path
    * @param {{auth?: string | null | undefined, body?: unknown, headers?: Record<string, string>, keepalive?: boolean,
-   *   timeout?: boolean | number, signal?: AbortSignal, as?: "json" | "blob", file?: boolean}} [options]
+   *   timeout?: boolean | number, signal?: AbortSignal, as?: "json" | "blob", file?: boolean,
+   *   onProgress?: (fraction: number | null) => void}} [options]
    *   `timeout`: true for FETCH_TIMEOUT_MS, or the milliseconds (true counts as 1). `as: "blob"`: the value is the
-   *   body's bytes. `file`: a capability link on the file origin (no cookies, no referrer, no X-Bloop marker).
+   *   body's bytes, read with `onProgress` (the fraction, null while the length is unknown). `file`: a capability link
+   *   on the file origin (no cookies, no referrer, no X-Bloop marker).
    * @returns {Promise<Reply<any>>}
    */
   async function call(method, path, options = {}) {
@@ -58,11 +60,12 @@ export function createApi(deps = {}) {
     if (options.signal?.aborted) stop.abort();
     else options.signal?.addEventListener("abort", () => stop.abort(), { once: true });
     let timer;
-    if (method === "GET" || options.timeout) {
+    const reads = method === "GET" || method === "HEAD";
+    if (reads || options.timeout) {
       timer = setTimeout(() => stop.abort(), typeof options.timeout === "number" ? options.timeout : FETCH_TIMEOUT_MS);
     }
     init.signal = stop.signal;
-    if (method !== "GET") {
+    if (!reads) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(options.body ?? {});
     }
@@ -70,7 +73,10 @@ export function createApi(deps = {}) {
     let body = null;
     try {
       res = await doFetch(path, init);
-      if (options.as === "blob" && res.ok) body = await res.blob();
+      if (options.as === "blob" && res.ok)
+        body = options.onProgress
+          ? await (await import("./loader.js")).readAll(res, options.onProgress)
+          : await res.blob();
       else body = JSON.parse((await res.text()) || "{}");
     } catch {
       // No answer, or one that is not JSON (body stays null)

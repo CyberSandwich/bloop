@@ -11,6 +11,7 @@ import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js"
 import { loader, setProgress } from "./core/loader.js";
 import { linkTo, tile } from "./core/rows.js";
 import { converting, onStage } from "./core/states.js";
+import { still } from "./core/still.js";
 import { swipe } from "./core/swipe.js";
 import { byId, el, setText, show } from "./core/ui.js";
 import { TUNE, tuneOf } from "./shared/session.js";
@@ -47,13 +48,11 @@ export function createViewer(deps) {
   const pane = byId("pane");
   const end = byId("b-end");
   const tapSound = byId("b-sound");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const rail = createRail({ side, list: byId("items"), handle: byId("handle"), select: (i) => select(i) });
   const presenter = createPresenter({
     view,
     frame,
     stop: byId("b-stop"),
-    reduced,
     ask: (on) => ask(on),
     parked: () => parked,
     hide: () => hide(),
@@ -72,7 +71,6 @@ export function createViewer(deps) {
     prev,
     next,
     presenting,
-    reduced,
   });
 
   /** @type {ScreenView | null} */
@@ -330,7 +328,7 @@ export function createViewer(deps) {
         // document scrolling as one column (to or from; its pages are many) swaps at once. One still fading out from an
         // earlier change leaves now.
         const last = /** @type {HTMLElement[]} */ ([...frame.children]).filter((n) => !nodes.includes(n) && !n.inert);
-        const cross = fader && !fader.still() && last.length === 1 && !scroll && !(p && stagedKey === key);
+        const cross = fader && !still() && last.length === 1 && !scroll && !(p && stagedKey === key);
         frame.classList.toggle("is-scroll", scroll);
         const leaving = frame.querySelector("video");
         if (!nodes.some((n) => n === leaving || n.contains?.(leaving))) hush(leaving);
