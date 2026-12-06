@@ -6,6 +6,8 @@ import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
 import { glyphOf, kindWord, pagedTile, type Row } from "../public/js/library/model.js";
 import { clockLabel } from "../public/js/shared/date.js";
+import { cleanLink, linkAddress } from "../public/js/shared/links.js";
+import { isPrefs } from "../public/js/shared/prefs.js";
 import { sizeLabel } from "../public/js/shared/units.js";
 
 const reply = (status: number, body: BodyInit | null, headers: Record<string, string> = {}) =>
@@ -148,5 +150,93 @@ describe("a row's kind, read from the format table", () => {
     ["jpg", false],
   ])("%s tile is contained: %s", (ext, paged) => {
     expect(pagedTile(ext)).toBe(paged);
+  });
+});
+
+describe("the link and preference owners the file manager reads", () => {
+  it.each([
+    [
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc&t=43&list=PL1&feature=share",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=43&list=PL1",
+    ],
+    ["https://example.com/a?utm_source=x&fbclid=y&id=7#top", "https://example.com/a?id=7#top"],
+    ["https://x.com/user/status/1?s=20&t=abc", "https://x.com/user/status/1"],
+    ["https://example.com/a?s=2&t=3&ref=4", "https://example.com/a?s=2&t=3&ref=4"],
+    [
+      "https://www.amazon.co.uk/Some-Title-Here/dp/B08N5WRWNW/ref=sr_1_3?qid=1&th=1&psc=1",
+      "https://www.amazon.co.uk/dp/B08N5WRWNW?th=1&psc=1",
+    ],
+    [
+      "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.bbc.co.uk%2Fnews%3Futm_medium%3Dx&data=05",
+      "https://www.bbc.co.uk/news",
+    ],
+    ["https://www.google.com/url?q=https://example.org/p&sa=D", "https://example.org/p"],
+    ["https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.org%2Fp%3Ffbclid%3D1", "https://example.org/p"],
+    ["https://www.google.com/url?q=javascript:alert(1)", "https://www.google.com/url?q=javascript:alert(1)"],
+    ["saputra.co.uk", "https://saputra.co.uk/"],
+    ["https://us02web.zoom.us/j/123?pwd=SECRET&utm_campaign=a", "https://us02web.zoom.us/j/123?pwd=SECRET"],
+  ])("a pasted link %s is stored as %s", (pasted, stored) => {
+    expect(cleanLink(pasted)).toBe(stored);
+  });
+
+  it.each([
+    ["javascript:alert(1)"],
+    ["data:text/html,hi"],
+    ["ftp://example.com/file"],
+    ["https://someone@example.com/"],
+    ["https://localhost/"],
+    ["not a link"],
+    [""],
+  ])("LINK-01 %j is no link", (pasted) => {
+    expect(cleanLink(pasted)).toBeNull();
+  });
+
+  it.each([
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ"],
+    ["https://en.wikipedia.org/wiki/Comparative_advantage#History", "en.wikipedia.org/wiki/Comparative_advantage"],
+    ["https://us02web.zoom.us/j/123?pwd=SECRET", "us02web.zoom.us/j/123"],
+    ["https://x.sharepoint.com/f?e=ABC&id=5&token=T", "x.sharepoint.com/f?id=5"],
+    ["https://example.com/a%20b/", "example.com/a b"],
+    ["https://example.com/%E0%A4%A", "example.com/%E0%A4%A"],
+  ])("a stored link %s is shown as %s, secrets out", (stored, shown) => {
+    expect(linkAddress(stored)).toBe(shown);
+  });
+
+  it.each([
+    [{}, true],
+    [
+      {
+        sort: { key: "name", dir: 1 },
+        trashSort: { key: "days", dir: -1 },
+        cols: ["mod", "size"],
+        types: ["links"],
+        pins: ["a1"],
+      },
+      true,
+    ],
+    [{ sort: { key: "days", dir: 1 } }, false],
+    [{ trashSort: { key: "mod", dir: 1 } }, false],
+    [{ sort: { key: "name", dir: 2 } }, false],
+    [{ sort: { key: "name", dir: 1, extra: 1 } }, false],
+    [{ cols: ["mod", "mod"] }, false],
+    [{ cols: ["used"] }, false],
+    [{ types: ["Documents"] }, false],
+    [{ pins: [""] }, false],
+    [{ pins: ["x".repeat(65)] }, false],
+    [{ pins: [1] }, false],
+    [{ theme: "dark" }, false],
+    [{ constructor: 1 }, false],
+    [["sort"], false],
+    [null, false],
+    ["{}", false],
+  ])("LIB-17 prefs %j pass: %s", (raw, pass) => {
+    expect(isPrefs(raw)).toBe(pass);
+  });
+
+  it("LIB-17 a hundred pins pass and no more", () => {
+    const pins = (n: number) => ({
+      pins: Array.from({ length: n }, (_, i) => `p${i}`),
+    });
+    expect([isPrefs(pins(100)), isPrefs(pins(101))]).toEqual([true, false]);
   });
 });
