@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/formats.js";
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
-import { api, call, cookie, d1, type Links } from "./harness.ts";
+import { api, call, cookie, d1, type Links, member } from "./harness.ts";
 import {
   approveAs,
   fetchOnLibrary,
@@ -145,22 +145,38 @@ describe("each present route on a live screen", () => {
     },
   );
 
-  it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
+  /** A ticked heic, converted and approved on a live screen, its view link, and how a link answers. */
+  async function approvedHeic() {
     const { m, scr, pid } = await pairedMember();
     const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
     await convertedTo(m.id, file, RENDITIONS.image ?? {});
     await listed(pid, m.sid);
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-    const served = async (url: string) => {
-      const res = await fetchOnLibrary(url);
-      return [res.status, res.headers.get("Content-Type"), await textOf(res)];
-    };
     const minted = await api<{ links: Links }>("/api/screen/link", {
       body: { purpose: "protocol", item: 0 },
       auth: scr.sid,
     });
-    expect(await served(minted.body.links.view ?? "")).toEqual([200, "image/jpeg", "the jpeg"]);
+    const served = async (url: string) => {
+      const res = await fetchOnLibrary(url);
+      return [res.status, res.headers.get("Content-Type"), await textOf(res)];
+    };
+    return { scr, file, view: minted.body.links.view ?? "", served };
+  }
+
+  it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
+    const { scr, view, served } = await approvedHeic();
+    expect(await served(view)).toEqual([200, "image/jpeg", "the jpeg"]);
     expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/heic", ORIGINAL]);
+  });
+
+  it.each([
+    ["owned by another member", "UPDATE library_file SET user_id = ?2 WHERE id = ?1"],
+    ["at a newer version", "UPDATE library_file SET version = 2 WHERE id = ?1 AND ?2 IS NOT NULL"],
+    ["in the trash", "UPDATE library_file SET trashed_at = 1, purge_after = 9e15 WHERE id = ?1 AND ?2 IS NOT NULL"],
+  ])("LIB-14 a view link serves no rendition of a file %s", async (_label, sql) => {
+    const { file, view, served } = await approvedHeic();
+    await d1(sql, file.id, (await member()).id);
+    expect((await served(view))[0]).toBe(404);
   });
 });
 
@@ -181,10 +197,13 @@ describe("a preview's original on the file origin", () => {
     });
     expect(minted.status, JSON.stringify(minted.body)).toBe(200);
     const res = await call(new Request(minted.body.base), vars);
-    expect([res.status, res.headers.get("Content-Type"), res.headers.get("Content-Disposition")]).toEqual([
+    const headers = ["Content-Type", "Content-Disposition", "Content-Security-Policy", "X-Content-Type-Options"];
+    expect([res.status, ...headers.map((h) => res.headers.get(h))]).toEqual([
       200,
       type,
       `attachment; filename="Plan _Q3_ _t_.${ext}"; filename*=UTF-8''Plan%20%22Q3%22%20%C3%A9t%C3%A9.${ext}`,
+      "default-src 'none'; sandbox; frame-ancestors 'none'",
+      "nosniff",
     ]);
     expect(await textOf(res)).toBe(ORIGINAL);
   });

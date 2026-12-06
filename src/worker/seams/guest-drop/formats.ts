@@ -185,47 +185,71 @@ function checkNames(names: readonly string[]): Check {
   if (names.some((n) => /[\\%]/.test(n))) return fail("bad_structure", "entry name");
   // Two parts of one name: the reader may pick either, and only one was checked.
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return fail("bad_structure", "duplicate name");
+  // A rooted name, or an empty, `.` or `..` part: a reader may resolve it onto another part (`/Basic/x.xml`).
+  const bent = (n: string) =>
+    n.startsWith("/") ||
+    n
+      .replace(/\/$/, "")
+      .split("/")
+      .some((p) => p === "" || /^\.\.?$/.test(p));
+  if (names.some(bent)) return fail("bad_structure", "entry path");
   return OK;
 }
 
+const OOXML_CONTENT_TYPES = "[Content_Types].xml";
 export const ODF_MIMETYPE = "mimetype";
 export const ODF_MANIFEST = "META-INF/manifest.xml";
-/** Where an ODF package keeps Basic macros and scripts. */
-const ODF_SCRIPT_PART = /^(?:basic|scripts)\//i;
+/** Where an ODF package, or a document embedded in one, keeps Basic macros and scripts. */
+const ODF_SCRIPT_PART = /(?:^|\/)(?:basic|scripts)\//i;
 /** Manifest media types of a macro library, a script or an embedded OLE object. */
 const ODF_REFUSED_MEDIA = /basic|script|oleobject/i;
 
+/** An attribute's values by local name, whatever prefix each is written under (`manifest:`, `m:`, none). */
+const byLocalName = (attrs: Attrs, local: string): string[] =>
+  [...attrs].filter(([key]) => key === local || key.endsWith(`:${local}`)).map(([, value]) => value);
+
 /**
  * An ODF package (odp, odt, ods) is its declared type only when its `mimetype` entry says so exactly (else `bad_type`)
- * and it has its content and manifest. It is refused when it holds a macro or script part or an OLE object, or when
- * its manifest names encryption. Links in its content are not read here: the converter never follows them (CONV-01).
+ * and it has its content and manifest. Every part outside `META-INF/` is a manifest entry with a media type, so no
+ * part escapes the media type check. It is refused when it holds a macro or script part or an OLE object, when its
+ * manifest names encryption, or when it is also an OOXML package. Links in its content are not read here: the
+ * converter never follows them (CONV-01).
  */
 export function checkOdf(names: readonly string[], mimetype: string, expected: string, manifestXml: string): Check {
   const named = checkNames(names);
   if (!named.ok) return named;
   if (mimetype !== expected) return fail("bad_type", "ODF mimetype");
-  if (!names.includes("content.xml")) return fail("bad_structure", "ODF content");
+  if (!names.includes("content.xml") || names.includes(OOXML_CONTENT_TYPES)) return fail("bad_structure", "ODF parts");
   if (names.some((n) => isRefusedPart(n) || ODF_SCRIPT_PART.test(n))) return fail("macro_content", "ODF script part");
   const entries = elements(manifestXml, "file-entry");
   if (entries === null) return fail("bad_structure", "ODF manifest");
-  const media = entries.map((a) => a.get("manifest:media-type") ?? a.get("media-type") ?? "");
-  if (media.some((m) => m.includes("&"))) return fail("bad_structure", "ODF manifest");
-  if (media.some((m) => ODF_REFUSED_MEDIA.test(m))) return fail("macro_content", "ODF script or object");
+  const media = entries.map((a) => byLocalName(a, "media-type"));
+  if (media.some((m) => m.length === 0)) return fail("bad_structure", "ODF entry with no media type");
+  const values = [...media.flat(), ...entries.flatMap((a) => byLocalName(a, "full-path"))];
+  if (values.some((v) => v.includes("&"))) return fail("bad_structure", "ODF manifest");
+  if (media.flat().some((m) => ODF_REFUSED_MEDIA.test(m))) return fail("macro_content", "ODF script or object");
+  const listed = new Set(entries.flatMap((a) => byLocalName(a, "full-path")));
+  const unlisted = (n: string) =>
+    n !== ODF_MIMETYPE && !n.startsWith("META-INF/") && !n.endsWith("/") && !listed.has(n);
+  if (names.some(unlisted)) return fail("bad_structure", "ODF part not in the manifest");
   if ((elements(manifestXml, "encryption-data") ?? []).length > 0) return fail("encrypted", "ODF encryption");
   return OK;
 }
 
-/** RTF control words that embed or carry what a reader acts on: an OLE object, raw binary, an attached template. */
-const RTF_REFUSED = /\\(?:obj[a-z]|bin(?![a-z])|template(?![a-z]))/;
+/**
+ * What an RTF reader acts on: an OLE object, raw binary, an attached template (control words), and a field that
+ * fetches or links another file or program (field instruction words, in any case).
+ */
+const RTF_REFUSED = /\\(?:obj[a-z]|bin(?![a-z])|template(?![a-z]))|\b(?:includepicture|includetext|ddeauto|dde)\b/i;
 
 /**
- * One window of an RTF file: no NUL (RTF is text) and none of the refused control words. A literal backslash before
- * such a word in the text is refused too: the check is a scan, not a parser.
+ * One window of an RTF file: no NUL (RTF is text) and none of the refused words. A literal backslash before such a
+ * control word, or such a field word in the text, is refused too: the check is a scan, not a parser.
  */
 export function checkRtf(bytes: Uint8Array): Check {
   const text = latin1.decode(bytes);
   if (text.includes("\0")) return fail("bad_structure", "NUL in RTF");
-  return RTF_REFUSED.test(text) ? fail("macro_content", "RTF object") : OK;
+  return RTF_REFUSED.test(text) ? fail("macro_content", "RTF object or field") : OK;
 }
 
 /**
@@ -244,6 +268,8 @@ export function checkOoxml(
 ): Check {
   const named = checkNames(names);
   if (!named.ok) return named;
+  // Also an ODF package: a reader that detects by content may open it as that instead.
+  if (names.includes(ODF_MIMETYPE) || names.includes(ODF_MANIFEST)) return fail("bad_structure", "ODF parts");
   const types = checkContentTypes(contentTypesXml);
   if (!types.ok) return types;
   if (names.some(isRefusedPart)) return fail("macro_content", "macro part");
