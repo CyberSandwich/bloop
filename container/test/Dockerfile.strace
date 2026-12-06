@@ -1,5 +1,5 @@
 ARG BASE
 FROM ${BASE}
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends strace && apt-get clean
+RUN apt-get update && apt-get install -y --no-install-recommends strace python3-uno && apt-get clean
 USER conv

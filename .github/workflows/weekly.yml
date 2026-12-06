@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
+    inputs:
+      cases:
+        description: "Corpus groups to run, comma-separated (keys of GROUPS in container/test/corpus.mjs); empty runs all"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -66,4 +71,6 @@ jobs:
       - if: steps.changed.outputs.yes == 'true'
         run: node container/fixtures/make.mjs
       - if: steps.changed.outputs.yes == 'true'
+        env:
+          CORPUS_CASES: ${{ inputs.cases }}
         run: node container/test/corpus.mjs

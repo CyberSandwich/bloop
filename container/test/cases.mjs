@@ -1,6 +1,6 @@
 // Corpus cases: one container per case, one job per container.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LINK_IMAGE_PATH, LINK_MARKER, LINK_PATH } from "../fixtures/lib.mjs";
@@ -424,42 +424,62 @@ export function pdfFacts(pdf) {
 }
 
 const LINK_DEFENSES = ["BlockUntrustedRefererLinks", "SecureURL", "Office.Writer/Content/Update"];
+const PRODUCTION_REGISTRY = readFileSync(join(here, "..", "lo-registry.xcu"), "utf8");
 
 /**
- * The production registry with its link defenses swapped for the loosest settings: a linked picture may be
- * fetched, the document's folder is a trusted location, and Writer updates links on load. LibreOffice 26.8 loads
- * a link only when updates are allowed and the document is trusted, so the control needs all three. Every other
- * line is production's, so a zero under production is judged against a control that differs only there.
+ * The production registry with its link defenses replaced: `block` is BlockUntrustedRefererLinks, `link` Writer's
+ * Content/Update/Link (0 never, 1 on request, 2 always; the schema's labels run the other way), and the
+ * document's folder /fx is a trusted location. Every other line is production's.
  */
-const LINKS_ALLOWED = [
-  ...readFileSync(join(here, "..", "lo-registry.xcu"), "utf8")
-    .split("\n")
-    .filter((l) => !LINK_DEFENSES.some((d) => l.includes(d)) && !l.includes("</oor:items>")),
-  `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>false</value></prop></item>`,
-  `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///fx</it></value></prop></item>`,
-  `<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>`,
-  "</oor:items>",
-  "",
-].join("\n");
+function linksRegistry({ block, link }) {
+  return [
+    ...PRODUCTION_REGISTRY.split("\n").filter(
+      (l) => !LINK_DEFENSES.some((d) => l.includes(d)) && !l.includes("</oor:items>"),
+    ),
+    `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>${block}</value></prop></item>`,
+    `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="SecureURL" oor:op="fuse"><value><it>file:///fx</it></value></prop></item>`,
+    `<item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>${link}</value></prop></item>`,
+    "</oor:items>",
+    "",
+  ].join("\n");
+}
+
+/** Trial registries besides "production", which is the image's own /opt/bloop/lo-registry.xcu. */
+const LINK_VARIANTS = {
+  allowed: linksRegistry({ block: false, link: 2 }),
+  "allowed-but-blocked": linksRegistry({ block: true, link: 2 }),
+  defaults: `<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry"/>\n`,
+};
 
 /**
- * Converts linked-image.odt under a registry, with strace on openat in a control-only image (the converter
- * image plus strace; the image under test is unchanged). Returns how often the linked file was opened and how
- * many images the PDF holds.
+ * Converts linked-image.odt with strace in a control-only image (the converter image plus strace and python3-uno;
+ * the image under test is unchanged). `loader` is "convert" (`soffice --convert-to`, as production runs it) or a
+ * UpdateDocMode name for a UNO load (uno-load.py). Returns how often the linked file was opened, how many images
+ * the PDF holds, the exit code, and a diagnostic log.
  */
-function followTrial(registry) {
+function followTrial(registry, loader) {
+  const run =
+    loader === "convert"
+      ? `soffice --headless --norestore --nolockcheck --nodefault --nologo -env:UserInstallation=file://$P --convert-to pdf --outdir "$P/out" /fx/linked-image.odt`
+      : `python3 /ctl/uno-load.py "$P" /fx/linked-image.odt "$P/out/linked-image.pdf" ${loader}`;
   const script = [
     "set -u",
     `vips black ${LINK_IMAGE_PATH} 20 20`,
     'P=$(mktemp -d); mkdir -p "$P/user" "$P/out"',
-    `cp ${registry} "$P/user/registrymodifications.xcu"`,
-    `HOME="$P" timeout 120 strace -f -qq -e trace=openat -o /tmp/st soffice --headless --norestore --nolockcheck --nodefault --nologo -env:UserInstallation=file://$P --convert-to pdf --outdir "$P/out" /fx/linked-image.odt >/dev/null 2>&1`,
+    `cp ${registry === "production" ? "/opt/bloop/lo-registry.xcu" : `/ctl/${registry}.xcu`} "$P/user/registrymodifications.xcu"`,
+    `HOME="$P" timeout 120 strace -f -qq -e trace=%file -o /tmp/st ${run} >/tmp/out 2>&1`,
     "rc=$?",
-    `echo "opens=$(grep -c '${LINK_IMAGE_PATH}' /tmp/st) images=$(pdfimages -list "$P/out/linked-image.pdf" | tail -n +3 | wc -l) rc=$rc"`,
+    `echo "opens=$(grep 'openat(' /tmp/st | grep -c '${LINK_IMAGE_PATH}') images=$(pdfimages -list "$P/out/linked-image.pdf" | tail -n +3 | wc -l) rc=$rc"`,
+    `echo "@@log"; echo "-- seeded link settings"; grep -E 'Link|SecureURL|MacroSecurity' "$P/user/registrymodifications.xcu"`,
+    `echo "-- registry after the run"; grep -oE '<item oor:path="[^"]*(Scripting|Content/Update)"><prop oor:name="(Link|SecureURL|BlockUntrustedRefererLinks|MacroSecurityLevel|DisableActiveContent)"[^/]*' "$P/user/registrymodifications.xcu"`,
+    'echo "-- output"; tail -n 20 /tmp/out',
+    `echo "-- strace: the image, the registry, /fx"; grep -E '${LINK_IMAGE_PATH}|registrymodifications|"/fx' /tmp/st | grep -v ENOENT | head -n 30`,
+    `echo "-- strace: every call naming the image"; grep -c '${LINK_IMAGE_PATH}' /tmp/st`,
   ].join("\n");
   const dir = join(work, `trial-${uniq()}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "links-allowed.xcu"), LINKS_ALLOWED);
+  if (registry !== "production") writeFileSync(join(dir, `${registry}.xcu`), LINK_VARIANTS[registry]);
+  copyFileSync(join(here, "uno-load.py"), join(dir, "uno-load.py"));
   const out = docker(
     "run",
     "--rm",
@@ -482,8 +502,19 @@ function followTrial(registry) {
   ).out;
   const m = out.match(/opens=(\d+) images=(\d+) rc=(\d+)/);
   if (!m) throw new Error(`link trial gave no result: ${out}`);
-  return { opens: Number(m[1]), images: Number(m[2]), rc: Number(m[3]) };
+  return { opens: Number(m[1]), images: Number(m[2]), rc: Number(m[3]), log: out.split("@@log\n")[1] ?? "" };
 }
+
+const shown = (t) => JSON.stringify({ ...t, log: undefined });
+
+const LINK_TRIALS = [
+  ["production", "convert"],
+  ["allowed", "ACCORDING_TO_CONFIG"],
+  ["allowed", "convert"],
+  ["defaults", "convert"],
+  ["production", "ACCORDING_TO_CONFIG"],
+  ["allowed-but-blocked", "ACCORDING_TO_CONFIG"],
+];
 
 /**
  * DROP-14, the file half. LibreOffice follows a linked image's file:// target when the registry allows it and
@@ -504,16 +535,31 @@ export async function caseLinks() {
     here,
   );
   check(built.code === 0, `links: the strace control image builds (${built.err.slice(-200)})`);
-  const allowed = followTrial("/ctl/links-allowed.xcu");
-  const production = followTrial("/opt/bloop/lo-registry.xcu");
-  console.log(`  linked image: allowed ${JSON.stringify(allowed)}, production ${JSON.stringify(production)}`);
+  const xcd = docker(
+    "run",
+    "--rm",
+    "--entrypoint",
+    "bash",
+    STRACE_IMAGE,
+    "-c",
+    "dpkg-query -W libreoffice-core python3-uno; grep -oE '<prop oor:name=\"(BlockUntrustedRefererLinks|SecureURL|DisableActiveContent|MacroSecurityLevel|Link)\"[^>]*>(<[^>]*>){0,3}' /usr/lib/libreoffice/share/registry/main.xcd /usr/lib/libreoffice/share/registry/writer.xcd",
+  );
+  console.log(`  image link settings:\n${xcd.out}${xcd.err}`);
+  const trials = {};
+  for (const [registry, loader] of LINK_TRIALS) {
+    const t = followTrial(registry, loader);
+    trials[`${registry}/${loader}`] = t;
+    console.log(`  linked image, ${registry} registry, ${loader}: ${shown(t)}\n${t.log}`);
+  }
+  const allowed = trials["allowed/ACCORDING_TO_CONFIG"];
+  const production = trials["production/convert"];
   check(
     allowed.rc === 0 && allowed.opens > 0 && allowed.images > 0,
-    `DROP-14 links: the control fires, LibreOffice opens the linked image when links are allowed (${JSON.stringify(allowed)})`,
+    `DROP-14 links: the control fires, LibreOffice opens the linked image when links are allowed (${shown(allowed)})`,
   );
   check(
     production.rc === 0 && production.opens === 0 && production.images === 0,
-    `DROP-14 links: the production registry never opens the linked image (${JSON.stringify(production)})`,
+    `DROP-14 links: the production registry never opens the linked image (${shown(production)})`,
   );
 
   const c = start();
