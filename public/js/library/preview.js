@@ -11,7 +11,7 @@ import { canTick, glyphOf } from "./model.js";
 import { openMenu } from "./nav.js";
 import { glyph, tile } from "./row-view.js";
 import { closer, sheet } from "./sheet.js";
-import { fileRow, net, path, state } from "./state.js";
+import { api, codeOf, fileRow, path, state } from "./state.js";
 import { download, say, setTick } from "./writes.js";
 
 /** A link refreshes this long before it lapses, so a step never fetches with a dead one. */
@@ -51,11 +51,9 @@ export function start() {
     const key = `${id}:${assetOf(row)}`;
     const held = fresh ? null : await links.get(key);
     if (held && "exp" in held && held.exp - Date.now() > EARLY_MS) return held;
-    const made = net
-      .call("POST", `${path(id)}/preview`, { asset: assetOf(row) })
-      .then((/** @type {any} */ a) =>
-        a.ok ? { base: String(a.value.base), exp: Number(a.value.exp) } : { code: a.code },
-      );
+    const made = api
+      .call("POST", `${path(id)}/preview`, { body: { asset: assetOf(row) } })
+      .then((a) => (a.ok ? { base: String(a.value.base), exp: Number(a.value.exp) } : { code: codeOf(a) }));
     links.set(key, made);
     return made;
   }

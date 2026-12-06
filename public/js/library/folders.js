@@ -6,7 +6,7 @@ import { withoutRows } from "./model.js";
 import { go, load, openMenu } from "./nav.js";
 import { glyph, setFilter, setList } from "./row-view.js";
 import { closer, sheet } from "./sheet.js";
-import { els, net, state } from "./state.js";
+import { codeOf, els, read, state } from "./state.js";
 import { guard, refuse, say, send, undoToast } from "./writes.js";
 
 /** What one bulk request takes (src/worker/routes/library.ts): it is one action, applied whole or not at all. */
@@ -85,7 +85,7 @@ export function start() {
     const from = state.folder;
     const answer = await each("/api/library/move", files, folders, { to });
     if (!answer.ok) {
-      if (answer.code === "bad_request")
+      if (codeOf(answer) === "bad_request")
         say({
           title: "Can't Move Here",
           body: `A folder can't go inside itself, and folders go ${state.list?.limits.folderDepth ?? 8} levels deep.`,
@@ -107,7 +107,7 @@ export function start() {
    * @param {string[]} files @param {string[]} folders @param {HTMLElement | null} opener
    */
   async function moveSheet(files, folders, opener) {
-    const got = await net.call("GET", "/api/library/folders");
+    const got = await read("/api/library/folders");
     if (!got.ok) return refuse(got);
     /** @type {{id: string, parentId: string | null, name: string}[]} */
     let tree = got.value.folders;
@@ -181,7 +181,7 @@ export function start() {
     add.addEventListener("click", async () => {
       const made = await send("POST", "/api/library/folders", { name: "Untitled folder", parentId: at });
       if (!made.ok) return refuse(made);
-      const again = await net.call("GET", "/api/library/folders");
+      const again = await read("/api/library/folders");
       if (again.ok) tree = again.value.folders;
       draw();
     });

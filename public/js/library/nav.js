@@ -6,7 +6,7 @@ import { focusTitle, setText, show } from "../core/ui.js";
 import { loaded, need } from "./lazy.js";
 import * as M from "./model.js";
 import { render } from "./row-view.js";
-import { CACHE, CACHE_TAG, els, fileRow, net, state, store } from "./state.js";
+import { CACHE, CACHE_TAG, codeOf, els, fileRow, read, state, store } from "./state.js";
 import { download, notLoaded, refuse, say, sayOffline, send, toSignIn } from "./writes.js";
 
 const POLL_MS = 10_000;
@@ -22,12 +22,7 @@ export async function load(quiet = false) {
   const folder = state.folder;
   const query = `/api/library?sort=${state.sort}${state.reverse ? "&reverse=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`;
   const mine = ++state.generation;
-  const answer = await net.call(
-    "GET",
-    query,
-    undefined,
-    state.etag && state.list ? { "If-None-Match": state.etag } : {},
-  );
+  const answer = await read(query, state.etag && state.list ? { "If-None-Match": state.etag } : {});
   if (mine !== state.generation) return;
   clearTimeout(slowTimer);
   slowTimer = undefined;
@@ -46,14 +41,15 @@ export async function load(quiet = false) {
     render();
     return;
   }
-  if (answer.code === "auth_required") return toSignIn();
-  if (answer.code === "account_deleting") return deleting(Number(answer.body?.deleteAfter));
+  const code = codeOf(answer);
+  if (code === "auth_required") return toSignIn();
+  if (code === "account_deleting") return deleting(Number(answer.body?.deleteAfter));
   // The folder was trashed or never existed: the root, with a line saying so.
-  if (answer.code === "not_found" && state.folder) {
+  if (code === "not_found" && state.folder) {
     say({ title: T.folderGone, body: "" });
     return go(null, "replace");
   }
-  if (answer.code === "offline") {
+  if (code === "offline") {
     const was = state.offline;
     state.offline = true;
     if (state.list && !was) sayOffline();

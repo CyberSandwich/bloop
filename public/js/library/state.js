@@ -1,17 +1,26 @@
 // /library's state: the list and how it is viewed, which every page module reads and sets here. Nothing touches the
 // page at import (intake.js is unit-tested without a DOM): `init` binds the elements, the URL and storage at boot.
 /** @import {List} from "./model.js" */
+import { createApi } from "../core/api.js";
 import { sessionStore } from "../core/store.js";
 import { byId } from "../core/ui.js";
 import { cached, findRow } from "./model.js";
-import { createNet } from "./net.js";
 
 export const CACHE = "bloop.library";
 export const CACHE_TAG = "bloop.library.etag";
 const SORT_KEY = "bloop.library.sort";
 const SORTS = ["updated", "name", "size", "kind"];
+/** A read gives up after this and counts as offline; a write waits, since it may have landed. */
+const READ_MS = 15_000;
 
-export const net = createNet({ timeoutMs: 15_000 });
+export const api = createApi();
+/** One read of the library's API. @param {string} url @param {Record<string, string>} [headers] */
+export const read = (url, headers) => api.call("GET", url, { headers, timeout: READ_MS });
+/**
+ * What a refusal means: the server's own code (the library's are not all in shared/errors.js), else the transport's
+ * (offline, network_blocked). @param {{error?: string, code?: unknown}} answer
+ */
+export const codeOf = (answer) => (typeof answer.code === "string" ? answer.code : (answer.error ?? ""));
 export const store = sessionStore();
 /** @type {Storage | null} */
 let prefs = null;

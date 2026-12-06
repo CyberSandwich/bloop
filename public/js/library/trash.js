@@ -17,7 +17,7 @@ import { nameParts } from "./model.js";
 import { load } from "./nav.js";
 import { glyph, render, tile } from "./row-view.js";
 import { closer, sheet } from "./sheet.js";
-import { els, net, path, setView } from "./state.js";
+import { els, path, read, setView } from "./state.js";
 import { guard, refuse, say, send } from "./writes.js";
 
 export function start() {
@@ -113,7 +113,7 @@ export function start() {
   }
 
   async function refresh() {
-    const answer = await net.call("GET", "/api/library?view=trash");
+    const answer = await read("/api/library?view=trash");
     if (!answer.ok) return refuse(answer);
     trash = /** @type {List} */ (answer.value);
     paint();

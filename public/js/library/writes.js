@@ -6,7 +6,7 @@ import { toast, toastShowing } from "../core/toast.js";
 import { el, focusTitle, lostFocus } from "../core/ui.js";
 import * as M from "./model.js";
 import { byKey, paint, polite, render } from "./row-view.js";
-import { broadcast, els, fileRow, hooks, net, path, state } from "./state.js";
+import { api, broadcast, codeOf, els, fileRow, hooks, path, state } from "./state.js";
 
 const UNDO_MS = 8000;
 /** "Up Next Cleared" has no trash behind it, so its Undo waits longer (plan 7.3). */
@@ -60,35 +60,35 @@ function settle() {
 /**
  * One write. Its answer clears the offline mark; another tab is told to refetch. The list it changes in place is no
  * longer the one the ETag names, so the next read asks without it: a 304 then would keep a list the server never had.
- * @param {"POST" | "PATCH" | "PUT" | "DELETE"} method @param {string} url @param {unknown} [body] @param {Record<string, string>} [extra]
+ * @param {"POST" | "PATCH" | "PUT" | "DELETE"} method @param {string} url @param {unknown} [body] @param {Record<string, string>} [headers]
  */
-export async function send(method, url, body, extra) {
+export async function send(method, url, body, headers) {
   state.etag = null;
   state.generation++;
-  const answer = await net.call(method, url, body, extra);
+  const answer = await api.call(method, url, { body, headers });
   state.generation++;
   if (answer.ok) {
     state.offline = false;
     broadcast();
-  } else if (answer.code === "offline") {
+  } else if (answer.error === "offline") {
     state.offline = true;
   }
   return answer;
 }
 
-/** A refused write as its toast; the row was already put back, and focus stays. @param {{code: string}} answer */
+/** A refused write as its toast; the row was already put back, and focus stays. @param {{error?: string, code?: unknown}} answer */
 export function refuse(answer) {
-  if (answer.code === "handled") return; // the caller already said why
-  if (answer.code === "offline") return sayOffline();
-  if (answer.code === "auth_required") return toSignIn();
-  if (answer.code === "account_deleting") return void hooks.load();
-  if (answer.code === "not_found") return say({ title: T.gone, body: "" });
-  if (answer.code === "up_next_full")
-    return say({ title: T.fullTitle, body: fullLine(state.list?.limits.upNext ?? 0) });
+  const code = codeOf(answer);
+  if (code === "handled") return; // the caller already said why
+  if (code === "offline") return sayOffline();
+  if (code === "auth_required") return toSignIn();
+  if (code === "account_deleting") return void hooks.load();
+  if (code === "not_found") return say({ title: T.gone, body: "" });
+  if (code === "up_next_full") return say({ title: T.fullTitle, body: fullLine(state.list?.limits.upNext ?? 0) });
   // The Sample Deck's refusals (seam: library, POST /sample): it is a file like any other.
-  if (answer.code === "library_full" || answer.code === "quota_exceeded")
+  if (code === "library_full" || code === "quota_exceeded")
     return say({ title: T.noSpace, body: T.noSpaceBody, error: true });
-  if (answer.code === "service_busy") return say({ title: T.paused, body: T.pausedBody });
+  if (code === "service_busy") return say({ title: T.paused, body: T.pausedBody });
   say({ title: T.notSaved, body: T.checkConnection, error: true });
 }
 
