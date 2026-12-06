@@ -6,7 +6,15 @@ import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/for
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
 import { api, call, cookie, d1, type Links } from "./harness.ts";
-import { approveAs, fetchOnLibrary, type LibraryFile, libraryFile, listed, pairedMember } from "./library-live.ts";
+import {
+  approveAs,
+  fetchOnLibrary,
+  type LibraryFile,
+  libraryFile,
+  linkUrl,
+  listed,
+  pairedMember,
+} from "./library-live.ts";
 
 type Tier = "inline" | "pages" | "thumb-only";
 type TableRow = [
@@ -136,6 +144,24 @@ describe("each present route on a live screen", () => {
       expect([res.status, res.headers.get("Content-Type"), await textOf(res)]).toEqual([200, type, body]);
     },
   );
+
+  it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
+    await convertedTo(m.id, file, RENDITIONS.image ?? {});
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+    const served = async (url: string) => {
+      const res = await fetchOnLibrary(url);
+      return [res.status, res.headers.get("Content-Type"), await textOf(res)];
+    };
+    const minted = await api<{ links: Links }>("/api/screen/link", {
+      body: { purpose: "protocol", item: 0 },
+      auth: scr.sid,
+    });
+    expect(await served(minted.body.links.view ?? "")).toEqual([200, "image/jpeg", "the jpeg"]);
+    expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/heic", ORIGINAL]);
+  });
 });
 
 describe("a preview's original on the file origin", () => {
