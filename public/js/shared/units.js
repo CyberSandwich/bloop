@@ -15,3 +15,13 @@ export const fresh = (at, now, seconds) => at !== null && now - at <= secToMs(se
 export const KIB = 1024;
 export const MIB = KIB * KIB;
 export const GIB = KIB * MIB;
+
+/** One decimal under 10, whole above, never a trailing ".0". @param {number} n @returns {string} */
+export const shortNumber = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
+
+/** The one size label: "340 KB", "2 MB", "3.4 MB", "1.2 GB" (1024 steps, as the caps count). @param {number} bytes @returns {string} */
+export function sizeLabel(bytes) {
+  if (bytes < MIB) return `${Math.max(1, Math.round(bytes / KIB))} KB`;
+  if (bytes < GIB) return `${shortNumber(bytes / MIB)} MB`;
+  return `${shortNumber(bytes / GIB)} GB`;
+}

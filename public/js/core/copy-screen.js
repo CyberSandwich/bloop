@@ -1,7 +1,7 @@
-// The room screen's strings (the rules: copy.js).
+// The room screen's strings. A string marked [V-n] is gated by verified.js.
 /** @import {ScreenStateKey} from "../../../src/shared/protocol.ts" */
 /** @import {ScreenControl, ScreenCopy, ScreenFacts} from "../types.js" */
-import { SESSION_ENDED } from "./copy.js";
+import { SESSION_ENDED } from "../shared/errors.js";
 import { VERIFIED } from "./verified.js";
 
 /** A claim's status, for screen readers only: the room screen shows the title and the match number alone. */

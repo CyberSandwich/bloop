@@ -1,5 +1,6 @@
 // Shared by /a's lazy controls.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
+import { OFFLINE_LINE } from "../shared/errors.js";
 import { toast } from "./toast.js";
 
 /** @type {Record<string, Promise<void> | undefined>} */
@@ -27,7 +28,7 @@ export const refused = (/** @type {string} */ title) => (/** @type {ErrorCode} *
       code === "rate_limited"
         ? "Too many changes at once. Wait a minute, then try again."
         : code === "offline"
-          ? "Check the connection, then try again."
+          ? OFFLINE_LINE
           : "Try again in a moment.",
     error: true,
   });

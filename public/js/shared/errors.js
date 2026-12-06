@@ -64,3 +64,11 @@ export const orEmail = (/** @type {string} */ retry) => `${retry}, or email ${SU
 // Where the actions are buttons (Try Again, Email bloop), the line names neither: DOWN alone.
 export const DOWN = "Something's wrong on bloop's side.";
 export const down = (/** @type {string} */ retry) => `${DOWN} ${orEmail(retry)}`;
+// The one offline wording: a title where there is one, the line alone where there is not.
+export const OFFLINE_TITLE = "You're Offline";
+export const OFFLINE_LINE = "Check your connection, then try again.";
+/** The one string that names the session (design.md section 3). */
+export const SESSION_ENDED = "Session Ended";
+/** A 200 that is not bloop's: the network is the problem, and who can fix it is named. */
+export const BLOCKED = "This Network Blocks bloop";
+export const TYPED_WRONG = "Check the code on the screen.";

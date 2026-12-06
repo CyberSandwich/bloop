@@ -1,7 +1,6 @@
-// The typed-code page's strings (the rules: copy.js).
+// The typed-code page's strings.
 /** @import {PhoneStateKey} from "../../../src/shared/protocol.ts" */
-import { down } from "../shared/errors.js";
-import { TYPED_WRONG } from "./copy.js";
+import { down, OFFLINE_LINE, TYPED_WRONG } from "../shared/errors.js";
 
 export const TYPED_LETTERS = "Codes don't use 0, 1, I, L, O or U.";
 export const TYPED_PASTE = "Can't paste. Type the code.";
@@ -10,7 +9,7 @@ const TYPED = /** @type {Partial<Record<PhoneStateKey, string>>} */ ({
   typed_wrong: TYPED_WRONG,
   expired: "That code changed. Enter the new one.",
   taken: "That code was used. Enter the new one.",
-  offline: "You're offline. Check your connection.",
+  offline: OFFLINE_LINE,
   rate_limited: "Too many tries. Wait a minute.",
   framed: "Open this page directly.",
   service_down: down("Try again"),

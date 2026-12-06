@@ -1,5 +1,6 @@
 // Every user-facing string of /signin, /invite and /admin (rules: internal/design-copy.md): headings and buttons in
 // Title Case with no period, lines as sentences.
+import { OFFLINE_LINE } from "../shared/errors.js";
 
 export const COPY = {
   // The one answer for any address: it never says who has an account.
@@ -19,7 +20,7 @@ export const COPY = {
   codeWait: (/** @type {string} */ time) => `New code in ${time}.`,
   codeNew: "Email Me a New Code",
   emailInvalid: "Enter a valid email address.",
-  offline: "You're offline. Check your connection.",
+  offline: OFFLINE_LINE,
   blocked: "Something on this network blocked sign-in.",
   limited: "Too many tries. Wait a minute.",
   down: "bloop is unavailable. Try again in a moment.",

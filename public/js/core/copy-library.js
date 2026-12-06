@@ -1,21 +1,15 @@
-// The library's strings (the rules: copy.js). Numbers come from the list answer, never from a constant here.
+// The library's strings. Numbers come from the list answer, never from a constant here.
 
-import { dateLabel } from "../shared/date.js";
-import { DAY_MS, GIB as GB, KIB as KB, MIB as MB } from "../shared/units.js";
-import { clock } from "./format.js";
+import { clockLabel, dateLabel } from "../shared/date.js";
+import { OFFLINE_TITLE } from "../shared/errors.js";
+import { FORMATS, isFormat } from "../shared/formats.js";
+import { DAY_MS, GIB as GB, MIB as MB, shortNumber as short, sizeLabel } from "../shared/units.js";
 
-/** One decimal under 10, whole above, never a trailing ".0" (design-surfaces.md "Library upload"). @param {number} n */
-const short = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
-
-/** A file's size: "340 KB", "2 MB", "3.4 MB", "1.2 GB". @param {number} bytes */
-export function sizeText(bytes) {
-  if (bytes < MB) return `${Math.max(1, Math.round(bytes / KB))} KB`;
-  if (bytes < GB) return `${short(bytes / MB)} MB`;
-  return `${short(bytes / GB)} GB`;
-}
+/** @public TRANSITIONAL: library/model.js and library/preview.js take `sizeLabel` from shared/units.js, then this goes. */
+export { sizeLabel as sizeText };
 
 /** The limit with its unit: "5 GB". @param {number} limit */
-const limitText = (limit) => (limit >= GB ? `${short(limit / GB)} GB` : sizeText(limit));
+const limitText = (limit) => (limit >= GB ? `${short(limit / GB)} GB` : sizeLabel(limit));
 
 /** The amount used, in the limit's GB from 1 GB ("1.2"), in MB under it ("340 MB"), a bare 0 when nothing is stored. */
 const usedText = (/** @type {number} */ bytes) =>
@@ -35,44 +29,33 @@ export function quotaLine(q) {
 }
 
 /** "Trash uses 240 MB of your 5 GB." @param {number} bytes @param {number} limit */
-export const trashUses = (bytes, limit) => `Trash uses ${sizeText(Math.max(bytes, 1))} of your ${limitText(limit)}.`;
+export const trashUses = (bytes, limit) => `Trash uses ${sizeLabel(Math.max(bytes, 1))} of your ${limitText(limit)}.`;
 
 /** "A talk takes up to 12 files. Untick one first." @param {number} max */
 export const fullLine = (max) => `A talk takes up to ${max} files. Untick one first.`;
 
-/** The kind's word and its glyph's name in library/glyphs.js, by extension. */
-const KINDS = /** @type {Record<string, [string, string]>} */ ({
-  pptx: ["PowerPoint", "presentation"],
-  pptm: ["PowerPoint", "presentation"],
-  ppt: ["PowerPoint", "presentation"],
-  pdf: ["PDF", "file-text"],
-  docx: ["Word document", "file-text"],
-  doc: ["Word document", "file-text"],
-  txt: ["Text", "file-text"],
-  md: ["Text", "file-text"],
-  xlsx: ["Excel spreadsheet", "file-spreadsheet"],
-  xls: ["Excel spreadsheet", "file-spreadsheet"],
-  csv: ["CSV spreadsheet", "file-spreadsheet"],
-  jpg: ["JPEG image", "image"],
-  jpeg: ["JPEG image", "image"],
-  png: ["PNG image", "image"],
-  gif: ["GIF image", "image"],
-  webp: ["WebP image", "image"],
-  heic: ["HEIC image", "image"],
-  mp4: ["MP4 video", "film"],
-  mov: ["QuickTime video", "film"],
-  webm: ["WebM video", "film"],
-});
+/** formats.js's glyph by the name of its icon in icons.js and library/glyphs.js. @public TRANSITIONAL: model.js's GLYPH_OF_KIND is this table. */
+export const GLYPH_NAME = {
+  deck: "presentation",
+  document: "file-text",
+  sheet: "file-spreadsheet",
+  image: "image",
+  video: "film",
+};
 
-/** @param {string} ext @returns {{word: string, glyph: string}} */
+/**
+ * @public TRANSITIONAL: library/model.js and library/preview.js read `FORMATS[ext]` (label, glyph) themselves, then
+ * this goes.
+ * @param {string} ext @returns {{word: string, glyph: string}}
+ */
 export function kindOf(ext) {
-  const [word, glyph] = KINDS[ext.toLowerCase()] ?? ["File", "file-text"];
-  return { word, glyph };
+  const key = ext.toLowerCase();
+  const format = isFormat(key) ? FORMATS[key] : null;
+  return { word: format?.label ?? "File", glyph: GLYPH_NAME[format?.glyph ?? "document"] };
 }
 
 /** A deck, document or PDF: shown as slides or pages, so its tile is contained. @param {string} ext */
-export const isPaged = (ext) =>
-  ["presentation", "file-text"].includes(kindOf(ext).glyph) && !["txt", "md"].includes(ext);
+export const isPaged = (ext) => isFormat(ext) && ["deck", "doc", "pdf"].includes(FORMATS[ext].kind);
 
 /** "Nov 3", the short date of every row and card. @param {number} ms @param {string} [timeZone] */
 const dayMonth = (ms, timeZone) => dateLabel(ms, { timeZone });
@@ -86,7 +69,7 @@ export function dateText(row, now, timeZone) {
   const presented = row.lastPresentedAt !== undefined && row.lastPresentedAt > row.updatedAt;
   const at = presented ? /** @type {number} */ (row.lastPresentedAt) : row.updatedAt;
   const today = dayMonth(at, timeZone) === dayMonth(now, timeZone) && now - at < DAY_MS;
-  if (presented) return `Presented ${today ? clock(at, "en-GB", timeZone) : dayMonth(at, timeZone)}`;
+  if (presented) return `Presented ${today ? clockLabel(at, timeZone) : dayMonth(at, timeZone)}`;
   return `Edited ${today ? "today" : dayMonth(at, timeZone)}`;
 }
 
@@ -181,7 +164,7 @@ export const T = {
   uploadNotLoaded: "Upload Didn't Load",
   notSaved: "That Didn't Save",
   checkConnection: "Check your connection, then try again.",
-  offline: "You're Offline",
+  offline: OFFLINE_TITLE,
   offlineBody: "Your library will update when you're back.",
   paused: "Uploads Are Paused",
   pausedBody: "Your files still present and download. Try again later.",

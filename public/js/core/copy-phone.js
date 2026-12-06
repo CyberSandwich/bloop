@@ -1,22 +1,17 @@
-// The phone's strings (the rules: copy.js).
+// The phone's strings.
 /** @import {PhoneStateKey} from "../../../src/shared/protocol.ts" */
 /** @import {PhoneAction, PhoneCopy, PhoneFacts} from "../types.js" */
 
-import { DOWN, SUPPORT } from "../shared/errors.js";
-import { EXTENSION_TYPES } from "../shared/names.js";
-import { BLOCKED, SESSION_ENDED, TYPED_WRONG, WAITLIST_FORM } from "./copy.js";
+import { BLOCKED, DOWN, OFFLINE_LINE, OFFLINE_TITLE, SESSION_ENDED, SUPPORT, TYPED_WRONG } from "../shared/errors.js";
 import { VERIFIED } from "./verified.js";
 
+/** The waitlist form, as content/site.json names it; each link adds its ?source=. */
+export const WAITLIST_FORM = "https://tally.so/r/Yj4KAN";
 export const MAIL_SUBJECT = "bloop isn't responding";
 
 const ENTER_CODE = { id: "code", label: "Enter the Code", kind: /** @type {const} */ ("primary"), href: "/code" };
 /** Revokes the stored OneDrive access (/api/me/disconnect). */
 const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @type {const} */ ("text") };
-/** ".pptx, .pdf, .jpg, .png, .mp4 or .mov": each type once, by the extension that names it. */
-export const FILE_TYPES = [...new Set(Object.values(EXTENSION_TYPES))]
-  .map((t) => `.${t}`)
-  .join(", ")
-  .replace(/, (?=[^,]*$)/, " or ");
 
 /**
  * An added file's second line until it is ready (design-surfaces.md, Phone: Add a File): what the phone does to it
@@ -267,8 +262,8 @@ export function phoneCopy(key, f) {
     case "offline":
       return {
         ...base,
-        title: "You're Offline",
-        body: "Check your connection, then try again.",
+        title: OFFLINE_TITLE,
+        body: OFFLINE_LINE,
         actions: retryActions(f),
       };
     case "rate_limited":

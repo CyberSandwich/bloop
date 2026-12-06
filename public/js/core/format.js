@@ -2,23 +2,11 @@
 /** @import {Item} from "../../../src/shared/protocol.ts" */
 
 import { FORMATS } from "../shared/formats.js";
-import { MINUTE_MS } from "../shared/units.js";
+import { MINUTE_MS, sizeLabel } from "../shared/units.js";
 import { ICONS } from "./icons.js";
 
-/**
- * Local wall-clock time as "11:35".
- * @param {number} ms
- * @param {string} [locale]
- * @param {string} [timeZone]
- */
-export function clock(ms, locale = "en-GB", timeZone) {
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    ...(timeZone ? { timeZone } : {}),
-  }).format(ms);
-}
+/** @public TRANSITIONAL: length.js and screen.js take `clockLabel` from shared/date.js, then this goes. */
+export { clockLabel as clock } from "../shared/date.js";
 
 /** The pairing code in a QR link's query string (`?c=K7MQ9X`), or null. @param {string} search */
 export const codeFromSearch = (search) => new URLSearchParams(search).get("c");
@@ -46,12 +34,6 @@ export function ago(now, then) {
 export function splitName(name) {
   const keep = 10;
   return name.length > keep + 6 ? [name.slice(0, -keep), name.slice(-keep)] : [name, ""];
-}
-
-/** A file size as "79 KB" or "2.5 MB" (1024 steps, as the drop cap counts). @param {number} bytes */
-function sizeLabel(bytes) {
-  const kb = bytes / 1024;
-  return kb < 1024 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1024).toFixed(1)} MB`;
 }
 
 /** Spoken form for the QR label: "K 7 M, Q 9 X". @param {string} code */
@@ -103,12 +85,16 @@ export function itemLine(item, date = null) {
 export const itemName = (item) => (item.kind === "link" ? item.title : item.name);
 
 /** @param {Item} item */
-export const isVideo = (item) => item.kind === "file" && (item.type === "mp4" || item.type === "mov");
+export const isVideo = (item) => item.kind === "file" && FORMATS[item.type].glyph === "video";
 
-/** The type tile's glyph: slides, a document for a PDF, a film for a video, a picture, a link. @param {Item} item */
-export function itemIcon(item) {
-  if (item.kind === "link") return ICONS.link;
-  if (item.type === "pptx") return ICONS.presentation;
-  if (item.type === "pdf") return ICONS["file-text"];
-  return isVideo(item) ? ICONS.film : ICONS.image;
-}
+/** A sheet has no glyph of its own in icons.js (the library's file-spreadsheet is in library/glyphs.js). */
+const ICON_OF_GLYPH = {
+  deck: ICONS.presentation,
+  document: ICONS["file-text"],
+  sheet: ICONS["file-text"],
+  image: ICONS.image,
+  video: ICONS.film,
+};
+
+/** The type tile's glyph by the format's glyph, a link's own. @param {Item} item */
+export const itemIcon = (item) => (item.kind === "link" ? ICONS.link : ICON_OF_GLYPH[FORMATS[item.type].glyph]);
