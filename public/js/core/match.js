@@ -36,11 +36,8 @@ export async function mount(c, io) {
 
   const pick = createPick(c, {
     ...io,
-    // The Idempotency-Key rides on this one request; api.js stays as the room screen loads it.
     post: (path, body, auth, key) =>
-      createApi({
-        fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, "Idempotency-Key": key } }),
-      }).post(path, body, auth),
+      createApi().call("POST", path, { body, auth, headers: { "Idempotency-Key": key } }),
     // The tapped choice fills ink at once, the other two go to disabled; the legend says it is sending.
     paint: (tapped, slow) => {
       for (const b of buttons) {

@@ -15,6 +15,7 @@
     "test/upload-engine.test.ts",
     "test/library-upload.test.ts",
     "test/machine.property.test.ts",
-    "test/viewer-client.test.ts"
+    "test/viewer-client.test.ts",
+    "test/client-data.test.ts"
   ]
 }

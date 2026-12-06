@@ -85,6 +85,7 @@ export default defineConfig({
             "test/dev-build.test.ts",
             "test/framed.test.ts",
             "test/viewer-client.test.ts",
+            "test/client-data.test.ts",
           ],
         },
       },

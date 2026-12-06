@@ -1,7 +1,15 @@
 // A converted deck's pages, drawn (seam: open path). The pages of a deck sit in one pack read by range, and the CSP has
 // no blob: for an <img>, so each page is decoded and drawn to a canvas. Lazy: the screen loads it with its first live
 // deck, the phone with its first preview.
-/** @import {Shot} from "../viewer.js" */
+import { MINUTE_MS } from "../shared/units.js";
+import { createApi } from "./api.js";
+
+/** @typedef {{node: HTMLCanvasElement, ratio?: number, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean}} Shot */
+
+const api = createApi();
+
+/** A page that has not come by now has failed (a read is read again at the next step to it). */
+const READ_MS = MINUTE_MS;
 
 /** The pages kept decoded either side of the one shown. */
 const WINDOW = 2;
@@ -36,29 +44,25 @@ export const widthFor = (widths, device = WIDE) => {
  */
 export function openDeck(bundle, onChange) {
   const abort = new AbortController();
-  const get = (/** @type {string} */ path, /** @type {Record<string, string>} */ headers = {}) =>
-    fetch(bundle + path, {
-      signal: abort.signal,
-      cache: "no-store",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      headers,
-    }).then((res) => {
-      if (!res.ok) throw Error(String(res.status));
-      return res;
+  const get = (
+    /** @type {string} */ path,
+    /** @type {"json" | "blob"} */ as,
+    /** @type {Record<string, string>} */ headers = {},
+  ) =>
+    api.call("GET", bundle + path, { file: true, as, headers, signal: abort.signal, timeout: READ_MS }).then((res) => {
+      if (!res.ok) throw Error(res.error);
+      return res.value;
     });
   /** The pack to read and where each page sits in it. */
-  const where = get("slides.json")
-    .then((res) => res.json())
-    .then((meta) => {
-      const w = widthFor(Object.keys(meta.packs), devicePixelRatio * innerWidth);
-      const spans = meta.offsets?.[w];
-      if (!Array.isArray(spans)) throw Error("slides.json");
-      return {
-        pack: `s/${w}.pack`,
-        spans: /** @type {[number, number][]} */ (spans),
-      };
-    });
+  const where = get("slides.json", "json").then((meta) => {
+    const w = widthFor(Object.keys(meta.packs), devicePixelRatio * innerWidth);
+    const spans = meta.offsets?.[w];
+    if (!Array.isArray(spans)) throw Error("slides.json");
+    return {
+      pack: `s/${w}.pack`,
+      spans: /** @type {[number, number][]} */ (spans),
+    };
+  });
   /** @type {Map<number, Shot>} */
   const shots = new Map();
 
@@ -92,9 +96,8 @@ export function openDeck(bundle, onChange) {
           const span = spans[n - 1];
           if (!span) throw Error("page");
           const [start, length] = span;
-          return get(pack, { Range: `bytes=${start}-${start + length - 1}` });
+          return get(pack, "blob", { Range: `bytes=${start}-${start + length - 1}` });
         })
-        .then((res) => res.blob())
         .then((blob) => (shot.stopped ? null : draw(canvas, blob)))
         .then((ratio) => {
           if (ratio === null) return;
@@ -129,13 +132,9 @@ export function openDeck(bundle, onChange) {
 export function previewOf(pid, item, page) {
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
-  const ready = fetch(`/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}`, {
-    headers: { Authorization: `Bearer ${pid}` },
-    cache: "no-store",
-    credentials: "same-origin",
-  })
-    .then((res) => (res.ok ? res.blob() : Promise.reject(Error(String(res.status)))))
-    .then((blob) => draw(canvas, blob))
+  const ready = api
+    .call("GET", `/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}`, { auth: pid, as: "blob" })
+    .then((res) => (res.ok ? draw(canvas, res.value) : Promise.reject(Error(res.error))))
     .then(() => true)
     .catch(() => false);
   return { canvas, ready };
