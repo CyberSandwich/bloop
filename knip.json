@@ -2,6 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["public/js/*.js", "public/dev/{states,stage}.js", "tools/*.mjs", "test/**/*.test.ts"],
   "ignore": ["container/**", "public/js/vendor/**"],
-  "ignoreFiles": ["public/js/core/tt.js"],
+  "ignoreFiles": ["public/js/core/menu.js"],
   "tags": ["-@public"]
 }
