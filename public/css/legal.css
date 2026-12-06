@@ -320,10 +320,9 @@ h2 > a.num::after {
   color: var(--ink);
   font-weight: 600;
 }
-.legal td .status {
+.legal td .chip {
   display: inline-block;
-  margin: 0;
-  padding: 2px 10px;
+  padding-block: 2px;
   font-size: var(--fs-14);
 }
 .legal td > .label {

@@ -1,7 +1,8 @@
 // The Settings tab: the launch mode, its lockout and checks, the open-site preview, every switch (its allowed values
 // only), and Stop All. Each change asks for a reason, and the server logs it with the change (OSA-05).
-import { action, card, row } from "../auth/cards.js";
+import { action, card } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
+import { textRow } from "../core/rows.js";
 import { el } from "../core/ui.js";
 import { change, fault, read, titleOf } from "./kit.js";
 
@@ -37,7 +38,7 @@ export async function mount(host) {
   };
   host.replaceChildren(
     card("g-launch", T.mode, [
-      row(T.mode, open ? T.modeOpen : T.modePreview, [
+      textRow(T.mode, open ? T.modeOpen : T.modePreview, [
         open
           ? action(T.backToPreview, "admin-mode-preview", () =>
               set(host, "launch_mode", "preview", {
@@ -51,7 +52,7 @@ export async function mount(host) {
               set(host, "launch_mode", "open", { title: T.openAsk, line: T.openLine, action: T.openUp }),
             ),
       ]),
-      row(T.lockout, T.lockoutLine, [
+      textRow(T.lockout, T.lockoutLine, [
         action(s.lockout ? T.lockoutOff : T.lockoutOn, "admin-lockout", () =>
           set(host, "preview_lockout", s.lockout ? "0" : "1", {
             title: s.lockout ? T.lockoutOff : T.lockoutOn,
@@ -62,7 +63,7 @@ export async function mount(host) {
         ),
       ]),
       ...Object.entries(s.gates).map(([key, done]) =>
-        row(T.gateNames[/** @type {keyof typeof T.gateNames} */ (key)], done ? T.done : "", [
+        textRow(T.gateNames[/** @type {keyof typeof T.gateNames} */ (key)], done ? T.done : "", [
           action(done ? T.undo : T.markDone, "admin-gate", () =>
             set(host, key, done ? "0" : "1", {
               title: T.gateNames[/** @type {keyof typeof T.gateNames} */ (key)],
@@ -72,13 +73,13 @@ export async function mount(host) {
           ),
         ]),
       ),
-      row(T.view, T.viewLine, [
+      textRow(T.view, T.viewLine, [
         action(T.viewOn, "admin-view-on", preview(true)),
         action(T.viewOff, "admin-view-off", preview(false)),
       ]),
     ]),
     card("g-switches", T.switches, [
-      row(T.stopAll, T.stopLine, [action(T.stopAll, "admin-stop-all", stop, "rose")]),
+      textRow(T.stopAll, T.stopLine, [action(T.stopAll, "admin-stop-all", stop, "rose")]),
       ...s.switches.map((/** @type {any} */ sw) => {
         const pick = el(
           "select",
@@ -98,7 +99,7 @@ export async function mount(host) {
           if (ok) await mount(host);
           else pick.value = sw.value;
         });
-        return row(titleOf(sw.name), "", [pick]);
+        return textRow(titleOf(sw.name), "", [pick]);
       }),
     ]),
   );

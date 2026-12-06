@@ -44,8 +44,8 @@ export async function mount(host) {
         [titleOf(r.category)],
         [r.detail],
         [
-          r.status === "open" ? chip(T.open) : chip(titleOf(r.resolution ?? "resolved"), "on"),
-          ...(r.ncaFiled ? [chip(T.ncaFiled, "on")] : []),
+          r.status === "open" ? chip(T.open) : chip(titleOf(r.resolution ?? "resolved"), "mint"),
+          ...(r.ncaFiled ? [chip(T.ncaFiled, "mint")] : []),
         ],
         [
           ...(r.status === "open"

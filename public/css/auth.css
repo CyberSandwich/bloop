@@ -128,19 +128,17 @@
 }
 .card .row > .btn,
 .card .row > .field,
-.card .row > .status {
+.card .row > .chip {
   flex: none;
+}
+.card .row > .chip {
+  padding-block: var(--space-1);
+  font-size: var(--fs-14);
 }
 .row .field {
   width: auto;
   height: 44px;
   font-size: var(--fs-15);
-}
-/* A status chip as the landing's Connect group wears it: components.css .chip holds its colors, this the page's size. */
-.status {
-  padding: 6px var(--space-3);
-  border-radius: var(--r-pill);
-  font-size: var(--fs-14);
 }
 .copy-frame {
   margin-top: var(--space-5);

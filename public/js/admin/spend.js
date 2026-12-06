@@ -1,6 +1,7 @@
 // The Spend tab: the month's spend against its budget, and each priced meter, from the breaker's latest report.
-import { card, row, table } from "../auth/cards.js";
+import { card, table } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
+import { textRow } from "../core/rows.js";
 import { fault, read } from "./kit.js";
 
 const usd = (/** @type {number} */ n) => `$${n.toFixed(2)}`;
@@ -11,10 +12,10 @@ export async function mount(host) {
   const res = await read("/api/admin/spend");
   if (!res.ok) return fault(host, res);
   const r = res.value.report;
-  if (!r) return host.replaceChildren(card("p-spend", T.spend, [row(T.spendNone, "")]));
+  if (!r) return host.replaceChildren(card("p-spend", T.spend, [textRow(T.spendNone, "")]));
   host.replaceChildren(
     card("p-spend", T.spend, [
-      row(r.month, T.spendLine(usd(r.monthToDateUsd), usd(r.budgetUsd), usd(r.projectedUsd))),
+      textRow(r.month, T.spendLine(usd(r.monthToDateUsd), usd(r.budgetUsd), usd(r.projectedUsd))),
       table(
         [T.colMeter, T.colToday, T.colMonth, T.colCost],
         r.meters.map((/** @type {any} */ m) => [

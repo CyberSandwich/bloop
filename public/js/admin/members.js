@@ -47,8 +47,8 @@ export async function mount(host) {
           [m.email],
           [
             m.suspendedAt !== null
-              ? chip(T.suspended, "off")
-              : chip(m.status === "active" ? T.active : T.deleting, m.status === "active" ? "on" : ""),
+              ? chip(T.suspended, "rose")
+              : chip(m.status === "active" ? T.active : T.deleting, m.status === "active" ? "mint" : ""),
           ],
           [ago(Date.now(), m.lastSeenAt)],
           [`${(m.usedBytes / MIB).toFixed(1)} MB`],

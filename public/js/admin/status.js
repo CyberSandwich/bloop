@@ -1,6 +1,7 @@
 // The Status tab: the launch state, every switch's value in force, and the tripped breakers with their one reset.
-import { action, card, chip, row, table, when } from "../auth/cards.js";
+import { action, card, chip, table, when } from "../auth/cards.js";
 import { ADMIN as T } from "../core/copy-account.js";
+import { textRow } from "../core/rows.js";
 import { toast } from "../core/toast.js";
 import { change, fault, read, titleOf } from "./kit.js";
 
@@ -25,23 +26,23 @@ export async function mount(host) {
   };
   host.replaceChildren(
     card("s-launch", T.mode, [
-      row(T.mode, "", [chip(s.mode === "open" ? T.modeOpen : T.modePreview, s.mode === "open" ? "on" : "")]),
-      row(T.lockout, "", [chip(s.lockout ? T.on : T.off, s.lockout ? "off" : "on")]),
-      row(T.ready, "", [chip(s.launchReady ? T.yes : T.no, s.launchReady ? "on" : "")]),
-      row(T.gates, T.checksDone(done, all), [chip(done === all ? T.yes : T.no, done === all ? "on" : "")]),
+      textRow(T.mode, "", [chip(s.mode === "open" ? T.modeOpen : T.modePreview, s.mode === "open" ? "mint" : "")]),
+      textRow(T.lockout, "", [chip(s.lockout ? T.on : T.off, s.lockout ? "rose" : "mint")]),
+      textRow(T.ready, "", [chip(s.launchReady ? T.yes : T.no, s.launchReady ? "mint" : "")]),
+      textRow(T.gates, T.checksDone(done, all), [chip(done === all ? T.yes : T.no, done === all ? "mint" : "")]),
     ]),
     card(
       "s-switches",
       T.switches,
       s.switches.map((/** @type {any} */ sw) =>
-        row(titleOf(sw.name), "", [chip(titleOf(sw.value), sw.value === sw.values[0] ? "on" : "")]),
+        textRow(titleOf(sw.name), "", [chip(titleOf(sw.value), sw.value === sw.values[0] ? "mint" : "")]),
       ),
     ),
     card("s-breakers", T.breakers, [
       ...(s.trips === null
-        ? [row(T.breakersUnknown, "")]
+        ? [textRow(T.breakersUnknown, "")]
         : s.trips.length === 0
-          ? [row(T.breakersNone, "")]
+          ? [textRow(T.breakersNone, "")]
           : [
               table(
                 [T.breakers, T.colValue, T.colSince, T.colReason],

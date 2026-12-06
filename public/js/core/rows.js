@@ -65,17 +65,28 @@ export function thumb(parts, src, fit = false) {
  * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
  * `cols` (kind, size) are cells beside the name that show only inside a `.row-cols` list from 1024 (components.css), where
  * line 2 leaves them out.
- * @param {Node} pic @param {[string, string]} name @param {Node} line @param {string[]} [cols]
+ * @param {Node | null} pic none on a row of text alone @param {[string, string]} name @param {Node | null} line @param {string[]} [cols]
  * @returns {Node[]}
  */
 export const rowBody = (pic, [head, tail], line, cols = []) => [
-  pic,
+  ...(pic ? [pic] : []),
   el("span", { class: "row-text" }, [
     el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
-    line,
+    ...(line ? [line] : []),
     ...cols.map((text) => el("span", { class: "row-col" }, [text])),
   ]),
 ];
+
+/**
+ * A row of text alone, the account and admin pages': the name over an optional line, then what ends it (a text action,
+ * a chip).
+ * @param {string} name @param {string} line @param {Node[]} [end]
+ */
+export const textRow = (name, line, end = []) =>
+  el("div", { class: "row" }, [
+    ...rowBody(null, splitName(name), line ? el("span", { class: "small" }, [line]) : null),
+    ...end,
+  ]);
 
 /**
  * @param {Item} item

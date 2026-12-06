@@ -932,20 +932,18 @@ label.tick-box::before {
 }
 
 /* The one status chip: amber is not yet, mint is available, rose is stop (design.md, Ground and surfaces). */
-:is(.chip, .status) {
+.chip {
+  padding: 0 var(--space-2);
+  border-radius: var(--r-chip);
   background: var(--amber);
   color: var(--amber-ink);
   font-weight: 600;
 }
-.chip {
-  padding: 0 var(--space-2);
-  border-radius: var(--r-chip);
-}
-:is(.chip.mint, .status.on) {
+.chip.mint {
   background: var(--mint);
   color: var(--mint-ink);
 }
-:is(.chip.rose, .status.off) {
+.chip.rose {
   background: var(--rose);
   color: var(--rose-ink);
 }

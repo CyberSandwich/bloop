@@ -2,7 +2,7 @@
 // once (sign out one device); destructive ones ask first; a sensitive one answered `reauth_required` shows the one
 // step-up pill and then runs by itself (auth/net.js withProof).
 
-import { action, card, row } from "./auth/cards.js";
+import { action, card } from "./auth/cards.js";
 import {
   api,
   connections,
@@ -18,6 +18,7 @@ import { failed } from "./auth/notify.js";
 import { PROVIDER, ACCOUNT as T } from "./core/copy-account.js";
 import { COPY } from "./core/copy-auth.js";
 import { ago } from "./core/format.js";
+import { textRow } from "./core/rows.js";
 import { toast } from "./core/toast.js";
 import { byId, el, focusTitle, setText } from "./core/ui.js";
 import { dateLabel } from "./shared/date.js";
@@ -35,20 +36,20 @@ let canPasskey = false;
 let graceDays = 0;
 
 const sessionRow = (/** @type {any} */ s) =>
-  row(
+  textRow(
     s.label ?? T.sessionUnknown,
     `${s.current ? `${T.sessionHere} · ` : ""}${T.sessionLine(T.sessionMethod(s.method), ago(Date.now(), s.lastSeenAt))}`,
     [action(T.sessionOut, "account-session-out", () => (s.current ? leave() : endSession(s.id)))],
   );
 
 const passkeyRow = (/** @type {any} */ p) =>
-  row(p.name, T.passkeyLine(day(p.createdAt), p.lastUsedAt ? ago(Date.now(), p.lastUsedAt) : null), [
+  textRow(p.name, T.passkeyLine(day(p.createdAt), p.lastUsedAt ? ago(Date.now(), p.lastUsedAt) : null), [
     action(T.passkeyRename, "account-passkey-rename", () => rename(p)),
     action(T.passkeyRemove, "account-passkey-remove", () => remove(p)),
   ]);
 
 const connectionRow = (/** @type {any} */ c) =>
-  row(
+  textRow(
     PROVIDER[c.provider] ?? c.provider,
     T.connectionLine(c.email, day(c.createdAt), c.lastUsedAt ? ago(Date.now(), c.lastUsedAt) : null),
     [action(T.disconnect, "account-disconnect", () => unlink(c))],
@@ -78,7 +79,7 @@ function connectionsCard(links) {
 function render(account, sessions, passkeys, links) {
   view.replaceChildren(
     card("c-email", T.emailTitle, [
-      row(account.email, "", [action(T.emailChange, "account-email-change", changeEmail)]),
+      textRow(account.email, "", [action(T.emailChange, "account-email-change", changeEmail)]),
     ]),
     card("c-sessions", T.sessionsTitle, [
       ...sessions.map(sessionRow),
@@ -92,7 +93,7 @@ function render(account, sessions, passkeys, links) {
     ]),
     ...connectionsCard(links),
     card("c-data", T.dataTitle, [
-      row(T.auditTitle, T.auditLine, [action(T.auditDownload, "account-audit", downloadAudit)]),
+      textRow(T.auditTitle, T.auditLine, [action(T.auditDownload, "account-audit", downloadAudit)]),
     ]),
     card("c-delete", T.deleteTitle, [
       el("p", { class: "small" }, [T.deleteLine(graceDays)]),
