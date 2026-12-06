@@ -3,13 +3,13 @@
 // row's menu, and the selection drags onto a folder or a crumb to move. On a phone a selection is a mode, as in iOS
 // Files: a long press or Select starts it, circles stand in for the Up Next ticks, and a tap selects instead of opening.
 // The Up Next tick is its own control and is never the selection. A bar at the foot holds Move and Trash for what is selected.
-import { ICONS } from "../core/icons.js";
-import { el, icon } from "../core/ui.js";
+import { openMenu as showMenu } from "../core/menu.js";
+import { tickBox } from "../core/rows.js";
+import { el } from "../core/ui.js";
 import { need } from "./lazy.js";
 import { openMenu, openRow } from "./nav.js";
 import { range } from "./range.js";
-import { glyph, paintHooks } from "./row-view.js";
-import { closer, sheet } from "./sheet.js";
+import { paintHooks, partsOf } from "./row-view.js";
 import { els, state } from "./state.js";
 import { trashFile } from "./writes.js";
 
@@ -81,10 +81,10 @@ export function start() {
       let box = /** @type {HTMLInputElement | null} */ (row.querySelector(".lib-pick input"));
       if (mode && !box) {
         const name = row.querySelector(".row-name")?.textContent ?? "";
-        box = /** @type {HTMLInputElement} */ (
-          el("input", { type: "checkbox", "aria-label": `Select ${name}`, "data-key": `pick:${id}` })
-        );
-        row.prepend(el("label", { class: "lib-tick lib-pick" }, [box, icon(ICONS.check)]));
+        const circle = tickBox(`Select ${name}`, false, { "data-key": `pick:${id}` });
+        circle.classList.add("lib-pick");
+        box = /** @type {HTMLInputElement} */ (circle.querySelector("input"));
+        row.prepend(circle);
       }
       if (!mode) row.querySelector(".lib-pick")?.remove();
       if (box) box.checked = on;
@@ -143,33 +143,16 @@ export function start() {
     if (mode) end();
   }
 
-  /** The selection's own menu, when a right click lands on a row of several. @param {HTMLElement | null} opener */
-  async function manyMenu(opener) {
-    /** @type {HTMLDialogElement | null} */
-    let dialog = null;
-    /** @param {string} glyphName @param {string} label @param {() => void} run @param {string} [cls] */
-    const item = (glyphName, label, run, cls = "") => {
-      const button = el("button", { type: "button", ...(cls ? { class: cls } : {}) }, [glyph(glyphName), label]);
-      button.addEventListener("click", () => {
-        dialog?.close();
-        run();
-      });
-      return button;
-    };
-    dialog = await sheet(
-      "many-title",
-      [
-        el("div", { class: "lib-sheet-head" }, [
-          el("h2", { id: "many-title", tabindex: "-1" }, [`${picked.size} Selected`]),
-          closer(),
-        ]),
-        el("div", { class: "lib-menu" }, [
-          item("folder-input", "Move to Folder", () => void moveSelected(opener)),
-          item("trash-2", "Move to Trash", () => void trashSelected(), "lib-danger"),
-        ]),
-      ],
+  /** The selection's own menu, when a right click lands on a row of several. @param {HTMLElement} opener */
+  function manyMenu(opener) {
+    showMenu({
       opener,
-    );
+      label: `${picked.size} Selected`,
+      items: [
+        { label: "Move to Folder", icon: partsOf("folder-input"), run: () => void moveSelected(opener) },
+        { label: "Move to Trash", icon: partsOf("trash-2"), danger: true, run: () => void trashSelected() },
+      ],
+    });
   }
 
   // ---- Pointer ------------------------------------------------------------------------------------------------------
@@ -239,8 +222,9 @@ export function start() {
     if (lastType !== "mouse") return;
     const id = idOf(row);
     if (row.closest("#file-list") && !picked.has(id)) pick([id], id);
-    const opener = /** @type {HTMLElement | null} */ (row.querySelector(".lib-more") ?? row.querySelector(".lib-open"));
-    if (picked.size > 1 && picked.has(id)) void manyMenu(opener);
+    const opener = /** @type {HTMLElement | null} */ (row.querySelector(".row-more") ?? row.querySelector(".lib-open"));
+    if (!opener) return;
+    if (picked.size > 1 && picked.has(id)) manyMenu(opener);
     else void openMenu(id, opener);
   });
 

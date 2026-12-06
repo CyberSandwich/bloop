@@ -9,11 +9,6 @@ export const GLYPHS = /** @satisfies {Record<string, IconPart[]>} */ ({
     "M8 17h2",
     "M14 17h2",
   ],
-  ellipsis: [
-    ["circle", { cx: "12", cy: "12", r: "1" }],
-    ["circle", { cx: "19", cy: "12", r: "1" }],
-    ["circle", { cx: "5", cy: "12", r: "1" }],
-  ],
   "triangle-alert": [
     "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
     "M12 9v4",
@@ -33,7 +28,6 @@ export const GLYPHS = /** @satisfies {Record<string, IconPart[]>} */ ({
   ],
   "arrow-up": ["m5 12 7-7 7 7", "M12 19V5"],
   "arrow-down": ["M12 5v14", "m19 12-7 7-7-7"],
-  x: ["M18 6 6 18", "m6 6 12 12"],
   "grip-vertical": [
     ["circle", { cx: "9", cy: "12", r: "1" }],
     ["circle", { cx: "9", cy: "5", r: "1" }],

@@ -4,7 +4,7 @@
 import { itemsWord, quotaLine, quotaShare, T } from "../core/copy-library.js";
 import { ICONS } from "../core/icons.js";
 import { loader } from "../core/loader.js";
-import { rowBody } from "../core/rows.js";
+import { tile as glyphTile, moreButton, rowBody, thumb, tickBox } from "../core/rows.js";
 import { el, icon, setText, show } from "../core/ui.js";
 import { GLYPHS } from "./glyphs.js";
 import { need } from "./lazy.js";
@@ -54,12 +54,13 @@ const ICON_NAME = {
   video: "film",
 };
 
-export const glyph = (/** @type {string} */ name) =>
-  icon(
-    GLYPHS[/** @type {keyof typeof GLYPHS} */ (name)] ??
-      ICONS[/** @type {keyof typeof ICONS} */ (name)] ??
-      ICONS["file-text"],
-  );
+/** A glyph's drawing, the library's set before the shared one. @param {string} name */
+export const partsOf = (name) =>
+  GLYPHS[/** @type {keyof typeof GLYPHS} */ (name)] ??
+  ICONS[/** @type {keyof typeof ICONS} */ (name)] ??
+  ICONS["file-text"];
+
+export const glyph = (/** @type {string} */ name) => icon(partsOf(name));
 
 /** The control a repaint drew for `key`, standing in for the one it replaced. @param {string | null | undefined} key */
 export const byKey = (key) =>
@@ -67,16 +68,15 @@ export const byKey = (key) =>
 
 export const polite = (/** @type {string} */ text) => setText(els.polite, text);
 
+/** The tick's room on a row that has none (a folder, a file not ready), so the columns line up. */
+const noTick = () => el("span", { class: "tick-box" });
+
 /** The 40 px tile: slide 1 once prepared, the kind glyph before, the loader over it while uploading. @param {Row} row */
 export function tile(row) {
   if (row.upload !== undefined)
     return el("span", { class: "thumb lib-loading" }, [loader(row.name, row.thumb ?? null)]);
-  const plain = () => el("span", { class: "thumb" }, [glyph(ICON_NAME[M.glyphOf(row)])]);
-  if (!row.thumb || state.list?.switches.previews !== "on") return plain();
-  const img = el("img", { class: `thumb${M.pagedTile(row.ext) ? " fit" : ""}`, src: row.thumb, alt: "" });
-  // A link that lapsed or a thumbnail not written yet shows the glyph, never the broken-image box.
-  img.addEventListener("error", () => img.replaceWith(plain()), { once: true });
-  return img;
+  const src = state.list?.switches.previews === "on" ? (row.thumb ?? null) : null;
+  return thumb(partsOf(ICON_NAME[M.glyphOf(row)]), src, M.pagedTile(row.ext));
 }
 
 /**
@@ -94,7 +94,7 @@ function line(row, words, folder) {
     if (folder) rest.push(el("span", { class: "lib-folder" }, [folder]));
     if (date) rest.push(el("span", { class: "lib-date" }, [date]));
   }
-  if (s.chip) rest.push(el("span", { class: `lib-chip ${s.tone}` }, [s.chip]));
+  if (s.chip) rest.push(el("span", { class: `chip ${s.tone}` }, [s.chip]));
   if (s.reason) rest.push(el("span", { class: "lib-reason" }, [s.reason]));
   if (rest.length) parts.push(el("span", { class: "lib-rest" }, rest));
   // The note is a glyph beside the truncating text, never inside it; the words are its accessible name.
@@ -123,28 +123,9 @@ function rowItem(row, where, n) {
     ...rowBody(tile(row), M.nameParts(row.name), second, where === "all" ? words.slice(0, 2) : []),
   ]);
   const tickSlot = M.canTick(row)
-    ? el("label", { class: "lib-tick" }, [
-        el("input", {
-          type: "checkbox",
-          "data-key": `${key}:tick`,
-          "aria-label": `${T.upNextFor}${row.name}`,
-          ...(row.selected ? { checked: "" } : {}),
-        }),
-        icon(ICONS.check),
-      ])
-    : el("span", { class: "lib-tick" });
-  const moreButton = el(
-    "button",
-    {
-      class: "lib-more",
-      type: "button",
-      "data-key": `${key}:more`,
-      "aria-haspopup": "dialog",
-      "aria-label": `${T.moreFor}${row.name}`,
-    },
-    [glyph("ellipsis")],
-  );
-  const parts = [open, tickSlot, moreButton];
+    ? tickBox(`${T.upNextFor}${row.name}`, row.selected, { "data-key": `${key}:tick` })
+    : noTick();
+  const parts = [open, tickSlot, moreButton(`${T.moreFor}${row.name}`, { "data-key": `${key}:more` })];
   if (where === "up") parts.unshift(el("span", { class: "lib-grip", "aria-hidden": "true" }, [glyph("grip-vertical")]));
   const item = el(
     "li",
@@ -166,26 +147,15 @@ function folderItem(f) {
   const key = `folder:${f.id}`;
   const open = el("button", { class: "row lib-open", type: "button", "data-key": `${key}:open` }, [
     ...rowBody(
-      el("span", { class: "thumb" }, [glyph("folder")]),
+      glyphTile(partsOf("folder")),
       [f.name, ""],
       el("span", { class: "small lib-line" }, [el("span", { class: "lib-text" }, [itemsWord(f.items)])]),
     ),
   ]);
-  const more = el(
-    "button",
-    {
-      class: "lib-more",
-      type: "button",
-      "data-key": `${key}:more`,
-      "aria-haspopup": "dialog",
-      "aria-label": `${T.moreFor}${f.name}`,
-    },
-    [glyph("ellipsis")],
-  );
   return el("li", { class: "lib-item", "data-id": f.id, "data-folder": "" }, [
     open,
-    el("span", { class: "lib-tick" }),
-    more,
+    noTick(),
+    moreButton(`${T.moreFor}${f.name}`, { "data-key": `${key}:more` }),
   ]);
 }
 

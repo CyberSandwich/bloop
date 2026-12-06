@@ -99,7 +99,7 @@
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
 }
-.up-pill:not(:has(:is(.up-close, .close))) .up-line {
+.up-pill:not(:has(.close)) .up-line {
   -webkit-line-clamp: 1;
 }
 .up-bad {
@@ -118,7 +118,7 @@
   flex: none;
   align-items: center;
 }
-:is(.up-close, .up-pill .close) {
+:is(.up-pill, .up-item) .close {
   margin: -2px;
 }
 /* The press fills the pill, so the pill's radius is its own. */

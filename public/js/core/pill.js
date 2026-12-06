@@ -1,13 +1,11 @@
 // The upload pill's face: a glass pill over the loader, with no engine behind it, so the
 // room screen's receiving pill can wear it too.
 import { splitName } from "./format.js";
-import { ICONS } from "./icons.js";
 import { loader, setProgress } from "./loader.js";
 import { still } from "./still.js";
 import { el, icon, setText } from "./ui.js";
 
 const LEAVE_MS = 200;
-export const CLOSE = ICONS.x;
 
 /**
  * @typedef {object} Face

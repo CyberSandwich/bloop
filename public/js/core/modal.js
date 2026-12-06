@@ -8,7 +8,6 @@ import { el, icon } from "./ui.js";
 
 /**
  * The sheet's one close button: a round X that closes the dialog holding it.
- * @public until the library's and the phone's sheets take it
  * @param {string} label its accessible name @param {Record<string, string>} [attrs]
  */
 export const closeButton = (label, attrs = {}) =>

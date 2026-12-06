@@ -18,7 +18,6 @@ import { el, icon } from "./ui.js";
 
 /**
  * Opens a menu beside `opener`. The caller labels it (`label`) and owns what each item does.
- * @public until the library's sort menu and the room screen take it
  * @param {object} o
  * @param {HTMLElement} o.opener a button; it gets aria-haspopup and aria-expanded
  * @param {string} o.label the menu's accessible name

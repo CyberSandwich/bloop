@@ -1,11 +1,12 @@
 // The folder tools (design-surfaces.md "Library"), fetched on the first New Folder, Filter, Path or Move: new and renamed
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
+import { openMenu as showMenu } from "../core/menu.js";
 import { el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
 import { go, load, openMenu } from "./nav.js";
-import { glyph, setFilter, setList } from "./row-view.js";
-import { closer, sheet } from "./sheet.js";
+import { glyph, partsOf, setFilter, setList } from "./row-view.js";
+import { head, sheet } from "./sheet.js";
 import { codeOf, els, read, state } from "./state.js";
 import { guard, refuse, say, send, undoToast } from "./writes.js";
 
@@ -135,12 +136,7 @@ export function start() {
     ]);
     const dialog = await sheet(
       "move-title",
-      [
-        el("div", { class: "lib-sheet-head" }, [title, closer()]),
-        note,
-        list,
-        el("div", { class: "buttons" }, [add, here]),
-      ],
+      [head(title), note, list, el("div", { class: "buttons" }, [add, here])],
       opener,
     );
 
@@ -189,29 +185,17 @@ export function start() {
   }
 
   /** The way out of a deep folder: Library and each folder above the open one. @param {HTMLElement} opener */
-  async function pathMenu(opener) {
-    const path = state.list?.path ?? [];
-    const steps = [{ id: null, name: "Library" }, ...path];
-    const rows = steps.map((step, i) => {
-      const here = i === steps.length - 1;
-      const row = el("button", { type: "button", ...(here ? { "aria-current": "page" } : {}) }, [
-        glyph(step.id === null ? "presentation" : "folder"),
-        step.name,
-      ]);
-      row.addEventListener("click", () => {
-        dialog.close();
-        go(step.id);
-      });
-      return row;
-    });
-    const dialog = await sheet(
-      "path-title",
-      [
-        el("div", { class: "lib-sheet-head" }, [el("h2", { id: "path-title", tabindex: "-1" }, ["Path"]), closer()]),
-        el("div", { class: "lib-menu" }, rows),
-      ],
+  function pathMenu(opener) {
+    const steps = [{ id: null, name: "Library" }, ...(state.list?.path ?? [])];
+    showMenu({
       opener,
-    );
+      label: "Path",
+      items: steps.map((step) => ({
+        label: step.name,
+        icon: partsOf(step.id === null ? "presentation" : "folder"),
+        run: () => go(step.id),
+      })),
+    });
   }
 
   /** @type {HTMLElement | null} */

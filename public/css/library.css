@@ -225,16 +225,12 @@
   border-radius: var(--r-tile);
   box-shadow: var(--glass-edge), var(--sh-pill);
 }
-/* components.css .panel is the box; the library's still takes the drop shadow the room screen's pills do. */
-.lib-panel {
-  box-shadow: var(--glass-edge), var(--sh-pill);
-}
-.lib-panel .btn {
+.panel .btn {
   flex: 1;
   min-width: 0;
   padding: 0 var(--space-4);
 }
-.is-empty .lib-panel {
+.is-empty .panel {
   flex-direction: column-reverse;
 }
 /* Just above the panel, whatever it holds: library.js measures it. */
@@ -245,8 +241,8 @@
 .is-empty .lib-up,
 .is-empty .lib-files > :not(.lib-trash-link),
 .page-library:not(.has-up) .lib-up,
-.is-trash :is(.lib-up, .lib-files, .lib > .lib-empty, .lib-panel, .lib-bar),
-:is(.is-deleting, .is-failed) :is(.lib-up, .lib-files, .lib-empty, .lib-panel, .lib-quota, .lib-bar) {
+.is-trash :is(.lib-up, .lib-files, .lib > .lib-empty, .panel, .lib-bar),
+:is(.is-deleting, .is-failed) :is(.lib-up, .lib-files, .lib-empty, .panel, .lib-quota, .lib-bar) {
   display: none;
 }
 .is-loading .lib-up {
@@ -255,7 +251,7 @@
 /* The phone on its side keeps the one column. With no list the panel is no bar: its two buttons sit in flow under the
    line, one group with the title, so nothing is covered. */
 @media (max-height: 599.98px) and (max-width: 899.98px) {
-  .is-empty .lib-panel {
+  .is-empty .panel {
     position: static;
     align-self: center;
     margin: 0;
@@ -331,7 +327,7 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
-  .lib-panel {
+  .panel {
     grid-area: panel;
     position: static;
     align-self: start;
@@ -342,18 +338,18 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .lib-panel .btn {
+  .panel .btn {
     flex: none;
     padding: 0 var(--space-5);
   }
-  .lib-panel #present {
+  .panel #present {
     display: none;
   }
   .is-empty .lib {
     display: flex;
     max-width: calc(560px + 2 * var(--pad));
   }
-  .is-empty .lib-panel {
+  .is-empty .panel {
     align-self: center;
     flex-direction: row;
   }
@@ -371,7 +367,7 @@
     opacity: 0.6;
   }
   /* The grip and Alt+Arrow reorder here, and the row's other actions are in All Files; the 280 card needs the room. */
-  .lib-up .lib-more {
+  .lib-up .row-more {
     display: none;
   }
 }
@@ -404,8 +400,8 @@
 .lib-titles #path {
   margin-right: auto;
 }
-.is-selmode :is(.lib-tick:not(.lib-pick), .lib-more, .lib-grip),
-.is-selecting .lib-panel {
+.is-selmode :is(.tick-box:not(.lib-pick), .row-more, .lib-grip),
+.is-selecting .panel {
   display: none;
 }
 .lib-selbar[hidden] {

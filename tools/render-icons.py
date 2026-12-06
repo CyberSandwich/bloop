@@ -29,16 +29,15 @@ USED = {
     'ellipsis': 'ellipsis',
 }
 LIBRARY_OUT = ROOT / 'public' / 'js' / 'library' / 'glyphs.js'
+# Only glyphs USED lacks: the library draws those from icons.js.
 LIBRARY_USED = {
     'file-spreadsheet': 'file-spreadsheet',
-    'ellipsis': 'ellipsis',
     'triangle-alert': 'triangle-alert',
     'pencil': 'pencil',
     'download': 'download',
     'trash-2': 'trash-2',
     'arrow-up': 'arrow-up',
     'arrow-down': 'arrow-down',
-    'x': 'x',
     'grip-vertical': 'grip-vertical',
     'monitor': 'monitor',
     'rotate-ccw': 'rotate-ccw',

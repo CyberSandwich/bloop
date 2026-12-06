@@ -1,6 +1,8 @@
 // The trash view (design-surfaces.md "Library"), in place of the list: each file's countdown, Restore and Delete Now in its
-// menu, Empty Trash by the title. Deleting asks first in a sheet, since nothing undoes it.
+// menu, Empty Trash by the title. Deleting asks first (core/ask.js), since nothing undoes it.
 /** @import {Folder, List, Row} from "./model.js" */
+
+import { ask } from "../core/ask.js";
 import {
   deletesIn,
   emptyTrashLine,
@@ -11,12 +13,12 @@ import {
   trashRule,
   trashUses,
 } from "../core/copy-library.js";
-import { rowBody } from "../core/rows.js";
+import { openMenu } from "../core/menu.js";
+import { tile as glyphTile, moreButton, rowBody } from "../core/rows.js";
 import { el, focusTitle, setText, show } from "../core/ui.js";
 import { nameParts } from "./model.js";
 import { load } from "./nav.js";
-import { glyph, render, tile } from "./row-view.js";
-import { closer, sheet } from "./sheet.js";
+import { partsOf, render, tile } from "./row-view.js";
 import { els, path, read, setView } from "./state.js";
 import { guard, refuse, say, send } from "./writes.js";
 
@@ -25,41 +27,18 @@ export function start() {
   /** @type {List | null} */
   let trash = null;
 
-  /** @param {string} title @param {string} line @param {string} action @returns {Promise<boolean>} */
-  async function confirm(title, line, action) {
-    // Cancel keeps focus (autofocus, no title stop): a delete is never one Enter from the dialog opening.
-    const dialog = await sheet(
-      "confirm-q",
-      [
-        el("div", { class: "lib-sheet-head" }, [el("h2", { id: "confirm-q" }, [title])]),
-        el("div", { class: "lib-body" }, [el("p", {}, [line])]),
-        el("form", { class: "buttons", method: "dialog" }, [
-          el("button", { class: "btn secondary", type: "submit", value: "", autofocus: "" }, ["Cancel"]),
-          el("button", { class: "btn rose", type: "submit", value: "yes" }, [action]),
-        ]),
-      ],
-      /** @type {HTMLElement | null} */ (document.activeElement),
-    );
-    return new Promise((done) => dialog.addEventListener("close", () => done(dialog.returnValue === "yes")));
-  }
+  /** Cancel holds focus (core/ask.js): a delete is never one Enter from the question opening. @param {string} title @param {string} line @param {string} action */
+  const confirm = async (title, line, action) => (await ask({ title, line, action, rose: true })) !== null;
 
   /** @param {Row | Folder} row a file, or with `folder` a trashed folder (one row for it and everything it took) @param {boolean} [folder] */
   function rowItem(row, folder = false) {
     const left = deletesIn(row.purgeAfter ?? Date.now(), Date.now());
     /** @type {[Node, [string, string], string]} */
     const [pic, name, line] = folder
-      ? [
-          el("span", { class: "thumb" }, [glyph("folder")]),
-          [row.name, ""],
-          `${itemsWord(/** @type {Folder} */ (row).items)} · ${left.text}`,
-        ]
+      ? [glyphTile(partsOf("folder")), [row.name, ""], `${itemsWord(/** @type {Folder} */ (row).items)} · ${left.text}`]
       : [tile({ .../** @type {Row} */ (row), thumb: undefined }), nameParts(row.name), left.text];
-    const more = el(
-      "button",
-      { class: "lib-more", type: "button", "aria-haspopup": "dialog", "aria-label": `${T.moreFor}${row.name}` },
-      [glyph("ellipsis")],
-    );
-    more.addEventListener("click", () => void menu(row, more, folder));
+    const more = moreButton(`${T.moreFor}${row.name}`);
+    more.addEventListener("click", () => menu(row, more, folder));
     return el("li", { class: "lib-item", "data-trash": row.id }, [
       el("span", { class: "row" }, [
         ...rowBody(pic, name, el("span", { class: `small${left.soon ? " lib-danger" : ""}` }, [line])),
@@ -69,27 +48,9 @@ export function start() {
   }
 
   /** Restore and Delete Now for one file or folder. @param {Row | Folder} row @param {HTMLElement} opener @param {boolean} folder */
-  async function menu(row, opener, folder) {
+  function menu(row, opener, folder) {
     const named = folder ? { folders: [row.id] } : { ids: [row.id] };
-    const restore = el("button", { type: "button" }, [glyph("rotate-ccw"), "Restore"]);
-    const remove = el("button", { type: "button", class: "lib-danger" }, [glyph("trash-2"), "Delete Now"]);
-    const [head, tail] = folder ? [row.name, ""] : nameParts(row.name);
-    const dialog = await sheet(
-      "trash-menu",
-      [
-        el("div", { class: "lib-sheet-head" }, [
-          el("h2", { id: "trash-menu", tabindex: "-1", class: "row-name" }, [
-            el("span", { class: "head" }, [head]),
-            el("span", { class: "tail" }, [tail]),
-          ]),
-          closer(),
-        ]),
-        el("div", { class: "lib-menu" }, [restore, remove]),
-      ],
-      opener,
-    );
-    restore.addEventListener("click", async () => {
-      dialog.close();
+    const restore = async () => {
       if (!guard()) return;
       const answer = folder
         ? await send("POST", "/api/library/restore", { folders: [row.id] })
@@ -97,10 +58,17 @@ export function start() {
       if (!answer.ok) return refuse(answer);
       say({ title: T.restored, body: "" });
       await refresh();
-    });
-    remove.addEventListener("click", async () => {
-      dialog.close();
+    };
+    const remove = async () => {
       if (await confirm(`Delete ${row.name}?`, "This can't be undone.", "Delete")) await purge(named);
+    };
+    openMenu({
+      opener,
+      label: row.name,
+      items: [
+        { label: "Restore", icon: partsOf("rotate-ccw"), run: () => void restore() },
+        { label: "Delete Now", icon: partsOf("trash-2"), danger: true, run: () => void remove() },
+      ],
     });
   }
 

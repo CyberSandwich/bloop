@@ -1,9 +1,8 @@
-/* The library's sheets (menu, rename, sort, Present, preview, trash), loaded with the first of them: a modal dialog
-   holding one glass bubble: components.css's .sheet places it. Its fill is base.css's .glass: a fill set here would win over
-   the blur's, and the page would read through. */
-.lib-sheet {
+/* The library's sheets (Present, preview, the move picker), loaded with the first of them: a modal dialog that is itself
+   the glass bubble (components.css .sheet, .sheet-bubble). Its fill is base.css's .glass: a fill set here would win
+   over the blur's, and the page would read through. */
+.sheet.sheet-bubble {
   max-height: calc(100dvh - 2 * var(--inset));
-  box-shadow: var(--glass-edge), var(--sh-pill);
   overflow: auto;
 }
 .lib-sheet-head {
@@ -41,30 +40,12 @@
 .lib-menu .icon {
   color: var(--muted);
 }
-.lib-menu [aria-checked="false"] .icon {
-  visibility: hidden;
-}
-:is(.lib-menu > button, .lib-x):active {
+.lib-menu > button:active {
   background: var(--wash);
 }
 .lib-menu > button:disabled {
   color: var(--muted);
   cursor: default;
-}
-.lib-menu [aria-current] {
-  font-weight: 600;
-}
-.lib-menu .lib-danger {
-  color: var(--rose-ink);
-}
-.lib-form {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-.lib-form .field {
-  height: 52px;
-  border-radius: var(--r-pill);
 }
 .lib-body {
   display: grid;
@@ -75,7 +56,7 @@
 .lib-body .icon {
   vertical-align: -6px;
 }
-.lib-sheet .buttons {
+.sheet-bubble .buttons {
   margin-top: var(--space-1);
 }
 /* The preview: the phone's full-height sheet, a centered stage panel from 640. */
@@ -122,21 +103,15 @@
   cursor: e-resize;
 }
 @media (hover: hover) {
-  :is(.lib-menu > button, .lib-x):hover {
+  .lib-menu > button:hover {
     background: var(--wash);
   }
 }
 @media (min-width: 640px) {
-  .lib-sheet .buttons {
+  .sheet-bubble .buttons {
     justify-content: center;
   }
   .lib-preview {
     width: min(100% - 2 * var(--inset), 1040px);
-  }
-  .lib-sheet.is-anchored {
-    position: fixed;
-    inset: var(--top, 0) auto auto var(--left, 0);
-    width: 320px;
-    margin: 0;
   }
 }

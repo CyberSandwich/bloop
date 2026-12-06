@@ -29,7 +29,6 @@ export const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)])
 
 /**
  * The tick beside a row, never inside its button: a 44 target over a ring that fills with a check once ticked.
- * @public until the library's rows take it
  * @param {string} name the accessible name @param {boolean} checked @param {Record<string, string>} [attrs] on the input
  */
 export const tickBox = (name, checked, attrs = {}) =>
@@ -40,7 +39,6 @@ export const tickBox = (name, checked, attrs = {}) =>
 
 /**
  * The More button beside a row: it opens that row's menu (core/menu.js).
- * @public until the library's rows take it
  * @param {string} name the accessible name @param {Record<string, string>} [attrs]
  */
 export const moreButton = (name, attrs = {}) =>
@@ -53,7 +51,6 @@ export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 
 /**
  * The 40 px picture of an item, or its glyph tile when it has none or it fails to load: never a broken-image box.
- * @public until the library's rows take it
  * @param {import("../types.js").IconPart[]} parts the glyph @param {string | null} src a same-origin picture
  * @param {boolean} [fit] a page shown whole (contained) rather than a photo filling the tile (cover)
  */

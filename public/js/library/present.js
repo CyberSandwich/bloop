@@ -5,7 +5,7 @@ import { presentLine, stillUploading } from "../core/copy-library.js";
 import { el } from "../core/ui.js";
 import { allRows, opensFirst, pending } from "./model.js";
 import { glyph } from "./row-view.js";
-import { closer, sheet } from "./sheet.js";
+import { head, sheet } from "./sheet.js";
 import { state } from "./state.js";
 
 export function start() {
@@ -20,10 +20,7 @@ export function start() {
     await sheet(
       "present-title",
       [
-        el("div", { class: "lib-sheet-head" }, [
-          el("h2", { id: "present-title", tabindex: "-1" }, ["Present on a Screen"]),
-          closer(),
-        ]),
+        head(el("h2", { id: "present-title", tabindex: "-1" }, ["Present on a Screen"])),
         el("div", { class: "lib-body" }, [
           el("p", {}, [glyph("monitor"), " ", presentLine(location.host)]),
           el(

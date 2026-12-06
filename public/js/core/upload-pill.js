@@ -3,8 +3,9 @@
 // logic is upload.js. This only reads its snapshots.
 /** @import {Batch, FileSnap} from "./upload/rec.js" */
 import { styled } from "./lazy.js";
+import { closeButton } from "./modal.js";
 import { toast } from "./toast.js";
-import { el, icon, setText } from "./ui.js";
+import { el, setText } from "./ui.js";
 import { sheetLine, T } from "./upload-copy.js";
 import { duplicateFace, glyphOf, pausedFace, SAVED_MS, severalFace, singleFace } from "./upload-faces.js";
 
@@ -28,7 +29,7 @@ export async function mountUploads({
   trigger = null,
   onBatch = null,
 } = {}) {
-  const [{ createUploader }, { pill, CLOSE }] = await Promise.all([
+  const [{ createUploader }, { pill }] = await Promise.all([
     import("./upload.js"),
     import("./pill.js"),
     styled("/css/upload.css"),
@@ -93,11 +94,11 @@ export async function mountUploads({
     b.addEventListener("click", run);
     return b;
   };
-  /** @param {string} feature @param {() => void} run */
-  const closeButton = (feature, run) => {
-    const b = el("button", { class: "up-close", type: "button", ...(feature ? { "data-feature": feature } : {}) }, [
-      icon(CLOSE),
-    ]);
+  /** The X that ends one file; the caller names it. @param {string} feature @param {() => void} run */
+  const ender = (feature, run) => {
+    const b = closeButton("", feature ? { "data-feature": feature } : {});
+    // In the batch's sheet it ends the file, not the sheet (core/modal.js closes on any [data-close]).
+    b.removeAttribute("data-close");
     b.addEventListener("click", run);
     return b;
   };
@@ -122,7 +123,7 @@ export async function mountUploads({
     },
     /** Skip is the close of a duplicate's pill: the file is not added. */
     skipper(f, where) {
-      const b = keep(`skip:${where}:${f.id}`, () => closeButton("upload-skip", () => uploader.skip(f.id)));
+      const b = keep(`skip:${where}:${f.id}`, () => ender("upload-skip", () => uploader.skip(f.id)));
       b.setAttribute("aria-label", T.aria.skip(f.name));
       return b;
     },
@@ -139,7 +140,7 @@ export async function mountUploads({
       return [b];
     },
     closer(f, where) {
-      const b = keep(`close:${where}:${f.id}`, () => closeButton("", () => uploader.cancel(f.id)));
+      const b = keep(`close:${where}:${f.id}`, () => ender("", () => uploader.cancel(f.id)));
       b.setAttribute("aria-label", T.aria.cancel(f.name));
       return b;
     },

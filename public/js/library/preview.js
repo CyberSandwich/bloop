@@ -10,7 +10,7 @@ import { MINUTE_MS, sizeLabel } from "../shared/units.js";
 import { canTick, glyphOf, kindWord } from "./model.js";
 import { openMenu } from "./nav.js";
 import { glyph, tile } from "./row-view.js";
-import { closer, sheet } from "./sheet.js";
+import { head, sheet } from "./sheet.js";
 import { api, codeOf, fileRow, path, state } from "./state.js";
 import { download, say, setTick } from "./writes.js";
 
@@ -73,12 +73,7 @@ export function start() {
     const stage = el("div", { class: "lib-stage" });
     const notes = el("div", { class: "lib-body" });
     const actions = el("div", { class: "buttons" });
-    const dialog = await sheet(
-      "preview-title",
-      [el("div", { class: "lib-sheet-head" }, [title, closer()]), line, stage, notes, actions],
-      opener,
-      "lib-preview",
-    );
+    const dialog = await sheet("preview-title", [head(title), line, stage, notes, actions], opener, "lib-preview");
     // The stage is the slot: wider than the small pages, it takes the large ones and has room for Rename.
     const wide = () => stage.clientWidth > SMALL_PAGE;
     const started = Date.now();

@@ -102,11 +102,11 @@ export function folderStates({ library, listed, row }) {
         folders: [{ id: "fnew", name: "Untitled folder", items: 0 }, ...FOLDERS],
         path: [],
       },
-      [{ click: "[data-key='folder:fnew:more']" }, { click: ".lib-menu > button" }],
+      [{ click: "[data-key='folder:fnew:more']" }, { click: ".menu-item" }],
     ),
     state("l-folders-move-sheet", "Folders: the move picker", { folders: FOLDERS, path: [] }, [
       { click: "[data-key='all:f3:more']" },
-      { click: ".lib-menu > button:nth-child(3)" },
+      { click: ".menu-item:nth-child(3)" },
     ]),
     state("l-folders-select", "Folders: Select mode, two chosen", { folders: FOLDERS, path: [] }, [
       { click: "#select" },
@@ -120,14 +120,14 @@ export function folderStates({ library, listed, row }) {
     state("l-folders-moved", "Folders: a folder moved into another, with Undo", { folders: FOLDERS, path: [] }, [
       { click: "#file-list > li:nth-child(2) .lib-open" },
       { click: "[data-feature='select-move']" },
-      { click: ".lib-sheet .lib-menu > button:not([disabled])" },
-      { click: ".lib-sheet .btn.primary" },
+      { click: ".sheet-bubble .lib-menu > button:not([disabled])" },
+      { click: ".sheet-bubble .btn.primary" },
     ]),
     state("l-folders-renamed", "Folders: a folder renamed, with Undo", { folders: FOLDERS, path: [] }, [
       { click: "[data-key='folder:fb:more']" },
-      { click: ".lib-menu > button" },
-      { type: [".lib-form input", "Reports"] },
-      { click: ".lib-form button[type='submit']" },
+      { click: ".menu-item" },
+      { type: [".leave .field", "Reports"] },
+      { click: "[data-feature='ask-go']" },
     ]),
     state("l-folders-filter", "Folders: the name filter", { folders: FOLDERS, path: [] }, [
       { click: "#filter-open" },

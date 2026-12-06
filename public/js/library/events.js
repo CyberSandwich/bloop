@@ -16,7 +16,7 @@ function partOf(target) {
   const id = item.getAttribute("data-id") ?? "";
   const part = node?.closest(".lib-open")
     ? "open"
-    : node?.closest(".lib-more")
+    : node?.closest(".row-more")
       ? "more"
       : node?.closest(".lib-grip")
         ? "grip"
