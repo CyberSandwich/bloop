@@ -6,7 +6,7 @@ FROM golang:1.26-trixie@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb1
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
-COPY *.go ./
+COPY *.go lo-registry.xcu ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bloopconv .
 
 # `docker build --target test` runs the unit tests; the final image never contains them.

@@ -11,7 +11,7 @@ This file owns the job contract. `weekly.yml` tests the image; `container.yml` p
 - Fonts: Carlito (Calibri), Caladea (Cambria), Liberation 2 (Arial, Times New Roman, Courier New), Noto core.
 - `bloopconv`, a static Go binary, built in a multi-stage build. Its one Go dependency is goldmark (pinned in `go.mod`, hashes in `go.sum`, verified in the build), which turns markdown into HTML. `docker build --target test container` runs `go vet` and `go test -race`.
 - User `conv` (uid 10001). Setuid and setgid bits are stripped. Only `/work` and `/tmp` need to be writable; the corpus runs with `--read-only --tmpfs /work --tmpfs /tmp`, which the deployed platform does not offer (see Security model).
-- `lo-registry.xcu` is copied into every job's fresh LibreOffice profile before `soffice` starts: macro security level 3, macro execution disabled, VBA neither loaded nor executable, links never updated on load, update checks off. A job whose profile cannot be seeded fails with `internal` and never starts `soffice`.
+- `lo-registry.xcu` is copied into every job's fresh LibreOffice profile before `soffice` starts: macro security level 3, macro execution disabled, no trusted locations (`SecureURL` empty; a Go test holds these three values in the file, and the corpus macro fixtures show the effect), VBA neither loaded nor executable, links never updated on load, update checks off. A job whose profile cannot be seeded fails with `internal` and never starts `soffice`.
 
 ## Job server (`:8080`)
 
