@@ -40,12 +40,12 @@ const TABLE: TableRow[] = [
   ["doc", "doc", "deck", "document", "application/msword", ["thumb-only", false], ["pages", true]],
   ["odt", "doc", "deck", "document", `${ODF}.text`, ["thumb-only", false], ["pages", true]],
   ["rtf", "doc", "deck", "document", "application/rtf", ["thumb-only", false], ["pages", true]],
-  ["txt", null, "deck", "document", "text/plain; charset=utf-8", ["inline", false], ["inline", true]],
-  ["md", null, "deck", "document", "text/markdown; charset=utf-8", ["inline", false], ["inline", true]],
+  ["txt", "text", "deck", "document", "text/plain; charset=utf-8", ["inline", false], ["inline", true]],
+  ["md", "text", "deck", "document", "text/markdown; charset=utf-8", ["inline", false], ["inline", true]],
   ["xlsx", "sheet", "deck", "sheet", `${OOXML}.spreadsheetml.sheet`, ["thumb-only", false], ["pages", true]],
   ["xls", "sheet", "deck", "sheet", "application/vnd.ms-excel", ["thumb-only", false], ["pages", true]],
   ["ods", "sheet", "deck", "sheet", `${ODF}.spreadsheet`, ["thumb-only", false], ["pages", true]],
-  ["csv", null, "deck", "sheet", "text/csv; charset=utf-8", ["inline", false], ["inline", true]],
+  ["csv", "text", "deck", "sheet", "text/csv; charset=utf-8", ["inline", false], ["inline", true]],
   ["jpg", "image", "image", "image", "image/jpeg", ["inline", true], ["inline", true]],
   ["jpeg", "image", "image", "image", "image/jpeg", ["inline", true], ["inline", true]],
   ["png", "image", "image", "image", "image/png", ["inline", true], ["inline", true]],
@@ -69,7 +69,6 @@ describe("the format table", () => {
     (ext, convert, show, glyph, mime, before, after) => {
       if (!(ext in FORMATS)) throw new Error(`not in the table: ${ext}`);
       const e = ext as keyof typeof FORMATS;
-      // A text kind is unsupported until the image converts it: the start refuses it, the sweep retries it later.
       expect(KIND_BY_EXT[e as keyof typeof KIND_BY_EXT] ?? null).toBe(convert);
       expect(kindOf(ext)).toBe(show);
       expect([FORMATS[e].glyph, FORMATS[e].mime]).toEqual([glyph, mime]);

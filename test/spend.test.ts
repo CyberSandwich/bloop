@@ -252,23 +252,13 @@ describe("conversion starts", () => {
     expect(await claim("again")).toBe(false);
   });
 
-  it.each(["jpg", "jpeg", "png", "webp", "gif"])(
+  it.each(["jpg", "jpeg", "png", "webp", "gif", "txt", "csv", "md"])(
     "CONV-08 a library .%s starts a conversion, so its row gets a server thumbnail",
     async (ext) => {
       const { fileId } = await libraryFile(ext);
       const target = { kind: "library", userId: "u" } as const;
       const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: "u", target } as const;
       expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
-    },
-  );
-
-  it.each(["txt", "csv", "md"])(
-    "CONV-08 a library .%s starts no container while the image has no text kind",
-    async (ext) => {
-      const { fileId } = await libraryFile(ext);
-      const target = { kind: "library", userId: "u" } as const;
-      const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: "u", target } as const;
-      expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "skipped", code: "unsupported" });
     },
   );
 

@@ -6,7 +6,7 @@ import { GIB, HOUR_MS, MIB } from "../../../public/js/shared/units.js";
 import { int, outputFile, sha } from "../shapes.ts";
 
 /** The kinds the deployed image converts. A format of any other kind (formats.js) is `unsupported` until it is added. */
-const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image"] as const;
+const KINDS = ["deck", "doc", "sheet", "pdf", "video", "image", "text"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** The formats whose kind the image converts. */
