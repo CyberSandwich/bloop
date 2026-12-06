@@ -152,6 +152,7 @@ export const T = {
   opensFirst: "Opens First: ",
   cancelDeletion: "Cancel Deletion",
   trashEmpty: "The Trash Is Empty",
+  trashFailed: "Your Trash Didn't Load",
   download: "Download",
   rename: "Rename",
   addUp: "Add to Up Next",
