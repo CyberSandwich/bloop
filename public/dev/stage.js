@@ -1,5 +1,6 @@
 // The Worker puts this first in the head of a page asked for with `?state=<id>` under DEV_LOCAL (src/worker/pages.ts), so
 // it runs before the page's own module scripts: it stubs the network and storage and the real modules boot unchanged.
+import "./metrics.js";
 import { STATES } from "./fixtures.js";
 import { walk } from "./steps.js";
 import { installStubs } from "./stubs.js";
