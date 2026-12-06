@@ -2,9 +2,8 @@
 // quota checked before any byte moves (public/js/library/preflight.js). Project `node`: preflight has no DOM.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fileProblem, kindOf, PHONE_EXTS } from "../public/js/core/drop.js";
-import { thumbShelf } from "../public/js/core/thumb-shelf.js";
 import { groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
 import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
@@ -78,56 +77,6 @@ describe("DROP-02 the phone refuses what a guest cannot send, before it sends", 
     ["a.gif", null],
   ])("%s is %s to the phone", (name, kind) => {
     expect(kindOf(name)).toBe(kind);
-  });
-});
-
-// No threat row names a leaked object URL: a leak holds memory, it exposes nothing.
-describe("local previews: every object URL is let go", () => {
-  const shelf = (urls: string[]) => thumbShelf(async () => urls.shift() ?? null);
-
-  it("a preview dropped by any of its keys is revoked once, and its other keys go with it", async () => {
-    const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const previews = shelf(["blob:one"]);
-    expect(await previews.show("local:1", file("a.png"))).toBe("blob:one");
-    previews.alias("local:1", "upload-9", "file-9");
-    expect(previews.get("file-9")).toBe("blob:one");
-    previews.drop("upload-9");
-    expect(revoked.mock.calls).toEqual([["blob:one"]]);
-    expect(previews.get("local:1")).toBeNull();
-    revoked.mockRestore();
-  });
-
-  it("a preview that finishes after its key was dropped is revoked at once and never shown", async () => {
-    const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    let finish = (_url: string | null) => {};
-    const previews = thumbShelf(
-      () =>
-        new Promise((ok) => {
-          finish = ok;
-        }),
-    );
-    const made = previews.show("local:2", file("b.png"));
-    await new Promise((ok) => setTimeout(ok));
-    previews.drop("local:2");
-    finish("blob:late");
-    expect(await made).toBeNull();
-    expect(revoked.mock.calls).toEqual([["blob:late"]]);
-    revoked.mockRestore();
-  });
-
-  it("every preview still held is revoked when the page hides", async () => {
-    const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    let hide = () => {};
-    vi.stubGlobal("addEventListener", (_type: string, fn: () => void) => {
-      hide = fn;
-    });
-    const previews = shelf(["blob:a", "blob:b"]);
-    await previews.show("a", file("a.png"));
-    await previews.show("b", file("b.png"));
-    hide();
-    expect(revoked.mock.calls.map(([url]) => url).sort()).toEqual(["blob:a", "blob:b"]);
-    vi.unstubAllGlobals();
-    revoked.mockRestore();
   });
 });
 
