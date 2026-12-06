@@ -1,6 +1,21 @@
-// The batch's sheet: a dialog with a row per file, loaded when it is first opened.
+// The batch's sheet: a dialog with a row per file, loaded when it is first opened, and which controls each row gets.
+/** @import {FileSnap} from "./upload/rec.js" */
+/** @import {Controls} from "./upload-faces.js" */
 import { bindModal } from "./modal.js";
 import { el, icon, setText } from "./ui.js";
+
+/**
+ * The controls on a file's row, by its state: a refused file offers Retry only where asking again can save it, and a
+ * saved or checking one has none.
+ * @param {FileSnap} f @param {Controls} c
+ * @returns {HTMLElement | HTMLElement[] | null}
+ */
+export function controlsOf(f, c) {
+  if (f.state === "unsettled") return c.again(f);
+  if (f.state === "duplicate") return [c.keepBoth(f, "sheet"), c.skipper(f, "sheet")];
+  if (f.state === "refused") return f.retry ? c.retry(f) : null;
+  return f.state === "saved" || f.state === "checking" ? null : [...c.holder(f, "sheet"), c.closer(f, "sheet")];
+}
 
 /**
  * @typedef {{id: number, name: string, state: string}} Row

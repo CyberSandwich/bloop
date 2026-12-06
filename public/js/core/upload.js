@@ -5,7 +5,6 @@
 /** @import {Deps} from "./upload/deps.js" */
 /** @import {Rec, State} from "./upload/rec.js" */
 /** @typedef {import("./upload/rec.js").Batch} Batch the type's old home; library.js still reads it here */
-/** @typedef {import("./upload/rec.js").FileSnap} FileSnap */
 import { createApi } from "./api.js";
 import { browserDeps } from "./upload/deps.js";
 import { createEffects } from "./upload/effects.js";
