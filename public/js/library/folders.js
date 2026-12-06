@@ -2,6 +2,7 @@
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
 
+import { ask } from "../core/ask.js";
 import { itemsWord } from "../core/copy-library.js";
 import { openMenu as showMenu } from "../core/menu.js";
 import { byId, el } from "../core/ui.js";
@@ -22,16 +23,35 @@ const NO_MATCH = "Nothing in this folder matches the filter.";
 export function start() {
   const url = (/** @type {string} */ id) => `/api/library/folders/${encodeURIComponent(id)}`;
 
-  /** One request for the whole selection; a selection past the caps is told, and nothing is sent. @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra] */
+  /**
+   * The selection a request at a time, each within the caps, stopping at the first refusal: what landed is `done`, and
+   * `refused` is the refusal (null when everything landed). Each request lands whole or not at all, so `done` is exact.
+   * @param {string} path @param {string[]} files @param {string[]} folders @param {object} [extra]
+   */
   async function each(path, files, folders, extra = {}) {
-    if (files.length <= FILES_MAX && folders.length <= FOLDERS_MAX)
-      return send("POST", path, { files, folders, ...extra });
-    say({
-      title: "Too Many Selected",
-      body: `Choose up to ${FILES_MAX} files and ${FOLDERS_MAX} folders at once.`,
-      error: true,
-    });
-    return { ok: false, code: "handled" };
+    /** @type {{files: string[], folders: string[]}} */
+    const done = { files: [], folders: [] };
+    const parts = Math.max(Math.ceil(files.length / FILES_MAX), Math.ceil(folders.length / FOLDERS_MAX));
+    for (let i = 0; i < parts; i++) {
+      const part = {
+        files: files.slice(i * FILES_MAX, (i + 1) * FILES_MAX),
+        folders: folders.slice(i * FOLDERS_MAX, (i + 1) * FOLDERS_MAX),
+      };
+      const answer = await send("POST", path, { ...part, ...extra });
+      if (!answer.ok) return { done, refused: answer };
+      done.files.push(...part.files);
+      done.folders.push(...part.folders);
+    }
+    return { done, refused: null };
+  }
+
+  /**
+   * The toast for a bulk action that landed, whole or in part, with one Undo for all of it.
+   * @param {string} title @param {number} n what landed @param {number} of what was asked @param {() => void} revert
+   */
+  function landed(title, n, of, revert) {
+    if (n === of) return undoToast(title, n > 1 ? `${n} items` : "", revert);
+    undoToast(`${n} of ${of} ${title}`, "The rest stayed where they were. Try again for those.", revert);
   }
 
   /** A new folder in the open one, then its name field, as iOS Files does. */
@@ -66,20 +86,21 @@ export function start() {
     const list = state.list;
     if (!list || !guard()) return false;
     setList(withoutRows(list, [...files, ...folders]));
-    const answer = await each("/api/library/trash", files, folders);
-    if (!answer.ok) {
+    const { done, refused } = await each("/api/library/trash", files, folders);
+    const n = done.files.length + done.folders.length;
+    if (refused && n === 0) {
       setList(list);
-      refuse(answer);
+      refuse(refused);
       return false;
     }
-    const n = files.length + folders.length;
-    undoToast("Moved to Trash", n > 1 ? `${n} items` : "", async () => {
-      const back = await each("/api/library/restore", files, folders);
-      if (!back.ok) refuse(back);
+    landed("Moved to Trash", n, files.length + folders.length, async () => {
+      const back = await each("/api/library/restore", done.files, done.folders);
+      if (back.refused) refuse(back.refused);
       await load();
     });
+    // A part that stayed comes back into the list with this read.
     void load(true);
-    return true;
+    return !refused;
   }
 
   /**
@@ -89,22 +110,24 @@ export function start() {
   async function moveTo(files, folders, to, quiet = false) {
     if (!guard()) return false;
     const from = state.folder;
-    const answer = await each("/api/library/move", files, folders, { to });
-    if (!answer.ok) {
-      if (codeOf(answer) === "bad_request")
+    const { done, refused } = await each("/api/library/move", files, folders, { to });
+    const n = done.files.length + done.folders.length;
+    if (refused && n === 0) {
+      if (codeOf(refused) === "bad_request")
         say({
           title: "Can't Move Here",
           body: `A folder can't go inside itself, and folders go ${state.list?.limits.folderDepth ?? 8} levels deep.`,
           error: true,
         });
-      else refuse(answer);
+      else refuse(refused);
       void load(true);
       return false;
     }
-    const n = files.length + folders.length;
-    if (!quiet) undoToast("Moved", n > 1 ? `${n} items` : "", () => void moveTo(files, folders, from, true));
+    if (refused && quiet) refuse(refused);
+    else if (!quiet)
+      landed("Moved", n, files.length + folders.length, () => void moveTo(done.files, done.folders, from, true));
     await load();
-    return true;
+    return !refused;
   }
 
   /**
@@ -179,12 +202,21 @@ export function start() {
       dialog.close();
       void moveTo(files, folders, at);
     });
+    // New Folder asks its name first, then opens it in the picker, so Move Here moves into it.
     add.addEventListener("click", async () => {
-      const made = await send("POST", "/api/library/folders", { name: "Untitled folder", parentId: at });
+      const name = await ask({ title: "New Folder", action: "Create", field: { label: "Name", max: 200 } });
+      if (!name || !guard() || !dialog.open) return;
+      const parentId = at;
+      const made = await send("POST", "/api/library/folders", { name, parentId });
       if (!made.ok) return refuse(made);
+      const id = String(made.value.id);
+      // The read gives the name as stored (a clash gets " 2"); without it, the name as typed stands in.
       const again = await read("/api/library/folders");
-      if (again.ok) tree = again.value.folders;
+      tree = again.ok ? again.value.folders : [...tree, { id, parentId, name }];
+      at = id;
       draw();
+      here.focus();
+      void load(true);
     });
     draw();
   }
