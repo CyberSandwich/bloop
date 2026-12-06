@@ -3,18 +3,21 @@
 import { type Mailer, mailerFor, templateConfig } from "../auth/email.ts";
 import { accountDeleted, inactivityWarning } from "../auth/templates.ts";
 import type { Config } from "../config.ts";
+import { cancelFile } from "../convert/cancel.ts";
+import { convertDepsFor } from "../convert/deps.ts";
 import type { Env } from "../env.ts";
 import { launchState } from "../mode.ts";
 import { userLibraryStub } from "../stubs.ts";
+import { uploadDepsFor } from "../uploads/deps.ts";
+import { abortAllFor } from "../uploads/pipeline.ts";
 import type { PurgeDeps } from "./purge.ts";
 import type { RetentionDeps } from "./retention.ts";
 
 /** How long a deleted account's rows linger in D1 Time Travel; the farewell mail says so. */
 const BACKUP_DAYS = 30;
 
-export const purgeDepsFor = (env: Pick<Env, "USER_LIBRARY" | "PUBLIC_ORIGIN">): PurgeDeps => ({
-  // transitional: V2: the Converter's stop replaces this no-op
-  cancelConversion: async () => {},
+export const purgeDepsFor = (env: Env): PurgeDeps => ({
+  cancelConversion: (fileId) => cancelFile(convertDepsFor(env), fileId, "purge"),
   exporting: (userId) => userLibraryStub(env, userId).exportActive(),
   now: Date.now,
 });
@@ -42,8 +45,7 @@ export async function retentionDepsFor(env: Env, config: Config): Promise<Retent
     ...purgeDepsFor(env),
     endScreens: async (userId) => void (await userLibraryStub(env, userId).endScreens(userId)),
     closeSessions: (userId, publicIds) => userLibraryStub(env, userId).closeSessions(publicIds),
-    // transitional: U: abortAllFor replaces this
-    abortUploads: async () => false,
+    abortUploads: async (userId) => abortAllFor(await uploadDepsFor(env, config), userId),
     eraseObject: (userId) => userLibraryStub(env, userId).purge(),
     warn: ({ emailNorm, deleteAfter }) =>
       sendNow(env, config, {

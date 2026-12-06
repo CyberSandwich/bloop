@@ -2,6 +2,7 @@
 // It refuses cheaply and in order (switch, queue, per-day take), claims the version's one run, and hands it to the
 // Converter. It never throws: a caller gets `queued`, `exists` or `skipped` with a code, and the row says the same.
 import type { Target } from "../do/converter-schema.ts";
+import { UNSUPPORTED } from "./codes.ts";
 import { isExt, KIND_BY_EXT } from "./contract.ts";
 import type { ConvertDeps } from "./deps-types.ts";
 import { locate, type OwnerKind } from "./keys.ts";
@@ -64,7 +65,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
     return { state: "skipped", code };
   };
 
-  if (!isExt(loc.ext)) return refuse("unsupported", true);
+  if (!isExt(loc.ext)) return refuse(UNSUPPORTED, true);
   const kind = KIND_BY_EXT[loc.ext];
   if (kind === "video" && (req.profile === "demo" || gates.convertVideo === "off")) return refuse("video_off");
   if (gates.convert === "off") return refuse("off");

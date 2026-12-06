@@ -2,9 +2,9 @@
 // guarded by (file_id, version, run_id) and the prior status, so a stale writer changes nothing and is told so.
 import { z } from "zod";
 import type { Db } from "../auth/db.ts";
-import { SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
-import { MAX_ATTEMPTS, RETRYABLE } from "./codes.ts";
+import { MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
 import { guestServable, type OwnerKind } from "./keys.ts";
 
 /** `ready720`: a video's 720p mp4 is stored and playable; the full encode is still running (the row has a stage) or has
@@ -62,8 +62,10 @@ export type DerivedRow = z.infer<typeof derivedRowSchema>;
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /**
- * The one claim: a new run id on a version that is skipped, cancelled or failed retryably with starts to spare. One
- * statement, so concurrent callers have one winner; false means a run is live, done, or out of attempts.
+ * The one claim: a new run id on a version that is skipped, cancelled, failed retryably with starts to spare, failed
+ * `unsupported` (its kind may be supported now), or queued with no run (a row written before a run id was claimed
+ * first, which no Converter holds). One statement, so concurrent callers have one winner; false means a run is live,
+ * done, or out of attempts.
  */
 export async function claimRun(
   db: Db,
@@ -75,9 +77,11 @@ export async function claimRun(
        VALUES (?, ?, ?, 'queued', NULL, 0, ?, ?, ?)
        ON CONFLICT (file_id, version) DO UPDATE SET status = 'queued', stage = NULL, error = NULL, run_id = excluded.run_id, updated_at = excluded.updated_at
        WHERE derived.status IN ('skipped', 'cancelled')
-          OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND derived.attempts < ?)`,
+          OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND derived.attempts < ?)
+          OR (derived.status = 'failed' AND derived.error = ?)
+          OR (derived.status = 'queued' AND derived.run_id IS NULL)`,
     )
-    .bind(a.fileId, a.version, a.ownerKind, a.runId, a.now, a.now, ...RETRYABLE, MAX_ATTEMPTS)
+    .bind(a.fileId, a.version, a.ownerKind, a.runId, a.now, a.now, ...RETRYABLE, MAX_ATTEMPTS, UNSUPPORTED)
     .run();
   return r.meta.changes === 1;
 }
@@ -242,16 +246,73 @@ export async function staleRuns(
   return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id }));
 }
 
-/** Queued plus running rows, overall, for one user's files, and for guest and demo files: the queue caps read these. */
+/**
+ * Queued plus running rows, overall, for one user's files, and for guest and demo files: the queue caps read these. A
+ * row with no run id is held by no Converter, so it takes no slot.
+ */
 export async function queueDepth(db: Db, userId: string | null): Promise<{ all: number; user: number; guest: number }> {
   const row = await db
     .prepare(
       `SELECT
-         (SELECT count(*) FROM derived WHERE ${liveWhere()}) AS n_all,
-         (SELECT count(*) FROM derived WHERE ${liveWhere()} AND owner_kind = 'guest') AS n_guest,
-         (SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.owner_kind = 'library' AND f.user_id = ?) AS n_user`,
+         (SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL) AS n_all,
+         (SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest') AS n_guest,
+         (SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?) AS n_user`,
     )
     .bind(userId ?? "")
     .first<{ n_all: number; n_guest: number; n_user: number }>();
   return { all: row?.n_all ?? 0, user: row?.n_user ?? 0, guest: row?.n_guest ?? 0 };
+}
+
+export interface Retry {
+  fileId: string;
+  version: number;
+  userId: string;
+}
+
+/**
+ * Servable library versions whose conversion is stopped but can run now, oldest first: skipped (a full queue, a switch:
+ * gone by themselves), cancelled (a trash that was restored), failed `unsupported` where `exts` now has the type, and
+ * queued with no run (no Converter holds it). Rows touched after `before` are left to the caller that wrote them. A
+ * skip that follows a day's take (`daily_*`, `busy`) waits for the next UTC day (`dayStart`): each retry would spend
+ * the user's allowance again for no work. At most `perUser` rows of one user, so one user cannot fill the sweep.
+ */
+export async function retryable(
+  db: Db,
+  a: { before: number; dayStart: number; exts: readonly string[]; limit: number; perUser: number },
+): Promise<Retry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, version, user_id FROM (
+         SELECT f.id, f.version, f.user_id, d.updated_at,
+           ROW_NUMBER() OVER (PARTITION BY f.user_id ORDER BY d.updated_at) AS n
+         FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
+         WHERE ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.updated_at < ?1 AND lower(f.ext) IN (${marks(5, a.exts.length)})
+           AND (d.status = 'cancelled' OR (d.status = 'failed' AND d.error = '${UNSUPPORTED}') OR (d.status = 'queued' AND d.run_id IS NULL)
+             OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN ('daily_budget', 'daily_limit', 'busy')))))
+       WHERE n <= ?3 ORDER BY updated_at LIMIT ?2`,
+    )
+    .bind(a.before, a.limit, a.perUser, a.dayStart, ...a.exts)
+    .all<{ id: string; version: number; user_id: string }>();
+  return results.map((r) => ({ fileId: r.id, version: r.version, userId: r.user_id }));
+}
+
+/** The versions of a library file whose run is live: what trash and purge stop. */
+export async function liveVersions(db: Db, fileId: string): Promise<number[]> {
+  const { results } = await db
+    .prepare(`SELECT version FROM derived d WHERE d.file_id = ? AND d.owner_kind = 'library' AND ${liveWhere("d.")}`)
+    .bind(fileId)
+    .all<{ version: number }>();
+  return results.map((r) => r.version);
+}
+
+/** A user's live runs on files now in the trash: what a trash request stops, however many files or folders it took. */
+export async function liveTrashed(db: Db, userId: string): Promise<{ fileId: string; version: number }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT d.file_id, d.version FROM derived d JOIN library_file f ON f.id = d.file_id
+       WHERE f.user_id = ? AND f.trashed_at IS NOT NULL AND d.owner_kind = 'library' AND ${liveWhere("d.")}`,
+    )
+    .bind(userId)
+    .all<{ file_id: string; version: number }>();
+  return results.map((r) => ({ fileId: r.file_id, version: r.version }));
 }

@@ -26,7 +26,8 @@ export async function storedBundle(
   const row = (await servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned)).get(fileId);
   if (!row) return null;
   const run = await readRun(dbOf(env.DB), fileId, version, "library");
-  if (run?.status !== "done" || run.outputs === null) return null;
+  // `ready720` is a video whose 720p and thumbnail are stored: playable, and final when no full encode follows.
+  if (!run || (run.status !== "done" && run.status !== "ready720") || run.outputs === null) return null;
   const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
   return outputs.success ? { prefix: prefixOf(row.r2Key), outputs: outputs.data } : null;
 }

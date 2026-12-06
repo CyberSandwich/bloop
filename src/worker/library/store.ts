@@ -15,13 +15,15 @@ export const libDbOf = (binding: unknown): LibDb => binding as LibDb;
 
 export const UP_NEXT_MAX = 12;
 const PAGE_SIZE = 200;
-/** A restore closes this long before a file is due, so clock skew cannot bring back a row whose bytes are going. */
-const RESTORE_MARGIN_MS = 300_000;
+/** A restore closes this long before a file or folder is due, so clock skew cannot bring back a row whose bytes are going. */
+export const RESTORE_MARGIN_MS = 300_000;
 /** D1 binds at most 100 parameters a statement; an id list stays under it with room for the fixed ones. */
 const IDS_PER_STATEMENT = 90;
 
 export const marks = (from: number, n: number): string =>
   Array.from({ length: n }, (_, i) => `?${from + i}`).join(", ");
+/** The files that take a library slot and quota (not refused, not purged); `col` is the status column as the query names it. */
+export const countedFile = (col = "status"): string => `${col} IN ('checking', 'ready')`;
 export const chunks = <T>(list: readonly T[]): T[][] =>
   Array.from({ length: Math.ceil(list.length / IDS_PER_STATEMENT) }, (_, i) =>
     list.slice(i * IDS_PER_STATEMENT, (i + 1) * IDS_PER_STATEMENT),
@@ -175,6 +177,8 @@ const DERIVED_STATE: Record<string, DerivedState["state"]> = {
   queued: "preparing",
   running: "preparing",
   done: "ready",
+  // A video's 720p and thumbnail are stored: the row shows while a full encode runs, and stays when none finishes.
+  ready720: "ready",
   failed: "failed",
 };
 
@@ -386,39 +390,6 @@ export async function overview(db: Db, userId: string, defaultQuota: number): Pr
     },
     trash: { count: trash?.n ?? 0, bytes: trash?.b ?? 0 },
   };
-}
-
-export interface OpenUpload {
-  uploadId: string;
-  fileId: string;
-  name: string;
-  bytes: number;
-  createdAt: number;
-}
-
-/** The uploads still open, so a reloaded page shows a row for each (U's `saved` refetches the file's own row). */
-export async function openUploads(db: Db, userId: string, now: number): Promise<OpenUpload[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT id, file_id, name, bytes, created_at FROM upload
-       WHERE user_id = ?1 AND owner_kind = 'library' AND completed_at IS NULL AND aborted_at IS NULL AND expires_at > ?2
-       ORDER BY created_at, id`,
-    )
-    .bind(userId, now)
-    .all<{
-      id: string;
-      file_id: string;
-      name: string;
-      bytes: number;
-      created_at: number;
-    }>();
-  return results.map((r) => ({
-    uploadId: r.id,
-    fileId: r.file_id,
-    name: r.name,
-    bytes: r.bytes,
-    createdAt: r.created_at,
-  }));
 }
 
 export type Change = "ok" | "not_found" | "bad_request" | "up_next_full";

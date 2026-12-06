@@ -6,7 +6,7 @@
 // Invariant: for each user, `reserved_bytes` is the sum of their open library uploads' bytes and `used_bytes` the sum of
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
 import type { BatchDb, Db } from "../auth/db.ts";
-import { freeName, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { countedFile, freeName, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import {
   CLAIM_MS,
   claimFree,
@@ -26,16 +26,24 @@ export interface Limits {
 
 export type ReserveRefusal = "quota_exceeded" | "library_full" | "upload_gone" | "upload_busy" | "twin";
 
-/** A library file that takes a slot under `maxFiles`: a refused one does not, a trashed one does until it is purged. */
-const COUNTED_FILE = "status IN ('checking', 'ready')";
+/**
+ * What every new library file passes, as a WHERE over `app_user` (the owner's row): active and not suspended, the bytes
+ * fit what remains of the quota, and the file count stays under the cap (a file takes a slot unless refused; a live
+ * upload takes one too, since it becomes a file). Each argument is the number of the bound parameter that holds it.
+ */
+export const slotGuard = (p: { user: number; bytes: number; now: number; quota: number; max: number }): string =>
+  `id = ?${p.user} AND status = 'active' AND suspended_at IS NULL
+   AND used_bytes + reserved_bytes + ?${p.bytes} <= COALESCE(quota_bytes, ?${p.quota})
+   AND (SELECT count(*) FROM library_file WHERE user_id = ?${p.user} AND ${countedFile()})
+     + (SELECT count(*) FROM upload WHERE user_id = ?${p.user} AND ${live(p.now)}) < ?${p.max}`;
+
 /** A reserve refused for a reason that is gone when read is tried again this many times in all. */
 const RESERVE_TRIES = 3;
 
 /**
- * Reserves `n.bytes` and inserts the upload row in one batch. The insert carries every guard: the owner is active and
- * not suspended, the bytes fit what remains of the quota, the file count stays under the cap (live uploads count,
- * since each becomes a file), and no live upload of the same fingerprint exists (a double tap). `n.createdAt` is the
- * now of the live tests. Zero inserts means a refusal, and nothing changed. Returns the refusal, or null when reserved.
+ * Reserves `n.bytes` and inserts the upload row (with its folder) in one batch. The insert carries every guard
+ * (`slotGuard`), and no live upload of the same fingerprint exists (a double tap). `n.createdAt` is the now of the live
+ * tests. Zero inserts means a refusal, and nothing changed. Returns the refusal, or null when reserved.
  */
 export async function reserveLibrary(db: BatchDb, n: NewUpload, limits: Limits): Promise<ReserveRefusal | null> {
   if (n.owner.kind !== "library") throw new TypeError("a library upload needs a user");
@@ -44,14 +52,11 @@ export async function reserveLibrary(db: BatchDb, n: NewUpload, limits: Limits):
     const [inserted] = await db.batch([
       db
         .prepare(
-          `INSERT INTO upload (${INSERT_COLUMNS}) SELECT ${INSERT_PLACEHOLDERS()} FROM app_user
-           WHERE id = ?19 AND status = 'active' AND suspended_at IS NULL
-             AND used_bytes + reserved_bytes + ?12 <= COALESCE(quota_bytes, ?20)
-             AND (SELECT count(*) FROM library_file WHERE user_id = ?19 AND ${COUNTED_FILE})
-               + (SELECT count(*) FROM upload WHERE user_id = ?19 AND ${live(16)}) < ?21
+          `INSERT INTO upload (${INSERT_COLUMNS}, folder_id) SELECT ${INSERT_PLACEHOLDERS()}, ?22 FROM app_user
+           WHERE ${slotGuard({ user: 19, bytes: 12, now: 16, quota: 20, max: 21 })}
              AND NOT EXISTS (SELECT 1 FROM upload WHERE user_id = ?19 AND fingerprint = ?15 AND ${live(16)})`,
         )
-        .bind(...insertValues(n), userId, limits.quotaBytes, limits.maxFiles),
+        .bind(...insertValues(n), userId, limits.quotaBytes, limits.maxFiles, n.folderId ?? null),
       db
         .prepare(
           "UPDATE app_user SET reserved_bytes = reserved_bytes + ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM upload WHERE id = ?3)",
@@ -79,7 +84,7 @@ async function precheckLibrary(
   const user = await db
     .prepare(
       `SELECT status, suspended_at AS suspendedAt, used_bytes + reserved_bytes + ?2 <= COALESCE(quota_bytes, ?3) AS fits,
-         (SELECT count(*) FROM library_file WHERE user_id = ?1 AND ${COUNTED_FILE})
+         (SELECT count(*) FROM library_file WHERE user_id = ?1 AND ${countedFile()})
            + (SELECT count(*) FROM upload WHERE user_id = ?1 AND ${live(4)}) AS files
        FROM app_user WHERE id = ?1`,
     )
@@ -253,6 +258,7 @@ export async function staleChecking(db: Db, now: number, limit: number): Promise
 export interface ReadyFile {
   id: string;
   userId: string;
+  version: number;
   ext: string;
 }
 
@@ -264,7 +270,7 @@ export interface ReadyFile {
 export async function unconverted(db: Db, limit: number): Promise<ReadyFile[]> {
   const { results } = await db
     .prepare(
-      `SELECT f.id, f.user_id AS userId, f.ext FROM ${SERVABLE_FROM}
+      `SELECT f.id, f.user_id AS userId, f.version, f.ext FROM ${SERVABLE_FROM}
        WHERE ${SERVABLE_WHERE}
          AND NOT EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version)
        ORDER BY f.created_at, f.id LIMIT ?1`,
@@ -315,7 +321,7 @@ export async function reconcileUser(db: BatchDb, userId: string): Promise<Drift 
   await db
     .prepare(
       `UPDATE app_user SET
-         used_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM library_file WHERE user_id = app_user.id AND status IN ('checking', 'ready')),
+         used_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM library_file WHERE user_id = app_user.id AND ${countedFile()}),
          reserved_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM upload WHERE user_id = app_user.id AND owner_kind = 'library' AND ${OPEN})
        WHERE id = ?`,
     )

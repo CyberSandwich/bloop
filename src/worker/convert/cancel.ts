@@ -2,7 +2,7 @@
 // the Converter (so the container dies and the lease frees). Idempotent; a Converter that cannot be reached is left to
 // its deadline and the sweep, and its writes are already refused by the row.
 import type { ConvertDeps } from "./deps-types.ts";
-import { markCancelled } from "./results.ts";
+import { liveTrashed, liveVersions, markCancelled } from "./results.ts";
 
 export async function cancelConversion(
   deps: ConvertDeps,
@@ -19,4 +19,14 @@ export async function cancelConversion(
       JSON.stringify({ evt: "convert_cancel_failed", reason, error: e instanceof Error ? e.message : "unknown" }),
     );
   }
+}
+
+/** Every live version of a library file: a purge names the file, not a version. */
+export async function cancelFile(deps: ConvertDeps, fileId: string, reason: string): Promise<void> {
+  for (const version of await liveVersions(deps.db, fileId)) await cancelConversion(deps, fileId, version, reason);
+}
+
+/** Every live run on the user's trashed files: a trash request may have taken a folder's whole subtree. */
+export async function cancelTrashed(deps: ConvertDeps, userId: string): Promise<void> {
+  for (const f of await liveTrashed(deps.db, userId)) await cancelConversion(deps, f.fileId, f.version, "trash");
 }

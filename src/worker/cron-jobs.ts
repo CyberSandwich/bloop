@@ -48,7 +48,7 @@ export const JOBS: Readonly<Record<CronTrigger, readonly CronJob<Env, Config>[]>
       name: "convert_sweep",
       run: async (env) => {
         const swept = await sweepConversions(convertDepsFor(env));
-        if (swept.lost + swept.expired + swept.rearmed > 0)
+        if (swept.lost + swept.expired + swept.rearmed + swept.retried > 0)
           console.log(JSON.stringify({ evt: "convert_sweep", ...swept }));
         return { more: false };
       },

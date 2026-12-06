@@ -7,10 +7,8 @@ import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { newRef } from "../ids.ts";
 import { folderName, natural, numbered, suffixed } from "./names.ts";
-import { chunks, marks, restoreStatement, trashStatement } from "./store.ts";
+import { chunks, countedFile, marks, RESTORE_MARGIN_MS, restoreStatement, trashStatement } from "./store.ts";
 
-/** A restore closes this long before a folder is due, as a file's does (store.ts). */
-const RESTORE_MARGIN_MS = 300_000;
 /** The deepest a folder tree can be: the config's upper bound for LIBRARY_FOLDER_DEPTH. */
 const MAX_DEPTH = 32;
 
@@ -73,27 +71,33 @@ export async function pathOf(db: Db, userId: string, id: string): Promise<{ id: 
   return results;
 }
 
-/** The folders directly inside `parentId` (null: the root), or in the trash view the trash's top folders. */
+/**
+ * The folders directly inside `parentId` (null: the root), or in the trash view the trash's top folders. A trashed
+ * folder that is due (Delete Now, or its time passed) is already going, so it is not listed.
+ */
 export async function childFolders(
   db: Db,
   userId: string,
   parentId: string | null,
   view: "files" | "trash",
+  now: number,
   reverse = false,
 ): Promise<FolderWire[]> {
   const trash = view === "trash";
   const { results } = await db
     .prepare(
       `SELECT f.id, f.name, f.purge_after AS purgeAfter,
-         (SELECT count(*) FROM library_file x WHERE x.user_id = f.user_id AND x.status IN ('checking', 'ready')
+         (SELECT count(*) FROM library_file x WHERE x.user_id = f.user_id AND ${countedFile("x.status")}
             AND ${trash ? "x.trashed_via = f.id" : "x.folder_id = f.id AND x.trashed_at IS NULL"})
          + (SELECT count(*) FROM library_folder c WHERE c.user_id = f.user_id
             AND ${trash ? "c.trashed_via = f.id" : "c.parent_id = f.id AND c.trashed_at IS NULL"}) AS items
        FROM library_folder f WHERE f.user_id = ?1 AND ${
-         trash ? "f.trashed_at IS NOT NULL AND f.trashed_via IS NULL" : "f.trashed_at IS NULL AND f.parent_id IS ?2"
+         trash
+           ? "f.trashed_at IS NOT NULL AND f.trashed_via IS NULL AND f.purge_after > ?2"
+           : "f.trashed_at IS NULL AND f.parent_id IS ?2"
        }`,
     )
-    .bind(userId, ...(trash ? [] : [parentId]))
+    .bind(userId, trash ? now : parentId)
     .all<{ id: string; name: string; items: number; purgeAfter: number | null }>();
   // Natural order, like the files' name sort; folders stay above the files whatever the sort and its direction.
   const order = (a: { name: string }, b: { name: string }) => natural.compare(a.name, b.name) * (reverse ? -1 : 1);
@@ -341,17 +345,18 @@ export async function restoreItems(
           "UPDATE library_file SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3",
         )
         .bind(userId, f.id, now + RESTORE_MARGIN_MS),
+      // Due folders stay put, as their files do: a folder that came back over files going away would list empty.
       db
         .prepare(
-          "UPDATE library_folder SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND (id = ?2 OR trashed_via = ?2)",
+          "UPDATE library_folder SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND (id = ?2 OR trashed_via = ?2) AND purge_after > ?3",
         )
-        .bind(userId, f.id),
+        .bind(userId, f.id, now + RESTORE_MARGIN_MS),
       // The parent is read again here, in the batch: one trashed since the read above sends the folder to the root.
       db
         .prepare(
           `UPDATE library_folder SET name = ?4, parent_id = CASE WHEN EXISTS (
              SELECT 1 FROM library_folder g WHERE g.id = ?3 AND g.user_id = ?1 AND g.trashed_at IS NULL) THEN ?3 END
-           WHERE user_id = ?1 AND id = ?2`,
+           WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL`,
         )
         .bind(userId, f.id, f.parentId, name),
     );

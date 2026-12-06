@@ -7,7 +7,7 @@ import { dbOf, type Statement } from "../auth/db.ts";
 import { type AccountPurgeDeps, dueUsers, purgeUser, resweepTombstones, sweepOrphans } from "./account-purge.ts";
 import { releaseHolds, settleHolds } from "./hold.ts";
 import { purgeDueFiles } from "./purge.ts";
-import type { LibDb } from "./store.ts";
+import { type LibDb, marks } from "./store.ts";
 
 const ROUNDS_PER_JOB = 20;
 const USERS_PER_RUN = 5;
@@ -117,7 +117,7 @@ async function warnInactive(
         `SELECT id, email_norm, warn_attempts FROM app_user
          WHERE email_norm IS NOT NULL AND tid = 'email' AND status = 'active' AND suspended_at IS NULL
            AND inactive_warned_at IS NULL AND last_seen_at < ?1 AND warn_next_at <= ?3
-           ${group === null ? "" : `AND email_norm IN (${group.map((_, i) => `?${i + 4}`).join(", ")})`}
+           ${group === null ? "" : `AND email_norm IN (${marks(4, group.length)})`}
          ORDER BY last_seen_at LIMIT ?2`,
       )
       .bind(cutoff, WARNINGS_PER_RUN - results.length, now, ...(group ?? []))

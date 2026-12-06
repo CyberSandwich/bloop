@@ -3,6 +3,8 @@
 // the same 404 as an unknown one. Every write is an absolute state, so a doubled request lands the same result.
 import { z } from "zod";
 import type { Config } from "../config.ts";
+import { cancelTrashed } from "../convert/cancel.ts";
+import { convertDepsFor } from "../convert/deps.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
@@ -29,7 +31,6 @@ import {
   libDbOf,
   listFiles,
   makeDue,
-  openUploads,
   overview,
   rename,
   restore,
@@ -43,7 +44,13 @@ import {
 } from "../library/store.ts";
 import { limitsWire, wireRow } from "../library/wire.ts";
 import { type Route, route } from "../router.ts";
+import { readSettings } from "../settings.ts";
+import { capOverridesOf } from "../spend/caps.ts";
+import { spendFor } from "../spend/guard.ts";
+import { effectiveAll } from "../spend/switches.ts";
 import { userLibraryStub } from "../stubs.ts";
+import { convertWhenReady } from "../uploads/convert-ready.ts";
+import { listOpen } from "../uploads/store.ts";
 import { limited, withConfig } from "./common.ts";
 import { makeExportRoute } from "./library-export.ts";
 
@@ -108,21 +115,31 @@ const fileBase = (config: Config): string | null =>
 /** A thumbnail's token expires on a 150 s boundary, so the list answer (and its ETag) holds still between refreshes. */
 const TOKEN_STEP_MS = 150_000;
 
-// transitional: G: the spend guard's registry replaces this; every switch reads as on until then
-const allOn = async (): Promise<Switches> => ({
-  uploads: "on",
-  previews: "on",
-  export: "on",
-});
+/** The switches in force: the deploy-time vars and the `setting` rows, the stricter of each. */
+async function switchesOf(env: Env): Promise<Switches> {
+  const all = effectiveAll(env as unknown as Record<string, unknown>, await readSettings(env));
+  return {
+    uploads: all.uploads as SwitchValue,
+    previews: all.previews as SwitchValue,
+    export: all.export as SwitchValue,
+  };
+}
+
+/** One export start against the account's day: false when the cap is spent or the guard is unreachable. */
+async function takeExport(env: Env, userId: string): Promise<boolean> {
+  const caps = capOverridesOf(await readSettings(env));
+  return (await spendFor(env, () => caps).take("export_user", 1, userId)).ok;
+}
 
 const defaultDeps: LibraryDeps = {
   resolve: (request, env, config) => resolveMember(request, env, config),
-  switches: allOn,
+  switches: switchesOf,
   now: Date.now,
 };
 
 interface Ctx {
   request: Request;
+  execution: Pick<ExecutionContext, "waitUntil">;
   env: Env;
   config: Config;
   member: Member;
@@ -138,7 +155,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   const member =
     (handler: Handler, kind: Kind) =>
     (request: Request, env: Env, match: URLPatternResult, execution: ExecutionContext): Promise<Response> | Response =>
-      withConfig(async (req, e, config) => {
+      withConfig(async (req, e, config, execution) => {
         const refused =
           kind === "write"
             ? checkWrite(req, config.origin)
@@ -154,7 +171,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
         if (!who.ok) return who.response;
         const tooMany = await limited(e, "RL_LIBRARY", req, config, who.member.userId);
         if (tooMany) return tooMany;
-        return handler({ request: req, env: e, config, member: who.member, now }, match);
+        return handler({ request: req, execution, env: e, config, member: who.member, now }, match);
       })(request, env, match, execution);
 
   const fileId = (match: URLPatternResult) => match.pathname.groups.id ?? "";
@@ -181,6 +198,18 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     return wireRow(row, await thumbFor(ctx, row, previewsOn), shared?.progress.get(row.id));
   };
 
+  /** A trash stops the conversions on what it took. The row already refuses their writes, so a failure here is only logged. */
+  const stopTrashed = (ctx: Ctx): Promise<void> =>
+    cancelTrashed(convertDepsFor(ctx.env), ctx.member.userId).catch((e) =>
+      console.error(
+        JSON.stringify({
+          evt: "convert_cancel_failed",
+          reason: "trash",
+          error: e instanceof Error ? e.message : "unknown",
+        }),
+      ),
+    );
+
   const list: Handler = async (ctx) => {
     const parsed = query.safeParse(Object.fromEntries(new URL(ctx.request.url).searchParams));
     if (!parsed.success) return fail("bad_request");
@@ -203,11 +232,17 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       view,
       sort,
       path,
-      folders: cursor ? [] : await childFolders(db, userId, folder, view, reverse && sort === "name"),
+      folders: cursor ? [] : await childFolders(db, userId, folder, view, ctx.now, reverse && sort === "name"),
       files: await Promise.all(page.files.map((f) => wireOf(ctx, f, shared))),
       others: await Promise.all(elsewhere.map((f) => wireOf(ctx, f, shared))),
       next: page.next,
-      uploads: await openUploads(db, userId, ctx.now),
+      uploads: (await listOpen(db, userId, ctx.now)).map((u) => ({
+        uploadId: u.id,
+        fileId: u.fileId,
+        name: u.name,
+        bytes: u.bytes,
+        createdAt: u.createdAt,
+      })),
       upNext: await upNext(db, userId),
       quota,
       trash: trashed,
@@ -249,6 +284,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const { sampleDeck } = await import("../library/sample-deck.ts");
     const added = await addSample(ctx.env, userId, sampleDeck(), ctx.config.library, newRef(), ctx.now);
     if (!added.ok) return fail(added.error);
+    await convertWhenReady(ctx.env, ctx.execution)({ id: added.id, userId, version: 1, ext: "pptx" });
     if (idem.kind === "fresh") await stub.idemPut(`sample:${idem.keyHash}`, idem.bodyHash, added.id);
     const row = await fileRow(db, userId, added.id);
     return row ? json(await wireOf(ctx, row), 201) : fail("internal");
@@ -285,6 +321,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const id = fileId(match);
     const changed = await trash(db, userId, id, ctx.now, ctx.config.library.trashDays);
     if (changed !== "ok") return fail(changed);
+    await stopTrashed(ctx);
     const row = await fileRow(db, userId, id);
     if (!row) return fail("not_found");
     const screens = await userLibraryStub(ctx.env, userId).listScreens();
@@ -367,6 +404,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       const changed = back
         ? await restoreItems(db, userId, parsed.value, ctx.now)
         : await trashItems(db, userId, parsed.value, ctx.now, ctx.config.library.trashDays);
+      if (changed === "ok" && !back) await stopTrashed(ctx);
       return changed === "ok" ? json({}) : fail(changed);
     };
 
@@ -443,9 +481,6 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     route(["DELETE"], "/api/me/screens/:sessionId", "api", member(endScreen, "write")),
   ];
 }
-
-// transitional: G: G's daily `take("export", 1, uid)` replaces this; the lease and RL_LIBRARY bound it until then
-const takeExport = async (): Promise<boolean> => true;
 
 export const libraryRoutes: readonly Route[] = [
   ...makeLibraryRoutes(defaultDeps),

@@ -2,7 +2,7 @@
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { dropDueFolders } from "./folders.ts";
-import { libDbOf } from "./store.ts";
+import { countedFile, libDbOf, marks } from "./store.ts";
 
 /** The longest a conversion can still write after it was cancelled: its lease plus a minute. Pass 2 waits this long. */
 export const LATE_WRITE_WINDOW_MS = 1_860_000;
@@ -14,7 +14,11 @@ export interface Budget {
   rounds: number;
 }
 
-export const filePrefix = (userId: string, fileId: string): string => `u/${userId}/${fileId}/`;
+const filePrefix = (userId: string, fileId: string): string => `u/${userId}/${fileId}/`;
+
+/** Where a version's original lives (the key convert/keys.ts strips back to the prefix). */
+export const originalKey = (userId: string, fileId: string, version = 1): string =>
+  `${filePrefix(userId, fileId)}v${version}/orig`;
 
 /** Empties `prefix` in rounds of 1,000. True when the budget ran out with keys possibly left. */
 export async function deletePrefix(bucket: LibraryBucket, prefix: string, budget: Budget): Promise<boolean> {
@@ -47,6 +51,8 @@ export interface PurgeReport {
   more: boolean;
   /** Owners whose bytes were released, so their open pages can refetch the quota. */
   freed: string[];
+  /** When the soonest pass 2 of the run's owner falls due (a `userId` run only), so the caller can arm its alarm for it. */
+  nextPass2: number | null;
 }
 
 const MAX_SELECTS = 5;
@@ -84,7 +90,6 @@ async function dueBatch(
     const fixed = userId === undefined ? 2 : 3;
     const users = [...skipUsers];
     const files = [...skipFiles];
-    const marks = (from: number, n: number) => Array.from({ length: n }, (_, i) => `?${from + i}`).join(", ");
     const { results } = await db
       .prepare(
         `SELECT f.id, f.user_id, f.bytes, f.status FROM library_file f JOIN app_user u ON u.id = f.user_id
@@ -131,7 +136,7 @@ export async function purgeDueFiles(
   const db = libDbOf(env.DB);
   const now = deps.now();
   const { batch, full } = await dueBatch(env, options.userId, now, deps);
-  const report: PurgeReport = { purged: 0, more: full, freed: [] };
+  const report: PurgeReport = { purged: 0, more: full, freed: [], nextPass2: null };
   for (const row of batch) {
     if (row.status === "purged") {
       if (await deletePrefix(bucketOf(env.LIBRARY), filePrefix(row.user_id, row.id), options.budget))
@@ -154,7 +159,7 @@ export async function purgeDueFiles(
       db
         .prepare(
           `UPDATE app_user SET used_bytes = MAX(used_bytes - ?1, 0) WHERE id = ?2 AND EXISTS (
-             SELECT 1 FROM library_file WHERE user_id = ?2 AND id = ?3 AND status IN ('checking', 'ready') AND purge_after <= ?4)
+             SELECT 1 FROM library_file WHERE user_id = ?2 AND id = ?3 AND ${countedFile()} AND purge_after <= ?4)
              AND NOT EXISTS (SELECT 1 FROM hold WHERE file_id = ?3 AND release_after > ?4 AND copied_at IS NULL)`,
         )
         .bind(row.bytes, row.user_id, row.id, now),
@@ -173,5 +178,14 @@ export async function purgeDueFiles(
   }
   // A folder goes once the files it held are gone; a run that ran out of budget leaves them to the next.
   await dropDueFolders(db, now, options.userId);
+  if (options.userId !== undefined) {
+    const next = await db
+      .prepare(
+        "SELECT MIN(purge_after) AS at FROM library_file WHERE user_id = ?1 AND status = 'purged' AND purge_after > ?2",
+      )
+      .bind(options.userId, now)
+      .first<{ at: number | null }>();
+    report.nextPass2 = next?.at ?? null;
+  }
   return report;
 }

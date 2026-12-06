@@ -255,15 +255,15 @@ export class UserLibrary extends DurableObject<Env> {
       if (!att || now - att.at >= SOCKET_MAX_AGE_MS) ws.close(CLOSE_REPLACED, "refresh");
     }
     prune(this.ctx.storage.sql, now);
-    const more = await this.purgeRound();
+    const { more, pass2 } = await this.purgeRound();
     await this.ctx.storage.deleteAlarm();
-    await this.arm(more ? [Date.now() + PURGE_ROUND_MS] : []);
+    await this.arm(more ? [Date.now() + PURGE_ROUND_MS] : pass2 === null ? [] : [pass2]);
   }
 
-  /** The user's due files, a few R2 rounds at a time. True when more are due. */
-  private async purgeRound(): Promise<boolean> {
+  /** The user's due files, a few R2 rounds at a time: whether more are due now, and when the next second pass is. */
+  private async purgeRound(): Promise<{ more: boolean; pass2: number | null }> {
     const userId = this.ctx.storage.kv.get<string>(USER_KEY);
-    if (!userId) return false;
+    if (!userId) return { more: false, pass2: null };
     const sql = this.ctx.storage.sql;
     const deps = {
       ...purgeDepsFor(this.env),
@@ -271,7 +271,7 @@ export class UserLibrary extends DurableObject<Env> {
     };
     const report = await purgeDueFiles(this.env, { userId, budget: { rounds: PURGE_ROUNDS_PER_ALARM } }, deps);
     if (report.freed.length > 0) this.broadcast({ t: "quota" });
-    return report.more;
+    return { more: report.more, pass2: report.nextPass2 };
   }
 
   /** One alarm at the next need, or none: a socket's age limit, the next sweep while ephemeral rows are left, `extra`. */

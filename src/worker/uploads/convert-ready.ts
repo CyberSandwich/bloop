@@ -36,16 +36,16 @@ export async function convertGuestDecks(
   }
 }
 
-/** A new library file is version 1. The owner comes from the file's row, so `scope` and `target` only fill the type. */
+/** The owner comes from the file's row, so `scope` and `target` only fill the type. */
 export const convertWhenReady =
   (env: Env, ctx: Pick<ExecutionContext, "waitUntil"> | null): NonNullable<Deps["afterReady"]> =>
-  async ({ id, userId }) => {
+  async ({ id, userId, version }) => {
     // startConversion catches its own errors, not those of building its deps.
     const start = (async () =>
       startConversion(convertDepsFor(env), {
         ownerKind: "library",
         fileId: id,
-        version: 1,
+        version,
         profile: "full",
         scope: userId,
         target: { kind: "library", userId },

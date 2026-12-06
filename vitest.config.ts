@@ -89,7 +89,7 @@ export default defineConfig({
         },
       },
       worker("worker", [
-        "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-duplicate}.test.ts",
+        "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-duplicate,library-convert}.test.ts",
       ]),
       worker("graph", ["test/{auth,oidc}.test.ts"], GRAPH_VARS),
       worker(

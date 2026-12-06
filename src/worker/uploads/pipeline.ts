@@ -15,6 +15,7 @@ import type { Config } from "../config.ts";
 import { IDEM_WINDOW_MS } from "../idem.ts";
 import { newRef } from "../ids.ts";
 import { liveFolder } from "../library/folders.ts";
+import { originalKey } from "../library/purge.ts";
 import type { FormatType } from "../seams/guest-drop/formats.ts";
 import type { Spend } from "../spend/client.ts";
 import { refusal } from "../spend/client.ts";
@@ -61,7 +62,7 @@ export interface Deps {
   /** Set when direct mode is configured: the signer of part URLs. Absent means every upload goes through the Worker. */
   presigner?: Presigner;
   /** Called once a library file is `ready` (V's conversion start). */
-  afterReady?: (file: { id: string; userId: string; ext: string }) => Promise<void>;
+  afterReady?: (file: { id: string; userId: string; version: number; ext: string }) => Promise<void>;
 }
 
 export interface PartUrl {
@@ -183,7 +184,7 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
   // The reserve comes first, so a user over their quota always hears `quota_exceeded` and never a spend refusal that a
   // concurrent request's take caused. The row carries no R2 upload id until R2 answers; every later failure releases it.
   const fileId = newRef();
-  const key = `u/${userId}/${fileId}/v1/orig`;
+  const key = originalKey(userId, fileId);
   const now = d.now();
   const row: store.NewUpload = {
     id: newRef(),
@@ -200,6 +201,7 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
     createdAt: now,
     expiresAt: now + LIBRARY_EXPIRY_MS,
     idemKey: req.idemKey,
+    folderId: req.folderId ?? null,
   };
   let refused: Awaited<ReturnType<typeof reserveLibrary>>;
   try {
@@ -211,7 +213,6 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
   }
   if (refused === "twin") return (await resume(d, owner, req)) ?? no("upload_busy");
   if (refused) return no(refused);
-  if (req.folderId) await store.setFolder(d.db, row.id, req.folderId);
   const release = () => releaseLibrary(d.db, { id: row.id, userId, bytes: req.bytes }, d.now());
 
   const bytesTake = await d.spend.take("upload_user_bytes", req.bytes, userId);
@@ -505,7 +506,8 @@ export async function checkFile(d: Deps, f: CheckTarget): Promise<Out<CompleteAn
   }
   const digests = { sha256: checked.sha256, crc32: checked.crc32, ext: checked.type };
   if (!(await markReady(d.db, f, digests, d.now()))) return fileAnswer(d, f);
-  await d.afterReady?.({ id: f.id, userId: f.userId, ext: checked.type });
+  // A file the settle made is version 1: a new version is a replace, which writes its own row.
+  await d.afterReady?.({ id: f.id, userId: f.userId, version: 1, ext: checked.type });
   return yes({ state: "ready", file: { id: f.id, status: "ready" } });
 }
 
@@ -530,6 +532,18 @@ export async function abortLibrary(d: Deps, row: store.UploadRow): Promise<Out<n
   if (await reclaim(d.mp, row, () => releaseLibrary(d.db, owned, d.now()))) return yes(null);
   const now = await store.get(d.db, row.id);
   return now && store.isOpen(now) ? no("upload_busy") : yes(null);
+}
+
+/** Open uploads one purge run aborts; the rest (or one a complete claimed) is left to the next run. */
+const ABORTS_PER_RUN = 50;
+
+/**
+ * Account purge: aborts every open upload of `userId`, expired or not. True while one is still open (a complete holds a
+ * claim younger than `CLAIM_MS`, or more than a run's share are left), so the caller stops and the next run continues.
+ */
+export async function abortAllFor(d: Deps, userId: string): Promise<boolean> {
+  for (const row of await store.openOf(d.db, userId, ABORTS_PER_RUN)) await abortLibrary(d, row);
+  return (await store.openOf(d.db, userId, 1)).length > 0;
 }
 
 export interface UploadState {

@@ -7,7 +7,7 @@ import { type Db, dbOf } from "../auth/db.ts";
 import { liveWhere } from "../convert/results.ts";
 import { bucketOf } from "./bucket.ts";
 import { type Budget, deletePrefix, holdPending, LATE_WRITE_WINDOW_MS, type PurgeDeps } from "./purge.ts";
-import { libDbOf } from "./store.ts";
+import { libDbOf, marks } from "./store.ts";
 
 const MARKS_PER_STATEMENT = 90;
 
@@ -215,7 +215,7 @@ export async function sweepOrphans(
   for (let i = 0; i < uids.length; i += MARKS_PER_STATEMENT) {
     const part = uids.slice(i, i + MARKS_PER_STATEMENT);
     const { results } = await db
-      .prepare(`SELECT id FROM app_user WHERE id IN (${part.map((_, j) => `?${j + 1}`).join(", ")})`)
+      .prepare(`SELECT id FROM app_user WHERE id IN (${marks(1, part.length)})`)
       .bind(...part)
       .all<{ id: string }>();
     const live = new Set(results.map((r) => r.id));

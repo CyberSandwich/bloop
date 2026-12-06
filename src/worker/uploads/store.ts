@@ -1,6 +1,7 @@
 // Every statement on `upload` and `upload_part` (migration 0005). Pure SQL over `Db`, no R2, no policy.
 // Claim rule: complete's claim (`completing_at`) holds for `CLAIM_MS`; abort and the sweeps skip a younger one.
 import type { BatchDb, Db } from "../auth/db.ts";
+import { countedFile } from "../library/store.ts";
 
 export const CLAIM_MS = 120_000;
 /** The share of one upload's part URLs that may be minted: three per part (cost-plan W7). */
@@ -64,6 +65,8 @@ export interface NewUpload {
   createdAt: number;
   expiresAt: number;
   idemKey: string | null;
+  /** A library upload's folder (null: the root), written with the row; the settle re-checks it. A guest has none. */
+  folderId?: string | null;
 }
 
 export const INSERT_COLUMNS = `id, owner_kind, user_id, screen_ref, session_id, file_id, bucket, r2_key, r2_upload_id, name, ext,
@@ -130,7 +133,7 @@ export const findSaved = (
       `SELECT f.id AS fileId, f.name, COALESCE(g.name, '') AS folder FROM library_file f
        LEFT JOIN library_folder g ON g.id = f.folder_id
        WHERE f.user_id = ?1 AND f.fingerprint = ?2 AND f.trashed_at IS NULL AND g.trashed_at IS NULL
-       AND f.status IN ('checking', 'ready') ORDER BY f.created_at LIMIT 1`,
+       AND ${countedFile("f.status")} ORDER BY f.created_at LIMIT 1`,
     )
     .bind(userId, fingerprint)
     .first<{ fileId: string; name: string; folder: string }>();
@@ -146,6 +149,7 @@ export const findByIdem = (db: Db, id: string, keyHash: string, since: number): 
 
 export interface OpenListing {
   id: string;
+  fileId: string;
   name: string;
   bytes: number;
   parts: number;
@@ -153,16 +157,27 @@ export interface OpenListing {
   createdAt: number;
 }
 
-/** A user's open, unexpired library uploads, newest first, at most `limit`. */
+/** A user's open, unexpired library uploads, newest first, at most `limit`: the one listing the library page and the engine read. */
 export async function listOpen(db: Db, userId: string, now: number, limit = 20): Promise<OpenListing[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, name, bytes, parts, created_at AS createdAt,
+      `SELECT id, file_id AS fileId, name, bytes, parts, created_at AS createdAt,
          (SELECT count(*) FROM upload_part p WHERE p.upload_id = upload.id) AS done
        FROM upload WHERE user_id = ?1 AND ${live(2)} ORDER BY created_at DESC LIMIT ?3`,
     )
     .bind(userId, now, limit)
     .all<OpenListing>();
+  return results;
+}
+
+/** A user's open library uploads, expired or not (an expired one still holds its reservation), oldest first. */
+export async function openOf(db: Db, userId: string, limit: number): Promise<UploadRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${COLUMNS} FROM upload WHERE user_id = ?1 AND owner_kind = 'library' AND ${OPEN} ORDER BY created_at LIMIT ?2`,
+    )
+    .bind(userId, limit)
+    .all<UploadRow>();
   return results;
 }
 
@@ -244,10 +259,6 @@ export async function setUploadId(db: Db, id: string, r2UploadId: string): Promi
     .run();
   return res.meta.changes > 0;
 }
-
-/** The folder a just-reserved upload settles into; the settle re-checks it, so this only names it. */
-export const setFolder = (db: Db, id: string, folderId: string) =>
-  db.prepare("UPDATE upload SET folder_id = ?2 WHERE id = ?1").bind(id, folderId).run();
 
 /** Gives the claim back when complete found it could not go on yet (parts missing, a cap refused its R2 call). */
 export async function unclaim(db: Db, id: string, claimToken: number): Promise<void> {
