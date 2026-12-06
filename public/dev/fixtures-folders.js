@@ -59,7 +59,14 @@ export function folderStates({ library, listed, row }) {
   const state = (id, title, o, steps = [], search = "") => {
     const made = library(id, title, listed(o), steps);
     made.search = search;
-    made.api["GET /api/library/folders"] = () => ok({ folders: TREE });
+    // A folder made here (the move picker's New Folder) joins this state's tree.
+    const tree = [...TREE];
+    made.api["GET /api/library/folders"] = () => ok({ folders: tree });
+    made.api["POST /api/library/folders"] = (/** @type {any} */ body) => {
+      const id = `fn${tree.length}`;
+      tree.push({ id, parentId: body.parentId ?? null, name: body.name });
+      return ok({ id });
+    };
     made.api = withWrites(made.api);
     return made;
   };
