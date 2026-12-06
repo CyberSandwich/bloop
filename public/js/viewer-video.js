@@ -1,5 +1,5 @@
 // A guest video on the stage; every choice here is design.md section 7, Video.
-/** @import {Shot, Tune} from "./viewer.js" */
+/** @import {Shot, Tune} from "./viewer-media.js" */
 import { el } from "./core/ui.js";
 
 export const METADATA_MS = 15_000;

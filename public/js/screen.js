@@ -7,7 +7,8 @@ import { createResidue } from "./residue.js";
 import { createBoot } from "./screen-boot.js";
 import { createPaint } from "./screen-paint.js";
 import { api, DEMO, s, shownHere, store } from "./screen-state.js";
-import { createViewer, fetchOpen } from "./viewer.js";
+import { createViewer } from "./viewer.js";
+import { fetchOpen } from "./viewer-media.js";
 
 const viewer = createViewer({
   relink: (item) => launcher.relink(item),

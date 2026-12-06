@@ -1,117 +1,26 @@
 // The room screen's viewer (DEMO-01, design.md section 7): the page fetches the launched link itself, and a live
 // library deck draws its converted pages (core/live-pages.js). A photo or a video is kept for the session: a second
-// mint spends the budget.
-/** @import {Item, OpenMode, ScreenView, Sound} from "../../src/shared/protocol.ts" */
+// mint spends the budget. The parts: viewer-media (photo, video, the open fetch), viewer-place (the controls'
+// place), viewer-rail (the list and sheet), viewer-present (present mode).
+/** @import {Item, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {Minted} from "./types.js" */
+/** @import {Shot, Tune} from "./viewer-media.js" */
 import { CANT_PLAY, PREPARING } from "./core/copy-screen.js";
-import { halves, isVideoLink, openTarget, pageMode, pagesOf, placeControls, stepPage, thumbOf } from "./core/demo.js";
+import { isVideoLink, openTarget, pageMode, pagesOf, stepPage, thumbOf } from "./core/demo.js";
 import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
-import { ICONS } from "./core/icons.js";
-import { loader, readAll, setProgress } from "./core/loader.js";
-import { linkRow, linkTo, rowFace, splitAt, tile } from "./core/rows.js";
+import { loader, setProgress } from "./core/loader.js";
+import { linkTo, tile } from "./core/rows.js";
 import { converting, onStage } from "./core/states.js";
 import { swipe } from "./core/swipe.js";
-import { byId, el, icon, setText, show } from "./core/ui.js";
+import { byId, el, setText, show } from "./core/ui.js";
 import { TUNE, tuneOf } from "./shared/session.js";
+import { fetchOpen, film, STAGED, shoot } from "./viewer-media.js";
+import { createPlacement } from "./viewer-place.js";
+import { createPresenter } from "./viewer-present.js";
+import { createRail } from "./viewer-rail.js";
 
-/** @typedef {{play: boolean, sound: Sound}} Tune */
-/** @typedef {{node?: HTMLCanvasElement | HTMLVideoElement, ratio?: number | null, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean, tune?: (want: Tune, retune: (next: Tune) => void) => void}} Shot */
-
-/**
- * A photo's view link, read by script to count its bytes, drawn on a canvas: the CSP has no blob: for an <img>.
- * @param {string} url
- * @param {(shot: Shot) => void} onProgress
- * @param {(shot: Shot) => void} onDone loaded or failed; never after stop
- * @returns {Shot}
- */
-function shoot(url, onProgress, onDone) {
-  const abort = new AbortController();
-  const canvas = el("canvas", { role: "img" });
-  /** @type {Shot} */
-  const shot = {
-    node: canvas,
-    ready: false,
-    failed: false,
-    fraction: null,
-    // A zero-size canvas frees its pixels.
-    stop: () => {
-      abort.abort();
-      canvas.width = 0;
-    },
-  };
-  fetch(url, {
-    signal: abort.signal,
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  })
-    .then((res) => {
-      if (!res.ok) throw Error(res.statusText);
-      return readAll(res, (f) => {
-        shot.fraction = f;
-        onProgress(shot);
-      });
-    })
-    .then((blob) => createImageBitmap(blob, { imageOrientation: "from-image" }))
-    .then((bitmap) => {
-      if (abort.signal.aborted) return bitmap.close();
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-      shot.ratio = bitmap.width / bitmap.height;
-      bitmap.close();
-      shot.ready = true;
-    })
-    .catch(() => {
-      shot.failed = true;
-    })
-    .then(() => abort.signal.aborted || onDone(shot));
-  return shot;
-}
-
-/** viewer-video.js fills it in. @param {string} url @param {(shot: Shot) => void} onChange */
-function film(url, onChange) {
-  let live = true;
-  /** @type {Shot} */
-  const shot = {
-    ready: false,
-    failed: false,
-    fraction: null,
-    stop: () => {
-      live = false;
-    },
-  };
-  import("./viewer-video.js").then(
-    (m) => live && m.roll(shot, url, onChange),
-    () => {
-      if (!live) return;
-      shot.failed = true;
-      onChange(shot);
-    },
-  );
-  return shot;
-}
-
-/** The item on the stage, never the inert last one fading out over it. */
-const STAGED = "picture:not([inert]) img, canvas:not([inert]), video:not([inert])";
-
-/** The --ease-out token, for the pill's glide. */
-const easeOut = () => getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
 /** The cross-fade, once loaded. @type {typeof import("./core/crossfade.js") | null} */
 let fader = null;
-
-/** The fetch PowerPoint would make: a HEAD, on this origin only. @returns {boolean} */
-export function fetchOpen(/** @type {string} */ link) {
-  const url = openTarget(link, location.origin);
-  if (!url) return false;
-  fetch(url, {
-    method: "HEAD",
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  }).catch(() => {});
-  return true;
-}
 
 const KEYS = /** @type {Record<string, number>} */ ({
   ArrowRight: 1,
@@ -128,141 +37,43 @@ const KEYS = /** @type {Record<string, number>} */ ({
  */
 export function createViewer(deps) {
   const side = byId("side");
-  const list = byId("items");
-  const handle = byId("handle");
   const view = byId("view");
   const frame = byId("frame");
   const prev = /** @type {HTMLButtonElement} */ (byId("prev"));
   const next = /** @type {HTMLButtonElement} */ (byId("next"));
   const dots = byId("dots");
-  /** Where the page count's segment is going: shown, or collapsing and then hidden (setDots). */
-  let dotsOn = !dots.hidden;
   const note = byId("parked");
   const pill = byId("controls");
   const pane = byId("pane");
   const end = byId("b-end");
-  const stop = byId("b-stop");
   const tapSound = byId("b-sound");
-  const body = document.body;
-  const presenting = () => body.classList.contains("is-presenting");
-  // Placement is `placeControls` (core/demo.js), applied and glided here. Offsets, not client rects: the swap scales the img.
-  let lastPlace = "";
-  /** @type {DOMRect | null} where the controls were last drawn */
-  let drawn = null;
-  let drawnIn = 0;
-  /** The badge shows its label where the label fits the clip, else the glyph alone (its accessible name stays). */
-  const fitSound = () => {
-    const clip = /** @type {HTMLElement | null} */ (frame.querySelector(STAGED));
-    if (!clip || tapSound.hidden) return;
-    tapSound.classList.remove("is-icon");
-    tapSound.classList.toggle("is-icon", tapSound.offsetWidth > clip.offsetWidth - 16);
-  };
-  const fit = () => {
-    const win = innerWidth * 1e5 + innerHeight;
-    const resized = drawnIn > 0 && drawnIn !== win;
-    const running = pill.getAnimations?.() ?? [];
-    const from = running.length ? pill.getBoundingClientRect() : (drawn ?? pill.getBoundingClientRect());
-    // A glide ends where it is drawn and the next starts there: none is ever detached and put back mid-flight.
-    for (const a of running) a.cancel();
-    /** @type {any} a slide, a photo's canvas, a video, or their loader */
-    const img = frame.querySelector(STAGED) ?? frame.querySelector(".stand-in:not([inert])");
-    const item = frame.classList.contains("is-scroll") ? null : (img ?? frame.firstElementChild);
-    const css = getComputedStyle(view);
-    const inset = parseFloat(css.getPropertyValue("--inset"));
-    const pillH = parseFloat(css.getPropertyValue("--pill"));
-    const stackW = parseFloat(css.getPropertyValue("--stack"));
-    // A photo, a video or their loader: the --ratio paint() sets, 3 : 2 until known.
-    const ratio = !img
-      ? 0
-      : img.naturalWidth
-        ? img.naturalWidth / img.naturalHeight
-        : parseFloat(img.style.getPropertyValue("--ratio")) || 1.5;
-    const stage = { w: view.offsetWidth, h: view.offsetHeight };
-    const w = Math.min(stage.w, stage.h * ratio);
-    // The column's height is read with it on.
-    pane.classList.toggle("is-stacked", true);
-    const stackH = pill.offsetHeight;
-    // A rail where app.css draws the list beside the stage; the phone's sheet is not one, and below the rail's width the
-    // list is not drawn at all.
-    const listed = !side.hidden && side.getClientRects().length > 0 && !side.matches(":popover-open");
-    // The list's full height, not its box: on the rail its cap reserves the stack, so the box would always fit.
-    const railFits =
-      listed &&
-      side.getBoundingClientRect().top + side.scrollHeight + inset + stackH <= end.getBoundingClientRect().bottom;
-    let place = /** @type {"under" | "right" | "rail" | "float"} */ (item ? "under" : "float");
-    if (ratio && listed)
-      place = placeControls({ w, h: w / ratio }, stage, {
-        pill: pillH,
-        stackW,
-        stackH,
-        inset,
-        rail: railFits,
-      });
-    pane.classList.toggle("is-stacked", place === "right" || place === "rail");
-    pane.classList.toggle("is-under", place === "under");
-    // A list that grows while the stack is on the rail scrolls above it (app.css, the rail's .side cap).
-    if (place === "rail") side.style.setProperty("--reserve", `${stackH}px`);
-    else side.style.removeProperty("--reserve");
-    if (place === "right") {
-      pill.style.top = `${view.offsetTop + stage.h - stackH}px`;
-      pill.style.left = `${view.offsetLeft + stage.w - stackW}px`;
-    } else if (place === "rail") {
-      const [s, o] = [side.getBoundingClientRect(), pane.getBoundingClientRect()];
-      pill.style.top = `${end.getBoundingClientRect().bottom - stackH - o.top}px`;
-      pill.style.left = `${s.right - o.left - stackW}px`;
-    } else {
-      pill.style.top = `${view.offsetTop + (place === "under" && item instanceof HTMLElement ? item.offsetTop + item.offsetHeight + inset : stage.h - inset - pill.offsetHeight)}px`;
-      pill.style.left = "";
-    }
-    const now = pill.getBoundingClientRect();
-    drawn = now;
-    drawnIn = win;
-    const was = lastPlace;
-    lastPlace = place;
-    // Only a change of place glides, or a glide cut short goes on (FLIP: from where they were drawn). A new item in the
-    // same place moves it in the same frame as the stage, and its width changes by the page count alone (setDots), so
-    // its center holds. The glide is `transform`, never `translate`: app.css's centering is never animated, so a glide
-    // can never be what leaves the pill off center or drawn away from where it takes a click.
-    if (
-      !resized &&
-      was &&
-      (was !== place || running.length) &&
-      /** @type {const} */ (["left", "top", "width", "height"]).some((k) => Math.abs(from[k] - now[k]) >= 1) &&
-      from.width &&
-      !presenting() &&
-      !reduced.matches
-    )
-      pill.animate(
-        [
-          {
-            transform: `translate(${from.left - now.left}px,${from.top - now.top}px) scale(${from.width / now.width},${from.height / now.height})`,
-            transformOrigin: "0 0",
-          },
-          { transform: "none", transformOrigin: "0 0" },
-        ],
-        { duration: 300, easing: easeOut() },
-      );
-    if (!img) return;
-    fitSound();
-    const box = {
-      left: img.offsetLeft,
-      top: img.offsetTop,
-      width: img.offsetWidth,
-      height: img.offsetHeight,
-    };
-    for (const [i, part] of halves(box).entries()) {
-      const zone = i ? next : prev;
-      zone.style.left = `${part.left}px`;
-      zone.style.top = `${part.top}px`;
-      zone.style.width = `${part.width}px`;
-      zone.style.height = `${part.height}px`;
-    }
-  };
-  const sized = new ResizeObserver(fit);
-  // The entry slides the pane 12 px, which the list does not share.
-  pane.addEventListener("animationend", fit);
-  // The ratio, so the place, is known once the image has loaded.
-  frame.addEventListener("load", fit, true);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const rail = createRail({ side, list: byId("items"), handle: byId("handle"), select: (i) => select(i) });
+  const presenter = createPresenter({
+    view,
+    frame,
+    stop: byId("b-stop"),
+    reduced,
+    ask: (on) => ask(on),
+    parked: () => parked,
+    hide: () => hide(),
+    dragged: () => slide.dragged(),
+  });
+  const { presenting } = presenter;
+  const place = createPlacement({
+    view,
+    frame,
+    pill,
+    pane,
+    side,
+    end,
+    dots,
+    tapSound,
+    prev,
+    next,
+    presenting,
+    reduced,
+  });
 
   /** @type {ScreenView | null} */
   let shown = null;
@@ -278,7 +89,6 @@ export function createViewer(deps) {
   let stagedKey = "";
   /** The nodes waiting on an image decode: a stale swap must not land. @type {unknown} */
   let building = null;
-  /** The stage's content just changed. */
   // Per-item state is keyed by the server's item id (`keyOf`): a file sorting in ahead shifts every position.
   /** @type {Map<string, Shot>} */
   const images = new Map();
@@ -361,7 +171,7 @@ export function createViewer(deps) {
     at = i;
     page = Math.min(back, Math.max(0, (pages()?.length ?? 1) - 1));
     want &&= can();
-    if (side.matches(":popover-open")) side.hidePopover();
+    rail.closeSheet();
     // A deck that was refused (a failed mint) is asked for again when its row is chosen.
     refused.delete(keyOf(i));
     deps.onChange();
@@ -391,28 +201,11 @@ export function createViewer(deps) {
   function ask(/** @type {boolean} */ on) {
     if (on === want && on === presenting()) return;
     want = on;
-    present(on);
+    presenter.present(on);
     deps.tapped?.();
   }
 
-  function buildList() {
-    if (!shown) return;
-    const v = shown;
-    const split = splitAt(v.items);
-    list.replaceChildren(
-      ...v.items.map((item, i) => {
-        const face = rowFace(item, thumbOf(item, v, bundles.get(item.id)));
-        const row =
-          item.kind === "link"
-            ? linkRow(item.url, "item", face)
-            : el("button", { type: "button", class: "item" }, face);
-        if (item.kind === "file") row.addEventListener("click", () => select(i));
-        // The demo's pages are files of this site; a live deck's are read from its bundle.
-        if (v.mode === "demo") pagesOf(item, v)?.map((s) => (new Image().src = `${s}.avif`));
-        return el("li", i === split ? { class: "split" } : {}, [row]);
-      }),
-    );
-  }
+  const buildList = () => shown && rail.build(shown, bundles);
 
   /** @param {Item} item */
   function card(item, unplayable = false) {
@@ -468,45 +261,6 @@ export function createViewer(deps) {
     return null;
   }
 
-  /**
-   * The page count comes and goes as one segment of the pill: its width, padding and the gap after it, with its
-   * opacity, so the pill keeps its center and Present and Download slide. At once while presenting, stacked or under
-   * reduced motion. @param {boolean} on
-   */
-  function setDots(on, now = false) {
-    const running = dots.getAnimations?.() ?? [];
-    const instant = now || reduced.matches || presenting() || pane.classList.contains("is-stacked");
-    // Every scroll repaints: the same target leaves a running segment alone, or the width would restart from 0.
-    if (on === dotsOn && !(instant && running.length)) return;
-    dotsOn = on;
-    const [flight] = running;
-    if (flight && !instant && running.length === 1) {
-      flight.onfinish = on ? null : () => show(dots, false);
-      return flight.reverse();
-    }
-    for (const a of running) a.cancel();
-    show(dots, true);
-    if (instant) return show(dots, on);
-    const css = getComputedStyle(dots);
-    const full = {
-      width: `${dots.offsetWidth}px`,
-      opacity: 1,
-      paddingInline: css.paddingInline,
-      marginRight: "0px",
-    };
-    const none = {
-      width: "0px",
-      opacity: 0,
-      paddingInline: "0px",
-      marginRight: `-${getComputedStyle(pill).columnGap}`,
-    };
-    const a = dots.animate(on ? [none, full] : [full, none], {
-      duration: 300,
-      easing: easeOut(),
-    });
-    if (!on) a.onfinish = () => show(dots, false);
-  }
-
   function paintDots() {
     const p = pages();
     if (parked) return;
@@ -516,26 +270,14 @@ export function createViewer(deps) {
       next.disabled = page === p.length - 1;
       setText(dots, `${page + 1} / ${p.length}`);
     }
-    setDots(!!p && p.length > 1);
+    place.setDots(!!p && p.length > 1);
   }
 
   function paint() {
     const v = shown;
     const item = items()[at];
     if (!v || !item || parked) return;
-    const many = v.items.length > 1;
-    show(side, many);
-    show(handle, many);
-    for (const [i, li] of [...list.children].entries()) {
-      const row = li.firstElementChild;
-      if (i === at) row?.setAttribute("aria-current", "true");
-      else row?.removeAttribute("aria-current");
-    }
-    handle.replaceChildren(
-      ...rowFace(item, thumbOf(item, v)),
-      el("span", { class: "small" }, [`${v.items.length} items`]),
-      icon(ICONS["chevron-up"], true),
-    );
+    rail.mark(v, at);
 
     const p = pages();
     const live = lived();
@@ -601,12 +343,11 @@ export function createViewer(deps) {
           frame.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: "start" });
           for (const one of frame.querySelectorAll("img")) seen.observe(one);
         }
-        sized.disconnect();
-        // Under the last item fading out, the new one's box is the one fit() reads.
+        // Under the last item fading out, the new one's box is the one the place reads.
         const target =
           frame.querySelector(STAGED) ?? frame.querySelector(".stand-in:not([inert])") ?? frame.firstElementChild;
         // The pill (its buttons appear after the item) and the list (it grows with a guest's file) set the place too.
-        for (const box of [target, view, pill, side, end]) if (box) sized.observe(box);
+        place.watch([target, view, pill, side, end]);
         // A swap moves or replaces the video: it is set again.
         tuned = "";
         play();
@@ -653,7 +394,7 @@ export function createViewer(deps) {
   function play() {
     const set = staged()?.tune;
     show(tapSound, !!set && tune.sound === "blocked");
-    fitSound();
+    place.fitSound();
     const key = set ? keyOf(at) + tune.play + tune.sound : "";
     if (key === tuned) return;
     tuned = key;
@@ -669,9 +410,9 @@ export function createViewer(deps) {
   }
 
   function hide() {
-    for (const part of [side, handle, view]) show(part, false);
-    setDots(false, true);
-    if (side.matches(":popover-open")) side.hidePopover();
+    rail.hide();
+    show(view, false);
+    place.setDots(false, true);
   }
 
   function clear() {
@@ -680,8 +421,7 @@ export function createViewer(deps) {
     early.clear();
     waiting = null;
     building = null;
-    drawn = null;
-    lastPlace = "";
+    place.reset();
     epoch += 1;
     asked.clear();
     refused.clear();
@@ -690,7 +430,7 @@ export function createViewer(deps) {
     bundles.clear();
     lastPage.clear();
     seen.disconnect();
-    list.replaceChildren();
+    rail.clear();
     frame.replaceChildren();
     built = framed = null;
     stagedKey = "";
@@ -700,89 +440,13 @@ export function createViewer(deps) {
     tune = { ...TUNE };
     hide();
     // A hidden stage while presenting is a black screen: only a real end leaves it.
-    present(false);
+    presenter.present(false);
   }
 
   /** Pages, a loaded photo or a playable video; a link or a file card has nothing to present. */
   const presentable = () => !!pages() || !!images.get(keyOf(at))?.ready;
   let arriving = false;
-  let sleep = 0;
-  /** @type {HTMLElement | null} */
-  let opener = null;
-  /** The one way in and out of presenting: the page's layout, which browser full screen then joins. */
-  function present(/** @type {boolean} */ on, told = false) {
-    if (on === presenting()) return;
-    if (on) opener = /** @type {HTMLElement | null} */ (document.activeElement);
-    body.classList.toggle("is-presenting", on);
-    show(stop, on);
-    // Focus follows the layout, and on a video so Space plays it; not for the phone's command (focus-visible would pin
-    // Stop over the slide).
-    if (!on) opener?.focus?.({ preventScroll: true });
-    // Not the last video still fading out.
-    else if (!told) {
-      const video = /** @type {HTMLVideoElement | null} */ (frame.querySelector("video:not([inert])"));
-      (video ?? stop).focus?.({ preventScroll: true });
-    }
-    if (on) {
-      band = Math.max(BAND, stop.offsetHeight + 32);
-      // A Stop that lands before the browser grants it must still leave full screen.
-      if (document.fullscreenEnabled)
-        view
-          .requestFullscreen()
-          .then(() => {
-            if (!presenting()) return document.exitFullscreen();
-          })
-          .catch(() => {});
-    } else {
-      clearTimeout(sleep);
-      clearTimeout(still);
-      clearTimeout(cursor);
-      view.classList.remove("is-awake", "is-idle");
-      aim(Number.POSITIVE_INFINITY);
-      if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
-      if (parked) hide();
-    }
-  }
-  // Stop Presenting: opacity follows the pointer's distance from the top (0 beyond BAND + RAMP, 1 within BAND), a click
-  // from half; a touch tap shows it for 3 s.
-  const BAND = 64;
-  const RAMP = 96;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let band = BAND;
-  let frameAsked = 0;
-  let still = 0;
-  let cursor = 0;
-  /** @param {number} y the pointer's distance from the window's top; Infinity when it is away */
-  function aim(y) {
-    const o = reduced.matches ? Number(y <= band) : Math.min(1, Math.max(0, (band + RAMP - y) / RAMP));
-    view.style.setProperty("--stop-o", String(o));
-    view.classList.toggle("is-reach", o >= 0.5);
-  }
-  function follow(/** @type {PointerEvent} */ e) {
-    if (!presenting() || e.pointerType === "touch") return;
-    const y = e.clientY;
-    cancelAnimationFrame(frameAsked);
-    frameAsked = requestAnimationFrame(() => aim(y));
-    view.classList.remove("is-idle");
-    clearTimeout(still);
-    clearTimeout(cursor);
-    still = setTimeout(() => y > band && aim(Number.POSITIVE_INFINITY), 1000);
-    cursor = setTimeout(() => view.classList.add("is-idle"), 2000);
-  }
-  /** Stop Presenting shows for 3 s after a tap. */
-  function awake() {
-    view.classList.add("is-awake");
-    clearTimeout(sleep);
-    sleep = setTimeout(() => view.classList.remove("is-awake"), 3000);
-  }
 
-  // Leaving full screen ends presenting; a held stage then hides.
-  document.addEventListener("fullscreenchange", () => {
-    if (document.fullscreenElement) return;
-    if (presenting()) ask(false);
-    if (parked) hide();
-  });
-  stop.addEventListener("click", () => ask(false));
   // Only pages swipe (a drag on a video scrubs, a scrolling document scrolls): the page on show follows the drag with its
   // neighbour beside it. A swipe that ends on a zone it began on would page twice; core/swipe.js swallows that click.
   const slide = swipe(view, {
@@ -809,17 +473,6 @@ export function createViewer(deps) {
     can: (dir) => !!pages() && page + dir >= 0 && page + dir < (pages()?.length ?? 0),
     step: (dir) => turn(dir),
   });
-  view.addEventListener("pointermove", follow);
-  view.addEventListener("pointerleave", () => presenting() && aim(Number.POSITIVE_INFINITY));
-  view.addEventListener("pointerup", (e) => {
-    if (
-      !slide.dragged() &&
-      presenting() &&
-      e.pointerType === "touch" &&
-      !(/** @type {Element} */ (e.target).closest?.("#prev, #next, #b-stop"))
-    )
-      awake();
-  });
   // The gesture sound, and a play refused even muted, need; the video's own events then report it.
   tapSound.addEventListener("click", () => {
     const video = /** @type {HTMLVideoElement | undefined} */ (staged()?.node);
@@ -836,7 +489,7 @@ export function createViewer(deps) {
     if (page !== was) deps.tapped?.();
   }
   const typing = (/** @type {EventTarget | null} */ t) =>
-    t instanceof Element && (side.contains(t) || t.matches("input, textarea"));
+    t instanceof Element && (rail.contains(t) || t.matches("input, textarea"));
   let clicker = false;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") ask(false);
@@ -905,8 +558,8 @@ export function createViewer(deps) {
           go(0, told.page - 1);
         }
       }
-      if (presenting() && !(want && alive())) present(false);
-      else if (want && !presenting() && presentable()) present(true, true);
+      if (presenting() && !(want && alive())) presenter.present(false);
+      else if (want && !presenting() && presentable()) presenter.present(true, true);
       paint();
     },
 
