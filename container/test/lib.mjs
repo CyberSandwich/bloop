@@ -210,7 +210,7 @@ export async function runJob(c, file, ext, { id = "corpus-job", chunk } = {}) {
 export function expectDeckOutputs(r, pages, label, { widths = [3840, 1920, 480], total = pages } = {}) {
   const m = r.manifest;
   if (!check(m && r.status.state === "done", `${label}: job is done (status ${JSON.stringify(r.status)})`)) return null;
-  check(m.kind === "deck" || m.kind === "doc" || m.kind === "pdf" || m.kind === "sheet", `${label}: kind`);
+  check(m.kind === "deck" || m.kind === "doc" || m.kind === "pdf" || m.kind === "sheet" || m.kind === "text", `${label}: kind`);
   check(
     m.pages?.total === total && m.pages?.rendered === pages,
     `${label}: manifest.pages ${JSON.stringify(m.pages)}, want ${total} total and ${pages} rendered`,

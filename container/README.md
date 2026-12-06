@@ -9,7 +9,7 @@ This file owns the job contract. `weekly.yml` tests the image; `container.yml` p
 - Base `debian:trixie-slim` (pinned by digest in `Dockerfile`), installed with `--no-install-recommends`, so no Java runtime.
 - LibreOffice Impress, Writer and Calc; poppler-utils; libvips-tools with libheif and the libde265 plugin; ffmpeg.
 - Fonts: Carlito (Calibri), Caladea (Cambria), Liberation 2 (Arial, Times New Roman, Courier New), Noto core.
-- `bloopconv`, a static Go binary, built in a multi-stage build. `docker build --target test container` runs `go vet` and `go test -race`.
+- `bloopconv`, a static Go binary, built in a multi-stage build. Its one Go dependency is goldmark (pinned in `go.mod`, hashes in `go.sum`, verified in the build), which turns markdown into HTML. `docker build --target test container` runs `go vet` and `go test -race`.
 - User `conv` (uid 10001). Setuid and setgid bits are stripped. Only `/work` and `/tmp` need to be writable; the corpus runs with `--read-only --tmpfs /work --tmpfs /tmp`, which the deployed platform does not offer (see Security model).
 - `lo-registry.xcu` is copied into every job's fresh LibreOffice profile before `soffice` starts: macro security level 3, macro execution disabled, VBA neither loaded nor executable, links never updated on load, update checks off. A job whose profile cannot be seeded fails with `internal` and never starts `soffice`.
 
@@ -37,10 +37,13 @@ Extensions and kinds:
 | `doc` | `docx doc odt rtf` |
 | `sheet` | `xlsx xls ods` |
 | `pdf` | `pdf` |
+| `text` | `txt csv md` |
 | `video` | `mp4 mov m4v webm` |
 | `image` | `heic heif jpg jpeg png webp gif` |
 
-Each extension has a magic-byte rule (zip, CFB, `%PDF-`, `{\rtf`, EBML, an `ftyp` box, a HEIC brand, JPEG, PNG, GIF and RIFF WEBP signatures); a mismatch fails the job with `bad_magic`.
+Each extension has a magic-byte rule (zip, CFB, `%PDF-`, `{\rtf`, EBML, an `ftyp` box, a HEIC brand, JPEG, PNG, GIF and RIFF WEBP signatures); a mismatch fails the job with `bad_magic`. `txt`, `csv` and `md` have no signature: the rule is no NUL byte in the first 4 KiB (`txt` may instead start with a UTF-16 byte-order mark; `csv` and `md` are UTF-8 only), and the size cap below.
+
+A `text` job takes the document path like the others: `txt` and `csv` go straight to `soffice` with the import filter pinned (`Text` for Writer, `Text - txt - csv (StarCalc)` for Calc, with options comma, double quote, UTF-8, from line 1 and "import as formulas" off, so a cell starting with `=` stays text and `WEBSERVICE` and the like never run), so LibreOffice never sniffs the content and opens a renamed document of another type. `md` is rendered by goldmark (GFM extensions) to a complete HTML file, which `soffice` opens with the `HTML (StarWriter)` filter. Raw HTML in the markdown is never passed through (goldmark's default; `WithUnsafe` is not set), goldmark drops `javascript:`, `vbscript:`, `file:` and non-image `data:` link targets, and every image is replaced by its alt text, so the HTML names nothing to fetch.
 
 ## Stages and timeouts
 
@@ -75,6 +78,7 @@ Always H.264 on output, even for an H.264 input: re-encoding is the sanitizer.
 | upload, all chunks | 2 GiB | `BLOOP_MAX_INPUT` | `too_large` (413) |
 | one chunk | 64 MiB | `BLOOP_MAX_CHUNK` | `chunk_too_large` (413) |
 | `BLOOP_WIDTHS` entries | 1 to 6, widest at most 4095 | `BLOOP_WIDTHS` | none: anything else is the default |
+| `txt`, `csv`, `md` input | 5 MiB | `BLOOP_MAX_TEXT` | `too_large` |
 | unpacked zip, declared and actual | 2 GiB | `BLOOP_MAX_UNPACKED` | `bomb` |
 | zip entries | 20000 | `BLOOP_MAX_ENTRIES` | `bomb` |
 | pages rendered | 300 | `BLOOP_MAX_PAGES` | none: later pages are not rendered and `pages` in the manifest says `{total, rendered}` |
@@ -99,7 +103,7 @@ An entry that inflates past its declared size is refused (`bad_archive`).
 
 ## Outputs
 
-For `deck`, `doc`, `sheet` and `pdf`:
+For `deck`, `doc`, `sheet`, `pdf` and `text` (every one makes `t.webp`, page 1 at the smallest width, which the library shows as the thumbnail; `notes.json` is empty for all but decks):
 
 - `doc.pdf`
 - `s/<n>/<width>.webp` for every rendered page `n` from 1 and every width (default 3840, 1920, 480; `BLOOP_WIDTHS` is 1 to 6 strictly descending widths of at most 4095 (WebP stops at 16383 px a side, and a page may be four times taller than wide) whose smallest is at most 480, else the default)
@@ -156,6 +160,8 @@ Outputs are judged by group: `slides` (page images, `slides.json`, and `t.webp`)
 | `macro.odp`, `macro.odt`, `macro.ods` | a Basic macro bound to document open that writes `/tmp/bloop-macro-ran`: converted, and the file never appears (CONV-03); the control fires with security off |
 | `legacy/macro.ppt`, `.doc`, `.xls` | made in CI from the ODF fixtures plus an injected VBA storage: converted, no sentinel; control unverified (see Security model) |
 | `external.pptx`, `external.docx` | linked pictures, hyperlinks and an attached template pointing at `127.0.0.1:8099`: converted, and nothing connects (DROP-14) |
+| `text.txt`, `text.csv`, `text.md` | kind `text`, one page, the page outputs and thumbnail; the markdown carries a `<script>` block and a remote image |
+| `formulas.csv` | a cell `=1+1` and a `=WEBSERVICE("file:///etc/hostname")` cell: the page text shows the formulas literally (CONV-14) |
 | `pdf-js.pdf` | a PDF with OpenAction JavaScript, a launch action and an attached file: `doc.pdf` is rewritten without them (DROP-13) |
 | `bomb.pptx` | 3 GiB of zeros in 3 MB: refused as `bomb` (CONV-02) |
 | `bad-magic.pptx` | text named .pptx: `bad_magic` (DROP-15) |

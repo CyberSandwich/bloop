@@ -8,6 +8,7 @@ const (
 	kindDoc   = "doc"
 	kindSheet = "sheet"
 	kindPDF   = "pdf"
+	kindText  = "text"
 	kindVideo = "video"
 	kindImage = "image"
 )
@@ -17,6 +18,7 @@ var kindByExt = map[string]string{
 	"docx": kindDoc, "doc": kindDoc, "odt": kindDoc, "rtf": kindDoc,
 	"xlsx": kindSheet, "xls": kindSheet, "ods": kindSheet,
 	"pdf": kindPDF,
+	"txt": kindText, "csv": kindText, "md": kindText,
 	"mp4": kindVideo, "mov": kindVideo, "m4v": kindVideo, "webm": kindVideo,
 	"heic": kindImage, "heif": kindImage,
 	"jpg": kindImage, "jpeg": kindImage, "png": kindImage, "webp": kindImage, "gif": kindImage,
@@ -72,6 +74,10 @@ func magicOK(ext string, head []byte) bool {
 		return bytes.HasPrefix(head, []byte("{\\rtf"))
 	case "pdf":
 		return bytes.Contains(head[:min(len(head), 1024)], []byte("%PDF-"))
+	case "txt":
+		return textOK(head, true)
+	case "csv", "md":
+		return textOK(head, false)
 	case "webm":
 		return bytes.HasPrefix(head, magicEBML)
 	case "mp4", "mov", "m4v":
@@ -88,6 +94,15 @@ func magicOK(ext string, head []byte) bool {
 		return len(head) >= 12 && string(head[:4]) == "RIFF" && string(head[8:12]) == "WEBP"
 	}
 	return false
+}
+
+// textOK accepts text: a non-empty head with no NUL byte, or a UTF-16 byte-order mark when utf16 is allowed (LibreOffice
+// detects it for txt; the csv filter is pinned to UTF-8 and goldmark reads only UTF-8).
+func textOK(head []byte, utf16 bool) bool {
+	if utf16 && (bytes.HasPrefix(head, []byte{0xFF, 0xFE}) || bytes.HasPrefix(head, []byte{0xFE, 0xFF})) {
+		return true
+	}
+	return len(head) > 0 && !bytes.Contains(head, []byte{0})
 }
 
 // heicBrandOK accepts an ftyp box whose major or compatible brand is a HEIF image brand. AVIF is refused.

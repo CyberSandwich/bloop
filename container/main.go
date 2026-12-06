@@ -21,6 +21,7 @@ type Config struct {
 	LORegistry   string // seeded into every fresh LibreOffice profile
 	MaxInput     int64
 	MaxChunk     int64
+	MaxText      int64 // txt, csv and md inputs over this are refused: LibreOffice lays out every byte
 	Limits       Limits
 	MaxPages     int           // pages beyond this are not rendered; the manifest records the true count
 	Widths       []int         // rendered widths, widest first; the smallest is the thumbnail source
@@ -79,6 +80,7 @@ func loadConfig(getenv func(string) string) Config {
 		LORegistry:   str("BLOOP_LO_REGISTRY", "/opt/bloop/lo-registry.xcu"),
 		MaxInput:     num("BLOOP_MAX_INPUT", 2<<30),
 		MaxChunk:     num("BLOOP_MAX_CHUNK", 64<<20),
+		MaxText:      num("BLOOP_MAX_TEXT", 5<<20),
 		Widths:       parseWidths(getenv("BLOOP_WIDTHS")),
 		Limits:       Limits{MaxUnpacked: num("BLOOP_MAX_UNPACKED", 2<<30), MaxEntries: count("BLOOP_MAX_ENTRIES", 20000)},
 		MaxPages:     count("BLOOP_MAX_PAGES", 300),

@@ -43,6 +43,13 @@ put("linked.odt", linkedOdt());
 put("linked-image.odt", linkedOdt({ href: `file://${LINK_IMAGE_PATH}`, image: true }));
 put("linked.docx", docx("Before the link.", { includeText: true }));
 put("linked.rtf", linkedRtf());
+put("text.txt", "Plain text\nsecond line\n");
+put("text.csv", "name,qty\nbolt,4\nnut,9\n");
+put("formulas.csv", 'cell,formula\n=1+1,=WEBSERVICE("file:///etc/hostname")\n');
+put(
+  "text.md",
+  "# Heading\n\nSome *emphasis* and a [link](https://example.com).\n\n<script>alert(1)</script>\n\n![logo](http://127.0.0.1:8099/md.png)\n",
+);
 put("pdf-js.pdf", pdf(["Active", "Content"], { active: true }));
 put("big.pdf", pdf(["Over the chunk size"], { pad: 110 << 20 }));
 put("pages-301.pdf", pdf(Array.from({ length: 301 }, (_, i) => `Page ${i + 1}`)));

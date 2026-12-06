@@ -412,7 +412,7 @@ const LINK_FIXTURES = [
 const STRACE_IMAGE = "bloop-converter-strace:corpus";
 
 /** The text and the number of images in a PDF, read with the image's own poppler tools. */
-function pdfFacts(pdf) {
+export function pdfFacts(pdf) {
   const dir = join(work, `facts-${uniq()}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "doc.pdf"), pdf);

@@ -154,6 +154,13 @@ func (s *Server) inspect(ctx context.Context, job jobInfo, an *Analysis) error {
 	if !magicOK(job.ext, head[:n]) {
 		return failed(errBadMagic, fmt.Errorf("%s does not look like a .%s", job.id, job.ext))
 	}
+	if job.kind == kindText {
+		if fi, err := os.Stat(path); err != nil {
+			return failed(errInternal, err)
+		} else if fi.Size() > s.cfg.MaxText {
+			return failed(errTooLarge, fmt.Errorf("%d bytes of text, cap %d", fi.Size(), s.cfg.MaxText))
+		}
+	}
 	if !bytes.HasPrefix(head[:n], magicZip) {
 		return nil
 	}
@@ -229,7 +236,14 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 		src := orig
 		if job.kind != kindPDF {
 			src = s.dir("scratch", "lo.pdf")
-			if err := s.soffice(ctx, orig, "pdf", src); err != nil {
+			in, infilter := orig, textInFilter[job.ext]
+			if job.ext == "md" {
+				in = s.dir("scratch", "md.html")
+				if err := markdownToHTMLFile(orig, in); err != nil {
+					return failed(errConvertFailed, err)
+				}
+			}
+			if err := s.soffice(ctx, in, "pdf", src, infilter); err != nil {
 				return err
 			}
 		}
@@ -241,7 +255,7 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 	if needsPPTX(job.ext) {
 		pptxPath := s.dir("scratch", "notes.pptx")
 		err := s.stage("convert", 25, func(ctx context.Context) error {
-			if err := s.soffice(ctx, orig, "pptx", pptxPath); err != nil {
+			if err := s.soffice(ctx, orig, "pptx", pptxPath, ""); err != nil {
 				return err
 			}
 			zr, err := zip.OpenReader(pptxPath)
@@ -295,8 +309,9 @@ func convertErr(err error) error {
 }
 
 // soffice converts one file with a fresh profile whose macro security is locked down first.
-// It never runs without the registry: a missing file fails the job.
-func (s *Server) soffice(ctx context.Context, in, format, dst string) error {
+// It never runs without the registry: a missing file fails the job. A non-empty infilter names the
+// import filter; otherwise LibreOffice picks one from the file.
+func (s *Server) soffice(ctx context.Context, in, format, dst, infilter string) error {
 	profile, err := os.MkdirTemp(s.dir("scratch"), "lo-")
 	if err != nil {
 		return failed(errInternal, err)
@@ -311,14 +326,17 @@ func (s *Server) soffice(ctx context.Context, in, format, dst string) error {
 	if err != nil {
 		return failed(errInternal, err)
 	}
+	args := []string{
+		"--headless", "--norestore", "--nolockcheck", "--nodefault", "--nologo", "--nofirststartwizard",
+		"-env:UserInstallation=file://" + profile,
+	}
+	if infilter != "" {
+		args = append(args, "--infilter="+infilter)
+	}
 	_, err = s.run(ctx, cmdSpec{
 		name: "soffice",
-		args: []string{
-			"--headless", "--norestore", "--nolockcheck", "--nodefault", "--nologo", "--nofirststartwizard",
-			"-env:UserInstallation=file://" + profile,
-			"--convert-to", format, "--outdir", outDir, in,
-		},
-		env: s.env("SAL_USE_VCLPLUGIN=svp"),
+		args: append(args, "--convert-to", format, "--outdir", outDir, in),
+		env:  s.env("SAL_USE_VCLPLUGIN=svp"),
 	})
 	if err != nil {
 		return convertErr(err)

@@ -18,6 +18,7 @@ import {
   caseUploadContract,
   caseVideoRate,
   expectRefusal,
+  pdfFacts,
 } from "./cases.mjs";
 import { check, failures, GEN, timings } from "./lib.mjs";
 import { caseMacro, LEGACY, macroProof, makeLegacyMacros } from "./macros.mjs";
@@ -65,6 +66,19 @@ async function main() {
       ),
     { env: { BLOOP_MAX_PAGES: "3" }, total: 5 },
   );
+  for (const ext of ["txt", "csv", "md"]) {
+    await caseDeck(`text.${ext}`, ext, 1, (got) =>
+      check(got.meta.kind === "text", `text.${ext}: kind is text (got ${got.meta.kind})`),
+    );
+  }
+  // CONV-14: cells starting with = are text, never evaluated.
+  await caseDeck("formulas.csv", "csv", 1, (got, r) => {
+    const { text } = pdfFacts(r.files["doc.pdf"] ?? Buffer.alloc(0));
+    check(
+      text.includes("=1+1") && text.includes("WEBSERVICE"),
+      `formulas.csv: the page shows the literal formulas (got ${JSON.stringify(text.slice(0, 200))})`,
+    );
+  });
   await caseDeck("aptos.pptx", "pptx", 2, (got) =>
     check(
       got.meta.fontsMissing.includes("Aptos") && got.meta.fontsMissing.includes("Aptos Display"),
