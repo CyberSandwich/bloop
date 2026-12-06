@@ -8,10 +8,11 @@ import { MAX_ITEMS } from "../shared/session.js";
 import { MIB } from "../shared/units.js";
 import { createApi } from "./api.js";
 import { bytesOver, itemsFull, reasonOf } from "./copy-add.js";
-import { fileProblem, kindOf, wholeMB } from "./drop.js";
+import { fileProblem, kindOf, PHONE_EXTS, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
 import { refusalToast } from "./refusal.js";
 import { thumbOf } from "./thumb.js";
+import { thumbShelf } from "./thumb-shelf.js";
 import { createUploader } from "./upload.js";
 
 /** The engine's states, as the row shows them. @type {Record<string, AddRec["state"]>} */
@@ -56,6 +57,8 @@ export function mount(c, io) {
   });
 
   const api = createApi();
+  /** The previews of the picked files, by the row's key: revoked with the row, with the pairing and when the page hides. */
+  const previews = thumbShelf(thumbOf);
   /** The staged file leaves the pairing and its bytes are deleted. @param {string} id the staged file's id */
   const unstage = (id) => api.call("DELETE", `/api/stage/${encodeURIComponent(id)}`, { auth: c.pid });
 
@@ -66,7 +69,7 @@ export function mount(c, io) {
   /** @param {AddRec} a */
   function drop(a) {
     c.adds.splice(c.adds.indexOf(a), 1);
-    if (a.thumb) URL.revokeObjectURL(a.thumb);
+    previews.drop(a.key);
     untick(a);
   }
 
@@ -113,7 +116,11 @@ export function mount(c, io) {
     /** @type {{count: number, bytes: number}} */ so,
   ) {
     const maxMB = wholeMB(c.maxBytes);
-    const problem = fileProblem(file, c.maxBytes);
+    // A photo's size is checked once it is compressed.
+    const problem = fileProblem(file, {
+      maxBytes: a.kind === "photo" ? Number.POSITIVE_INFINITY : c.maxBytes,
+      types: PHONE_EXTS,
+    });
     if (problem) {
       return refusalToast(problem, {
         demo: c.info?.mode === "demo",
@@ -129,11 +136,10 @@ export function mount(c, io) {
 
   /** One picked file on its way: its preview, then its preparation, then the engine. */
   async function start(/** @type {File} */ file, /** @type {AddRec} */ a) {
-    void thumbOf(file).then((url) => {
-      if (url && c.adds.includes(a)) {
-        a.thumb = url;
-        io.render();
-      } else if (url) URL.revokeObjectURL(url);
+    void previews.show(a.key, file).then((url) => {
+      if (!url) return;
+      a.thumb = url;
+      io.render();
     });
     const out = await prepareFile(file, c.maxBytes);
     if (!c.adds.includes(a)) return;
@@ -195,7 +201,7 @@ export function mount(c, io) {
     /** Everything this page holds stops (the pairing's end purges what the server holds). */
     stop() {
       uploader.dispose();
-      for (const a of c.adds) if (a.thumb) URL.revokeObjectURL(a.thumb);
+      previews.dispose();
       c.adds = [];
     },
   };

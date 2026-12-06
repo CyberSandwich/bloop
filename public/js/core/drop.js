@@ -1,36 +1,44 @@
-// What the phone tells of a guest's file before sending it, by its name and size; the send is core/send.js's.
-import { typeOfName } from "../shared/names.js";
+// The one pre-flight of a picked or dropped file, before a byte moves: its type (the format table), then its size. The
+// library's intake and the phone's Add a File both ask it; each adds its own caps (the quota, the session's places).
+// The server checks again, and the bytes themselves (DROP-02).
+import { FORMATS, isFormat } from "../shared/formats.js";
+import { EXTENSION_TYPES } from "../shared/names.js";
 import { MIB } from "../shared/units.js";
 
 /** Not a type bloop stores: a HEIC is sent only as the JPEG this browser can make of it (design.md, Upload). */
 export const HEIC = /\.(heic|heif)$/i;
 
+/** What a guest may send: the types the stage route takes, and the stills the phone turns into JPEG. @type {ReadonlySet<string>} */
+export const PHONE_EXTS = new Set([...Object.keys(EXTENSION_TYPES), "heic", "heif"]);
+
+/** @param {string} name @returns {string} the extension, lower case, without its dot; "" for none */
+export const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
+
 /** @param {number} bytes @returns {number} whole megabytes, rounded down, at least 1 */
 export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MIB));
 
 /**
- * What the phone does with a file before sending it, by its name; null for a type bloop refuses.
+ * What the phone does with a file before sending it, by its name; null for a type a guest may not send.
  * @param {string} name
  * @returns {"photo" | "video" | "file" | null}
  */
 export function kindOf(name) {
-  if (HEIC.test(name)) return "photo";
-  const type = typeOfName(name);
-  if (type === "jpg" || type === "png") return "photo";
-  if (type === "mp4" || type === "mov") return "video";
-  return type && "file";
+  const ext = extOf(name);
+  if (!PHONE_EXTS.has(ext)) return null;
+  const { glyph } = FORMATS[/** @type {keyof typeof FORMATS} */ (ext)];
+  return glyph === "image" ? "photo" : glyph === "video" ? "video" : "file";
 }
 
 /**
- * What the phone can tell before sending a byte: the extension, and the size (a photo's is checked once it is
- * compressed). The server checks both again, and the bytes themselves (DROP-02).
  * @param {{name: string, size: number}} file
- * @param {number} maxBytes
+ * @param {object} limit
+ * @param {number} limit.maxBytes
+ * @param {ReadonlySet<string> | null} [limit.types] the extensions this surface takes; null: every format in the table
  * @returns {"type" | "empty" | "large" | null} why not, or null
  */
-export function fileProblem(file, maxBytes) {
-  const kind = kindOf(file.name);
-  if (!kind) return "type";
+export function fileProblem(file, { maxBytes, types = null }) {
+  const ext = extOf(file.name);
+  if (!isFormat(ext) || (types && !types.has(ext))) return "type";
   if (file.size === 0) return "empty";
-  return file.size > maxBytes && kind !== "photo" ? "large" : null;
+  return file.size > maxBytes ? "large" : null;
 }

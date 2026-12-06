@@ -1,19 +1,20 @@
 // A small preview of a file the page already holds, made on the device and never uploaded: a picture scaled to cover a
 // square, or a video's first usable frame. Loaded on intent (a lazy import), so the first paint never carries it.
+// Every local preview is made here, and its object URL is the caller's to revoke (`thumbShelf` does).
+import { FORMATS, isFormat } from "../shared/formats.js";
+import { extOf } from "./drop.js";
 
 const SIZE = 96;
 const TIMEOUT_MS = 4000;
 const SEEK_S = 0.1;
-const IMAGE = /\.(jpe?g|png|gif|webp|heic|heif|avif)$/i;
-const VIDEO = /\.(mp4|m4v|mov|webm)$/i;
 
 /** @param {File} file @returns {"image" | "video" | null} the browser's type, else the name's: a picker may leave the type empty */
-const kindOf = (file) =>
-  file.type.startsWith("image/") || IMAGE.test(file.name)
-    ? "image"
-    : file.type.startsWith("video/") || VIDEO.test(file.name)
-      ? "video"
-      : null;
+function kindOf(file) {
+  const ext = extOf(file.name);
+  const glyph = isFormat(ext) ? FORMATS[ext].glyph : null;
+  if (file.type.startsWith("image/") || glyph === "image") return "image";
+  return file.type.startsWith("video/") || glyph === "video" ? "video" : null;
+}
 
 /** @typedef {{source: CanvasImageSource, w: number, h: number}} Frame */
 

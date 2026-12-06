@@ -1,14 +1,21 @@
 // What /library does with files before the upload engine sees them: a dropped folder walked to its files, files the
 // library cannot take told once as a group, the quota checked before a byte leaves (the server stays the authority,
 // LIB-02), and a row on the page the moment a file is added. Loaded on the first drag, paste or Add Files intent.
+import { fileProblem } from "../core/drop.js";
+import { thumbOf as makeThumb } from "../core/thumb.js";
+import { thumbShelf } from "../core/thumb-shelf.js";
 import { refusalToast } from "../core/upload-refusals.js";
 import { MIB } from "../shared/units.js";
 
 /** A file system entry the browser hands over on a drop (webkitGetAsEntry). @typedef {{isFile: boolean, isDirectory: boolean, name: string, file?: (ok: (f: File) => void, no: (e: unknown) => void) => void, createReader?: () => {readEntries: (ok: (e: any[]) => void, no: (e: unknown) => void) => void}}} Entry */
 
-/** The upload engine's snapshot, as far as intake reads it (core/upload.js `Batch`; not imported, so a unit test's types stay its own). @typedef {{files: {id: number, name: string, size: number, state: string, uploadId?: string, fileId?: string}[]}} Batch */
+/** The upload engine's snapshot, as far as intake reads it (core/upload/rec.js `Batch`; not imported, so a unit test's types stay its own). @typedef {{files: {id: number, name: string, size: number, state: string, uploadId?: string, fileId?: string}[]}} Batch */
 
-const IMAGE = /\.(jpe?g|png|gif|webp)$/i;
+/** A file in one of these is no longer on its way: its row is the server's, and its preview is let go. */
+const SETTLED = ["saved", "refused", "canceled", "paused", "unsettled", "duplicate", "skipped"];
+
+/** What the pre-flight's reasons are called as refusal codes. @type {Record<string, string>} */
+const CODE_OF = { type: "bad_type", empty: "empty", large: "too_large" };
 
 /** The folders a walked file sat in, outermost first: what `add` recreates under the open folder. @type {WeakMap<File, string[]>} */
 const dirsOf = new WeakMap();
@@ -78,13 +85,8 @@ export function screen(files, { accept, free, maxFileBytes }) {
   const refused = [];
   let left = free;
   for (const file of files) {
-    const code = !types.has(/\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? "")
-      ? "bad_type"
-      : file.size > maxFileBytes
-        ? "too_large"
-        : file.size > left
-          ? "quota_exceeded"
-          : "";
+    const problem = fileProblem(file, { maxBytes: maxFileBytes, types });
+    const code = problem ? (CODE_OF[problem] ?? "") : file.size > left ? "quota_exceeded" : "";
     if (code) refused.push({ name: file.name, code });
     else {
       take.push(file);
@@ -115,8 +117,10 @@ export function refusedToast(refused, maxMB) {
 
 /** @param {any} page the page object library.js passes */
 export function start(page) {
-  /** Object URLs of the pictures being added, by every id their row has: the batch's, the upload's, the file's. @type {Map<string, string>} */
-  const thumbs = new Map();
+  /** The previews of the files being added, by every id their row has: the batch's, the upload's, the file's. */
+  const previews = thumbShelf(makeThumb);
+  /** The previews asked for, so a file in the batch is asked once. @type {Set<string>} */
+  const asked = new Set();
   /** @type {Map<number, File>} */
   const files = new Map();
   let shown = "";
@@ -151,12 +155,26 @@ export function start(page) {
     const saved = batch.files.filter((f) => f.state === "saved").length;
     if (saved > savedFiles) void page.load(true);
     savedFiles = saved;
+    for (const f of batch.files) {
+      const key = `local:${f.id}`;
+      const file = files.get(f.id);
+      if (SETTLED.includes(f.state)) {
+        previews.drop(key);
+        asked.delete(key);
+      } else if (file && !asked.has(key)) {
+        asked.add(key);
+        void previews.show(key, file).then((url) => {
+          if (!url) return;
+          if (last) onBatch(last);
+          page.render();
+        });
+      }
+      for (const id of [f.uploadId, f.fileId]) if (id) previews.alias(key, id);
+    }
     local = batch.files
-      .filter((f) => !["saved", "refused", "canceled", "paused", "unsettled", "duplicate", "skipped"].includes(f.state))
+      .filter((f) => !SETTLED.includes(f.state))
       .map((f) => {
-        const file = files.get(f.id);
-        const url = file && IMAGE.test(f.name) ? (thumbs.get(`local:${f.id}`) ?? URL.createObjectURL(file)) : null;
-        for (const id of [`local:${f.id}`, f.uploadId, f.fileId]) if (url && id) thumbs.set(id, url);
+        const url = previews.get(`local:${f.id}`);
         return {
           id: `local:${f.id}`,
           name: f.name,
@@ -218,7 +236,7 @@ export function start(page) {
   }
 
   /** @param {{id: string, upload?: string}} row the picture being added, for its tile */
-  const thumbOf = (row) => thumbs.get(row.id) ?? thumbs.get(row.upload ?? "");
+  const thumbOf = (row) => previews.get(row.id) ?? previews.get(row.upload ?? "");
   // Last: the page draws with `merge` at once, and it reads what is declared above.
   page.rowsOf = merge;
   page.render();
