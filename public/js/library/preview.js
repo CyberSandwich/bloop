@@ -29,6 +29,9 @@ const SMALL_PAGE = 480;
 // transitional: P1: the /p/ handler's bundle layout is P1's; only t.webp is fixed so far, and this names its pages
 const pageUrl = (base, n, wide) => `${base}/${wide ? 1920 : 480}/${n}.webp`;
 
+/** "slide" or "page", by the file's kind. @param {string} ext */
+const unitOf = (ext) => pagesWord(ext, 1).replace(/^1 /, "");
+
 export function start() {
   /** @type {Map<string, Promise<{base: string, exp: number} | {code: string}>>} */
   const links = new Map();
@@ -73,7 +76,14 @@ export function start() {
     const stage = el("div", { class: "lib-stage" });
     const notes = el("div", { class: "lib-body" });
     const actions = el("div", { class: "buttons" });
-    const dialog = await sheet("preview-title", [head(title), line, stage, notes, actions], opener, "lib-preview");
+    // The page turned, said in the dialog: the page's own region is inert under a modal.
+    const where = el("p", { class: "sr", role: "status" });
+    const dialog = await sheet(
+      "preview-title",
+      [head(title), line, stage, notes, actions, where],
+      opener,
+      "lib-preview",
+    );
     // The stage is the slot: wider than the small pages, it takes the large ones and has room for Rename.
     const wide = () => stage.clientWidth > SMALL_PAGE;
     const started = Date.now();
@@ -139,7 +149,7 @@ export function start() {
       if (kind === "image") return stage.replaceChildren(el("img", { src: got.base, alt: now.name }));
       const img = el("img", {
         src: pageUrl(got.base, n, wide()),
-        alt: `${pagesWord(now.ext, 1).replace(/^1 /, "")} ${n}`,
+        alt: `${unitOf(now.ext)} ${n}`,
       });
       const prev = el("button", { class: "lib-half", type: "button", "aria-label": "Previous" });
       const next = el("button", { class: "lib-half next", type: "button", "aria-label": "Next" });
@@ -155,6 +165,7 @@ export function start() {
       const to = Math.min(pages, Math.max(1, n + delta));
       if (to === n) return;
       n = to;
+      setText(where, `${unitOf(fileRow(id)?.ext ?? "")} ${n} of ${pages}`);
       void paintStage();
     }
 
@@ -173,9 +184,19 @@ export function start() {
       step,
       signal: gesture.signal,
     });
+    // A video keeps its own keys and a button its Space; elsewhere the arrows, Home and End turn pages and Space never
+    // scrolls the page under the sheet. Escape is the dialog's (core/modal.js), which returns focus to the row.
     dialog.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => {
-      if (e.key === "ArrowRight") slide.go(1);
-      if (e.key === "ArrowLeft") slide.go(-1);
+      const target = /** @type {Element} */ (e.target);
+      if (target.closest("video, input") || e.altKey || e.metaKey || e.ctrlKey) return;
+      const pages = fileRow(id)?.derived.pages ?? 0;
+      if (e.key === " " && !target.closest("button, a")) e.preventDefault();
+      if (!paged) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") slide.go(e.key === "ArrowRight" ? 1 : -1);
+      else if (e.key === "Home") step(1 - n);
+      else if (e.key === "End") step(pages - n);
+      else return;
+      e.preventDefault();
     });
 
     function paintActions() {

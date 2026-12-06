@@ -133,6 +133,8 @@ export async function setTick(id, on) {
   if (row && state.list) {
     state.list = M.withRow(state.list, row);
     render();
+    // The box says checked; where the file landed in Up Next is said once, as a move says it.
+    if (on) polite(positionText(row.name, result.order.indexOf(id) + 1, result.order.length));
   }
 }
 

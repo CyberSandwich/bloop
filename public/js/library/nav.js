@@ -67,7 +67,10 @@ export async function load(quiet = false) {
   if (!state.list && !quiet) failed();
 }
 
-/** @param {string} title @param {string} line @param {string} action @param {() => void} run @param {boolean} alert */
+/**
+ * A page state in place of the list: its title takes focus as a page title does (design.md "Accessibility").
+ * @param {string} title @param {string} line @param {string} action @param {() => void} run @param {boolean} alert
+ */
 function showCard(title, line, action, run, alert) {
   setText(els.cardTitle, title);
   setText(els.cardLine, line);
@@ -77,6 +80,7 @@ function showCard(title, line, action, run, alert) {
   if (alert) els.card.setAttribute("role", "alert");
   else els.card.removeAttribute("role");
   show(els.card, true);
+  focusTitle(els.cardTitle);
 }
 
 function failed() {
@@ -109,7 +113,6 @@ function deleting(at) {
     },
     false,
   );
-  focusTitle(els.cardTitle);
 }
 
 /**

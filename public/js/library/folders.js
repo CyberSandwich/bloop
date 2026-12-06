@@ -1,11 +1,13 @@
 // The folder tools (design-surfaces.md "Library"), fetched on the first New Folder, Filter, Path or Move: new and renamed
 // folders, trashing and moving files and folders together, the move picker and the path menu. The page itself only draws
 // folders and opens one; everything that changes one is here.
+
+import { itemsWord } from "../core/copy-library.js";
 import { openMenu as showMenu } from "../core/menu.js";
 import { byId, el } from "../core/ui.js";
 import { withoutRows } from "./model.js";
 import { go, load, openMenu } from "./nav.js";
-import { glyph, paintHooks, partsOf, setFilter, setList } from "./row-view.js";
+import { glyph, paintHooks, partsOf, polite, setFilter, setList } from "./row-view.js";
 import { head, sheet } from "./sheet.js";
 import { codeOf, els, read, state } from "./state.js";
 import { guard, refuse, say, send, undoToast } from "./writes.js";
@@ -13,6 +15,9 @@ import { guard, refuse, say, send, undoToast } from "./writes.js";
 /** What one bulk request takes (src/worker/routes/library.ts): it is one action, applied whole or not at all. */
 const FILES_MAX = 400;
 const FOLDERS_MAX = 90;
+/** How long typing pauses before the filter's count is said. */
+const FILTER_SAY_MS = 600;
+const NO_MATCH = "Nothing in this folder matches the filter.";
 
 export function start() {
   const url = (/** @type {string} */ id) => `/api/library/folders/${encodeURIComponent(id)}`;
@@ -213,8 +218,17 @@ export function start() {
           "data-feature": "folder-filter-field",
         })
       );
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let pause;
       input.addEventListener("input", () => {
         setFilter(input.value.trim().toLowerCase());
+        // The count is said once typing pauses, never per key.
+        clearTimeout(pause);
+        pause = setTimeout(() => {
+          if (!box) return;
+          const n = els.fileList.querySelectorAll(":scope > li[data-id]").length;
+          polite(n ? itemsWord(n) : NO_MATCH);
+        }, FILTER_SAY_MS);
       });
       input.addEventListener("keydown", (e) => {
         if (e.key === "Escape") clearFilter();
@@ -241,7 +255,7 @@ export function start() {
   // A filter that matches nothing says so, with the way out, instead of a blank list; Clear Filter is library/events.js's.
   paintHooks.none = () =>
     el("li", {}, [
-      el("p", { class: "lib-first" }, ["Nothing in this folder matches the filter."]),
+      el("p", { class: "lib-first" }, [NO_MATCH]),
       el(
         "button",
         { class: "btn text lib-trash-link", id: "filter-clear", type: "button", "data-key": "filter-clear" },

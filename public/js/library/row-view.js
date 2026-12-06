@@ -68,7 +68,10 @@ export const glyph = (/** @type {string} */ name) => icon(partsOf(name));
 export const byKey = (key) =>
   key ? /** @type {HTMLElement | null} */ (document.querySelector(`[data-key="${CSS.escape(key)}"]`)) : null;
 
-export const polite = (/** @type {string} */ text) => setText(els.polite, text);
+/** Says `text` in the page's polite region; the same words again are said again (a new text node, not setText). */
+export const polite = (/** @type {string} */ text) => {
+  els.polite.textContent = text;
+};
 
 /** The tick's room on a row that has none (a folder, a file not ready), so the columns line up. */
 const noTick = () => el("span", { class: "tick-box" });

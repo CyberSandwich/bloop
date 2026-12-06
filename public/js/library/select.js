@@ -75,10 +75,12 @@ export function start() {
       const id = idOf(row);
       const on = picked.has(id);
       row.classList.toggle("is-picked", on);
-      // Beyond the highlight: the state for assistive tech (the bar's count says it in words).
-      if (desk || mode) row.setAttribute("aria-selected", String(on));
+      // A row holds three controls, so the list is a plain list, never a listbox: the selection is a description on the
+      // row's own button (not aria-pressed, whose Space would promise a toggle; Space ticks Up Next).
+      const open = row.querySelector(".lib-open");
+      if (on) open?.setAttribute("aria-description", "Selected");
+      else open?.removeAttribute("aria-description");
       if (desk) /** @type {HTMLElement} */ (row).draggable = true;
-      if (desk || mode) row.querySelector(".lib-open")?.setAttribute("aria-pressed", String(on));
       let box = /** @type {HTMLInputElement | null} */ (row.querySelector(".lib-pick input"));
       if (mode && !box) {
         const name = row.querySelector(".row-name")?.textContent ?? "";
