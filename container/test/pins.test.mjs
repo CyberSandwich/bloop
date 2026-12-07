@@ -22,8 +22,11 @@ test("every LibreOffice package the image installs names the one pinned version"
 });
 
 test("apt.lock is sorted, one name and version per line, and holds the pinned LibreOffice", () => {
-  assert.deepEqual(lock, [...lock].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
-  for (const line of lock) assert.match(line, /^[a-z0-9][a-z0-9+.\-]*(:[a-z0-9]+)? \S+$/, line);
+  assert.deepEqual(
+    lock,
+    [...lock].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  for (const line of lock) assert.match(line, /^[a-z0-9][a-z0-9+.-]*(:[a-z0-9]+)? \S+$/, line);
   const version = arg("LO_VERSION");
   for (const pkg of ["libreoffice-core", "libreoffice-impress", "libreoffice-writer", "libreoffice-calc"])
     assert.ok(lock.includes(`${pkg} ${version}`), `${pkg} ${version} missing from apt.lock`);

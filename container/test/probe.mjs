@@ -30,7 +30,7 @@ function inImage(argv, { inDir, outDir, outWritable = false }) {
   if (outDir) mounts.push("-v", `${outDir}:/out${outWritable ? "" : ":ro"}`);
   return run("docker", [
     ...["run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,mode=1777"],
-    ...["--user", `${process.getuid()}:${process.getgid()}`, "-e", "HOME=/tmp", ...mounts],
+    ...["--workdir", "/tmp", "--user", `${process.getuid()}:${process.getgid()}`, "-e", "HOME=/tmp", ...mounts],
     ...["--entrypoint", argv[0], IMAGE, ...argv.slice(1)],
   ]);
 }
@@ -39,7 +39,7 @@ function inImage(argv, { inDir, outDir, outWritable = false }) {
 function soffice({ inDir, outDir }, name, format) {
   const script =
     'p=/tmp/lo; mkdir -p "$p/user" && cp /opt/bloop/lo-registry.xcu "$p/user/registrymodifications.xcu" && ' +
-    'SAL_USE_VCLPLUGIN=svp timeout 120 soffice --headless --norestore --nolockcheck --nodefault --nologo ' +
+    "SAL_USE_VCLPLUGIN=svp timeout 120 soffice --headless --norestore --nolockcheck --nodefault --nologo " +
     '--nofirststartwizard "-env:UserInstallation=file://$p" --convert-to "$1" --outdir /out "/in/$2"';
   return inImage(["sh", "-c", script, "sh", format, name], { inDir, outDir, outWritable: true });
 }
@@ -73,7 +73,7 @@ function iwork() {
       "sh",
       "-c",
       "dpkg-query -W -f='${binary:Package} ${Version}\\n' | grep -iE 'etonyek|libmwaw|libwps' ; " +
-        "grep -aoiE 'oor:name=\"[^\"]*(keynote|iwork|apple_?pages|apple_?numbers)[^\"]*\"' " +
+        'grep -aoiE \'oor:name="[^"]*(keynote|iwork|apple_?pages|apple_?numbers)[^"]*"\' ' +
         "/usr/lib/libreoffice/share/registry/*.xcd | sort -u",
     ],
     {},
@@ -89,7 +89,9 @@ function iwork() {
   say(`Extensions the converter's job table accepts today: ${accepted.join(", ") || "none of key, pages, numbers"}.`);
   say();
   if (files.length === 0) {
-    say("No sample files in `container/fixtures/iwork/`. Real Keynote, Pages and Numbers files are needed from the owner:");
+    say(
+      "No sample files in `container/fixtures/iwork/`. Real Keynote, Pages and Numbers files are needed from the owner:",
+    );
     say("nothing in the image writes iWork, so none can be generated here.");
     say();
     return;
@@ -117,7 +119,11 @@ function declared(pptx) {
     return JSON.stringify(m);
   };
   return {
-    slides: Number(run("unzip", ["-Z1", pptx]).out.split("\n").filter((l) => /^ppt\/slides\/slide\d+\.xml$/.test(l)).length),
+    slides: Number(
+      run("unzip", ["-Z1", pptx])
+        .out.split("\n")
+        .filter((l) => /^ppt\/slides\/slide\d+\.xml$/.test(l)).length,
+    ),
     transitions: by(/<p:transition[^>]*>\s*<p:(\w+)/g),
     clickEffects: count(/nodeType="clickEffect"/g),
     byClass: by(/presetClass="(\w+)"/g),
@@ -166,10 +172,7 @@ function svgFacts(svg) {
 function step7() {
   say("## r17 step 7: LibreOffice SVG export");
   say();
-  const decks = [
-    ...["anim-ladder.pptx", "animated.pptx"].map((f) => join(GEN, f)),
-    DEMO,
-  ].filter((f) => existsSync(f));
+  const decks = [...["anim-ladder.pptx", "animated.pptx"].map((f) => join(GEN, f)), DEMO].filter((f) => existsSync(f));
   if (decks.length === 0) return say("No decks found: run `node container/fixtures/make.mjs` first.");
   const outDir = join(OUT, "svg");
   mkdirSync(outDir, { recursive: true });
@@ -201,7 +204,17 @@ function step7() {
     say(`Declared: ${JSON.stringify(r.declared)}`);
     say();
     table(
-      ["export", "ok", "KB", "slides", "has-transition", "anim par/seq", "on-click", "classes (entr/exit/emph/path)", "motion elems"],
+      [
+        "export",
+        "ok",
+        "KB",
+        "slides",
+        "has-transition",
+        "anim par/seq",
+        "on-click",
+        "classes (entr/exit/emph/path)",
+        "motion elems",
+      ],
       r.exports.map((e) =>
         e.ok
           ? [
