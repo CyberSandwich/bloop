@@ -109,6 +109,9 @@
   padding: 0 calc(var(--sheet-row-x) - var(--list-pad));
   border-radius: calc(var(--r-menu) - var(--list-pad));
 }
+.sheet-menu > .fm-glide {
+  border-radius: calc(var(--r-menu) - var(--list-pad));
+}
 .sheet-menu hr {
   margin-inline: calc(var(--sheet-row-x) - var(--list-pad));
 }

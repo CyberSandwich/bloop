@@ -99,7 +99,8 @@ export function widen(el, from, to) {
 
 // The tint that follows the pointer: one per box of rows, in an isolated box (z-index -1), so a selected row's own tint
 // shows over it. A selected row's tint travels the same way (`tint`).
-const ROWS = ".fm-menu > .menu-item, .fm-side > .list > .fm-nav, #list :is(.fm-row, button.fm-add)";
+const ROWS =
+  ".fm-menu > .menu-item, .sheet-menu > .menu-item, .fm-side > .list > .fm-nav, #list :is(.fm-row, button.fm-add)";
 /** The box whose tint shows, and where the pointer last was. @type {HTMLElement | null} */
 let lit = null;
 let at = /** @type {[number, number]} */ ([0, 0]);
