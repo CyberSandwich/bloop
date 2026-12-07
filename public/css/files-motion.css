@@ -8,6 +8,10 @@
   --dur-fm-hover: 120ms;
   --dur-fm-move: 180ms;
   --dur-glide: 280ms;
+  /* a dragged column's neighbours sliding aside */
+  --dur-col: 220ms;
+  /* the other selected rows flying into the one dragged */
+  --dur-gather: 320ms;
 }
 
 /* hover: one tint per list slides from row to row under the pointer (core/motion.js hover), in place of each row's own

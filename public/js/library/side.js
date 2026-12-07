@@ -8,11 +8,11 @@ import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { fold, tint, tintAt, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
-import { createStore as deviceStore } from "../core/store.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { perform, register } from "./commands.js";
+import { device } from "./device.js";
 import { searching, sideFloating, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf, kindTile } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
@@ -44,15 +44,6 @@ const ADD_ROWS = [
 
 /** The sections folded away are a device's choice, not the account's. */
 const SHUT_KEY = "fm.shut";
-const device = deviceStore(
-  (() => {
-    try {
-      return globalThis.localStorage;
-    } catch {
-      return null;
-    }
-  })(),
-);
 
 /** @returns {Set<string>} */
 function savedShut() {
@@ -65,7 +56,7 @@ function savedShut() {
 }
 
 /** The item `id` names when it is in the library and not in Trash. @param {State} s @param {string} id */
-const liveItem = (s, id) => {
+export const liveItem = (s, id) => {
   const item = s.tree?.byId.get(id);
   return item && item.days === 0 ? item : undefined;
 };
@@ -159,7 +150,7 @@ register([
 ]);
 
 /** The types the library holds, in the account's order, those it never ordered after in the default one. @param {State} s */
-function typesHeld(s) {
+export function typesHeld(s) {
   const held = new Set(s.tree?.all.filter((i) => !i.isFolder).map((i) => i.group));
   const at = (/** @type {string} */ g) => {
     const i = s.types.indexOf(g);
@@ -318,11 +309,13 @@ export function mountSide(state) {
     };
     const nodes = [go("root", "file", F.rootName, true)];
     if (s.tree?.all.some((i) => !i.isFolder)) nodes.push(go("recents", "clock", F.recents, false));
-    if (s.tree?.trash.length) nodes.push(go("trash", "trash-2", F.trash, true));
+    // While rows are dragged, Trash and Pinned are there to take them, though empty or folded.
+    if (s.tree?.trash.length || s.carrying) nodes.push(go("trash", "trash-2", F.trash, true));
     const pins = s.pins.map((id) => liveItem(s, id)).filter((it) => it !== undefined);
-    if (pins.length) {
-      nodes.push(heading("pins", C.pinned, !shut("pins"), " fm-pin-h"));
-      if (!shut("pins")) {
+    if (pins.length || s.carrying) {
+      const open = !shut("pins") || !!s.carrying;
+      nodes.push(heading("pins", C.pinned, open, " fm-pin-h"));
+      if (open) {
         for (const it of pins) {
           const on = it.isFolder && current(s, it.id);
           nodes.push(
@@ -333,6 +326,7 @@ export function mountSide(state) {
                 "data-act": it.isFolder ? "nav" : "open",
                 "data-arg": it.id,
                 "data-pin": it.id,
+                draggable: "true",
                 title: it.name,
                 ...(it.isFolder ? { "data-drop": it.id } : {}),
                 ...(on ? { "aria-current": "page" } : {}),
@@ -355,7 +349,13 @@ export function mountSide(state) {
             place(
               `type:${g}`,
               [g, on],
-              { "data-act": "nav", "data-arg": `kind:${g}`, "data-type": g, ...(on ? { "aria-current": "page" } : {}) },
+              {
+                "data-act": "nav",
+                "data-arg": `kind:${g}`,
+                "data-type": g,
+                draggable: "true",
+                ...(on ? { "aria-current": "page" } : {}),
+              },
               () => [el("span", { class: `fm-type fm-k-${palette}` }, [glyph(ic)]), label(text)],
             ),
           );
@@ -440,7 +440,20 @@ export function mountSide(state) {
   state.set({ shut: savedShut() });
   state.flush();
   state.on(
-    ["tree", "view", "folder", "group", "found", "pins", "types", "shut", "layout", "sideOpen", "sideHidden"],
+    [
+      "tree",
+      "view",
+      "folder",
+      "group",
+      "found",
+      "pins",
+      "types",
+      "shut",
+      "layout",
+      "sideOpen",
+      "sideHidden",
+      "carrying",
+    ],
     paint,
   );
   paint(state.get());

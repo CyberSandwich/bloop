@@ -71,6 +71,7 @@ export const C = {
     up: "Go Up a Folder",
     jump: "Jump to a Name",
   },
+  pinnedItems: (/** @type {number} */ n) => `${plural(n, "Item")} Pinned`,
   prefsLost: { title: "Change Not Saved", body: "Try again in a moment." },
   help: { title: "Keyboard Shortcuts" },
 };

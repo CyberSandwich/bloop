@@ -1,0 +1,136 @@
+/* What a drag draws in /files (pointer.js, dnd.js): the marquee, the column in hand, the row's ghost and the rows
+   gathering into it, and the marks of where a drop lands. Loaded with the first of them, never with first paint. */
+:root {
+  --robin-wash: color-mix(in srgb, var(--robin) 18%, transparent);
+}
+
+/* the band over the list's free room */
+.fm-marquee {
+  position: absolute;
+  z-index: 4;
+  border-radius: var(--r-xs);
+  background: var(--robin-wash);
+  box-shadow: inset 0 0 0 1px var(--robin-deep);
+  pointer-events: none;
+}
+
+/* a header drag: the column, heading and cells, follows the pointer */
+.fm-col-drag,
+.fm-col-drag .fm-head button {
+  cursor: grabbing;
+  user-select: none;
+}
+.fm-col-drag .fm-c.is-dragged {
+  position: relative;
+  z-index: 1;
+  color: var(--ink);
+}
+
+/* a folder taking a drop (a move, files from the computer) */
+[data-drop].is-drop {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+/* the row's drag image: the tile and name only, as wide as the name, capped at the row's width (dnd.js stackImage) */
+.fm-ghost {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  padding: 14px;
+  background: transparent;
+}
+.fm-ghost-row {
+  position: relative;
+  width: max-content;
+  padding-right: calc(2 * var(--row-inset));
+}
+.fm-ghost-row[data-behind="1"] {
+  box-shadow:
+    5px 5px 0 -1px var(--surface),
+    5px 5px 0 0 var(--hairline);
+}
+.fm-ghost-row[data-behind="2"] {
+  box-shadow:
+    5px 5px 0 -1px var(--surface),
+    5px 5px 0 0 var(--hairline),
+    10px 10px 0 -1px var(--surface),
+    10px 10px 0 0 var(--hairline);
+}
+/* the count leads the stack, at its top left, where the eye starts: large enough to read mid-drag */
+.fm-ghost .fm-ghost-n {
+  position: absolute;
+  z-index: 1;
+  top: -12px;
+  left: -12px;
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--robin-deep);
+  color: var(--surface);
+  box-shadow: var(--sh-tile);
+  font-size: var(--fs-16);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the other selected rows gathering into the dragged one (core/motion.js fly): their tiles fly to the pointer, and the
+   rows stay faint until the drop */
+.fm-fly {
+  position: fixed;
+  z-index: var(--z-toast);
+  margin: 0;
+  pointer-events: none;
+}
+.fm-row.is-carried {
+  opacity: 0.45;
+}
+
+/* where a pin or a type would land in the sidebar */
+.fm-pin-mark {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: var(--r-pill);
+  background: var(--robin-deep);
+  pointer-events: none;
+}
+.fm-pin-mark::before {
+  content: "+";
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--robin-deep);
+  color: var(--surface);
+  font-size: var(--fs-14);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* files from the computer over the list: its card's dashed edge, laid in the card so it scrolls with it */
+.list:has(> .fm-drop) {
+  position: relative;
+}
+.fm-drop {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border: 2px dashed var(--robin-deep);
+  border-radius: var(--r-list);
+  pointer-events: none;
+  animation: fm-fade var(--dur-enter) var(--ease-out);
+}
+.fm-files.is-stuck:has(.fm-drop) .fm-head::after {
+  border: 2px dashed var(--robin-deep);
+  border-bottom: 0;
+}

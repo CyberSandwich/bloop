@@ -102,6 +102,7 @@ export default defineConfig({
             "test/motion.test.ts",
             "test/animated-client.test.ts",
             "test/files-search.test.ts",
+            "test/files-gestures.test.ts",
             "test/names-rule.test.ts",
             "test/link-fetch.test.ts",
             "test/ui-primitives.test.ts",

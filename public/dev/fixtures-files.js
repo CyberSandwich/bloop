@@ -209,6 +209,8 @@ const EXTRAS = [
   ["large-text", "Large view, a text file", "large", null, "text"],
   ["large-present", "Large view, presenting a picture", "large", null, "present"],
   ["large-text-present", "Large view, presenting a text file", "large", null, "text-present"],
+  ["columns-menu", "Columns menu on a column's heading", "list", null, null],
+  ["columns-menu-all", "Columns menu off a column", "list", null, null],
 ];
 
 const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click: '#side [data-arg="recents"]' }];
@@ -240,6 +242,9 @@ const PORTED =
     // The row's menu opens where a right-click 260 px along its foot would (the phone has no pointer: its long press opens it).
     menu: { steps: [{ click: ROW_P1 }, { contextmenu: [ROW_P1, 260, -10] }] },
     keys: { steps: [{ act: "help" }] },
+    // The header's menu opens where a right-click a little under a heading would.
+    "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
+    "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },
     // Moving "Lecture 5" into Archive, which holds one of that name: the move asks (its owner, S5, calls the same question).
     dialog: {
       steps: [
@@ -279,6 +284,8 @@ const state = (id, title, mode, size, content) => {
     ...(ported ? {} : { missing: true }),
     api: {
       ...MINTS,
+      // The account's saved preferences take every change, so a drag of a column or a pin stays where it was dropped.
+      "PUT /api/me/prefs": () => ok({}),
       "GET /api/library/tree": () => (ported?.hang ? HANG : ok((ported?.tree ?? tree)(), { ETag: '"gallery-tree"' })),
     },
     frames: () => [],

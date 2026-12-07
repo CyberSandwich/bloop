@@ -9,7 +9,8 @@
  *   multi: boolean, selmode: boolean, open: ReadonlySet<string>, sort: Sort, trashSort: Sort, cols: string[],
  *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number, pins: string[], types: string[],
  *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean,
- *   slide: Readonly<Record<string, number>>, large: string | null}} State
+ *   slide: Readonly<Record<string, number>>, large: string | null, carrying?: boolean}} State
+ *   `carrying`: rows are being dragged, so the sidebar shows Pinned and Trash to drop them on (unset until a drag);
  *   `pins`, `types`: the sidebar's pinned ids and the order of its types, as the account saved them (an empty `types` is
  *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
  *   dock leaves them out; `q`: what the search field holds; `found`: the ids it finds, best first (null while not

@@ -8,15 +8,22 @@ import { store } from "./files-state.js";
 
 const api = createApi();
 
-/** @param {Partial<Pick<State, "pins" | "types">>} patch */
-export async function savePrefs(patch) {
-  const state = store.get();
-  const was = Object.fromEntries(
-    Object.keys(patch).map((key) => [key, state[/** @type {keyof typeof patch} */ (key)]]),
-  );
+/** @typedef {Partial<Pick<State, "pins" | "types" | "cols">>} Prefs */
+
+/**
+ * @param {Prefs} patch
+ * @param {Prefs} [was] what the page held before, when a drag already shows the change (it is put back if refused)
+ */
+export async function savePrefs(patch, was = held(patch)) {
   store.set(patch);
   const reply = await api.call("PUT", "/api/me/prefs", { body: patch });
   if (reply.ok) return;
   store.set(was);
   toast({ title: C.prefsLost.title, body: C.prefsLost.body, error: true });
+}
+
+/** What the page holds now of what `patch` changes. @param {Prefs} patch @returns {Prefs} */
+function held(patch) {
+  const state = store.get();
+  return Object.fromEntries(Object.keys(patch).map((key) => [key, state[/** @type {keyof Prefs} */ (key)]]));
 }

@@ -42,6 +42,9 @@ function loads(id, label, when, keys, part) {
   return stub;
 }
 
+/** Files dropped from the computer, walked to their files, and the folder they were dropped in (null: the top). The upload takes `take` over when it is in. */
+export const intake = { take: (/** @type {File[]} */ _files, /** @type {string | null} */ _to) => {} };
+
 /** The row a menu points at, the focused row or the selection. @param {State} s @param {string | undefined} arg */
 const target = (s, arg) => arg !== undefined || s.focus !== null || s.sel.size > 0;
 
@@ -65,6 +68,9 @@ register(
       { key: "Delete", only: "other" },
     ]),
     later("move", C.act.move, hasSel),
+    // The selection dropped on a folder (the id, or "root" for the top): moved, or with Alt copied.
+    later("move-to", C.act.move, hasSel),
+    later("copy-to", M.cmd.copy, hasSel),
     later("restore", C.act.restore, hasSel),
     later("delete-now", C.act.deleteNow, hasSel),
     later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),

@@ -1,5 +1,5 @@
 // The file manager's menus: a row's (its ⋯, a right-click, a long press on the phone), the free room's (the add menu), the
-// phone bar's More, Sort By and the path's folded folders. Each item is a command from the table: its name and key are
+// phone bar's More, Sort By, the header's columns and the path's folded folders. Each item is a command from the table: its name and key are
 // the command's, it is shown when the command applies to what the menu is about (`when`), and it runs through `perform`.
 // The menu itself is core/menu.js (a popover at the pointer) or its phone form, a sheet (core/menu-sheet.js).
 /** @import {State} from "./files-state.js" */
@@ -13,11 +13,13 @@ import { openMenu } from "../core/menu.js";
 import { openSheetMenu } from "../core/menu-sheet.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
+import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
 import { commandById, perform, register, select } from "./commands.js";
 import { picking, store } from "./files-state.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
+import { savePrefs } from "./prefs.js";
 import { warm } from "./regions.js";
 import "./pending.js";
 
@@ -46,9 +48,6 @@ const ICON_OF = /** @type {Record<string, keyof typeof ICONS>} */ ({
   upload: "upload",
 });
 
-/** A press held this long, moving less than the slop, is a long press. */
-const LONG_PRESS_MS = 500;
-const PRESS_SLOP = 8;
 /** The gap under a button its menu opens at. */
 const BELOW = 4;
 
@@ -135,7 +134,7 @@ function itemMenu(ids, at, opener, closed) {
  * tinted as selected while the sheet is open, never selected.
  * @param {string} id @param {{x: number, y: number}} at @param {HTMLElement} [opener]
  */
-function rowMenu(id, at, opener) {
+export function rowMenu(id, at, opener) {
   const s = store.get();
   const phone = s.layout === "phone";
   if (s.sel.has(id) && (picking(s) || !phone)) return itemMenu([...s.sel], at, opener);
@@ -197,6 +196,49 @@ function sortMenu(at) {
   });
 }
 
+/**
+ * The header's menu. Off a column (Name, the header's free room): every column, ticked where shown, to show or hide. On a
+ * column it edits that one (Finder): its own name ticked (unticking hides it), then only the columns not shown, each
+ * taking its place; then Move Left and Move Right, the header drag's way for keys and readers. Recents names Modified
+ * Last Used, its stand-in there, and every command carries the saved name.
+ * @param {{x: number, y: number}} at @param {string} [column]
+ */
+function columnsMenu(at, column) {
+  const s = store.get();
+  const shown = movable(s.view, s.cols);
+  const i = shown.indexOf(column ?? "");
+  const key = savedName(column ?? "");
+  const name = (/** @type {string} */ c) =>
+    F.col[/** @type {keyof typeof F.col} */ (c === "mod" && s.view === "recents" ? "used" : c)];
+  /** @param {string} c @param {boolean} checked @param {string} id @param {string} [arg] @returns {MenuItem} */
+  const choice = (c, checked, id, arg = c) => ({
+    label: name(c),
+    checked,
+    icon: ICONS.check,
+    run: () => perform(id, arg, host),
+  });
+  if (i < 0) {
+    return show({
+      label: M.columns,
+      at,
+      items: COLUMN_CHOICES.map((c) => choice(c, s.cols.includes(c), "col")),
+    });
+  }
+  const swaps = COLUMN_CHOICES.filter((c) => c === key || !s.cols.includes(c)).map((c) =>
+    c === key ? choice(c, true, "col") : choice(c, false, "col-swap", `${key}:${c}`),
+  );
+  /** @type {MenuItem[]} */
+  const moves = [
+    ...(i > 0
+      ? [{ label: M.moveLeft, icon: ICONS["arrow-left"], run: () => perform("col-move", `${column}:-1`, host) }]
+      : []),
+    ...(i < shown.length - 1
+      ? [{ label: M.moveRight, icon: ICONS["arrow-right"], run: () => perform("col-move", `${column}:1`, host) }]
+      : []),
+  ];
+  show({ label: M.columns, at, items: [...swaps, ...(moves.length ? /** @type {const} */ (["-"]) : []), ...moves] });
+}
+
 /** The phone bar's More: what the bar leaves out. */
 function barMenu() {
   const s = store.get();
@@ -250,6 +292,36 @@ register([
     when: (s) => s.found === null && s.view !== "recents",
     run: () => sortMenu(),
   },
+  // The columns' commands act on the saved list: a column shown or hidden, one swapped for another ("column:other") or
+  // moved ("column:±1"), each one save.
+  {
+    id: "col",
+    label: M.columns,
+    keys: [],
+    when: (s) => s.view !== "trash",
+    run: (arg) => void (arg && savePrefs({ cols: toggled(store.get().cols, arg) })),
+  },
+  {
+    id: "col-swap",
+    label: M.columns,
+    keys: [],
+    when: (s) => s.view !== "trash",
+    run(arg) {
+      const [at = "", c = ""] = (arg ?? "").split(":");
+      void savePrefs({ cols: swapped(store.get().cols, at, c) });
+    },
+  },
+  {
+    id: "col-move",
+    label: M.columns,
+    keys: [],
+    when: (s) => s.view !== "trash",
+    run(arg) {
+      const [c = "", by = "0"] = (arg ?? "").split(":");
+      const s = store.get();
+      void savePrefs({ cols: placed(s.cols, moved(movable(s.view, s.cols), c, Number(by))) });
+    },
+  },
   {
     id: "fold",
     label: M.folders,
@@ -269,65 +341,9 @@ const rowOf = (target) => (target instanceof Element ? target.closest(".fm-row")
 const free = (t) =>
   t === document.body || t === document.documentElement || (t instanceof Element && t.matches("#app, #fm-main"));
 
-/** One press, one menu: a press held on a row opens its sheet, and the click that follows its release is not a click. */
-function longPress() {
-  let swallow = false;
-  addEventListener(
-    "click",
-    (e) => {
-      if (!swallow) return;
-      swallow = false;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    },
-    true,
-  );
-  addEventListener("pointerdown", (e) => {
-    const row = rowOf(e.target);
-    if (
-      !(row instanceof HTMLElement) ||
-      store.get().layout !== "phone" ||
-      e.button ||
-      (e.target instanceof Element && e.target.closest("button"))
-    )
-      return;
-    const [x, y, stop] = [e.clientX, e.clientY, new AbortController()];
-    let fired = false;
-    const end = () => {
-      clearTimeout(timer);
-      stop.abort();
-    };
-    const timer = setTimeout(() => {
-      fired = swallow = true;
-      rowMenu(row.dataset.id ?? "", { x, y });
-    }, LONG_PRESS_MS);
-    const on = { capture: true, signal: stop.signal };
-    addEventListener("pointerup", end, on);
-    addEventListener("pointercancel", end, on);
-    addEventListener(
-      "pointermove",
-      (m) => !fired && Math.hypot(m.clientX - x, m.clientY - y) > PRESS_SLOP && end(),
-      on,
-    );
-    // A context menu event in the same press (Android's long press) is the menu already: swallowed once it fired.
-    addEventListener(
-      "contextmenu",
-      (c) => {
-        if (fired) {
-          c.preventDefault();
-          c.stopImmediatePropagation();
-        }
-        end();
-      },
-      on,
-    );
-  });
-}
-
-/** Wires the menus once the page has them: the pointer's and the press's ways in. @param {Host} page */
+/** Wires the menus once the page has them: the pointer's way in (a long press on the phone is pointer.js's). @param {Host} page */
 export function mountMenus(page) {
   host = page;
-  longPress();
   document.addEventListener("contextmenu", (e) => {
     const s = store.get();
     const [row, at] = [rowOf(e.target), { x: e.clientX, y: e.clientY }];
@@ -335,6 +351,14 @@ export function mountMenus(page) {
     if (row instanceof HTMLElement) {
       e.preventDefault();
       return rowMenu(row.dataset.id ?? "", at);
+    }
+    // The header: its columns, to show, hide or move; Trash's are fixed.
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(".fm-head")) {
+      e.preventDefault();
+      if (s.view !== "trash")
+        columnsMenu(at, /** @type {HTMLElement | null} */ (target.closest("[data-c]"))?.dataset.c);
+      return;
     }
     // Outside the rows, the add menu: not in Trash, over the free room or the list's card but not its header.
     const card = e.target instanceof Element && e.target.closest("#files") && !e.target.closest(".fm-head");

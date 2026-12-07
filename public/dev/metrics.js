@@ -4,7 +4,8 @@
 // no progress bar moves), `?motion=reduce` ends animation and answers the reduced-motion query, `?hold=loading` keeps the
 // oracle's skeleton (the mockup shows it for 2.5 s, the gallery's never ends), `?do=<verb=arg;...>` replays what a person
 // does on the oracle, which has a mode for few of the states the port has (`click=<selector>`, `key=<KeyboardEvent.key>`,
-// `store=<localStorage key>=<value>` before the page boots; the gallery's own steps do this on the port, so it skips there).
+// `contextmenu=<selector>|<dx>|<dy>`: a right-click dx, dy from the element's bottom left, `store=<localStorage key>=<value>`
+// before the page boots; the gallery's own steps do this on the port, so it skips there).
 
 const query = new URLSearchParams(location.search);
 const NOW = Number(query.get("now"));
@@ -178,6 +179,19 @@ if (DO.length && !query.has("state")) {
           (document.activeElement ?? document.body).dispatchEvent(
             new KeyboardEvent("keydown", { key: arg, bubbles: true, cancelable: true }),
           );
+        if (verb === "contextmenu") {
+          const [selector = "", dx = "0", dy = "0"] = arg.split("|");
+          const node = await appears(selector);
+          const box = node?.getBoundingClientRect();
+          node?.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: (box?.left ?? 0) + Number(dx),
+              clientY: (box?.bottom ?? 0) + Number(dy),
+            }),
+          );
+        }
         await new Promise((go) => setTimeout(go, 150));
       }
     })(),

@@ -47,6 +47,20 @@ export function fade(el, out, opts = timing(), pop = 1) {
 }
 
 /**
+ * `el`, a copy of a tile, travels by `dx`, `dy` shrinking and fading, and is gone at the end: the other selected rows
+ * gathering into the one dragged.
+ * @param {HTMLElement} el @param {number} dx @param {number} dy
+ */
+export function fly(el, dx, dy) {
+  if (still()) return el.remove();
+  const frames = { translate: ["0 0", `${dx}px ${dy}px`], scale: [1, 0.4], opacity: [1, 0] };
+  el.animate(frames, timing("--dur-gather")).finished.then(
+    () => el.remove(),
+    () => el.remove(),
+  );
+}
+
+/**
  * The rows of a folded section close (`open` false: each row's height runs to 0, which carries the rows below with it) or
  * open again; `chevron` turns with them. Resolves when they are done; the caller then changes what is drawn.
  * @param {HTMLElement[]} rows @param {boolean} open @param {Element | null} [chevron]
