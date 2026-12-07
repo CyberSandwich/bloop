@@ -54,10 +54,11 @@ export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidt
       if (!res.ok) throw Error(res.error);
       return res.value;
     });
+  const meta = get("slides.json", "json");
   /** The pack to read and where each page sits in it. */
-  const where = get("slides.json", "json").then((meta) => {
-    const w = widthFor(Object.keys(meta.packs), device);
-    const spans = meta.offsets?.[w];
+  const where = meta.then((m) => {
+    const w = widthFor(Object.keys(m.packs), device);
+    const spans = m.offsets?.[w];
     if (!Array.isArray(spans)) throw Error("slides.json");
     return {
       pack: `s/${w}.pack`,
@@ -68,6 +69,9 @@ export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidt
   const shots = new Map();
 
   return {
+    /** The per-slide builds the bundle stores, or undefined for a deck without them. */
+    timing: () => meta.then((m) => m.timing),
+
     /** @param {number} n */
     shot(n) {
       for (const [at, old] of shots) {

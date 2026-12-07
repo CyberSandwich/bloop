@@ -42,10 +42,17 @@ export const nextSeq = (/** @type {number} */ last, now = Date.now()) => Math.ma
 
 /**
  * The screen's report (`POST /api/screen/shown`): it names the view it was made on, so a report that lands after a
- * phone's step is dropped, never rewinding the slide (REL-13).
+ * phone's step is dropped, never rewinding the slide (REL-13). It carries the builds shown and the page's total: 0 and 0
+ * on the images route, where only pages turn.
  * @param {Shown} shown @param {number} seq @param {{v: number}} view
  */
-export const reportBody = (shown, seq, view) => ({ ...shown, seq, base: view.v });
+export const reportBody = (shown, seq, view) => ({
+  ...shown,
+  step: shown.step ?? 0,
+  steps: shown.steps ?? 0,
+  seq,
+  base: view.v,
+});
 
 /** The tap zones: the slide box's halves. @param {{left: number, top: number, width: number, height: number}} box */
 export const halves = (box) => [

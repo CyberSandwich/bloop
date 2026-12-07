@@ -9,6 +9,8 @@ const WAITING_LINE = "Waiting for Approval";
 export const CANT_PLAY = "This Video Can't Play Here";
 /** A library deck still converting: its pages replace this line in place. */
 export const PREPARING = "Preparing Slides";
+/** The animated player's frame, for a screen reader (viewer-animated.js). */
+export const ANIMATED_TITLE = "Animated Slides";
 /** The report link under a live file on stage. */
 export const REPORT = "Report";
 /** What the logo asks before it ends the session (core/ask.js). */

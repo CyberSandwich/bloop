@@ -5,7 +5,9 @@
 /** @import {Item, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {Minted} from "./types.js" */
 /** @import {Shot, Tune} from "./viewer-media.js" */
-import { CANT_PLAY, PREPARING } from "./core/copy-screen.js";
+
+import { createBuilds } from "./core/builds.js";
+import { ANIMATED_TITLE, CANT_PLAY, PREPARING } from "./core/copy-screen.js";
 import { isVideoLink, openTarget, pageMode, pagesOf, stepPage, thumbOf } from "./core/demo.js";
 import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
 import { loader, setProgress } from "./core/loader.js";
@@ -81,6 +83,13 @@ export function createViewer(deps) {
   /** Held for a transient state: nothing repaints it until render. */
   let parked = false;
   let page = 0;
+  /** @type {ReturnType<typeof import("./viewer-animated.js").createAnimator> | null} */
+  let animator = null;
+  /** The builds shown on this page and how many it has: 0 of 0 on images. */
+  const builds = createBuilds((n, s) => animator?.resolve(keyOf(at), n, s) ?? null);
+  let animatorLoading = false;
+  /** Decks whose frame failed: images for the rest of the session. @type {Set<string>} */
+  const grounded = new Set();
   /** @type {string | null} */
   let framed = null;
   /** The item the frame holds, by server id: another one cross-fades in. */
@@ -168,6 +177,7 @@ export function createViewer(deps) {
     leave();
     at = i;
     page = Math.min(back, Math.max(0, (pages()?.length ?? 1) - 1));
+    builds.drop();
     want &&= can();
     rail.closeSheet();
     // A deck that was refused (a failed mint) is asked for again when its row is chosen.
@@ -176,24 +186,40 @@ export function createViewer(deps) {
     deps.tapped?.();
   }
 
-  /** Steps `by` pages, or goes to page `to` (0-based): the slide follows when it is one page away from the one shown. */
-  function go(/** @type {number} */ by, /** @type {number} */ to = -1) {
+  /**
+   * Steps `by` pages, or goes to page `to` (0-based), at build `build` (END is its last): the slide follows when it is one
+   * page away from the one shown.
+   */
+  function go(/** @type {number} */ by, /** @type {number} */ to = -1, /** @type {number} */ build = 0) {
     const p = pages();
     if (!p || parked) return;
     const dir = stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length) - page;
-    if (Math.abs(dir) === 1 && stagedKey === keyOf(at)) slide.go(dir, () => turn(by, to));
-    else turn(by, to);
+    // The player's own transition is the motion while its frame is on show: sliding the frame would show the page twice.
+    if (Math.abs(dir) === 1 && stagedKey === keyOf(at) && !animator?.live()) slide.go(dir, () => turn(by, to, build));
+    else turn(by, to, build);
   }
 
-  function turn(/** @type {number} */ by, /** @type {number} */ to = -1) {
+  function turn(/** @type {number} */ by, /** @type {number} */ to = -1, /** @type {number} */ build = 0) {
     const p = pages();
     if (!p || parked) return;
-    const was = page;
-    page = stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length);
+    const was = { page, step: builds.step };
+    page = builds.settle(stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length), build);
     decks.get(keyOf(at))?.retry(page + 1);
     if (tall.has(keyOf(at))) frame.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: "start" });
     else paint();
-    if (to < 0 && page !== was) deps.tapped?.();
+    if (builds.reports({ tap: to < 0, page, was })) deps.tapped?.();
+  }
+
+  /** Next or Prev from a key or a button: a build while the page has one that way, else the page. */
+  function walk(/** @type {number} */ dir) {
+    const p = pages();
+    const here = animator?.resolve(keyOf(at), page + 1, builds.step);
+    const to = p && here ? animator?.walk(here, dir, p.length) : null;
+    if (!to) return go(dir);
+    if (to.page === page + 1) {
+      turn(0, page, to.step);
+      deps.tapped?.();
+    } else go(dir, -1, to.step);
   }
 
   function ask(/** @type {boolean} */ on) {
@@ -259,13 +285,63 @@ export function createViewer(deps) {
     return null;
   }
 
+  /**
+   * The animated frame of the live deck on stage, when it carries motion (viewer-animated.js): after the pages' first
+   * paint, so nothing of it loads before. A deck whose frame failed, or none, has the images only.
+   */
+  function animate() {
+    const key = keyOf(at);
+    const item = items()[at];
+    const reader = decks.get(key);
+    const bundle = bundles.get(key);
+    const on = lived() && item?.kind === "file" && !!item.derived?.motion && !grounded.has(key) && !!reader && !!bundle;
+    if (!animator) {
+      if (!on || animatorLoading) return;
+      animatorLoading = true;
+      void import("./viewer-animated.js").then(
+        (m) => {
+          animator = m.createAnimator({
+            host: frame,
+            title: ANIMATED_TITLE,
+            // Builds are known now: the place carries them, and the phone is told.
+            ready: () => {
+              page = builds.ready(page);
+              paint();
+              deps.tapped?.();
+            },
+            failed: (lost) => {
+              grounded.add(lost);
+              if (lost !== keyOf(at)) return;
+              builds.drop();
+              paint();
+              deps.tapped?.();
+            },
+          });
+          paint();
+        },
+        () => {
+          // A module that will not load is not asked for again by every paint: this deck stays on images.
+          animatorLoading = false;
+          grounded.add(key);
+        },
+      );
+      return;
+    }
+    const target = on && reader && bundle && pages();
+    animator.sync(
+      target ? { key, bundle, pages: target.length, timing: () => reader.timing() } : null,
+      page + 1,
+      builds.step,
+    );
+  }
+
   function paintDots() {
     const p = pages();
     if (parked) return;
     // The text first: a growing segment is measured with it.
     if (p) {
-      prev.disabled = page === 0;
-      next.disabled = page === p.length - 1;
+      prev.disabled = page === 0 && builds.step === 0;
+      next.disabled = page === p.length - 1 && builds.step >= builds.steps;
       setText(dots, `${page + 1} / ${p.length}`);
     }
     place.setDots(!!p && p.length > 1);
@@ -333,7 +409,13 @@ export function createViewer(deps) {
         const leaving = frame.querySelector("video");
         if (!nodes.some((n) => n === leaving || n.contains?.(leaving))) hush(leaving);
         for (const n of nodes) n.inert = false;
-        frame.replaceChildren(...nodes, ...(cross ? last : []));
+        // The animated frame is never taken out: a node that is moved reloads (core/animated.js ends it for that).
+        const kept = frame.querySelector("iframe");
+        if (kept) {
+          for (const n of /** @type {HTMLElement[]} */ ([...frame.children]))
+            if (n !== kept && !nodes.includes(n) && !(cross && last.includes(n))) n.remove();
+          kept.before(...nodes, ...(cross ? last : []));
+        } else frame.replaceChildren(...nodes, ...(cross ? last : []));
         stagedKey = key;
         if (!loading) waiting = null;
         if (cross) fader?.crossfade(nodes, last);
@@ -365,13 +447,17 @@ export function createViewer(deps) {
     if (loading && waiting) setProgress(waiting.part, shot?.fraction ?? null);
     // Loader and item share one box (app.css); a video's loader is the stage's shape until the metadata.
     const ratio = shot?.ratio || (isVideo(item) && view.offsetWidth / view.offsetHeight);
-    if (ratio) (img ?? waiting?.part)?.style.setProperty("--ratio", String(ratio));
+    if (ratio) {
+      for (const n of [img ?? waiting?.part, frame.querySelector("iframe")])
+        n?.style.setProperty("--ratio", String(ratio));
+    }
     show(view, true);
     show(frame, true);
     show(note, false);
-    show(prev, !!p && !scroll && p.length > 1);
-    show(next, !!p && !scroll && p.length > 1);
+    show(prev, !!p && !scroll && (p.length > 1 || builds.steps > 0));
+    show(next, !!p && !scroll && (p.length > 1 || builds.steps > 0));
     paintDots();
+    animate();
     play();
   }
 
@@ -427,6 +513,9 @@ export function createViewer(deps) {
     decks.clear();
     bundles.clear();
     lastPage.clear();
+    animator?.stop();
+    grounded.clear();
+    builds.drop();
     seen.disconnect();
     rail.clear();
     frame.replaceChildren();
@@ -450,6 +539,7 @@ export function createViewer(deps) {
   const slide = swipe(view, {
     box: frame,
     face: () => {
+      // A drag moves the page image: the frame is clear while it lasts (viewer.css), and the turn lands on a page.
       const n = pages() && !tall.has(keyOf(at)) && frame.querySelector(":scope > :is(picture, canvas):not([inert])");
       return n ? /** @type {HTMLElement | null} */ (n.localName === "picture" ? n.querySelector("img") : n) : null;
     },
@@ -478,24 +568,24 @@ export function createViewer(deps) {
     video.muted = false;
     if (video.paused) video.play().catch(() => {});
   });
-  prev.addEventListener("click", () => go(-1));
-  next.addEventListener("click", () => go(1));
+  prev.addEventListener("click", () => walk(-1));
+  next.addEventListener("click", () => walk(1));
   /** First or last page, reported to the phone as a tap here is. */
   function jump(/** @type {number} */ to) {
-    const was = page;
+    const was = { page, step: builds.step };
     go(0, to);
-    if (page !== was) deps.tapped?.();
+    if (page !== was.page || builds.step !== was.step) deps.tapped?.();
   }
   const typing = (/** @type {EventTarget | null} */ t) =>
     t instanceof Element && (rail.contains(t) || t.matches("input, textarea"));
   let clicker = false;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") ask(false);
-    const step = KEYS[e.key];
+    const dir = KEYS[e.key];
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-    if (!shown || parked || !step || !plain || !pages() || typing(e.target)) return;
+    if (!shown || parked || !dir || !plain || !pages() || typing(e.target)) return;
     e.preventDefault();
-    go(step);
+    walk(dir);
   });
 
   return {
@@ -549,11 +639,13 @@ export function createViewer(deps) {
           if (i !== at) {
             leave();
             page = 0;
+            builds.drop();
           }
           at = i;
           want = told.present && can();
           tune = tuneOf(told);
-          go(0, told.page - 1);
+          builds.hear(told);
+          go(0, told.page - 1, told.step ?? 0);
         }
       }
       if (presenting() && !(want && alive())) presenter.present(false);
@@ -564,7 +656,7 @@ export function createViewer(deps) {
     /** As `POST /api/screen/shown` takes it; a link's card is page 1. */
     shown() {
       const item = items()[at];
-      return item ? { item: item.id, page: page + 1, present: want, ...tune } : null;
+      return item ? { item: item.id, page: page + 1, present: want, ...builds.shown(), ...tune } : null;
     },
 
     /** A transient state hides the stage; presenting, it stays with a status line. @param {string} line */

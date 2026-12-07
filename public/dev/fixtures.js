@@ -494,6 +494,17 @@ export const STATES = [
     }),
   ),
   phone(
+    "p-remote-builds",
+    "Remote: an animated deck on build 2 of 5",
+    phoneView({
+      ...demo,
+      state: "open",
+      ...ends(),
+      items: [DECK, HORIZONTAL],
+      shown: shown(DECK.id, { page: 2, step: 2, steps: 5 }),
+    }),
+  ),
+  phone(
     "p-remote-notes",
     "Remote: presenting with the notes open",
     phoneView({

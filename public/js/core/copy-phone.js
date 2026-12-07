@@ -21,7 +21,7 @@ const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @
 export function countLabel({ noun, page, total, step, steps }) {
   if (!steps) return { pill: `${page} / ${total}`, name: `${noun} ${page} of ${total}` };
   return {
-    pill: `${page} of ${total} · Build ${step} of ${steps}`,
+    pill: `${page} / ${total} · Build ${step} of ${steps}`,
     name: `${noun} ${page} of ${total}, build ${step} of ${steps}`,
   };
 }

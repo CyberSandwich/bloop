@@ -101,6 +101,8 @@ export default defineConfig({
             "test/files-pane.test.ts",
             "test/motion.test.ts",
             "test/animated-client.test.ts",
+            "test/animated-screen.test.ts",
+            "test/builds.test.ts",
             "test/files-search.test.ts",
             "test/files-gestures.test.ts",
             "test/names-rule.test.ts",

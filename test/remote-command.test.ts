@@ -99,8 +99,8 @@ describe("remote commands over builds", () => {
 describe("the count pill", () => {
   it.each([
     ["no builds", { step: 0, steps: 0 }, "4 / 20", "Slide 4 of 20"],
-    ["builds", { step: 2, steps: 5 }, "4 of 20 · Build 2 of 5", "Slide 4 of 20, build 2 of 5"],
-    ["the first build state", { step: 0, steps: 5 }, "4 of 20 · Build 0 of 5", "Slide 4 of 20, build 0 of 5"],
+    ["builds", { step: 2, steps: 5 }, "4 / 20 · Build 2 of 5", "Slide 4 of 20, build 2 of 5"],
+    ["the first build state", { step: 0, steps: 5 }, "4 / 20 · Build 0 of 5", "Slide 4 of 20, build 0 of 5"],
   ])("%s", (_name, builds, pill, name) => {
     expect(countLabel({ noun: "Slide", page: 4, total: 20, ...builds })).toEqual({ pill, name });
   });
