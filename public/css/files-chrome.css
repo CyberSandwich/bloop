@@ -458,3 +458,61 @@
     font-size: var(--fs-15);
   }
 }
+
+/* A list that fits the window (stuck.js) sticks whole, as the sidebar and pane do, rising into the top bar's room. */
+.fm-files.is-short {
+  position: sticky;
+  top: var(--inset);
+}
+
+/* Once the header is stuck (stuck.js) it draws the card's top itself, so nothing waits on a script mid-scroll (the
+   browser moves a sticky box a frame ahead of any scroll listener). ::before covers the page above the card's top and
+   beside it, past its shadow's reach, with the card's rounded top cut out; ::after is that top in glass, the rows
+   blurred passing under it, carrying the card's shadow. ::after runs on below the header, clipped there, so its shadow
+   is full where the card's own resumes. */
+.fm-files.is-stuck {
+  --cover-reach: 24px;
+}
+.fm-files.is-stuck .fm-head::before,
+.fm-files.is-stuck .fm-head::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.fm-files.is-stuck .fm-head::before {
+  --x: calc(-1 * (var(--list-pad) + var(--cover-reach)));
+  --kept: linear-gradient(black 0 0);
+  --corner: var(--r-list) var(--r-list) no-repeat;
+  inset: calc(-1 * (var(--inset) + var(--list-pad))) var(--x) 0;
+  background: var(--paper);
+  mask:
+    var(--kept) top / 100% var(--inset) no-repeat,
+    var(--kept) left / var(--cover-reach) 100% no-repeat,
+    var(--kept) right / var(--cover-reach) 100% no-repeat,
+    radial-gradient(circle at 100% 100%, transparent var(--r-list), black calc(var(--r-list) + 0.5px)) left
+    var(--cover-reach) top var(--inset) / var(--corner),
+    radial-gradient(circle at 0 100%, transparent var(--r-list), black calc(var(--r-list) + 0.5px)) right
+    var(--cover-reach) top var(--inset) / var(--corner);
+}
+.fm-files.is-stuck .fm-head::after {
+  inset: calc(-1 * var(--list-pad)) calc(-1 * var(--list-pad)) calc(-1 * var(--cover-reach));
+  border-radius: var(--r-list) var(--r-list) 0 0;
+  background:
+    linear-gradient(
+      to top,
+      transparent var(--cover-reach),
+      var(--hairline) var(--cover-reach) calc(var(--cover-reach) + 1px),
+      transparent calc(var(--cover-reach) + 1px)
+    ),
+    var(--glass);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-edge), var(--sh-nav);
+  clip-path: inset(calc(-1 * var(--cover-reach)) calc(-1 * var(--cover-reach)) var(--cover-reach));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .fm-files.is-stuck .fm-head::after {
+    background-color: var(--surface);
+    backdrop-filter: none;
+  }
+}

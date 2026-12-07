@@ -10,6 +10,7 @@ import { need, warm } from "./regions.js";
 import "./pick.js";
 import { mountSide } from "./side.js";
 import { mountStorage } from "./storage.js";
+import { mountStuck } from "./stuck.js";
 
 /** @param {ReturnType<typeof createStore>} state @param {Host} host */
 export function mountChrome(state, host) {
@@ -17,6 +18,7 @@ export function mountChrome(state, host) {
   mountSide(state);
   mountDock(state);
   mountStorage(state);
+  mountStuck(state);
   mountMenus(host);
   watchPane(state, host);
   warmOnIntent(state);
