@@ -101,8 +101,11 @@ function parse(d) {
 }
 
 /**
- * Whether a zip stays inside the caps, by its central directory alone: entry count and declared unpacked sizes. A zip64
- * archive, a directory that does not hold what its end record counts, or one that is cut short is refused.
+ * Whether a zip stays inside the caps, by its central directory alone: entry count and declared unpacked sizes. Read the
+ * way the vendored converter's ZipArchive reads it (last end record in the final 64 KiB, count at +10, size at +12, offset
+ * at +16) and stricter: a zip64 or multi-disk archive, trailing bytes after the end record, a directory that does not hold
+ * what its end record counts, or one that is cut short is refused. Declared sizes are not inflated sizes: the converter's
+ * inflate must cap its own output.
  * @param {ArrayBuffer} buffer
  */
 export function withinLimits(buffer) {
@@ -115,6 +118,9 @@ export function withinLimits(buffer) {
   const count = v.getUint16(at + 10, true);
   const size = v.getUint32(at + 12, true);
   const offset = v.getUint32(at + 16, true);
+  const split =
+    v.getUint16(at + 4, true) !== 0 || v.getUint16(at + 6, true) !== 0 || v.getUint16(at + 8, true) !== count;
+  if (split || at + 22 + v.getUint16(at + 20, true) !== buffer.byteLength) return false;
   if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff || count > MAX_ENTRIES) return false;
   let p = offset;
   let unpacked = 0;
@@ -269,10 +275,15 @@ export function open(bundleUrl, timing, { host, title }) {
     after("ack", ACK_MS, () => fail("ack"));
   }
 
+  let settling = false;
+  function calm() {
+    stop("settle");
+    settling = false;
+  }
+
   /** Brings the player to the wanted place: one animated move when it is one build or page away, else a seek; a seek that misses ends the frame. */
   function pump() {
     if (!ready || dead || inflight || !wanted) return;
-    stop("settle");
     const w = want();
     if (cur && cur.slide === w.slide && cur.step === w.step) {
       const shown = fromPlayer(pages, cur.slide, cur.step);
@@ -281,16 +292,23 @@ export function open(bundleUrl, timing, { host, title }) {
         emitted = key;
         handle.onState?.({ ...shown, running: cur.running });
       }
+      calm();
       return;
     }
     // A slide change still playing is left to finish, once.
     if (cur?.transition && cur.slide === w.slide && !tried.waited) {
-      after("settle", SETTLE_MS, () => {
-        tried.waited = true;
-        pump();
-      });
+      // Armed once: a player that keeps posting while it plays must not push the deadline back.
+      if (!settling) {
+        settling = true;
+        after("settle", SETTLE_MS, () => {
+          settling = false;
+          tried.waited = true;
+          pump();
+        });
+      }
       return;
     }
+    calm();
     if (tried.seek) return fail("stuck");
     send(!tried.play && !still() && playable() ? "play" : "seek");
   }
@@ -355,6 +373,7 @@ export function open(bundleUrl, timing, { host, title }) {
     const at = resolve(pages, page, step);
     if (!wanted || wanted.page !== at.page || wanted.step !== at.step)
       tried = { play: false, seek: false, waited: false };
+    calm();
     wanted = { page: at.page, step: at.step };
     if (!dead) {
       download();

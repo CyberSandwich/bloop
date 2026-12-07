@@ -7,8 +7,8 @@
 // transition}; error. `step` is the groups completed with the one in flight counted, the unit core/steps.js speaks.
 
 // The vendored unit's names as L3 serves them (`/x/`, hashed).
-const CONVERTER = "/x/pptx2html.js";
-const PLAYER = "/x/pptx2html-player.js";
+const CONVERTER = "/x/pptx2html-658e2ab6.js";
+const PLAYER = "/x/player-658e2ab6.js";
 
 /** How often a settling player is read, ms. */
 const WATCH_MS = 50;
@@ -22,12 +22,36 @@ const INPUTS = ["keydown", "keyup", "click", "contextmenu", "wheel", "touchstart
 /** @typedef {{load: number, convert: number, mount: number}} Split */
 
 /** Tags a deck's slides can never carry into this document. */
-const BARRED = "script,style,link,iframe,object,embed,base,meta,form,frame,frameset";
+const BARRED =
+  "script,style,link,iframe,object,embed,base,meta,form,frame,frameset,animate,set,animateMotion,animateTransform,animateColor";
 /** Attributes that fetch or navigate; a value that is not inline data or a fragment is dropped (the CSP is the second layer). */
 const LOCATORS = ["src", "srcset", "poster", "href", "xlink:href", "action", "formaction", "data", "background"];
-/** A CSS url() that names anything but inline data or a fragment. */
-const REMOTE_URL = /url\(\s*["']?(?!data:|blob:|#)/i;
+/** CSS that fetches by a function or rule this frame has no use for. */
+const FETCHES = /@import|(?:image-set|cross-fade|image|element|src)\(/i;
+const ESCAPE = /\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi;
 const INLINE = /^(data:|blob:|#)/i;
+
+/**
+ * Whether CSS (a stylesheet or an attribute's value, escapes resolved) reaches for anything but inline data or a fragment.
+ * @param {string} text
+ */
+export function reaches(text) {
+  if (!/[(\\@]/.test(text)) return false;
+  const css = text.replace(ESCAPE, (_, hex, ch) =>
+    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : ch,
+  );
+  if (FETCHES.test(css)) return true;
+  for (const m of css.matchAll(/url\(\s*["']?\s*([^)"']*)/gi)) if (!INLINE.test((m[1] ?? "").trim())) return true;
+  return false;
+}
+
+/**
+ * The player's own clock and loop off, so a deck's auto-advance timers never start and the phone alone moves it.
+ * @param {{show?: object}} data
+ */
+export function quiet(data) {
+  data.show = { ...data.show, useTimings: false, loop: false };
+}
 
 /**
  * Takes from rendered slides everything that could run or reach out: barred tags, event handlers, and any locator that
@@ -39,8 +63,7 @@ export function scrub(root) {
   for (const el of root.querySelectorAll("*"))
     for (const attr of [...el.attributes]) {
       const name = attr.name.toLowerCase();
-      const reaches = name === "style" && REMOTE_URL.test(attr.value);
-      if (name.startsWith("on") || reaches || (LOCATORS.includes(name) && !INLINE.test(attr.value.trim())))
+      if (name.startsWith("on") || reaches(attr.value) || (LOCATORS.includes(name) && !INLINE.test(attr.value.trim())))
         el.removeAttribute(attr.name);
     }
 }
@@ -76,6 +99,8 @@ export function browserMount(win) {
       const pres = loadPresentation(new Uint8Array(bytes), {});
       const { slides, css, data } = renderSlides(pres, {});
       const t2 = performance.now();
+      if (reaches(css)) throw Error("css");
+      quiet(/** @type {{show?: object}} */ (data));
       const style = doc.createElement("style");
       style.textContent = css;
       doc.head.append(style);
@@ -164,8 +189,6 @@ export function serve(win, mount) {
   const run = async (m) => {
     const { diagnostics, ms } = await mount.run(m.bytes);
     player = /** @type {Player} */ (/** @type {any} */ (win).pptxPlayer);
-    // The phone drives; a deck's own auto-advance timers and loop would move the player on their own.
-    player.data.show = { ...player.data.show, useTimings: false, loop: false };
     post({
       t: "ready",
       slides: player.data.slides.length,

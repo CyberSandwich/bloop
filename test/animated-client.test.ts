@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
 const { check, fromPlayer, pagePlan, resolve, toPlayer, END, MAX_STEPS } = await load("core/steps");
 const { open, withinLimits, ACK_MS, READY_MS, SETTLE_MS, MAX_ENTRIES, MAX_UNPACKED } = await load("core/animated");
-const { serve, scrub } = await load("player/frame");
+const { serve, scrub, reaches, quiet } = await load("player/frame");
 
 // Slide 0 has two builds and an auto first group, slide 1 is hidden, slide 2 has one build.
 const TIMING = [{ clicks: 2, auto: true }, { clicks: 0, hidden: true }, { clicks: 1 }];
@@ -100,9 +100,12 @@ describe("steps: the agreement check", () => {
 });
 
 /** A zip's end record and central directory only: one 1-byte-named entry per declared unpacked size. */
-function zip(sizes: number[], end: { count?: number; size?: number; offset?: number } = {}) {
+function zip(
+  sizes: number[],
+  end: { count?: number; size?: number; offset?: number; disk?: number; here?: number; trailing?: number } = {},
+) {
   const entry = 47;
-  const buf = new ArrayBuffer(sizes.length * entry + 22);
+  const buf = new ArrayBuffer(sizes.length * entry + 22 + (end.trailing ?? 0));
   const v = new DataView(buf);
   sizes.forEach((n, i) => {
     v.setUint32(i * entry, 0x02014b50, true);
@@ -111,6 +114,8 @@ function zip(sizes: number[], end: { count?: number; size?: number; offset?: num
   });
   const at = sizes.length * entry;
   v.setUint32(at, 0x06054b50, true);
+  v.setUint16(at + 4, end.disk ?? 0, true);
+  v.setUint16(at + 8, end.here ?? end.count ?? sizes.length, true);
   v.setUint16(at + 10, end.count ?? sizes.length, true);
   v.setUint32(at + 12, end.size ?? sizes.length * entry, true);
   v.setUint32(at + 16, end.offset ?? 0, true);
@@ -127,6 +132,9 @@ describe("animated: the deck's zip is bounded before the converter sees it", () 
     ["a zip64 sentinel count", zip([1], { count: 0xffff }), false],
     ["a directory that holds fewer entries than the end record counts", zip([1, 1], { count: 3 }), false],
     ["a directory whose length is not what the end record says", zip([1], { size: 5 }), false],
+    ["a split archive", zip([1], { disk: 1 }), false],
+    ["entries on this disk that are not all entries", zip([1, 1], { here: 1 }), false],
+    ["bytes after the end record", zip([1], { trailing: 1 }), false],
     ["bytes that are not a zip", new ArrayBuffer(8), false],
     ["no bytes", new ArrayBuffer(0), false],
   ])("%s", (_name, buffer, ok) => {
@@ -528,6 +536,26 @@ describe("animated: driving the player", () => {
     expect(events.fail).toEqual([]);
   });
 
+  it("a player that keeps posting while it plays cannot push the settle deadline back", async () => {
+    const { handle, events } = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], {
+      slides: 2,
+      steps: [0, 2],
+      diagnostics: 0,
+    });
+    answer();
+    handle.go(2, 0);
+    const turn = commands().length;
+    for (let i = 0; i < 4; i++) {
+      sit(1, 0, { running: true, transition: true });
+      await vi.advanceTimersByTimeAsync(SETTLE_MS / 5);
+    }
+    sit(1, 0, { running: true, transition: true });
+    expect(commands()).toHaveLength(turn);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS / 5);
+    expect(commands().at(-1)).toMatchObject({ how: "seek", slide: 1, step: 1 });
+    expect(events.fail).toEqual([]);
+  });
+
   it("a slide change that ends in time is reported at its place without a seek", async () => {
     const { handle, events } = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], {
       slides: 2,
@@ -679,7 +707,10 @@ function node(tag: string, attrs: Record<string, string> = {}) {
 
 describe("frame: what a deck's markup may carry in", () => {
   it("ANIM-01 removes scripts, styles, frames and forms, event handlers, and every locator that is not inline data or a fragment", () => {
-    const barred = ["script", "style", "link", "iframe", "object", "embed", "base", "meta", "form"].map((t) => node(t));
+    const barred = [
+      ...["script", "style", "link", "iframe", "object", "embed", "base", "meta", "form"],
+      ...["animate", "set", "animateMotion", "animateTransform"],
+    ].map((t) => node(t));
     const kept = [
       node("img", { src: "data:image/png;base64,AA", onerror: "x()", alt: "a" }),
       node("img", { src: "https://evil.example/a.png" }),
@@ -689,9 +720,10 @@ describe("frame: what a deck's markup may carry in", () => {
       node("a", { href: "#slide-2" }),
       node("div", { style: "background:url(https://evil.example/x)", onclick: "x()" }),
       node("use", { "xlink:href": "file:///etc/passwd" }),
+      node("rect", { fill: "url(https://evil.example/p)", stroke: "url(#local)", filter: "u\\72l(//evil.example/f)" }),
     ];
     const root = {
-      querySelectorAll: (sel: string) => (sel === "*" ? kept : sel.includes("script") ? barred : []),
+      querySelectorAll: (sel: string) => (sel === "*" ? kept : barred.filter((b) => sel.split(",").includes(b.tag))),
     };
     scrub(root);
     expect(barred.every((b) => b.removed)).toBe(true);
@@ -704,7 +736,38 @@ describe("frame: what a deck's markup may carry in", () => {
       { href: "#slide-2" },
       {},
       {},
+      { stroke: "url(#local)" },
     ]);
+  });
+
+  it.each([
+    ["a remote url()", "background:url(https://evil.example/x)", true],
+    ["a protocol-relative url()", "background:url( '//evil.example/x' )", true],
+    ["a url() spelled with CSS escapes", "background:u\\72l(https://evil.example/x)", true],
+    ["a url() spelled with a hex escape and its space", "background:\\75 rl(https://evil.example/x)", true],
+    ["a url() split by a comment", "background:url(/**/https://evil.example/x)", true],
+    ["an @import", "@import 'https://evil.example/a.css';", true],
+    ["an image-set()", "background:image-set('https://evil.example/x' 1x)", true],
+    ["a cross-fade()", "background:cross-fade(url(#a), url(#b), 50%)", true],
+    [
+      "one remote url() among inline ones",
+      "a{background:url(data:image/png;base64,AA)} b{background:url(//evil.example/x)}",
+      true,
+    ],
+    ["inline data", "@font-face{font-family:f;src:url(data:font/woff2;base64,AAAA)} a{background:url(blob:x)}", false],
+    ["a fragment reference", "url(#clip)", false],
+    ["plain declarations", "color:red;font:12px sans-serif", false],
+  ])("reaches: %s", (_name, css, bad) => {
+    expect(reaches(css)).toBe(bad);
+  });
+
+  it("quiet takes a deck's own auto-advance and loop away, and leaves the rest of its show", () => {
+    const data = { show: { useTimings: true, loop: true, keep: 1 } };
+    quiet(data);
+    expect(data.show).toEqual({ useTimings: false, loop: false, keep: 1 });
+    const bare = {};
+    quiet(bare);
+    expect(bare).toEqual({ show: { useTimings: false, loop: false } });
   });
 });
 
@@ -738,13 +801,6 @@ describe("frame: the sandboxed end", () => {
     r.hear({ t: "deck", nonce: "uuid-1", bytes });
     await flush();
     expect(r.mounted).toHaveLength(1);
-  });
-
-  it("takes the player's own timers and loop away, so the phone alone moves it", async () => {
-    const r = frameRig();
-    r.hear({ t: "deck", nonce: "uuid-1", bytes: new ArrayBuffer(1) });
-    await flush();
-    expect(r.player.data.show).toEqual({ useTimings: false, loop: false, keep: 1 });
   });
 
   it("a converter that overflows its stack on a deeply nested deck posts an error, not a ready", async () => {
