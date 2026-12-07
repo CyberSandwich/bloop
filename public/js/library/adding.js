@@ -24,7 +24,7 @@ export const intake = {
 const pickFiles = /** @type {HTMLInputElement} */ (byId("pick"));
 const pickFolder = /** @type {HTMLInputElement} */ (byId("pick-dir"));
 pickFiles.accept = ACCEPT;
-/** The folder a pick lands in travels with the choice; a cancelled dialog leaves it until the next pick sets it. */
+/** The folder a pick lands in travels with the choice; a dialog closed without a choice leaves it until the next pick sets it. */
 let landing = /** @type {string | null} */ (null);
 for (const picker of [pickFiles, pickFolder])
   picker.addEventListener("change", () => {
