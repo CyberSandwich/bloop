@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "predev": "wrangler d1 migrations apply bloop --local --persist-to .wrangler/state",
+    "predev": "node tools/dev-vars.mjs && wrangler d1 migrations apply bloop --local --persist-to .wrangler/state",
     "dev": "DEV_BUILD=1 wrangler dev --enable-containers=false --infer-origin-from-routes=false --ip 127.0.0.1 --port 8787 --persist-to .wrangler/state",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p tsconfig.public.json && tsc -p tsconfig.test.json",
     "lint": "biome check .",
