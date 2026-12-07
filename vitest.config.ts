@@ -94,6 +94,7 @@ export default defineConfig({
             "test/dev-modes.test.ts",
             "test/files-pane.test.ts",
             "test/motion.test.ts",
+            "test/animated-client.test.ts",
             "test/files-search.test.ts",
             "test/names-rule.test.ts",
             "test/link-fetch.test.ts",

@@ -1,6 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["public/js/*.js", "public/dev/{states,stage}.js", "tools/*.mjs", "test/**/*.test.ts"],
+  "entry": [
+    "public/js/*.js",
+    "public/dev/{states,stage}.js",
+    "public/js/player/frame.js",
+    "public/js/core/{animated,steps}.js",
+    "tools/*.mjs",
+    "test/**/*.test.ts"
+  ],
   "ignore": ["container/**", "public/js/vendor/**"],
   "tags": ["-@public"]
 }
