@@ -10,7 +10,7 @@ const ticket = z.strictObject({
   meter: z.enum(["container_seconds", "upload_user", "upload_user_bytes"]),
   n: z.number().int().positive(),
 });
-const groups = z.array(z.enum(["slides", "pdf", "notes", "media", "image"]));
+const groups = z.array(z.enum(["slides", "pdf", "notes", "media", "image", "deck"]));
 
 const TERMINAL_STATES = ["done", "failed", "skipped", "cancelled"] as const;
 

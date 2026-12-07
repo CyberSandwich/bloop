@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { EXTS, FORMATS, type Ext as FormatExt } from "../../../public/js/shared/formats.js";
 import { GIB, HOUR_MS, MIB } from "../../../public/js/shared/units.js";
+import { ANIMATED_MAX_BYTES } from "../config/library.ts";
 import { int, outputFile, sha } from "../shapes.ts";
 
 /** The kinds the deployed image converts. A format of any other kind (formats.js) is `unsupported` until it is added. */
@@ -46,6 +47,7 @@ export const CONTAINER_ERRORS = [
 export const OUTPUT_CAPS = {
   webp: 40 * MIB,
   jpeg: 40 * MIB,
+  pptx: ANIMATED_MAX_BYTES,
   pdf: GIB,
   mp4: 4 * GIB,
   json: 5 * MIB,
@@ -75,6 +77,15 @@ export const manifestSchema = z.strictObject({
 });
 export type Manifest = z.infer<typeof manifestSchema>;
 
+/** One slide of a playable deck, hidden slides included: `clicks` main-sequence click groups, `auto` a first group that starts itself, `triggers` a sequence the player cannot step. */
+export const slideTimingSchema = z.strictObject({
+  hidden: z.boolean(),
+  clicks: z.number().int().min(0).max(1000),
+  auto: z.boolean(),
+  triggers: z.boolean(),
+});
+export type SlideTiming = z.infer<typeof slideTimingSchema>;
+
 export const slidesInSchema = z.strictObject({
   v: z.literal(1),
   widths: z.array(z.number().int().positive().max(4095)).min(1).max(6),
@@ -83,6 +94,7 @@ export const slidesInSchema = z.strictObject({
   ),
   motion: z.boolean(),
   media: z.boolean(),
+  timing: z.array(slideTimingSchema).max(2000).optional(),
 });
 export type SlidesIn = z.infer<typeof slidesInSchema>;
 

@@ -37,12 +37,28 @@ type Note struct {
 	Text string `json:"text"`
 }
 
+// SlideTiming is one slide's animation shape: hidden, the click groups of its main sequence, whether
+// the first group starts by itself (with or after the previous), and whether an interactive sequence
+// or anything the reader cannot count is present (the slide cannot be stepped).
+type SlideTiming struct {
+	Hidden   bool `json:"hidden"`
+	Clicks   int  `json:"clicks"`
+	Auto     bool `json:"auto"`
+	Triggers bool `json:"triggers"`
+}
+
+const (
+	maxTimingSlides = 2000
+	maxSlideClicks  = 1000
+)
+
 // Analysis is what the Go inspector learns about an OOXML package without converting it.
 type Analysis struct {
 	Notes  []Note
-	Fonts  []string // every typeface the package names, deduplicated, sorted
-	Motion bool     // any animation or transition
-	Media  bool     // any embedded audio or video
+	Timing []SlideTiming // every slide in presentation order, hidden included, up to one visible slide past maxPages
+	Fonts  []string      // every typeface the package names, deduplicated, sorted
+	Motion bool          // any animation or transition
+	Media  bool          // any embedded audio or video
 }
 
 // verifyArchive refuses a package that would unpack past the limits. Declared sizes are checked
@@ -378,13 +394,20 @@ func analyzeOOXML(ctx context.Context, p *pkg, maxPages int) (Analysis, error) {
 		if err := ctx.Err(); err != nil {
 			return a, err
 		}
-		if n >= maxPages {
+		if len(a.Timing) >= maxTimingSlides {
 			break
 		}
-		if slide, ok := p.part(part); ok && slideHidden(slide) {
+		slide, readable := p.part(part)
+		t := slideTiming(slide)
+		t.Triggers = t.Triggers || !readable // a slide that cannot be read cannot be stepped
+		a.Timing = append(a.Timing, t)
+		if t.Hidden {
 			continue // LibreOffice leaves hidden slides out of the PDF, so they take no page number
 		}
 		n++
+		if n > maxPages {
+			break // one visible slide past the cap stays in Timing, so a capped deck reads as one
+		}
 		rels, _ := p.part(relsName(part))
 		r, ok := relOfType(parseRels(rels), "/notesSlide")
 		if !ok {
@@ -405,6 +428,67 @@ func analyzeOOXML(ctx context.Context, p *pkg, maxPages int) (Analysis, error) {
 		return a, errBombSize
 	}
 	return a, nil
+}
+
+func attrOf(el xml.StartElement, name string) string {
+	for _, a := range el.Attr {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// slideTiming reads one slide's timing tree: the click groups of its main sequence (one per
+// clickEffect), whether its first effect is with or after the previous one, and whether an
+// interactive sequence is present. A slide that does not parse, or has more clicks than
+// maxSlideClicks, is marked Triggers so it is never stepped.
+func slideTiming(b []byte) SlideTiming {
+	t := SlideTiming{Hidden: slideHidden(b)}
+	d := xml.NewDecoder(bytes.NewReader(b))
+	depth, mainDepth := 0, 0 // mainDepth: depth of the open main sequence, 0 outside it
+	noEffect := true
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			t.Triggers = t.Triggers || err != io.EOF
+			break
+		}
+		switch el := tok.(type) {
+		case xml.StartElement:
+			depth++
+			if el.Name.Space != nsP || el.Name.Local != "cTn" {
+				continue
+			}
+			switch attrOf(el, "nodeType") {
+			case "interactiveSeq":
+				t.Triggers = true
+			case "mainSeq":
+				if mainDepth == 0 {
+					mainDepth = depth
+				}
+			case "clickEffect":
+				if mainDepth > 0 {
+					t.Clicks++
+					noEffect = false
+				}
+			case "withEffect", "afterEffect":
+				if mainDepth > 0 {
+					t.Auto = t.Auto || noEffect
+					noEffect = false
+				}
+			}
+		case xml.EndElement:
+			if depth == mainDepth {
+				mainDepth = 0
+			}
+			depth--
+		}
+	}
+	if t.Clicks > maxSlideClicks {
+		t.Clicks, t.Triggers = maxSlideClicks, true
+	}
+	return t
 }
 
 // slideHidden reports whether a slide part's root says show="0".

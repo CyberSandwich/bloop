@@ -145,9 +145,9 @@ describe("each present route on a live screen", () => {
   );
 
   /** A ticked heic, converted and approved on a live screen, its view link, and how a link answers. */
-  async function approvedHeic() {
+  async function approvedHeic(ext = "heic") {
     const { m, scr, pid } = await pairedMember();
-    const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
+    const file = await libraryFile(m.id, { ext, name: `Photo.${ext}` }, ORIGINAL);
     await convertedTo(m.id, file, RENDITIONS.image ?? {});
     await listed(pid, m.sid);
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
@@ -166,6 +166,13 @@ describe("each present route on a live screen", () => {
     const { scr, view, served } = await approvedHeic();
     expect(await served(view)).toEqual([200, "image/jpeg", "the jpeg"]);
     expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/heic", ORIGINAL]);
+  });
+
+  it("LIB-14 a gif's view is the original while its jpeg is not stored, and its download is always the original", async () => {
+    const { scr, file, view, served } = await approvedHeic("gif");
+    await d1("DELETE FROM derived WHERE file_id = ?", file.id);
+    expect(await served(view)).toEqual([200, "image/gif", ORIGINAL]);
+    expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/gif", ORIGINAL]);
   });
 
   it.each([

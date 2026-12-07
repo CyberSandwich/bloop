@@ -239,6 +239,17 @@ func TestValidateVideoAndImage(t *testing.T) {
 	if _, groups, err := validateOutputs(img, want(kindImage)); err != nil || !groups[groupImage].OK {
 		t.Fatal(err, groups)
 	}
+	put(t, img, "i/3840.jpg", fakeJPEG(3840, 2880))
+	if files, groups, err := validateOutputs(img, want(kindImage)); err != nil || !groups[groupImage].OK || !slices.Contains(paths(files), "i/3840.jpg") {
+		t.Fatalf("the 4K rendition was refused: %v %+v", err, groups)
+	}
+	put(t, img, "i/3840.jpg", fakeJPEG(3841, 2880))
+	if _, _, err := validateOutputs(img, want(kindImage)); !errors.Is(err, errInvalid) {
+		t.Fatalf("a 4K rendition over 3840 passed: %v", err)
+	}
+	if err := os.Remove(filepath.Join(img, "i", "3840.jpg")); err != nil {
+		t.Fatal(err)
+	}
 	put(t, img, "i/1920.jpg", fakeJPEG(4000, 3000))
 	if _, _, err := validateOutputs(img, want(kindImage)); !errors.Is(err, errInvalid) {
 		t.Fatalf("an oversized jpeg passed: %v", err)

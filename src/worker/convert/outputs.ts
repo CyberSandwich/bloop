@@ -12,7 +12,9 @@ import {
   metaSchema,
   notesSchema,
   OUTPUT_CAPS,
+  SECOND_CONVERT_EXTS,
   type SlidesIn,
+  type SlideTiming,
   slidesInSchema,
 } from "./contract.ts";
 import type { Profile } from "./profile.ts";
@@ -26,9 +28,11 @@ export class OutputError extends Error {
   }
 }
 
-export type Group = "slides" | "pdf" | "notes" | "media" | "image";
+export type Group = "slides" | "pdf" | "notes" | "media" | "image" | "deck";
 const GROUPS_BY_KIND = (kind: Kind): readonly Group[] =>
   kind === "video" ? ["media"] : kind === "image" ? ["image"] : ["slides", "pdf", "notes"];
+/** The one group a manifest may add to its kind's own: the pptx a legacy deck plays from. */
+const optionalGroupOf = (ext: string): Group | null => (SECOND_CONVERT_EXTS.includes(ext) ? "deck" : null);
 
 // ---------------------------------------------------------------- the path grammar (anchored, ASCII only)
 
@@ -38,7 +42,8 @@ export type PathInfo =
   | { type: "thumb" }
   | { type: "page"; n: number; w: number }
   | { type: "mp4" }
-  | { type: "jpeg" };
+  | { type: "jpeg"; w: 1920 | 3840 }
+  | { type: "deck" };
 
 const PAGE = /^s\/([1-9][0-9]{0,5})\/([1-9][0-9]{0,4})\.webp$/;
 
@@ -56,7 +61,11 @@ export function parsePath(path: string): PathInfo | null {
     case "m/720.mp4":
       return { type: "mp4" };
     case "i/1920.jpg":
-      return { type: "jpeg" };
+      return { type: "jpeg", w: 1920 };
+    case "i/3840.jpg":
+      return { type: "jpeg", w: 3840 };
+    case "deck.pptx":
+      return { type: "deck" };
   }
   const m = PAGE.exec(path);
   return m ? { type: "page", n: Number(m[1]), w: Number(m[2]) } : null;
@@ -71,24 +80,30 @@ const capOf = (info: PathInfo): number =>
         ? OUTPUT_CAPS.json
         : info.type === "jpeg"
           ? OUTPUT_CAPS.jpeg
-          : OUTPUT_CAPS.webp;
+          : info.type === "deck"
+            ? OUTPUT_CAPS.pptx
+            : OUTPUT_CAPS.webp;
 
-/** The exact set of paths a manifest may list, given the groups it says passed. */
+/** The exact set of paths a manifest may list, given the groups it says passed and which optional pieces it lists. */
 function expectedPaths(
   rendered: number,
   widths: readonly number[],
   passed: ReadonlySet<Group>,
-  preview = false,
+  listed: { preview: boolean; image4k: boolean },
 ): Set<string> {
   const out = new Set<string>(["meta.json"]);
+  if (passed.has("deck")) out.add("deck.pptx");
   if (passed.has("pdf")) out.add("doc.pdf");
   if (passed.has("notes")) out.add("notes.json");
   if (passed.has("slides")) {
     out.add("t.webp").add("slides.json");
     for (let n = 1; n <= rendered; n++) for (const w of widths) out.add(`s/${n}/${w}.webp`);
   }
-  if (passed.has("media")) out.add(preview ? "m/720.mp4" : "m/0.mp4").add("t.webp");
-  if (passed.has("image")) out.add("i/1920.jpg").add("t.webp");
+  if (passed.has("media")) out.add(listed.preview ? "m/720.mp4" : "m/0.mp4").add("t.webp");
+  if (passed.has("image")) {
+    out.add("i/1920.jpg").add("t.webp");
+    if (listed.image4k) out.add("i/3840.jpg"); // made only for a picture wider than 1920
+  }
   return out;
 }
 
@@ -127,7 +142,9 @@ export function checkManifest(raw: unknown, ctx: { jobId: string; ext: string; p
   const total = m.pages?.total ?? 0;
   if (rendered > ctx.profile.maxPages || total < rendered) return bad("pages_range");
 
-  const names = GROUPS_BY_KIND(kind);
+  // A legacy deck's manifest may add `deck`, present only when the container kept a pptx for the player.
+  const optional = optionalGroupOf(ctx.ext);
+  const names = [...GROUPS_BY_KIND(kind), ...(optional && Object.hasOwn(m.groups, optional) ? [optional] : [])];
   const keys = Object.keys(m.groups);
   if (keys.length !== names.length || !names.every((g) => Object.hasOwn(m.groups, g))) return bad("groups");
   const passed = new Set(names.filter((g) => m.groups[g]?.ok === true));
@@ -148,7 +165,7 @@ export function checkManifest(raw: unknown, ctx: { jobId: string; ext: string; p
 
   // A video's one mp4 is the full encode (m/0.mp4) or, when the full encode did not finish, the 720p (m/720.mp4).
   const preview = kind === "video" && pieces.has("m/720.mp4");
-  const expected = expectedPaths(rendered, ctx.profile.widths, passed, preview);
+  const expected = expectedPaths(rendered, ctx.profile.widths, passed, { preview, image4k: pieces.has("i/3840.jpg") });
   if (expected.size !== pieces.size || ![...pieces.keys()].every((p) => expected.has(p))) return bad("path_set");
   return { ok: true, checked: { manifest: m, passed, rendered, total, pieces, preview } };
 }
@@ -335,7 +352,11 @@ function checkFor(path: string, ctx: PieceCtx): Check {
         const w = jpegWidth(head);
         if (head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return fail("jpeg_start");
         if (tail[tail.length - 2] !== 0xff || tail[tail.length - 1] !== 0xd9) return fail("jpeg_end");
-        if (w === null || w > 1920) return fail("jpeg_width");
+        if (w === null || w > info.w) return fail("jpeg_width");
+      };
+    case "deck":
+      return (head) => {
+        if (head[0] !== 0x50 || head[1] !== 0x4b || head[2] !== 0x03 || head[3] !== 0x04) return fail("deck_zip");
       };
     case "pdf":
       return (head, tail) => {
@@ -477,6 +498,8 @@ export interface SlidesOut {
   rendered: number;
   motion: boolean;
   media: boolean;
+  /** Per slide, hidden included; only for a deck the animated view can play. */
+  timing?: SlideTiming[];
   pages: { n: number; w: number; h: number }[];
   packs: Record<string, { size: number }>;
   offsets: Record<string, [number, number][]>;
@@ -493,6 +516,7 @@ export function buildSlidesJson(
     rendered: counts.rendered,
     motion: slides.motion,
     media: slides.media,
+    ...(slides.timing ? { timing: slides.timing } : {}),
     pages: slides.pages.map(({ n, w, h }) => ({ n, w, h })),
     packs: Object.fromEntries(plans.map((p) => [String(p.w), { size: p.size }])),
     offsets: Object.fromEntries(
@@ -527,10 +551,12 @@ export function storedPaths(group: Group, widths: readonly number[]): string[] {
     case "media":
       return ["m/0.mp4", "m/720.mp4", "t.webp"];
     case "image":
-      return ["i/1920.jpg", "t.webp"];
+      return ["i/1920.jpg", "i/3840.jpg", "t.webp"];
+    case "deck":
+      return ["deck.pptx"];
   }
 }
 
 /** The stored-name grammar: the only names `keys.ts` will turn into a key. */
 export const STORED =
-  /^(?:t\.webp|slides\.json|doc\.pdf|notes\.json|m\/(?:0|720)\.mp4|i\/1920\.jpg|s\/[1-9][0-9]{0,4}\.pack|s\/1\/[1-9][0-9]{0,4}\.webp)$/;
+  /^(?:t\.webp|slides\.json|doc\.pdf|notes\.json|deck\.pptx|m\/(?:0|720)\.mp4|i\/(?:1920|3840)\.jpg|s\/[1-9][0-9]{0,4}\.pack|s\/1\/[1-9][0-9]{0,4}\.webp)$/;

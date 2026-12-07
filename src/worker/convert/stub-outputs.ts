@@ -2,7 +2,7 @@
 // satisfy the Worker's checks (types, sizes, hashes, widths) and the WebPs decode; the JPEG, PDF and MP4 do not play.
 // Pure: no Workers types.
 import { sha256Hex } from "../ids.ts";
-import { isDocument, KIND_BY_EXT, type Manifest } from "./contract.ts";
+import { isDocument, KIND_BY_EXT, type Manifest, type SlideTiming } from "./contract.ts";
 import type { Profile } from "./profile.ts";
 
 export interface StubOptions {
@@ -11,6 +11,10 @@ export interface StubOptions {
   /** Page numbers that get a note. */
   notes?: readonly number[];
   motion?: boolean;
+  /** A playable deck's per-slide timing, hidden slides included; it implies motion. */
+  timing?: readonly SlideTiming[];
+  /** A legacy deck's kept pptx (`deck.pptx`): the manifest gains the optional `deck` group. */
+  deck?: boolean;
   fontsMissing?: readonly string[];
   /** Slide shape, widest rendition. */
   size?: { w: number; h: number };
@@ -98,6 +102,9 @@ function stubMp4(): Uint8Array {
   ]);
 }
 
+/** Zip magic and nothing else: it passes the Worker's check, and a player given it fails over to images. */
+const stubPptx = (): Uint8Array => new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]);
+
 const json = (v: unknown): Uint8Array => enc.encode(JSON.stringify(v));
 
 const TYPES: Record<string, string> = {
@@ -106,6 +113,7 @@ const TYPES: Record<string, string> = {
   json: "application/json",
   mp4: "video/mp4",
   jpg: "image/jpeg",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
 export async function buildStubOutputs(
@@ -130,6 +138,7 @@ export async function buildStubOutputs(
     groups = { media: { ok: true } };
   } else if (kind === "image") {
     files.set("i/1920.jpg", stubJpeg(1920, 1080));
+    files.set("i/3840.jpg", stubJpeg(3840, 2160)); // the meta says 4032 wide, so the container made it
     files.set("t.webp", stubWebp(480, 270));
     files.set("meta.json", json({ v: 1, sha256: originalSha, kind, image: { w: 4032, h: 3024 } }));
     groups = { image: { ok: true } };
@@ -145,8 +154,9 @@ export async function buildStubOutputs(
         v: 1,
         widths: [...profile.widths],
         pages: Array.from({ length: rendered }, (_, i) => ({ n: i + 1, w: W, h: H })),
-        motion: opts.motion ?? false,
+        motion: opts.motion ?? opts.timing !== undefined,
         media: false,
+        ...(opts.timing ? { timing: opts.timing } : {}),
       }),
     );
     files.set(
@@ -155,6 +165,10 @@ export async function buildStubOutputs(
     );
     files.set("meta.json", json({ v: 1, sha256: originalSha, kind, fontsMissing: [...(opts.fontsMissing ?? [])] }));
     groups = { slides: { ok: true }, pdf: { ok: true }, notes: { ok: true } };
+    if (opts.deck) {
+      files.set("deck.pptx", stubPptx());
+      groups.deck = { ok: true };
+    }
   }
   const list = await Promise.all(
     [...files.entries()]

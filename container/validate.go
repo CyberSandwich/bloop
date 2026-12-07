@@ -29,19 +29,23 @@ const (
 	maxPDFBytes  = 1 << 30
 	maxMP4Bytes  = 4 << 30
 	maxJSONBytes = 5 << 20
+	maxDeckBytes = 100 << 20 // the Worker's ANIMATED_MAX_BYTES
 	maxTotal     = 8 << 30
 
-	jpegWidth  = 1920
 	thumbWidth = 480
+	deckPath   = "deck.pptx"
+	mimePPTX   = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 )
 
 // Output groups. A group is published or withheld as a whole; one failing never hides another.
+// groupDeck is optional, like the pages it plays over: it needs the slides group and never fails the job.
 const (
 	groupSlides = "slides"
 	groupPDF    = "pdf"
 	groupNotes  = "notes"
 	groupMedia  = "media"
 	groupImage  = "image"
+	groupDeck   = "deck"
 	groupMeta   = "meta"
 )
 
@@ -50,6 +54,7 @@ var defaultWidths = []int{3840, 1920, 480}
 var (
 	rePagePath  = regexp.MustCompile(`^s/([1-9][0-9]*)/([0-9]+)\.webp$`)
 	reVideoPath = regexp.MustCompile(`^m/[0-9]+\.mp4$`)
+	reImagePath = regexp.MustCompile(`^i/(1920|3840)\.jpg$`)
 )
 
 // Banned inside a produced PDF: names that run code or carry a payload. A bare "/JS" is not
@@ -70,6 +75,8 @@ type slidesJSON struct {
 	Pages  []PageDim `json:"pages"`
 	Motion bool      `json:"motion"`
 	Media  bool      `json:"media"`
+	// Timing is for a deck the player can play: every slide, hidden included, read from the pptx it plays.
+	Timing []SlideTiming `json:"timing,omitempty"`
 }
 
 type notesJSON struct {
@@ -226,8 +233,9 @@ func fileSHA256(path string) (string, error) {
 // expectation says what a finished job's output must contain.
 type expectation struct {
 	kind   string
-	pages  int   // office and pdf kinds: pages rendered
-	widths []int // rendered widths, widest first
+	pages  int    // office and pdf kinds: pages rendered
+	widths []int  // rendered widths, widest first
+	limits Limits // the unpack limits a deck.pptx is held to
 }
 
 // groupsFor lists the groups a kind must produce.
@@ -256,8 +264,10 @@ func groupOf(rel, kind string) (string, bool) {
 		return groupSlides, true
 	case reVideoPath.MatchString(rel):
 		return groupMedia, true
-	case rel == "i/1920.jpg":
+	case reImagePath.MatchString(rel):
 		return groupImage, true
+	case rel == deckPath && kind == kindDeck:
+		return groupDeck, true
 	}
 	return "", false
 }
@@ -311,6 +321,9 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 		for _, f := range list {
 			p := filepath.Join(dir, filepath.FromSlash(f.rel))
 			typ, w, h, err := checkFile(p, f.rel, f.size, want.widths)
+			if err == nil && f.rel == deckPath {
+				err = checkDeck(p, want.limits)
+			}
 			if err != nil {
 				log.Printf("output %s: %v", f.rel, err)
 				failed[group] = errOutputInvalid
@@ -352,7 +365,11 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 			}
 		}
 	}
-	for _, g := range groupsFor(want.kind) {
+	groups := groupsFor(want.kind)
+	if len(byGroup[groupDeck]) > 0 {
+		groups = append(slices.Clone(groups), groupDeck)
+	}
+	for _, g := range groups {
 		switch g {
 		case groupSlides:
 			need(g, "slides.json", "t.webp")
@@ -397,13 +414,18 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 			}
 		case groupImage:
 			need(g, "i/1920.jpg", "t.webp")
+		case groupDeck:
+			// Without its pages a deck has nothing to play over; the slides group's verdict is final by now.
+			if failed[groupSlides] != "" {
+				failed[g] = errOutputInvalid
+			}
 		}
 	}
 
 	results := map[string]GroupResult{}
 	var files []OutFile
 	passing := 0
-	for _, g := range groupsFor(want.kind) {
+	for _, g := range groups {
 		if code, bad := failed[g]; bad {
 			results[g] = GroupResult{OK: false, Error: code}
 			continue
@@ -462,7 +484,7 @@ func checkFile(p, rel string, size int64, widths []int) (typ string, w, h int, e
 			return "", 0, 0, fmt.Errorf("thumbnail is %dx%d", w, h)
 		}
 		return "image/webp", w, h, nil
-	case rel == "i/1920.jpg":
+	case reImagePath.MatchString(rel):
 		if size > maxJPEGBytes {
 			return "", 0, 0, errors.New("too large")
 		}
@@ -478,10 +500,20 @@ func checkFile(p, rel string, size int64, widths []int) (typ string, w, h int, e
 		if err != nil || len(end) < 2 || end[0] != 0xFF || end[1] != 0xD9 {
 			return "", 0, 0, errors.New("jpeg is truncated")
 		}
-		if w > jpegWidth || h > jpegWidth*8 || w < 1 || h < 1 {
+		limit, _ := strconv.Atoi(reImagePath.FindStringSubmatch(rel)[1])
+		if w > limit || h > limit*8 || w < 1 || h < 1 {
 			return "", 0, 0, fmt.Errorf("jpeg is %dx%d", w, h)
 		}
 		return "image/jpeg", w, h, nil
+	case rel == deckPath:
+		if size > maxDeckBytes {
+			return "", 0, 0, errors.New("too large")
+		}
+		b, err := head(f, 4)
+		if err != nil || !bytes.HasPrefix(b, magicZip) {
+			return "", 0, 0, errors.New("not a zip")
+		}
+		return mimePPTX, 0, 0, nil
 	case rel == "doc.pdf":
 		if size > maxPDFBytes {
 			return "", 0, 0, errors.New("too large")
@@ -569,6 +601,14 @@ func checkSlides(dir string, want expectation, dims map[string][2]int) error {
 		got := dims[fmt.Sprintf("s/%d/%d.webp", p.N, want.widths[0])]
 		if p.N != i+1 || p.W != got[0] || p.H != got[1] {
 			return invalid("slides.json page %d does not match its image", i+1)
+		}
+	}
+	if len(slides.Timing) > maxTimingSlides {
+		return invalid("slides.json has %d timing entries", len(slides.Timing))
+	}
+	for i, t := range slides.Timing {
+		if t.Clicks < 0 || t.Clicks > maxSlideClicks {
+			return invalid("slides.json timing %d has %d clicks", i+1, t.Clicks)
 		}
 	}
 	return nil

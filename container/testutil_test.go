@@ -89,6 +89,8 @@ type fakeTools struct {
 	probeOut string        // ffprobe JSON for the mp4
 	delay    time.Duration // added to every call
 
+	imageWidth string // what vipsheader reports as the upload's width; empty is 4032
+
 	firstAU        []byte             // what the first-access-unit read returns; nil is an IDR slice
 	encodeLeft     time.Duration      // time the last encode had before its budget ended
 	onRun          func(spec cmdSpec) // called for every tool run before it does anything
@@ -204,7 +206,7 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 	case "fc-list":
 		return []byte("Carlito\nLiberation Sans\nCaladea\nLiberation Serif,Liberation\n"), nil
 	case "soffice":
-		format := after(a, "--convert-to")
+		format, _, _ := strings.Cut(after(a, "--convert-to"), ":")
 		base := strings.TrimSuffix(filepath.Base(last), filepath.Ext(last))
 		out := filepath.Join(after(a, "--outdir"), base+"."+format)
 		if format == "pptx" {
@@ -237,6 +239,9 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 		return nil, write(last+".ppm", []byte("ppm"))
 	case "vipsheader":
 		if after(a, "-f") == "width" {
+			if f.imageWidth != "" {
+				return []byte(f.imageWidth + "\n"), nil
+			}
 			return []byte("4032\n"), nil
 		}
 		return []byte("3024\n"), nil

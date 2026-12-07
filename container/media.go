@@ -427,10 +427,14 @@ func (s *Server) imageJob(job jobInfo, meta *metaJSON) error {
 			return failed(errBadMedia, fmt.Errorf("image is %d x %d", px[0], px[1]))
 		}
 		jpg := filepath.Join(dir, "1920.jpg")
-		for _, o := range [][]string{
+		renditions := [][]string{
 			{jpg + "[Q=85,keep=none]", "1920"},
 			{s.dir("out", "t.webp") + "[Q=80,keep=none]", "480"},
-		} {
+		}
+		if px[0] > 1920 { // a 4K screen shows this one; a narrower picture has no use for it
+			renditions = append(renditions, []string{filepath.Join(dir, "3840.jpg") + "[Q=85,keep=none]", "3840"})
+		}
+		for _, o := range renditions {
 			if _, err := s.tool(ctx, "vips", "thumbnail", orig, o[0], o[1], "--height", "1000000", "--size", "down"); err != nil {
 				return convertErr(err)
 			}

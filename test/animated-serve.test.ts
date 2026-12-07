@@ -205,6 +205,16 @@ describe("a deck's animated bytes", () => {
     expect([res.status, (await problemOf(res)).code]).toEqual([404, "link_unknown"]);
   });
 
+  it.each(["ppt", "pps", "odp"])(
+    "ANIM-04 a .%s plays from its stored deck.pptx, which is no bundle name",
+    async (ext) => {
+      const { read } = await deck({ setting: "on", file: { ext, name: `old.${ext}` }, extraFile: "deck.pptx" });
+      const res = await read("deck");
+      expect([res.status, await res.text()]).toEqual([200, DECK]);
+      expect((await read("deck.pptx")).status).toBe(404);
+    },
+  );
+
   it("ANIM-04 a dead pairing or a made-up token reads no deck, and a stored deck.pptx is never a bundle name", async () => {
     const live = await deck({ extraFile: "deck.pptx" });
     expect((await live.read("deck.pptx")).status).toBe(404);

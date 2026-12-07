@@ -137,7 +137,14 @@ describe("guest files", () => {
     const r = await guest.reserve(sessionId, 10, "a.pptx", "pptx");
     if (!r.ok) throw new Error("reserve");
     const [twin, other] = [`${r.r2Key}x`, `g/other-${tag()}/d/t.webp`];
-    for (const k of [r.r2Key, `${r.r2Key}/d/s/1920.pack`, `${r.r2Key}/n/notes.json`, twin, other])
+    for (const k of [
+      r.r2Key,
+      `${r.r2Key}/d/s/1920.pack`,
+      `${r.r2Key}/d/deck.pptx`,
+      `${r.r2Key}/n/notes.json`,
+      twin,
+      other,
+    ])
       await env.GUEST_FILES.put(k, "x");
     const order: string[] = [];
     const purge = async (s: string | null, ref: string | null) => {

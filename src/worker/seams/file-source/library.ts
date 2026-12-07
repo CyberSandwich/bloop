@@ -26,10 +26,12 @@ interface Rendition {
   /** Stored names, the first one present served. */
   rels: readonly string[];
   type: FileType;
+  /** The original stands in until the rendition is stored (it is the format's own bytes and mime); a video has no stand-in. */
+  original?: true;
 }
 /** What a screen is served for a file presented from a rendition. */
 const SHOWN: Readonly<Partial<Record<Present, Rendition>>> = {
-  image: { rels: ["i/1920.jpg"], type: "jpg" },
+  image: { rels: ["i/1920.jpg"], type: "jpg", original: true },
   // The full encode, or the 720p when it is the final one.
   video: { rels: ["m/0.mp4", "m/720.mp4"], type: "mp4" },
 };
@@ -80,7 +82,8 @@ export class LibraryFileSource implements FileSource {
     if (!found.ok) return found;
     const shown = purpose === "view" ? SHOWN[FORMATS[found.type].present] : undefined;
     if (!shown) return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
-    const file = await this.rendition(found, shown);
+    const file =
+      (await this.rendition(found, shown)) ?? (shown.original ? resolvedOf(this.env, found.row, found.type) : null);
     return file ? ({ ok: true, file } as const) : ({ ok: false, error: "file_not_found" } as const);
   }
 

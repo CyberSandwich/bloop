@@ -1,9 +1,14 @@
 // CONVERT_MODE=stub: a fake job server in place of the container, so the whole path (upload, convert, store, publish,
 // cancel) runs under `wrangler dev` and in tests with no Docker. config.ts refuses the mode on a non-local origin.
-// A failure is chosen by the original's first bytes: `BLOOP-STUB:<mode>`, honored only here.
+// A failure is chosen by the original's first bytes: `BLOOP-STUB:<mode>`, honored only here. A deck is made playable by
+// its zip comment (the file's last bytes): `BLOOP-STUB-TIMING:<JSON array of {hidden, clicks, auto, triggers}, one per slide>`
+// (python: `zipfile.ZipFile(path, "a").comment = b"BLOOP-STUB-TIMING:[...]"`). The result has motion and that timing,
+// and a ppt, pps or odp also gets a stand-in deck.pptx, so the animated view can be rehearsed with no container.
+import { z } from "zod";
 import type { Store } from "../do/converter-schema.ts";
 import { json } from "../http.ts";
 import { sha256Hex } from "../ids.ts";
+import { SECOND_CONVERT_EXTS, type SlideTiming, slideTimingSchema } from "./contract.ts";
 import type { ContainerPort } from "./port.ts";
 import type { Profile } from "./profile.ts";
 import { buildStubOutputs, stubWebp } from "./stub-outputs.ts";
@@ -30,10 +35,13 @@ interface JobState {
   mode: Mode;
   startedAt: number;
   chunks: number[];
+  timing?: SlideTiming[];
 }
 
 const KEY = "stub";
 const MARKER = "BLOOP-STUB:";
+const TIMING_MARKER = "BLOOP-STUB-TIMING:";
+const timingSchema = z.array(slideTimingSchema).max(2000);
 const SLOW_MS = 180_000;
 const STEP_MS = 1_000;
 const enc = new TextEncoder();
@@ -44,6 +52,18 @@ function modeOf(head: Uint8Array): Mode {
   if (!text.startsWith(MARKER)) return null;
   const name = text.slice(MARKER.length).split(/[^a-z_0-9]/)[0];
   return (STUB_MODES as readonly string[]).includes(name ?? "") ? (name as Mode) : null;
+}
+
+/** The timing a deck's zip comment carries, from the last 64 KiB of a chunk; none when absent or not valid. */
+function timingOf(chunk: Uint8Array): SlideTiming[] | undefined {
+  const text = new TextDecoder().decode(chunk.subarray(-65_536));
+  const at = text.lastIndexOf(TIMING_MARKER);
+  if (at < 0) return undefined;
+  try {
+    return timingSchema.parse(JSON.parse(text.slice(at + TIMING_MARKER.length)));
+  } catch {
+    return undefined;
+  }
 }
 
 const profileOf = (env: Record<string, string>): Profile => ({
@@ -59,8 +79,14 @@ export function stubPort(storage: Pick<Store, "get" | "put">, now: () => number 
   const read = () => storage.get<JobState>(KEY);
 
   async function outputs(s: JobState) {
-    const pages = s.mode === "pages60" ? 60 : s.mode === "pages301" ? 301 : 3;
-    const out = await buildStubOutputs(s.jobId ?? "", s.ext, profileOf(s.env), s.sha256, { pages, notes: [2] });
+    // A deck with timing has one page for each of its visible slides, as the real conversion's PDF does.
+    const visible = s.timing?.filter((t) => !t.hidden).length;
+    const pages = visible || (s.mode === "pages60" ? 60 : s.mode === "pages301" ? 301 : 3);
+    const out = await buildStubOutputs(s.jobId ?? "", s.ext, profileOf(s.env), s.sha256, {
+      pages,
+      notes: [2],
+      ...(s.timing ? { timing: s.timing, deck: SECOND_CONVERT_EXTS.includes(s.ext) } : {}),
+    });
     if (s.mode === "bad_webp") {
       const w = profileOf(s.env).widths[0] ?? 1920;
       const bad = stubWebp(w - 1, 1080, 2);
@@ -131,6 +157,8 @@ export function stubPort(storage: Pick<Store, "get" | "put">, now: () => number 
         if (s.jobId) return err("already_started", 409);
         const bytes = new Uint8Array(await new Response(init.body as NonNullable<RequestInit["body"]>).arrayBuffer());
         if (n === 0) s.mode = modeOf(bytes);
+        const timing = timingOf(bytes);
+        if (timing) s.timing = timing;
         s.chunks[n] = bytes.length;
         await storage.put(KEY, s);
         return json({ n, size: bytes.length });

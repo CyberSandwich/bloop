@@ -16,6 +16,7 @@ import { readRun } from "../src/worker/convert/results.ts";
 import { startConversion } from "../src/worker/convert/start.ts";
 import { buildStubOutputs } from "../src/worker/convert/stub-outputs.ts";
 import { crc32 } from "../src/worker/crc32.ts";
+import { sha256Hex } from "../src/worker/ids.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
@@ -752,6 +753,88 @@ describe("the converter", () => {
     const stored = (await env.LIBRARY.list({ prefix: `u/${m.id}/${fileId}/v1/d/` })).objects.map((o) => o.key);
     expect(stored.some((k) => k.endsWith("/d/slides.json"))).toBe(true);
     expect(stored.some((k) => k.endsWith("/d/doc.pdf"))).toBe(false);
+  });
+
+  // ANIM-08 ANIM-09: a legacy deck's kept pptx is one optional group of the manifest, stored beside the page images.
+  it("ANIM-08 the deck group is optional, only a ppt, pps or odp's manifest may carry it, and its file is capped", async () => {
+    const timing = [{ hidden: false, clicks: 1, auto: false, triggers: false }];
+    const sha = "b".repeat(64);
+    const legacy = (await buildStubOutputs(JOB, "ppt", PROFILES.full, sha, { pages: 1, timing, deck: true })).manifest;
+    const plain = (await buildStubOutputs(JOB, "ppt", PROFILES.full, sha, { pages: 1, timing })).manifest;
+    const as = (ext: string, m: typeof legacy) => checkManifest(m, { jobId: JOB, ext, profile: PROFILES.full });
+    const withDeck = as("ppt", legacy);
+    expect(withDeck.ok && withDeck.checked.passed.has("deck")).toBe(true);
+    expect(as("ppt", plain)).toMatchObject({ ok: true });
+    expect(as("pptx", legacy)).toMatchObject({ ok: false, reason: "groups" });
+    const failed = { ...legacy, groups: { ...legacy.groups, deck: { ok: false, error: "output_invalid" } } };
+    const unlisted = { ...legacy, files: legacy.files.filter((f) => f.path !== "deck.pptx") };
+    const huge = {
+      ...legacy,
+      files: legacy.files.map((f) => (f.path === "deck.pptx" ? { ...f, size: 100 * MIB + 1 } : f)),
+    };
+    expect(as("ppt", failed)).toMatchObject({ ok: false, reason: "path_set" });
+    expect(as("ppt", unlisted)).toMatchObject({ ok: false, reason: "path_set" });
+    expect(as("ppt", huge)).toMatchObject({ ok: false, reason: "file_cap" });
+    expect(parsePath("deck.pptx")).toEqual({ type: "deck" });
+  });
+
+  const guarded = async (path: string, bytes: Uint8Array) =>
+    new Response(
+      new Blob([bytes as Uint8Array<ArrayBuffer>])
+        .stream()
+        .pipeThrough(pieceGuard(path, { size: bytes.length, sha256: await sha256Hex(bytes) })),
+    ).arrayBuffer();
+
+  it("ANIM-08 a stored deck.pptx must start as a zip", async () => {
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    expect((await guarded("deck.pptx", zip)).byteLength).toBe(zip.length);
+    await expect(guarded("deck.pptx", enc.encode("%PDF-1.7 not a zip"))).rejects.toBeDefined();
+  });
+
+  it("CONV-04 an image's 4K rendition is optional and may be 3840 wide; the 1920 may not", async () => {
+    const { manifest, files } = await buildStubOutputs(JOB, "heic", PROFILES.full, "b".repeat(64), { pages: 0 });
+    const as = (m: typeof manifest) => checkManifest(m, { jobId: JOB, ext: "heic", profile: PROFILES.full });
+    const narrow = { ...manifest, files: manifest.files.filter((f) => f.path !== "i/3840.jpg") };
+    expect([as(manifest).ok, as(narrow).ok]).toEqual([true, true]);
+    const big = files.get("i/3840.jpg") as Uint8Array;
+    expect((await guarded("i/3840.jpg", big)).byteLength).toBe(big.length);
+    await expect(guarded("i/1920.jpg", big)).rejects.toBeDefined();
+  });
+
+  // A conversion that read the deck's click groups: the timing reaches the stored slides.json, and a ppt, pps or odp
+  // also stores its pptx under the version's own prefix, so a purge and an expiry remove it with the pages (ANIM-10).
+  it.each([
+    ["ppt", true],
+    ["pptx", false],
+  ])("ANIM-09 a .%s with timing stores it in slides.json, and its own deck.pptx only when %s", async (ext, stored) => {
+    const m = await member();
+    const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
+    const key = `u/${m.id}/${fileId}/v1/orig`;
+    const timing = [
+      { hidden: false, clicks: 2, auto: false, triggers: false },
+      { hidden: true, clicks: 0, auto: false, triggers: false },
+      { hidden: false, clicks: 0, auto: true, triggers: false },
+    ];
+    const body = `${"x".repeat(50)}BLOOP-STUB-TIMING:${JSON.stringify(timing)}`;
+    await env.LIBRARY.put(key, body);
+    await d1(
+      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'ready', 0, 0, 0)",
+      ...[fileId, m.id, `a.${ext}`, ext, body.length, "a".repeat(64), key],
+    );
+    const target = { kind: "library", userId: m.id } as const;
+    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
+    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
+    const conv = converterStub(env, fileId, 1);
+    const done = async () => {
+      await runDurableObjectAlarm(conv);
+      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", has_motion: 1 });
+    };
+    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
+    const prefix = `u/${m.id}/${fileId}/v1/d/`;
+    const keys = (await env.LIBRARY.list({ prefix })).objects.map((o) => o.key);
+    expect(keys.includes(`${prefix}deck.pptx`)).toBe(stored);
+    const slides = await (await env.LIBRARY.get(`${prefix}slides.json`))?.json();
+    expect(slides).toMatchObject({ motion: true, rendered: 2, timing });
   });
 
   it("CONV-10 bundle keys sit under d/, notes only under n/, and every other name is refused", async () => {

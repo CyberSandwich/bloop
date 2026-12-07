@@ -514,13 +514,24 @@ func TestImageJob(t *testing.T) {
 	heic := append([]byte{0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0, 0, 0, 0, 'm', 'i', 'f', '1', 'h', 'e', 'i', 'c'}, make([]byte, 32)...)
 	h.post("j1", "heic", heic)
 	m := h.mustSucceed(h.wait())
-	if !m.has("i/1920.jpg") || !m.has("t.webp") {
+	if !m.has("i/1920.jpg") || !m.has("i/3840.jpg") || !m.has("t.webp") {
 		t.Fatalf("files: %+v", m.Files)
 	}
 	for _, c := range tools.called("vips") {
 		if !strings.Contains(strings.Join(c.args, " "), "keep=none") {
 			t.Errorf("metadata not stripped: %v", c.args)
 		}
+	}
+}
+
+func TestImageNarrowerThan4KMakesNoLargeRendition(t *testing.T) {
+	tools := newFakeTools(0)
+	tools.imageWidth = "1920"
+	h := newHarness(t, tools)
+	heic := append([]byte{0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0, 0, 0, 0, 'm', 'i', 'f', '1', 'h', 'e', 'i', 'c'}, make([]byte, 32)...)
+	h.post("j1", "heic", heic)
+	if m := h.mustSucceed(h.wait()); m.has("i/3840.jpg") || !m.has("i/1920.jpg") {
+		t.Fatalf("files: %+v", m.Files)
 	}
 }
 

@@ -103,7 +103,7 @@ func (s *Server) pipeline(job jobInfo) error {
 	if err := writeJSONFile(s.dir("out", "meta.json"), meta); err != nil {
 		return failed(errInternal, err)
 	}
-	want := expectation{kind: job.kind, widths: s.cfg.Widths}
+	want := expectation{kind: job.kind, widths: s.cfg.Widths, limits: s.cfg.Limits}
 	if s.pages != nil {
 		want.pages = s.pages.Rendered
 	}
@@ -243,7 +243,7 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 					return failed(errConvertFailed, err)
 				}
 			}
-			if err := s.soffice(ctx, in, "pdf", src, infilter); err != nil {
+			if err := s.soffice(ctx, in, pdfFormat(job.kind, job.ext), src, infilter); err != nil {
 				return err
 			}
 		}
@@ -252,6 +252,7 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 	}); err != nil {
 		return err
 	}
+	keptDeck := false // deck.pptx is kept for the player
 	if needsPPTX(job.ext) {
 		pptxPath := s.dir("scratch", "notes.pptx")
 		err := s.stage("convert", 25, func(ctx context.Context) error {
@@ -264,6 +265,9 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 			}
 			defer zr.Close()
 			an, err = s.analyze(ctx, &zr.Reader)
+			if err == nil {
+				keptDeck = s.keepDeck(job.ext, orig, pptxPath, an)
+			}
 			return err
 		})
 		if err != nil {
@@ -287,10 +291,11 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 			notes = append(notes, n)
 		}
 	}
-	for name, v := range map[string]any{
-		"slides.json": slidesJSON{V: 1, Widths: s.cfg.Widths, Pages: pages, Motion: an.Motion, Media: an.Media},
-		"notes.json":  notesJSON{V: 1, Notes: notes},
-	} {
+	slides := slidesJSON{V: 1, Widths: s.cfg.Widths, Pages: pages, Motion: an.Motion, Media: an.Media}
+	if job.kind == kindDeck && (isOOXML(job.ext) || keptDeck) {
+		slides.Timing = an.Timing // a legacy deck is stepped only when its re-export is the deck that plays
+	}
+	for name, v := range map[string]any{"slides.json": slides, "notes.json": notesJSON{V: 1, Notes: notes}} {
 		if err := writeJSONFile(s.dir("out", name), v); err != nil {
 			return failed(errInternal, err)
 		}
@@ -308,9 +313,24 @@ func convertErr(err error) error {
 	return failed(errConvertFailed, err)
 }
 
+// pdfFormat is the --convert-to value for a document's PDF: the type's own export filter with form
+// export off. A form control becomes a PDF field whose actions (submit, JavaScript, a jump to another
+// file) the upload scanner refuses, and nothing on a slide, page or sheet needs one.
+func pdfFormat(kind, ext string) string {
+	filter := "writer_pdf_Export"
+	switch {
+	case kind == kindDeck:
+		filter = "impress_pdf_Export"
+	case kind == kindSheet, ext == "csv":
+		filter = "calc_pdf_Export"
+	}
+	return "pdf:" + filter + `:{"ExportFormFields":{"type":"boolean","value":"false"}}`
+}
+
 // soffice converts one file with a fresh profile whose macro security is locked down first.
 // It never runs without the registry: a missing file fails the job. A non-empty infilter names the
-// import filter; otherwise LibreOffice picks one from the file.
+// import filter; otherwise LibreOffice picks one from the file. format is a --convert-to value: the
+// output extension, optionally followed by :filter:options.
 func (s *Server) soffice(ctx context.Context, in, format, dst, infilter string) error {
 	profile, err := os.MkdirTemp(s.dir("scratch"), "lo-")
 	if err != nil {
@@ -341,9 +361,10 @@ func (s *Server) soffice(ctx context.Context, in, format, dst, infilter string) 
 	if err != nil {
 		return convertErr(err)
 	}
-	produced := filepath.Join(outDir, strings.TrimSuffix(filepath.Base(in), filepath.Ext(in))+"."+format)
+	ext, _, _ := strings.Cut(format, ":")
+	produced := filepath.Join(outDir, strings.TrimSuffix(filepath.Base(in), filepath.Ext(in))+"."+ext)
 	if err := os.Rename(produced, dst); err != nil {
-		return failed(errConvertFailed, fmt.Errorf("soffice produced no .%s: %w", format, err))
+		return failed(errConvertFailed, fmt.Errorf("soffice produced no .%s: %w", ext, err))
 	}
 	return nil
 }

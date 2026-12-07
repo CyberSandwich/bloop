@@ -44,19 +44,12 @@ const unitOrder = (widths: readonly number[]): string[] => [
   "image",
   "pdf",
   "notes",
+  "deck",
   "slides.json",
 ];
 
 const groupOfUnit = (unit: string): Group =>
-  unit === "pdf"
-    ? "pdf"
-    : unit === "notes"
-      ? "notes"
-      : unit === "media"
-        ? "media"
-        : unit === "image"
-          ? "image"
-          : "slides";
+  unit === "pdf" || unit === "notes" || unit === "media" || unit === "image" || unit === "deck" ? unit : "slides";
 
 /** The first unit at or after `from` whose group still passes, or null when the store is done. */
 export function nextUnit(plan: Plan, widths: readonly number[], from: number): { unit: string; index: number } | null {
@@ -114,6 +107,8 @@ export async function prepare(env: StoreEnv, j: JobRecord): Promise<{ fail: stri
       media = s.media;
     } else passed.delete("slides");
   }
+  // The deck plays over the page images: without them there is nothing to fall back to.
+  if (!passed.has("slides")) passed.delete("deck");
   if (passed.has("notes")) {
     const notes = await ok(async () =>
       checkNotes(await env.courier.readPiece("notes.json", piece("notes.json")), { rendered }),
@@ -189,16 +184,19 @@ export async function deleteRetiredPreview(bucket: ConvBucket, prefix: string, j
 /** What the early publish put in the row: the finished job's store neither rewrites nor deletes these. */
 const PUBLISHED_PREVIEW = ["m/720.mp4", "t.webp"];
 
-/** A group failed a check: its keys go and its later units are skipped. */
+/** A group failed a check: its keys go and its later units are skipped. The deck plays over the pages, so it goes with them. */
 async function dropGroup(env: StoreEnv, j: JobRecord, plan: Plan, group: Group): Promise<void> {
+  const dropped: Group[] = group === "slides" ? ["slides", "deck"] : [group];
   // Once the 720p is published its keys are the row's: only what this pass wrote goes.
   const published = j.preview === "stored" ? PUBLISHED_PREVIEW : [];
-  const names = new Set(storedPaths(group, env.profile.widths).filter((p) => !published.includes(p)));
+  const names = new Set(
+    dropped.flatMap((g) => storedPaths(g, env.profile.widths)).filter((p) => !published.includes(p)),
+  );
   const keys = [...names].map((rel) => outputKey(env.loc.prefix, rel));
   await env.bucket.delete(keys);
   j.stored = j.stored.filter((s) => !names.has(s.path));
   j.written = j.written.filter((k) => !keys.includes(k));
-  plan.passed = plan.passed.filter((g) => g !== group);
+  plan.passed = plan.passed.filter((g) => !dropped.includes(g));
   await env.persist(j);
 }
 
@@ -276,19 +274,30 @@ export async function putUnit(env: StoreEnv, j: JobRecord, unit: string): Promis
         ? have720 || (await singles(unpublished(["m/720.mp4", "t.webp"])))
         : await singles(unpublished(["m/0.mp4", "t.webp"]));
       if (kept && !plan.preview) await retirePreview(env, j);
-    } else if (unit === "image") kept = await singles(["i/1920.jpg", "t.webp"]);
+    } else if (unit === "image")
+      kept = await singles(["i/1920.jpg", ...(pieces.has("i/3840.jpg") ? ["i/3840.jpg"] : []), "t.webp"]);
+    else if (unit === "deck") kept = await singles(["deck.pptx"]);
     else if (unit === "notes") {
       const piece = pieces.get("notes.json") as Piece;
       const bytes = (await env.courier.readPiece("notes.json", piece, ctx)) as Uint8Array<ArrayBuffer>;
       checkNotes(bytes, { rendered: plan.rendered });
       kept = await put("notes.json", new Blob([bytes]).stream(), bytes.length, piece.sha256, false);
     } else if (unit === "slides.json") {
+      // The timing is the one claim not kept in the plan: it is read again from the container's checked, hashed file.
+      const { timing } = checkSlides(
+        await env.courier.readPiece("slides.json", pieces.get("slides.json") as Piece, ctx),
+        {
+          rendered: plan.rendered,
+          profile: env.profile,
+        },
+      );
       const slides = {
         v: 1 as const,
         widths: [...widths],
         pages: dims.map((d, i) => ({ n: i + 1, ...d })),
         motion: plan.motion,
         media: plan.media,
+        ...(timing ? { timing } : {}),
       };
       const text = JSON.stringify(
         buildSlidesJson(
