@@ -6,7 +6,7 @@
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
-import { fold, tint, tintAt, widen } from "../core/motion.js";
+import { fold, slide, tint, tintAt, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
@@ -432,11 +432,11 @@ export function mountSide(state) {
     const current = () => /** @type {HTMLElement | null} */ (places.querySelector(".fm-nav[aria-current]"));
     // Changing place, the current place's tint travels to its new row.
     const [held, was] = [current(), side.hidden ? null : tintAt(places, current())];
-    side.hidden = !sideShown(s);
+    slide(side, !sideShown(s), -1);
     const nodes = placesOf(s);
     keyed.apply(places, [field, ...nodes]);
     keyed.done();
-    if (was && !side.hidden && current() !== held) tint(current(), was, places);
+    if (was && sideShown(s) && current() !== held) tint(current(), was, places);
     if (sideFloating(s)) app.append(scrim);
     else scrim.remove();
     fitAdd();
@@ -461,6 +461,8 @@ export function mountSide(state) {
     ],
     paint,
   );
+  // The first paint takes the state as it is: nothing slides on load.
+  side.hidden = !sideShown(state.get());
   paint(state.get());
   searchFields(state, inputs, pull);
   // The add rows are measured against the window's room and the list's height, so a change of either re-decides them.

@@ -5,12 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
-const { fade, fold, glide, timing } = await load("core/motion");
+const { fade, fold, glide, slide, timing } = await load("core/motion");
 
 type Call = { frames: Record<string, unknown>; opts: Record<string, unknown> };
+/** A Web Animation the test lands by hand (`land`); a cancelled one is no longer the element's. */
+type Run = {
+  id: unknown;
+  playbackRate: number;
+  live: boolean;
+  finished: Promise<void>;
+  land: () => void;
+  reverse: () => void;
+  cancel: () => void;
+};
 const TOKENS: Record<string, string> = {
   "--dur-glide": "280ms",
   "--dur-pop": "220ms",
+  "--dur-float": "200ms",
+  "--space-4": "16px",
   "--dur-out": "200ms",
   "--ease-move": " cubic-bezier(0.25, 1, 0.5, 1)",
   "--ease-out": "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -19,16 +31,40 @@ let reduce = false;
 
 function stubEl(over: Record<string, unknown> = {}) {
   const calls: Call[] = [];
+  const runs: Run[] = [];
   const el = {
     calls,
+    runs,
     removed: false,
+    hidden: false,
     style: { removeProperty() {}, setProperty() {} },
     parentElement: {},
     offsetHeight: 36,
+    offsetWidth: 200,
     animate(frames: Record<string, unknown>, opts: Record<string, unknown>) {
       calls.push({ frames, opts });
-      return { finished: Promise.resolve() };
+      let land = () => {};
+      const run: Run = {
+        id: opts.id,
+        playbackRate: 1,
+        live: true,
+        finished: new Promise<void>((done) => {
+          land = done;
+        }),
+        land: () => land(),
+        reverse() {
+          run.playbackRate *= -1;
+        },
+        cancel() {
+          run.live = false;
+        },
+      };
+      // A slide is landed by hand; every other motion lands at once.
+      if (opts.id !== "slide") run.land();
+      runs.push(run);
+      return run;
     },
+    getAnimations: () => runs.filter((r) => r.live),
     remove() {
       el.removed = true;
     },
@@ -41,10 +77,12 @@ beforeEach(() => {
   reduce = false;
   vi.stubGlobal("matchMedia", () => ({ matches: reduce }));
   vi.stubGlobal("document", { documentElement: {} });
-  vi.stubGlobal("getComputedStyle", (e: { opacity?: string }) => ({
+  vi.stubGlobal("getComputedStyle", (e: { opacity?: string; position?: string }) => ({
     getPropertyValue: (n: string) => TOKENS[n] ?? "",
     opacity: e.opacity ?? "1",
+    position: e.position ?? "sticky",
     rowGap: "2px",
+    columnGap: "12px",
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -136,6 +174,56 @@ describe("fold", () => {
     const still = stubEl();
     await fold([still], false);
     expect(still.calls).toHaveLength(0);
+  });
+});
+
+describe("slide", () => {
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await Promise.resolve();
+  };
+
+  it("takes a panel's width and the row's gap away as it leaves, then hides it and holds nothing", async () => {
+    const side = stubEl();
+    slide(side, true, -1);
+    expect(side.calls[0]?.frames).toEqual({
+      opacity: [1, 0],
+      translate: ["0 0", "-16px 0"],
+      marginInlineEnd: ["0px", "-212px"],
+    });
+    expect(side.hidden).toBe(false);
+    side.runs[0]?.land();
+    await settle();
+    expect(side.hidden).toBe(true);
+    expect(side.getAnimations()).toEqual([]);
+  });
+
+  it("turns back from where it is on a change of mind, and lands shown", async () => {
+    const side = stubEl();
+    slide(side, true, -1);
+    slide(side, false, -1);
+    expect(side.calls).toHaveLength(1);
+    side.runs[0]?.land();
+    await settle();
+    expect(side.hidden).toBe(false);
+    expect(side.getAnimations()).toEqual([]);
+  });
+
+  it("shows a hidden panel at once and plays its leaving backward; floating, it only fades", () => {
+    const pane = stubEl({ hidden: true, position: "fixed" });
+    slide(pane, false, 1);
+    expect(pane.hidden).toBe(false);
+    expect(pane.calls[0]?.frames).toEqual({ opacity: [1, 0] });
+    expect(pane.calls[0]?.opts).toMatchObject({ duration: 200 });
+    expect(pane.runs[0]?.playbackRate).toBe(-1);
+  });
+
+  it("lands at once under reduced motion, and asks for nothing when already there", () => {
+    reduce = true;
+    const side = stubEl();
+    slide(side, true, -1);
+    expect(side.hidden).toBe(true);
+    slide(side, true, -1);
+    expect(side.calls).toHaveLength(0);
   });
 });
 

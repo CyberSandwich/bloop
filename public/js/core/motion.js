@@ -97,6 +97,42 @@ export function fold(rows, open, chevron) {
 }
 
 /**
+ * A side panel leaves its place (`hide`) or comes back: in the row it fades, travels a step outward, and its margin
+ * takes its width and the row's gap away, so its neighbor widens in step; floating over the page it only fades. `side`:
+ * -1 a panel on the left, 1 on the right. A change of mind midway turns the slide back from where it is. Once it lands
+ * the panel is hidden or shown and nothing is held; reduced motion lands at once.
+ * @param {HTMLElement} el @param {boolean} hide @param {-1 | 1} side
+ */
+export function slide(el, hide, side) {
+  const run = el.getAnimations().find((a) => a.id === "slide");
+  // A slide runs forward to hidden and backward to shown.
+  if ((run ? run.playbackRate > 0 : el.hidden) === hide) return;
+  if (run) return run.reverse();
+  const now = still();
+  el.hidden = hide && now;
+  if (now) return;
+  const floating = getComputedStyle(el).position === "fixed";
+  /** @type {PropertyIndexedKeyframes} */
+  const frames = { opacity: [1, 0] };
+  if (!floating) {
+    const step = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4"));
+    const gap = Number.parseFloat(getComputedStyle(/** @type {Element} */ (el.parentElement)).columnGap) || 0;
+    frames.translate = ["0 0", `${side * step}px 0`];
+    frames[side < 0 ? "marginInlineEnd" : "marginInlineStart"] = ["0px", `${-(el.offsetWidth + gap)}px`];
+  }
+  const clock = floating ? timing("--dur-float", "--ease-out") : timing("--dur-pop");
+  const a = el.animate(frames, { ...clock, id: "slide", fill: "forwards" });
+  if (!hide) a.reverse();
+  a.finished.then(
+    () => {
+      if (a.playbackRate > 0) el.hidden = true;
+      a.cancel();
+    },
+    () => {},
+  );
+}
+
+/**
  * `el`, as wide as its content, glides from `from` to `to` px wide; held at the end (its min-width would snap it back
  * while the rows that set it are still folding), so the caller cancels it once they are gone.
  * @param {HTMLElement} el @param {number} from @param {number} to

@@ -364,14 +364,14 @@
   color: var(--paper);
 }
 
-/* the fit steps: the sidebar floats over the list, the storage meter and the bar shrink to the window */
+/* the fit steps: the sidebar floats over the list (it fades in and out with core/motion.js slide), the storage meter and
+   the bar shrink to the window */
 .fm-main:not([data-layout="wide"]) .fm-side {
   position: fixed;
   z-index: calc(var(--z-nav) + 1);
   left: var(--inset);
   width: max-content;
   max-width: calc(100cqi - 2 * var(--inset));
-  animation: fm-fade var(--dur-float) var(--ease-out);
 }
 .fm-main:not([data-layout="wide"]) .fm-side > .list {
   max-height: calc(100dvh - 2 * var(--inset) - var(--frame-h) - var(--space-3));
