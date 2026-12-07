@@ -130,7 +130,8 @@ function itemMenu(ids, at, opener, closed) {
 /**
  * The menu of a row pointed at (its ⋯, a right-click, a long press): on the selection when the row is in it (on the phone
  * only while ticking). Else on desktop it selects the row, except where that would bring in the pane: the list would narrow
- * under the open menu and its ⋯ move away, so the menu acts on the row alone, ringed (Finder).
+ * under the open menu and its ⋯ move away, so the menu acts on the row alone, ringed (Finder); on the phone it is
+ * tinted as selected while the sheet is open, never selected.
  * @param {string} id @param {{x: number, y: number}} at @param {HTMLElement} [opener]
  */
 function rowMenu(id, at, opener) {
@@ -143,7 +144,7 @@ function rowMenu(id, at, opener) {
     store.flush();
   }
   const row = document.querySelector(`.fm-row[data-id="${CSS.escape(id)}"]`);
-  if (ring) row?.classList.add("is-menu");
+  if (ring || phone) row?.classList.add("is-menu");
   itemMenu(ring || phone ? [id] : [...store.get().sel], at, opener, () => row?.classList.remove("is-menu"));
 }
 

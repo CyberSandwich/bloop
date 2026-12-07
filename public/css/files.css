@@ -3,7 +3,7 @@
    width, from --w-<column> on #files), --spread. The fit steps read the app's width (@container app) and the list's own
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
 /* One selection tint, scoped to what is selected: a row, and the sidebar's current place. */
-.fm-row.is-sel,
+.fm-row:is(.is-sel, .is-menu),
 .fm-nav[aria-current] {
   --sel: color-mix(in srgb, var(--robin) 24%, var(--surface));
 }

@@ -23,6 +23,11 @@
 .fm-row.is-menu .fm-more {
   visibility: visible;
 }
+/* on the phone the sheet's row is tinted as a selected one, not ringed */
+.fm-main[data-layout="phone"] .fm-row.is-menu {
+  outline: none;
+  background: var(--sel);
+}
 
 /* the menu at the pointer: clear glass in the list's shape, its rows concentric with it */
 .menu.fm-menu {
