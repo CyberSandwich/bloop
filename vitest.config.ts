@@ -108,6 +108,7 @@ export default defineConfig({
             "test/files-gestures.test.ts",
             "test/files-writes.test.ts",
             "test/files-fold.test.ts",
+            "test/files-upload.test.ts",
             "test/names-rule.test.ts",
             "test/link-fetch.test.ts",
             "test/ui-primitives.test.ts",

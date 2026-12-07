@@ -1,0 +1,93 @@
+// /files' upload rows and the picture a preview shows: rows are keyed by file id (so the server's row replaces the local
+// one without a swap), a file the page lost is a paused row, a picture shows its rendition once made while Download stays
+// the original. Project `node`.
+import { describe, expect, it, vi } from "vitest";
+
+vi.stubGlobal("addEventListener", () => {});
+const { sourceOf } = await import("../public/js/library/source.js");
+const { fileItem } = await import("../public/js/library/tree.js");
+const { rowId, upItem, withRows } = await import("../public/js/library/upload.js");
+const { failLine } = await import("../public/js/library/detail.js");
+const { failCode } = await import("../public/js/library/fix.js");
+
+const wire = (name: string, derived: object, extra: object = {}) => ({
+  id: "f1",
+  name,
+  ext: name.split(".").pop() as string,
+  kind: "image",
+  bytes: 1000,
+  status: "ready",
+  updatedAt: 1,
+  selected: false,
+  disabled: false,
+  derived,
+  ...extra,
+});
+const tree = (items: object[]) => {
+  const all = items as { id: string; parent: string | null }[];
+  return {
+    all,
+    kids: new Map([[null, all]]),
+    trash: [],
+    byId: new Map(all.map((i) => [i.id, i])),
+  } as never;
+};
+
+describe("the picture a preview shows", () => {
+  it.each([
+    ["a JPEG with no rendition yet shows its original", "jpg", { state: "none" }, "original"],
+    ["a JPEG once converted shows the 1920 rendition", "jpg", { state: "ready" }, "bundle"],
+    ["a HEIC shows the rendition (the browser cannot show it as it is)", "heic", { state: "ready" }, "bundle"],
+  ])("%s", (_, ext, derived, asset) => {
+    const item = fileItem(wire(`Photo.${ext}`, derived) as never, 0);
+    expect(item.status).toBe("ready");
+    expect(sourceOf(item).asset).toBe(asset);
+  });
+
+  it("a converted picture's rendition is the 1920 image", () => {
+    expect(sourceOf(fileItem(wire("Photo.png", { state: "ready" }) as never, 0)).rels).toEqual(["i/1920.jpg"]);
+  });
+});
+
+describe("upload rows", () => {
+  const row = (id: string, paused = false) =>
+    upItem({ id, name: "Lecture 5.pptx", bytes: 50, parent: null, at: 1, paused });
+
+  it("a row is keyed by the server's file id once the create answered, else the engine's own", () => {
+    expect([rowId({ id: 3 } as never), rowId({ id: 3, fileId: "f9" } as never)]).toEqual(["up:3", "f9"]);
+  });
+
+  it("the library's own row for an id replaces the local one: no second row", () => {
+    const server = fileItem(wire("Lecture 5.pptx", { state: "none" }) as never, 0);
+    const merged = withRows(tree([server]), [row("f1"), row("up:2")]);
+    expect(merged.all.map((i) => i.id)).toEqual(["f1", "up:2"]);
+    expect(merged.byId.get("f1")).toBe(server);
+  });
+
+  it("a row whose folder the library does not hold lands at the top", () => {
+    const inside = { ...row("up:2"), parent: "gone" };
+    expect(withRows(tree([]), [inside]).all[0]?.parent).toBeNull();
+  });
+
+  it("a file the page lost is a paused row, uploading until chosen again", () => {
+    expect([row("f1", true).paused, row("f1", true).status, row("f1").paused]).toEqual([true, "uploading", undefined]);
+  });
+});
+
+describe("a failed file's card", () => {
+  it.each([
+    ["password", "Protected by a password"],
+    ["unsupported", "can't present this type"],
+    ["service_down", "Something went wrong on our side"],
+    ["", "Something went wrong on our side"],
+  ])("code %s reads as its fix, a converter that failed to start as ours (retryable)", (code, line) => {
+    expect(failLine({ code } as never)).toContain(line);
+  });
+
+  it("support is told the code the user was shown, or internal", () => {
+    expect([failCode({ code: "password" } as never), failCode({ code: "weird" } as never)]).toEqual([
+      "convert_password",
+      "convert_internal",
+    ]);
+  });
+});

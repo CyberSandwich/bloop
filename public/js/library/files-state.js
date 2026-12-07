@@ -10,11 +10,14 @@
  *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number, pins: string[], types: string[],
  *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean,
  *   slide: Readonly<Record<string, number>>, large: string | null, carrying?: boolean,
- *   moving?: {ids: readonly string[], from: string | null} | null, reads: number, read: number}} State
+ *   moving?: {ids: readonly string[], from: string | null} | null, reads: number, read: number,
+ *   sent?: Readonly<Record<string, number>>}} State
  *   `reads`: how many reads of the library have been sent; `read`: the number of the one `answer` is from (a write's edit
  *   stays drawn until a read sent after the write finished has come in);
  *   `carrying`: rows are being dragged, so the sidebar shows Pinned and Trash to drop them on (unset until a drag);
  *   `moving`: Move is choosing where `ids` go, from the folder `from` (unset until a Move);
+ *   `sent`: how far each file on its way up is (0 to 1, by row id; unset until the first upload), apart from the tree so
+ *   a percent repaints in place;
  *   `pins`, `types`: the sidebar's pinned ids and the order of its types, as the account saved them (an empty `types` is
  *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
  *   dock leaves them out; `q`: what the search field holds; `found`: the ids it finds, best first (null while not

@@ -4,6 +4,7 @@
 /** @import {Item} from "./tree.js" */
 import { F } from "../core/copy-files.js";
 import { V } from "../core/copy-files-pane.js";
+import { loader, setProgress } from "../core/loader.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
 import { sizeLabel } from "../shared/units.js";
@@ -48,25 +49,52 @@ const stack = (items) =>
     items.slice(0, 3).map((it) => el("span", {}, hasPic(it) ? picture(it) : [bigTile(it)])),
   );
 
+/** Retries asked this visit, by file id: how many, and the ones running (the card stays up while they do). */
+export const retries = {
+  tried: new Map(/** @type {[string, number][]} */ ([])),
+  running: new Set(/** @type {string[]} */ ([])),
+};
+
+/** Whether a file's failed card is up: it failed, or a retry of it is running. @param {Item} it */
+export const failing = (it) => it.status === "failed" || retries.running.has(it.id);
+
+/** The line under a failed file's title: the user's fix where there is one, else ours. @param {Item} it */
+export const failLine = (it) => V.failWhy[it.code ?? ""] ?? V.failedOurs;
+
+/** A running retry's button: its progress, over the upload's fill. @param {Item} it */
+function retryBar(it) {
+  const p = Math.round((it.status === "converting" ? it.progress : 0) * 100);
+  const fill = loader(it.name, null);
+  setProgress(fill, p / 100);
+  return el("button", { class: "btn primary fm-retrying", type: "button", "aria-disabled": "true" }, [
+    fill,
+    el("span", {}, [V.retryingPct(p)]),
+  ]);
+}
+
 /**
- * A failed file's card: what it says, and Retry. On desktop Download goes before them; in the phone's sheet it is the
- * floating bar's, so Get Help takes its place.
+ * A failed file's card: what it says, and Retry (its progress while it runs). On desktop Download goes before them; in
+ * the phone's sheet it is the floating bar's, so Get Help takes its place.
  * @param {Item} it @param {boolean} [sheet]
  */
 export function failCard(it, sheet = false) {
   const help = el("button", { class: "btn secondary", type: "button", "data-act": "support", "data-arg": it.id }, [
     V.getHelp,
   ]);
-  const retry = el("button", { class: "btn primary", type: "button", "data-act": "retry", "data-arg": it.id }, [
-    V.retry,
-  ]);
+  const running = retries.running.has(it.id);
+  const retry = running
+    ? retryBar(it)
+    : el("button", { class: "btn primary", type: "button", "data-act": "retry", "data-arg": it.id }, [V.retry]);
   const download = el("button", { class: "btn secondary", type: "button", "data-act": "download", "data-arg": it.id }, [
     V.download,
   ]);
+  // After a retry the card says it ran: back unchanged, it would read as if nothing happened.
+  const tries = running ? 0 : (retries.tried.get(it.id) ?? 0);
   return el("div", { class: "fm-fix glass" }, [
     el("div", { class: "fm-why" }, [
       el("p", { class: "fm-fail" }, [F.failed]),
-      el("p", { class: "small" }, [V.failedOurs]),
+      ...(tries ? [el("p", { class: "small fm-tried" }, [V.retried(tries)])] : []),
+      el("p", { class: "small" }, [failLine(it)]),
       el("p", { class: "small" }, [V.stillDownloads]),
     ]),
     el("div", { class: "fm-fixb" }, sheet ? [help, retry] : [download, retry, help]),
@@ -95,7 +123,7 @@ export function detail(s, { sheet = false, repaint }) {
   const rows = infoRows(tree, it, s.now);
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
-    it.status === "failed" && sheet
+    failing(it) && sheet
       ? failCard(it, true)
       : el("div", { class: "fm-media" }, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
   return [

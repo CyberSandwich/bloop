@@ -283,7 +283,9 @@ export function createUploader({ onChange, deps, guest = null }) {
       if (typeof u?.id !== "string" || typeof u.name !== "string" || !Number.isSafeInteger(u.bytes) || u.bytes < 1)
         continue;
       if (records.some((r) => r.uploadId === u.id)) continue;
-      records.push(record({ name: u.name, size: u.bytes, state: "paused", uploadId: u.id }));
+      // The file id is the row the page lists it under, before and after a reload alike.
+      const file = typeof u.fileId === "string" ? { fileId: u.fileId } : {};
+      records.push(record({ name: u.name, size: u.bytes, state: "paused", uploadId: u.id, ...file }));
     }
     emit();
   }

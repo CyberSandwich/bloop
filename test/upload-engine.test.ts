@@ -263,6 +263,26 @@ describe("the upload engine", () => {
     expect([sentAfter(world, sent), fileOf(world).state]).toEqual([[3], "saved"]);
   });
 
+  it("UP-09 after a reload the open upload is a paused row under its file id, and the same file resumes it in place", async () => {
+    const world = makeWorld({ done: [1, 2] });
+    world.intercept.push((c) =>
+      c.method === "GET" && c.path === "/api/uploads"
+        ? world.json(200, { uploads: [{ id: "up1", fileId: "f1", name: "Lecture 5.pptx", bytes: 50 }] })
+        : undefined,
+    );
+    const up = world.start();
+    await world.flush();
+    expect(fileOf(world)).toMatchObject({ state: "paused", fileId: "f1" });
+    const [paused] = world.snaps.at(-1).files;
+    void up.resume(paused.id, new File([new Uint8Array(50).fill(7)], "Lecture 5.pptx"));
+    await world.flush();
+    expect([world.snaps.at(-1).files.length, fileOf(world).state, world.puts.map((p) => p.n)]).toEqual([
+      1,
+      "saved",
+      [3],
+    ]);
+  });
+
   it("UP-09 complete answering parts missing makes the engine forget the rider and send the gaps", async () => {
     const world = makeWorld({ partBytes: 25 });
     let first = true;

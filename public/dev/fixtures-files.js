@@ -7,6 +7,7 @@
 import * as E from "../js/library/edits.js";
 import { FORMATS } from "../js/shared/formats.js";
 import { DAY_MS, GIB, HOUR_MS, KIB } from "../js/shared/units.js";
+import { routes as uploadRoutes } from "./fixtures-upload.js";
 import { HANG, ok } from "./stubs.js";
 
 /** The moment every file manager state runs at (stage.js pins the clock to it): the ages below are before it. */
@@ -18,7 +19,7 @@ const PORTRAIT = "/dev/fixtures/portrait.jpg";
 const SEED = [
   ["w4", "Week 4", null, 1.5, 0, { folder: true }],
   ["w4a", "Lecture 4 - Markets.pptx", "w4", 1.5, 12700, { pages: 3, shown: NOW - 26 * HOUR_MS }],
-  ["w4b", "Reading List.pdf", "w4", 27, 420, { failed: true }],
+  ["w4b", "Reading List.pdf", "w4", 27, 420, { failed: "password" }],
   ["w4c", "Seminar Notes.docx", "w4", 72, 88],
   ["w4p", "Photos", "w4", 72, 0, { folder: true }],
   ["w4m", "Seminar Plan.md", "w4", 20, 1],
@@ -80,8 +81,16 @@ function file(id, name, folder, age, kb, x) {
     ...(folder ? { folderId: folder } : {}),
     selected: false,
     disabled: false,
+    ...(x.failed && x.failed !== true ? { refusal: x.failed } : {}),
     derived: {
-      state: x.failed ? "failed" : x.converting ? "preparing" : "ready",
+      // A picture the browser shows as it is has no rendition yet (the server makes none for it today).
+      state: x.failed
+        ? "failed"
+        : x.converting
+          ? "preparing"
+          : FORMATS[ext].present === "native" && FORMATS[ext].kind === "image"
+            ? "none"
+            : "ready",
       ...(x.pages ? { pages: x.pages } : {}),
       ...(x.converting ? { done, total } : {}),
     },
@@ -114,7 +123,7 @@ function tree(seed = SEED) {
     files: live,
     trash: { count: gone.length + TRASHED_FOLDERS.length, bytes: trashBytes, files: gone, folders: TRASHED_FOLDERS },
     quota: { used: own + trashBytes + 1.02 * GIB, reserved: 0, limit: 5 * GIB },
-    limits: {},
+    limits: { maxFileBytes: 500 * 1024 * KIB, folderDepth: 8 },
     prefs: { pins: ["w4", "ar"] },
     switches: { previews: "on", uploads: "on" },
     account: { state: "active", admin: true },
@@ -290,10 +299,23 @@ const MOVE_TO_ARCHIVE = { act: "move-to", arg: "ar" };
 /** The name field in its row, or the phone's dialog. */
 const NAME_FIELD = "input.fm-rename, .fm-dialog .fm-field";
 
+/** The mockup's upload demo: a deck, a JPEG, a HEIC, a PDF and a spreadsheet, as [name, bytes]. @type {[string, number][]} */
+const UPLOADED = [
+  ["Lecture 6 - Growth.pptx", 16 * 1024 * KIB],
+  ["Campus Map.jpg", Math.round(2.2 * 1024 * KIB)],
+  ["Whiteboard.heic", Math.round(3.1 * 1024 * KIB)],
+  ["Reading Pack.pdf", 6 * 1024 * KIB],
+  ["Marks.xlsx", Math.round(0.4 * 1024 * KIB)],
+];
+
 /** The modes the port draws, with what each answers and does: another tree, a read that never finishes, the taps that reach it. */
 const PORTED =
-  /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[], search?: string}>} */ ({
+  /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[], search?: string, api?: Record<string, (body: any) => any>, parts?: "ok" | "hang"}>} */ ({
     list: {},
+    converting: { steps: [{ click: '[data-id="p3"]' }] },
+    failed: { steps: [{ click: '[data-id="p4"]' }] },
+    // The mockup's one file of each pace, pasted onto the page; their bytes never finish, so the rows stay uploading.
+    upload: { steps: [{ paste: UPLOADED }], api: uploadRoutes(UPLOADED.length), parts: "hang" },
     open: {
       steps: ['[data-id="w4"]', '[data-id="w4p"]', '[data-id="ar"]'].map((row) => ({
         click: `${row} [data-act="pic"]`,
@@ -377,7 +399,9 @@ const state = (id, title, mode, size, content) => {
         live.wire ??= make();
         return ok(live.wire, { ETag: '"gallery-tree"' });
       },
+      ...ported?.api,
     },
+    ...(ported?.parts ? { parts: ported.parts } : {}),
     frames: () => [],
     steps: ported?.steps ?? [],
   };

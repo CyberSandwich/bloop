@@ -18,7 +18,9 @@ export function sourceOf(it) {
   const { kind, present } = FORMATS[it.ext];
   if (previewTier(it.ext, true) === "pages") return it.pages > 0 ? { show: "pages", asset: "bundle", rels: [] } : none;
   if (kind === "text") return { show: "text", asset: "original", rels: [""] };
-  if (present === "image") return { show: "image", asset: "bundle", rels: ["i/1920.jpg"] };
+  // Every picture shows its rendition once it is made; one the browser shows as it is, its original until then.
+  if (present === "image" || (kind === "image" && it.rendition))
+    return { show: "image", asset: "bundle", rels: ["i/1920.jpg"] };
   if (present === "video") return { show: "video", asset: "bundle", rels: ["m/0.mp4", "m/720.mp4"] };
   return { show: kind === "video" ? "video" : "image", asset: "original", rels: [""] };
 }

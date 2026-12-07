@@ -12,7 +12,7 @@ const FILES = [
 ];
 
 /** The upload routes: a create answers with the next id, a part is one proxied PUT, a complete answers ready. @param {number} count */
-function routes(count) {
+export function routes(count) {
   let made = 0;
   /** @type {Record<string, (body: any) => any>} */
   const api = {

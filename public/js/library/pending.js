@@ -43,9 +43,6 @@ function loads(id, label, when, keys, part) {
   return stub;
 }
 
-/** Files dropped from the computer, walked to their files, and the folder they were dropped in (null: the top). The upload takes `take` over when it is in. */
-export const intake = { take: (/** @type {File[]} */ _files, /** @type {string | null} */ _to) => {} };
-
 /** The row a menu points at, the focused row or the selection. @param {State} s @param {string | undefined} arg */
 const target = (s, arg) => arg !== undefined || s.focus !== null || s.sel.size > 0;
 
@@ -75,7 +72,6 @@ register(
   [
     writes("new-folder", C.act.newFolder, (s) => s.view !== "trash", [{ key: "n", mod: true, shift: true }]),
     later("add-link", C.act.addLink),
-    later("upload", C.act.upload),
     writes("trash", C.act.trash, live, [
       { key: "Backspace", mod: true, only: "mac" },
       { key: "Delete", only: "other" },
@@ -118,8 +114,8 @@ register(
       [{ key: "s", mod: true }],
       "download",
     ),
-    later("retry", M.cmd.retry, failed),
-    later("support", M.cmd.support, failed),
+    loads("retry", M.cmd.retry, failed, [], "fix"),
+    loads("support", M.cmd.support, failed, [], "fix"),
     // New Folder with Selection: two or more items of a folder's own list.
     writes("folder-with", M.cmd.folderWith(0), (s) => s.sel.size > 1 && s.view === "files" && s.found === null),
   ].filter((c) => !commandById(c.id)),

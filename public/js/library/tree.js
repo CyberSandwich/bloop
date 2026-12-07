@@ -13,8 +13,10 @@ export const RECENTS_MAX = 14;
  * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
  *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
  *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, thumb: string | null,
- *   count: number, days: number}} Item
+ *   count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean}} Item
  *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
+ *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.
+ *   `paused`: an upload this page holds no file for, which choosing the file again resumes.
  * @typedef {{item: Item, kids: Node[] | null}} Node an item and, when it is an open folder, its rows
  * @typedef {{all: Item[], kids: Map<string | null, Item[]>, trash: Item[], byId: Map<string, Item>}} Tree
  * @typedef {{key: string, dir: 1 | -1}} Sort
@@ -34,7 +36,7 @@ function statusOf(f) {
 }
 
 /** @param {WireRow} f @param {number} now @returns {Item} */
-function fileItem(f, now) {
+export function fileItem(f, now) {
   const ext = f.ext.toLowerCase();
   const { done = 0, total = 0 } = f.derived;
   return {
@@ -58,6 +60,8 @@ function fileItem(f, now) {
     thumb: f.thumb ?? null,
     count: 0,
     days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
+    code: f.refusal,
+    rendition: f.derived.state === "ready",
   };
 }
 

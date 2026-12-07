@@ -69,7 +69,7 @@ describe("what a file shows as", () => {
   });
 
   it("shows a picture or a film a browser plays as itself", () => {
-    expect(sourceOf(get("pic"))).toEqual({ show: "image", asset: "original", rels: [""] });
+    expect(sourceOf(get("pic"))).toEqual({ show: "image", asset: "bundle", rels: ["i/1920.jpg"] });
     expect(sourceOf(get("film"))).toEqual({ show: "video", asset: "original", rels: [""] });
   });
 

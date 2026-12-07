@@ -3,6 +3,12 @@
 // stays the authority, LIB-02). library/intake.js runs them on the page.
 import { fileProblem } from "../core/drop.js";
 import { codeToast } from "../core/refusal.js";
+import { FORMATS } from "../shared/formats.js";
+
+/** Every type the library takes: what a pick offers and what a drop is screened against. */
+export const ACCEPT = Object.keys(FORMATS)
+  .map((ext) => `.${ext}`)
+  .join(",");
 
 /** A file system entry the browser hands over on a drop (webkitGetAsEntry). @typedef {{isFile: boolean, isDirectory: boolean, name: string, file?: (ok: (f: File) => void, no: (e: unknown) => void) => void, createReader?: () => {readEntries: (ok: (e: any[]) => void, no: (e: unknown) => void) => void}}} Entry */
 

@@ -13,8 +13,8 @@ import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
 import { commandById, perform, register } from "./commands.js";
-import { detail, failCard } from "./detail.js";
-import { copyOf, dropDecks, settled, shotAt, showPage } from "./media.js";
+import { detail, failCard, failing } from "./detail.js";
+import { copyOf, dropDecks, paintUp, settled, shotAt, showPage } from "./media.js";
 import { downloadable, viewable } from "./source.js";
 
 /** A button of the card under the pane. @param {"primary" | "secondary"} kind @param {string} act @param {string} label @param {string} title */
@@ -25,7 +25,13 @@ const cardButton = (kind, act, label, title) =>
 function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item[]} */ items) {
   const [one] = items;
   if (!one || s.view === "trash") return [];
-  if (items.length === 1 && one.status === "failed") return [failCard(one)];
+  if (items.length === 1 && failing(one)) return [failCard(one)];
+  if (items.length === 1 && one.paused)
+    return [
+      el("div", { class: "fm-fix glass" }, [
+        el("div", { class: "fm-fixb" }, [cardButton("primary", "resume", V.chooseFile, V.chooseFile)]),
+      ]),
+    ];
   const key = (/** @type {string} */ id) => keyLabel(commandById(id));
   const halves = [
     items.length > 1 && commandById("folder-with")?.when(s, undefined)
@@ -146,7 +152,20 @@ export function mountPane(store, host) {
     const paged = items.length === 1 && one ? at(one) : 0;
     const key = JSON.stringify([
       s.view,
-      items.map((i) => [i.id, i.name, i.status, i.progress, i.bytes, i.mod, i.pages, i.thumb, i.count, i.days]),
+      items.map((i) => [
+        i.id,
+        i.name,
+        i.status,
+        i.progress,
+        i.bytes,
+        i.mod,
+        i.pages,
+        i.thumb,
+        i.count,
+        i.days,
+        i.paused,
+        i.code,
+      ]),
     ]);
     if (!force && key === shown && paged === slide) return;
     const box = /** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media"));
@@ -164,6 +183,7 @@ export function mountPane(store, host) {
       picked !== shownSel ? box : /** @type {HTMLElement | null} */ (box?.querySelector(":scope > .is-ghost") ?? null);
     [shown, slide, shownSel] = [key, paged, picked];
     pane.replaceChildren(...detail(s, { repaint: () => draw(true) }));
+    paintUp(pane, s.sent);
     fix.replaceChildren(...card(s, items));
     morph(/** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media")), from, old);
   }

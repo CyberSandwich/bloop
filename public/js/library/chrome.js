@@ -2,6 +2,7 @@
 // paint (the list is), so they load after it (their styles are in the lazy table); each takes the one store and registers its own commands.
 /** @import {createStore} from "./files-state.js" */
 /** @import {Host} from "./commands.js" */
+import "./adding.js";
 import { commandById } from "./commands.js";
 import { mountDock } from "./dock.js";
 import { gestureOf } from "./gesture.js";
@@ -28,7 +29,12 @@ export function mountChrome(state, host) {
   mountMenus(host);
   watchPane(state, host);
   warmOnIntent(state);
+  // Uploads the page lost (a reload) are listed as paused rows, and a conversion under way is followed: the upload
+  // region starts once the page is idle.
+  idle(() => void need("upload").then((up) => up?.bind(host)));
 }
+
+const idle = globalThis.requestIdleCallback ?? ((/** @type {() => void} */ f) => setTimeout(f, 200));
 
 /**
  * The regions a tap will open, fetched when a pointer or the focus reaches the trigger, and on a row press. The gestures
@@ -82,7 +88,6 @@ function watchPane(state, host) {
   };
   state.on(["sel"], watch);
   watch(state.get());
-  const idle = globalThis.requestIdleCallback ?? ((/** @type {() => void} */ f) => setTimeout(f, 200));
   idle(() => {
     const s = state.get();
     if (s.paneOn && s.layout !== "phone") warm("pane");

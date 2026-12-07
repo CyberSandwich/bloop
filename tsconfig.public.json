@@ -20,7 +20,8 @@
     "test/remote-command.test.ts",
     "test/copy-pair.test.ts",
     "test/client-data.test.ts",
-    "test/files-client.test.ts"
+    "test/files-client.test.ts",
+    "test/files-upload.test.ts"
   ],
   "exclude": ["public/js/vendor"]
 }

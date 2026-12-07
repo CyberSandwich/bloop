@@ -13,6 +13,7 @@
   ],
   "exclude": [
     "test/upload-engine.test.ts",
+    "test/files-upload.test.ts",
     "test/library-upload.test.ts",
     "test/machine.property.test.ts",
     "test/viewer-client.test.ts",

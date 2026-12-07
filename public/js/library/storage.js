@@ -4,6 +4,7 @@
 /** @import {State} from "./files-state.js" */
 import { C } from "../core/copy-files-chrome.js";
 import { quotaShare } from "../core/copy-library.js";
+import { still } from "../core/still.js";
 import { byId, el } from "../core/ui.js";
 import { GIB, shortNumber, sizeLabel } from "../shared/units.js";
 
@@ -39,14 +40,31 @@ export function mountStorage(state) {
     const quota = s.answer?.quota;
     if (!quota || !s.tree) return;
     const limit = sizeLabel(quota.limit);
-    const uploading = s.tree.all.filter((i) => i.status === "uploading");
+    // A paused file is not moving; one the server is checking has all its bytes there.
+    const uploading = s.tree.all.filter((i) => i.status === "uploading" && !i.paused);
+    if (settling) return;
     box.classList.remove("is-upload", "is-near");
     if (uploading.length) {
       const total = uploading.reduce((n, i) => n + i.bytes, 0);
-      const share = total ? uploading.reduce((n, i) => n + i.bytes * i.progress, 0) / total : 0;
+      const share = total ? uploading.reduce((n, i) => n + i.bytes * (s.sent?.[i.id] ?? 1), 0) / total : 0;
       const p = Math.round(share * 100);
       box.classList.add("is-upload");
       show(C.storage.uploading(uploading.length), ` (${p}%)`, C.storage.uploadingPct(p), share, true);
+      ending = uploading.length;
+    } else if (ending) {
+      // The last upload ended: the meter fills to 100% and settles there, then shows the account again.
+      box.classList.add("is-upload");
+      const full = used.style.getPropertyValue("--w") === "1";
+      show(C.storage.uploading(ending), " (100%)", C.storage.uploadingPct(100), 1, true);
+      ending = 0;
+      if (full || still()) return paint(s);
+      settling = true;
+      const done = () => {
+        settling = false;
+        paint(state.get());
+      };
+      used.addEventListener("transitionend", done, { once: true });
+      used.addEventListener("transitioncancel", done, { once: true });
     } else if (s.view === "trash") {
       const bytes = s.answer.trash.bytes;
       show(
@@ -64,6 +82,9 @@ export function mountStorage(state) {
     }
   }
 
-  state.on(["answer", "tree", "view"], paint);
+  /** Files that were uploading at the last paint (0: none), and whether the meter is settling at 100%. */
+  let ending = 0;
+  let settling = false;
+  state.on(["answer", "tree", "view", "sent"], paint);
   paint(state.get());
 }

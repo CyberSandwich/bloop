@@ -259,11 +259,8 @@ export function mediaOf(it, { large = false, sheet = false, slide = 0, repaint }
         el("span", { class: "thumb fm-k fm-conv", role: "img", "aria-label": F.converting }, ring(it.progress)),
       ]),
     ];
-  if (it.status === "uploading") {
-    const bar = loader(it.name, null);
-    setProgress(bar, it.progress);
-    return [bar, el("span", { class: "fm-pct", "data-pct": "" }, [V.uploadingPct(Math.round(it.progress * 100))])];
-  }
+  // How far it is comes from `sent` (paintUp), in place.
+  if (it.status === "uploading") return [loader(it.name, null), el("span", { class: "fm-pct", "data-pct": it.id })];
   if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb")])];
   const { show } = sourceOf(it);
   // A document is a column of pages in a wide pane; here its first only, still. A deck turns.
@@ -275,4 +272,20 @@ export function mediaOf(it, { large = false, sheet = false, slide = 0, repaint }
     return base ? [textPage(it, base, repaint)] : [loader(it.name, it.thumb)];
   }
   return show === "none" ? [bigTile(it)] : inline(it, large, repaint);
+}
+
+/**
+ * An upload's fill (a row's, or the pane's, which sits before its percentage) and the percentage, from how far each file
+ * is. @param {ParentNode} root @param {Readonly<Record<string, number>>} [sent]
+ */
+export function paintUp(root, sent) {
+  /** @param {Element | null} bar @param {string | undefined} id */
+  const fill = (bar, id) => bar && setProgress(/** @type {HTMLElement} */ (bar), sent?.[id ?? ""] ?? 0);
+  for (const row of root.querySelectorAll(".fm-row.upload"))
+    fill(row.querySelector(".loader"), /** @type {HTMLElement} */ (row).dataset.id);
+  for (const pct of root.querySelectorAll("[data-pct]")) {
+    const id = /** @type {HTMLElement} */ (pct).dataset.pct;
+    fill(pct.previousElementSibling, id);
+    pct.textContent = V.uploadingPct(Math.round((sent?.[id ?? ""] ?? 0) * 100));
+  }
 }

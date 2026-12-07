@@ -1,0 +1,17 @@
+/* What an upload and a conversion show as they end (library/upload.js): loaded with the upload region, never with the
+   first paint. */
+
+/* a file that has just failed: its row takes the failure's wash once, then is the plain failed row */
+.fm-row.is-failed-now {
+  animation: fm-failed-now var(--dur-fade) var(--ease-out);
+}
+@keyframes fm-failed-now {
+  from {
+    background-color: var(--rose);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-row.is-failed-now {
+    animation: none;
+  }
+}
