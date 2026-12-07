@@ -59,7 +59,19 @@ export const AUTH_STATES = [
     { "POST /api/auth/code/request": () => HANG },
     TO_CODE,
   ),
+  signin(
+    "auth-signin-offline",
+    "Sign in: offline, a toast",
+    { "POST /api/auth/code/request": () => refuse("offline") },
+    TO_CODE,
+  ),
   signin("auth-signin-code", "Sign in: the code", SENT, TO_CODE),
+  signin(
+    "auth-signin-code-offline",
+    "Sign in: the code, offline, a toast",
+    { ...SENT, "POST /api/auth/code/verify": () => refuse("offline") },
+    [...TO_CODE, typed(CODE, "123456")],
+  ),
   signin(
     "auth-signin-code-error",
     "Sign in: a wrong code",
