@@ -87,6 +87,7 @@ export default defineConfig({
             "test/viewer-client.test.ts",
             "test/client-data.test.ts",
             "test/files-client.test.ts",
+            "test/files-lazy.test.ts",
             "test/files-menus.test.ts",
             "test/files-pane.test.ts",
             "test/files-search.test.ts",

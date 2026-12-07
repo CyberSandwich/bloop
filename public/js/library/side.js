@@ -16,6 +16,7 @@ import { searching, sideFloating, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf, kindTile } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
 import { savePrefs } from "./prefs.js";
+import { need, warm } from "./regions.js";
 import { insetPx, room } from "./room.js";
 
 const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
@@ -164,9 +165,10 @@ function searchFields(state, inputs, pull) {
   function search(q) {
     const { sel } = state.get();
     state.set({ q, sel: sel.size ? new Set() : sel });
-    if (q) void import("./search.js").then((m) => m.mountSearch(state));
+    if (q) void need("search").then((m) => m?.mountSearch(state));
   }
   for (const input of inputs) {
+    input.addEventListener("focus", () => warm("search"));
     input.addEventListener("input", () => search(input.value));
     input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
   }

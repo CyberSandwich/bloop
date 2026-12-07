@@ -1,36 +1,56 @@
 // The regions around the list: the sidebar, the dock, the storage meter, the keyboard and the menus. None is part of first
-// paint (the list is), so they load after it, their style first; each takes the one store and registers its own commands.
+// paint (the list is), so they load after it (their styles are in the lazy table); each takes the one store and registers its own commands.
 /** @import {createStore} from "./files-state.js" */
 /** @import {Host} from "./commands.js" */
-import { styled } from "../core/lazy.js";
+import { commandById } from "./commands.js";
 import { mountDock } from "./dock.js";
 import "./keys.js";
 import { mountMenus } from "./menus.js";
+import { need, warm } from "./regions.js";
 import "./pick.js";
 import { mountSide } from "./side.js";
 import { mountStorage } from "./storage.js";
 
 /** @param {ReturnType<typeof createStore>} state @param {Host} host */
-export async function mountChrome(state, host) {
-  await Promise.all([styled("/css/files-chrome.css"), styled("/css/files-menus.css")]);
+export function mountChrome(state, host) {
   // The sidebar decides which add actions it holds, which the dock then leaves out.
   mountSide(state);
   mountDock(state);
   mountStorage(state);
   mountMenus(host);
   watchPane(state, host);
+  warmOnIntent(state);
 }
 
-/** The preview pane loads with the first selection (its style first), and takes the store from then on. @param {ReturnType<typeof createStore>} state @param {Host} host */
+/** The regions a tap will open, fetched when a pointer or the focus reaches the trigger, and on a row press. @param {ReturnType<typeof createStore>} state */
+function warmOnIntent(state) {
+  /** @param {Event} e */
+  const intent = (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const act = target?.closest("[data-act]");
+    const part = act instanceof HTMLElement ? commandById(act.dataset.act ?? "")?.part : undefined;
+    if (part) warm(part);
+    if (e.type === "pointerdown" && target?.closest(".fm-row")) {
+      warm("large");
+      if (state.get().layout !== "phone") warm("pane");
+    }
+  };
+  for (const type of ["pointerover", "focusin", "pointerdown"]) document.addEventListener(type, intent);
+}
+
+/** The preview pane loads with the first selection, and takes the store from then on; where it shows, it is warmed once idle. @param {ReturnType<typeof createStore>} state @param {Host} host */
 function watchPane(state, host) {
   let asked = false;
   const watch = (/** @type {import("./files-state.js").State} */ s) => {
     if (asked || s.sel.size === 0) return;
     asked = true;
-    void Promise.all([styled("/css/files-pane.css"), import("./pane.js")]).then(([, pane]) =>
-      pane.mountPane(state, host),
-    );
+    void need("pane").then((pane) => pane?.mountPane(state, host));
   };
   state.on(["sel"], watch);
   watch(state.get());
+  const idle = globalThis.requestIdleCallback ?? ((/** @type {() => void} */ f) => setTimeout(f, 200));
+  idle(() => {
+    const s = state.get();
+    if (s.paneOn && s.layout !== "phone") warm("pane");
+  });
 }

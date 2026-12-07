@@ -5,6 +5,7 @@
 import { P, rowsCut } from "../core/copy-library-preview.js";
 import { el } from "../core/ui.js";
 import { KIB } from "../shared/units.js";
+import { need } from "./regions.js";
 
 /** How much of the original a text preview reads. */
 const HEAD_BYTES = 256 * KIB;
@@ -120,8 +121,11 @@ export async function pageView(ext, { text, cut }) {
   /** @type {Node[]} */
   let body;
   let more = false;
-  if (ext === "md") body = await import("./markdown.js").then((m) => m.markdownView(text));
-  else if (ext === "csv") {
+  if (ext === "md") {
+    const md = await need("markdown");
+    if (!md) throw new Error("markdown did not load");
+    body = md.markdownView(text);
+  } else if (ext === "csv") {
     const csv = csvTable(text, cut);
     body = [el("div", { class: "fm-text-table" }, [csv.table])];
     more = csv.more;

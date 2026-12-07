@@ -1,16 +1,11 @@
 // A Markdown file as a page, built as DOM nodes and never as an HTML string: bloop's pages require Trusted Types, so the
 // file's own raw HTML shows as the text it is. `marked` only splits the Markdown into tokens; it loads with the first
-// Markdown file shown, never with the page.
+// Markdown file shown (library/lazy.js), never with the page.
 import { el } from "../core/ui.js";
+import { Lexer } from "../vendor/marked-e37717a7/marked.js";
 
-/** @type {Promise<typeof import("../vendor/marked-e37717a7/marked.js").Lexer> | null} */
-let lexer = null;
-
-/** @param {string} src @returns {Promise<Node[]>} */
-export async function markdownView(src) {
-  lexer ??= import("../vendor/marked-e37717a7/marked.js").then((m) => m.Lexer);
-  return (await lexer).lex(src, { gfm: true }).flatMap(block);
-}
+/** @param {string} src @returns {Node[]} */
+export const markdownView = (src) => Lexer.lex(src, { gfm: true }).flatMap(block);
 
 // Entities stay spelled as written in the tokens; only the common ones are turned back into characters.
 /** @type {Record<string, string>} */

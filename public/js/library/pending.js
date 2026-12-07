@@ -5,30 +5,39 @@
 /** @import {Command} from "./commands.js" */
 import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
-import { styled } from "../core/lazy.js";
+import { didntLoad } from "../core/refusal.js";
+import { toast } from "../core/toast.js";
 import { commandById, perform, register } from "./commands.js";
+import { need } from "./regions.js";
 
 /** @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
 const later = (id, label, when = () => true, keys = []) => ({ id, label, keys, when, run() {} });
 
 /**
- * A command whose region loads when it is first asked for: the region registers the real command, which then answers
- * the same ask. A region that does not register leaves it quiet, never looping.
- * @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} keys @param {() => Promise<unknown>} load
+ * The region, or null after the toast that says it did not load.
+ * @template {keyof import("./regions.js").Regions} K @param {K} name @param {string} thing Title Case
+ */
+export async function ready(name, thing) {
+  const started = await need(name);
+  if (!started) toast(didntLoad(thing));
+  return started;
+}
+
+/**
+ * A command whose region loads when it is first asked for (and is warmed on its intent): the region registers the real
+ * command, which then answers the same ask. A region that does not register leaves it quiet, never looping.
+ * @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} keys @param {NonNullable<Command["part"]>} part
  * @returns {Command}
  */
-function loads(id, label, when, keys, load) {
+function loads(id, label, when, keys, part) {
   /** @type {Command} */
   const stub = {
     id,
     label,
     keys,
     when,
-    run: (arg, host) =>
-      void load().then(
-        () => commandById(id) !== stub && perform(id, arg, host),
-        (error) => console.error(`library/${id} failed`, error),
-      ),
+    part,
+    run: (arg, host) => void ready(part, label).then((m) => m && commandById(id) !== stub && perform(id, arg, host)),
   };
   return stub;
 }
@@ -68,21 +77,19 @@ register(
         { key: "i", mod: true, only: "mac" },
         { key: "Enter", alt: true, only: "other" },
       ],
-      () => styled("/css/files-pane.css").then(() => import("./info-sheet.js")),
+      "info",
     ),
     later("copy", M.cmd.copy, onRow, [{ key: "c", mod: true }]),
     later("paste", M.cmd.paste, onRow, [{ key: "v", mod: true }]),
     later("undo", M.cmd.undo, onRow, [{ key: "z", mod: true }]),
-    loads("large", M.cmd.large, target, [{ key: " " }], () =>
-      Promise.all([styled("/css/files-pane.css"), styled("/css/files-large.css")]).then(() => import("./large.js")),
-    ),
+    loads("large", M.cmd.large, target, [{ key: " " }], "large"),
     // Everything but a file still uploading.
     loads(
       "download",
       M.cmd.download,
       (s, arg) => targets(s, arg).some((it) => it.status !== "uploading"),
       [{ key: "s", mod: true }],
-      () => import("./download.js"),
+      "download",
     ),
     later("retry", M.cmd.retry, failed),
     later("support", M.cmd.support, failed),

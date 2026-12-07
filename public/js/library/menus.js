@@ -18,6 +18,7 @@ import { picking, store } from "./files-state.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
+import { warm } from "./regions.js";
 import "./pending.js";
 
 const ICONS = { ...GLYPHS, ...CHROME_ICONS, ...MENU_ICONS };
@@ -71,6 +72,7 @@ function itemsFor(entries, { s, ids, arg, phone }) {
       if (id === "-") return ["-"];
       const command = commandById(id);
       if (!command?.when(s, arg)) return [];
+      if (command.part) warm(command.part);
       const key = phone ? "" : keyLabel(command);
       return [
         {

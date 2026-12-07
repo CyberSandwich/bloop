@@ -49,9 +49,11 @@ mountList(store);
 // The sidebar, dock, storage meter and keys come after the list; a key pressed before they are in waits for them.
 /** @type {import("./library/commands.js").Host} */
 const host = { load: () => void load(), ready: Promise.resolve() };
-host.ready = import("./library/chrome.js")
-  .then((m) => m.mountChrome(store, host))
-  .catch((error) => console.error("library/chrome failed", error));
+// The table of lazy regions loads after first paint; chrome is fetched with it, so it never waits on the table.
+import("./library/chrome.js").catch(() => {});
+host.ready = import("./library/regions.js")
+  .then(async (regions) => (await regions.need("chrome"))?.mountChrome(store, host))
+  .catch(console.error);
 listen(host);
 // The only writer of the layout band: the page's CSS reads it as data-layout, the store's regions as `layout`.
 fit.add(main, (width) => {

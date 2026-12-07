@@ -4,6 +4,7 @@
 /** @import {Source} from "./source.js" */
 import { createApi } from "../core/api.js";
 import { el } from "../core/ui.js";
+import { need } from "./regions.js";
 
 const api = createApi();
 
@@ -32,13 +33,14 @@ export async function linkOf(id, asset) {
  * A text file's page: its start, read from the original and set as a page; null when it did not load.
  * @param {Item} it @param {string} base the original's link @returns {Promise<Node[] | null>}
  */
-export function textOf(it, base) {
-  return import("./preview-text.js")
-    .then(async (m) => {
-      const head = await m.readHead(api, base, it.bytes);
-      return head ? m.pageView(it.ext, head) : null;
-    })
-    .catch(() => null);
+export async function textOf(it, base) {
+  try {
+    const m = await need("text");
+    const head = await m?.readHead(api, base, it.bytes);
+    return m && head ? await m.pageView(it.ext, head) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The original as the browser's own download. @param {string} id */

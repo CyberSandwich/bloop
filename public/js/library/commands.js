@@ -13,8 +13,8 @@ import { orderOf } from "./tree.js";
  * @typedef {{load: () => void, ready: Promise<unknown>}} Host what a command may ask of the page: to read the library
  *   again, and the moment the regions that registered their commands after first paint are in
  * @typedef {{id: string, label: string, keys: readonly Chord[], when: (state: State, arg: string | undefined) => boolean,
- *   run: (arg: string | undefined, host: Host) => void}} Command
- *   `when`: whether it applies to the state in front and the row it points at; a menu or bar greys by it, and a key and a
+ *   run: (arg: string | undefined, host: Host) => void, part?: keyof import("./regions.js").Regions}} Command
+ *   `part`: the lazy region its work lives in, warmed when a trigger or an enabled menu entry shows intent; `when`: whether it applies to the state in front and the row it points at; a menu or bar greys by it, and a key and a
  *   tap both respect it
  */
 

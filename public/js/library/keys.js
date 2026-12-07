@@ -10,6 +10,7 @@ import { typeahead } from "../core/menu-keys.js";
 import { chordLabel, isMac } from "./chords.js";
 import { commandById, extendTo, go, perform, register, select } from "./commands.js";
 import { store } from "./files-state.js";
+import { ready } from "./pending.js";
 import { orderOf } from "./tree.js";
 
 /**
@@ -173,7 +174,8 @@ register([
       { key: "/", mod: true },
     ],
     when: () => true,
-    run: () => void import("./dialogs.js").then((m) => m.helpDialog()),
+    part: "dialogs",
+    run: () => void ready("dialogs", C.help.title).then((m) => m?.helpDialog()),
   },
   {
     // A letter jumps to the next name after the focused row that starts with it; the same letter again goes on to the next.
