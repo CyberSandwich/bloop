@@ -293,3 +293,14 @@ export function previewTier(ext, converted) {
   const fromRendition = tier === "pages" || present === "image" || present === "video";
   return fromRendition && !converted ? "thumb-only" : tier;
 }
+
+/**
+ * Splits a long file name so CSS can ellipsize the head and keep the tail (the end and extension). Here, not in
+ * core/format.js, so /files' first paint takes this function without that module and what it imports.
+ * @param {string} name
+ * @returns {[string, string]}
+ */
+export function splitName(name) {
+  const keep = 10;
+  return name.length > keep + 6 ? [name.slice(0, -keep), name.slice(-keep)] : [name, ""];
+}

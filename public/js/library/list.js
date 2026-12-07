@@ -4,9 +4,9 @@
 /** @import {State} from "./files-state.js" */
 /** @import {Item, Node} from "./tree.js" */
 import { F } from "../core/copy-files.js";
-import { splitName } from "../core/format.js";
 import { loader } from "../core/loader.js";
 import { byId, el } from "../core/ui.js";
+import { splitName } from "../shared/formats.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
 import { picking, searching, sideShown } from "./files-state.js";
 import { glyph, kindTile } from "./glyph.js";

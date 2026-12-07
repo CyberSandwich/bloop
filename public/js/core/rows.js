@@ -1,6 +1,7 @@
 // One item row's face, the sidebar's and the phone list's (design.md section 6): thumbnail or tile, name, meta line.
 /** @import {Item} from "../../../src/shared/protocol.ts" */
-import { itemIcon, itemLine, itemName, splitName } from "./format.js";
+import { splitName } from "../shared/formats.js";
+import { itemIcon, itemLine, itemName } from "./format.js";
 import { ICONS } from "./icons.js";
 import { el, icon } from "./ui.js";
 

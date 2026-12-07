@@ -1,8 +1,7 @@
 // The library page's rules, without the DOM: what a row shows, who may be ticked, and how Up Next changes.
 // The server decides; these only shape the optimistic step and the words.
 import { choiceTail, DISABLED_REASON, dateText, fontsNote, preparingText, reasonOf, T } from "../core/copy-library.js";
-import { splitName } from "../core/format.js";
-import { FORMATS, isFormat, presentable } from "../shared/formats.js";
+import { FORMATS, isFormat, presentable, splitName } from "../shared/formats.js";
 import { sizeLabel } from "../shared/units.js";
 
 /** @import {Glyph} from "../shared/formats.js" */
