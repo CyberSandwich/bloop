@@ -112,7 +112,7 @@ export const moveLinkStatement = (db: Db, userId: string, id: string, to: string
     )
     .bind(userId, id, to, name);
 
-/** Trashes a replaced link, only if the link that replaced it landed in the folder. */
+/** Trashes a replaced link, only if it is still in the folder and the link that replaced it landed there. */
 export const replaceLinkStatement = (
   db: Db,
   userId: string,
@@ -124,7 +124,7 @@ export const replaceLinkStatement = (
 ): Statement =>
   db
     .prepare(
-      `UPDATE library_link SET trashed_at = ?3, purge_after = ?4 WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL
+      `UPDATE library_link SET trashed_at = ?3, purge_after = ?4 WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND folder_id IS ?6
          AND EXISTS (SELECT 1 FROM library_link m WHERE m.user_id = ?1 AND m.id = ?5 AND m.folder_id IS ?6 AND m.trashed_at IS NULL)`,
     )
     .bind(userId, id, now, due, by, to);

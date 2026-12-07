@@ -31,8 +31,11 @@ const TRASH_DAYS = 30;
 /**
  * @typedef {{edit: (w: Wire) => Wire, after: number | null}} Edit a write's change, kept over the server's answer until a
  *   read sent after the write finished has it (`after`: how many reads had been sent when it finished; null while it is in flight)
- * @typedef {{id: number, ids: readonly string[], run: () => Promise<unknown>}} Step one change Undo can take back, with the
- *   items it acts on (Undo holds them like any write; a purge of one drops the step)
+ * @typedef {{value: any, edit: Edit, refused: unknown[]}} Written a write the server took
+ * @typedef {{failed: "transient" | "refused" | "nothing"}} Failed a write that did not land: `transient` (offline, a 5xx, or
+ *   some of its requests had landed) may succeed if tried again; `refused` (a 4xx) will not; `nothing` sent nothing
+ * @typedef {{id: number, ids: readonly string[], run: () => Promise<Written | Failed>}} Step one change Undo can take back,
+ *   with the items it acts on (Undo holds them like any write; a purge of one drops the step)
  */
 
 /** The last answer the server gave, the edits drawn over it, and what was drawn. */
@@ -155,10 +158,10 @@ async function moveRows(s, next, draw) {
  * One write: `edit` drawn at once (with `patch` to the state), `send` sent; a refusal takes back this edit alone and says
  * why. A batch that changed some of its items reads the library again to show where each is.
  * @param {{edit: (w: Wire) => Wire, send: () => Promise<Reply>, patch?: Partial<State>}} o @param {Host} host
- * @returns {Promise<{value: any, edit: Edit, refused: unknown[]} | null>} null when it was refused whole
+ * @returns {Promise<Written | Failed>}
  */
 export async function write({ edit, send, patch = {} }, host) {
-  if (!base) return null;
+  if (!base) return { failed: "nothing" };
   const request = send();
   /** @type {Edit} */
   const mine = { edit, after: null };
@@ -174,8 +177,9 @@ export async function write({ edit, send, patch = {} }, host) {
     paint();
     refuse(reply, host);
     // Some of its requests had landed: what the library holds is for a read to say.
-    if (/** @type {{partial?: boolean}} */ (reply).partial) host.load();
-    return null;
+    const partial = /** @type {{partial?: boolean}} */ (reply).partial;
+    if (partial) host.load();
+    return { failed: partial || reply.error === "offline" || (reply.status ?? 0) >= 500 ? "transient" : "refused" };
   }
   mine.after = store.get().reads;
   const refused = /** @type {unknown[]} */ (reply.value?.refused ?? []);
@@ -198,13 +202,17 @@ function refuse(reply, host) {
   toast({ title: W.notSaved, body: W.checkConnection, error: true });
 }
 
-/**
- * A later change to an item ends the Undo of an earlier one (as a purge does), so an old Undo never undoes what was done
- * on purpose after it.
- * @param {readonly string[]} ids the items the step acts on @param {() => Promise<unknown>} run @returns {Step}
- */
-function remember(ids, run) {
+/** Whether a write took: it is not a `Failed`. @param {Written | Failed} r @returns {r is Written} */
+const landed = (r) => !("failed" in r);
+
+/** A later change to an item ends the Undo of an earlier one (as a purge does), so an old Undo never undoes what was done on purpose after it. @param {readonly string[]} ids */
+const drop = (ids) => {
   undos = undos.filter((s) => !s.ids.some((id) => ids.includes(id)));
+};
+
+/** @param {readonly string[]} ids the items the step acts on @param {Step["run"]} run @returns {Step} */
+function remember(ids, run) {
+  drop(ids);
   const step = { id: ++stepSeq, ids, run };
   undos.push(step);
   return step;
@@ -212,13 +220,19 @@ function remember(ids, run) {
 
 /**
  * A write that finished: its toast says so and offers Undo (which takes back this change alone; Cmd+Z takes the latest).
- * A write some of whose items were refused says that instead, and leaves no Undo.
- * @param {{refused: unknown[]} | null} result @param {string} title
- * @param {{ids: readonly string[], run: () => Promise<unknown>} | null} undo the ids it acts on, which no other write may hold
+ * A write some of whose items were refused says that instead, and leaves no Undo. Any write that took ends the Undo of an
+ * earlier one on the ids it wrote, whether or not it has an Undo of its own (a merge has none).
+ * @param {Written | Failed} result @param {string} title
+ * @param {{ids: readonly string[], run?: Step["run"]} | null} undo the ids it acts on, which no other write may hold
  */
 export function done(result, title, undo) {
-  if (!result || result.refused.length) return;
-  const step = undo && remember(undo.ids, undo.run);
+  if (!landed(result)) return;
+  const refused = /** @type {{id?: string}[]} */ (result.refused).map((r) => r.id);
+  const refusing = result.refused.length > 0;
+  const written = (undo?.ids ?? []).filter((id) => !refused.includes(id));
+  const step = undo?.run && !refusing ? remember(undo.ids, undo.run) : null;
+  if (!step) drop(written);
+  if (refusing) return;
   toast({
     title,
     body: "",
@@ -241,10 +255,10 @@ async function undoStep(id) {
   if (!step) return;
   const ran = await exclusive(step.ids, async (free) => {
     if (free.length < step.ids.length) return false;
-    const ok = await step.run();
-    // An Undo that did nothing keeps its step for the next tap.
-    if (ok) undos = undos.filter((s) => s !== step);
-    return ok;
+    const result = await step.run();
+    // An Undo that may work if tried again (offline, a 5xx, a partial) keeps its step for the next tap; any other ends it.
+    if (landed(result) || result.failed !== "transient") undos = undos.filter((s) => s !== step);
+    return landed(result);
   });
   if (ran) toast({ title: W.undone, body: "", ms: 3000 });
 }
@@ -272,7 +286,7 @@ const trash = (ids, host) => exclusive(ids, (free) => trashHeld(free, host));
  */
 async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names = free.map(nameOf)) {
   const body = bodyOf(known, free);
-  if (!body) return false;
+  if (!body) return /** @type {Failed} */ ({ failed: "nothing" });
   const s = store.get();
   const before = /** @type {Wire} */ (shown);
   const days = daysOf(s);
@@ -281,7 +295,7 @@ async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names 
     host,
   );
   done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host) });
-  return !!ok;
+  return ok;
 }
 
 /** Undo of a trash: each back as `before` held it. @param {Wire} before @param {string[]} ids @param {Host} host */
@@ -330,9 +344,9 @@ const purge = (ids, host) =>
       { edit: (w) => E.purged(w, all ? "all" : free), send: () => post("/api/library/trash/delete", body) },
       host,
     );
-    if (!ok) return;
+    if (!landed(ok)) return;
     // What is gone for good cannot be brought back: the steps that would are dropped.
-    undos = undos.filter((s) => !s.ids.some((id) => gone.includes(id)));
+    drop(gone);
     if (store.get().view === "trash" && !store.get().tree?.trash.length) go("files", null);
     done(ok, all ? W.trashEmptied : W.deleted(W.what(names)), null);
   });
@@ -375,15 +389,12 @@ export async function moveTo(ids, to, copy, host) {
     const ids = [...plan.moves.map((m) => m.id), ...plan.merged];
     const what = W.what(ids.map((id) => E.nameIn(before, id)));
     // Undo brings back what the server says it trashed, not what was planned.
-    const replaced = /** @type {string[]} */ (ok?.value.replaced ?? []);
-    done(
-      ok,
-      plan.merged.length === ids.length ? W.mergedInto(what, where) : W.moved(what, where),
-      plan.merged.length
-        ? null
-        : { ids: [...ids, ...replaced], run: () => moveBack(before, plan.moves, replaced, host) },
-    );
-    return !!ok;
+    const replaced = /** @type {string[]} */ ((landed(ok) && ok.value.replaced) || []);
+    done(ok, plan.merged.length === ids.length ? W.mergedInto(what, where) : W.moved(what, where), {
+      ids: [...ids, ...replaced],
+      ...(plan.merged.length ? {} : { run: () => moveBack(before, plan.moves, replaced, host) }),
+    });
+    return landed(ok);
   });
   return moved ?? false;
 }
@@ -444,7 +455,7 @@ async function copyInto(ids, to, host) {
     },
     host,
   );
-  if (!ok) return false;
+  if (!landed(ok)) return false;
   /** @type {string[]} */
   const made = (ok.value?.copies ?? []).map((/** @type {{copy: string}} */ c) => c.copy);
   // Until the read after it, the copies are drawn under their real ids, so an Undo or a rename reaches them.
@@ -493,7 +504,7 @@ export async function newFolder(host, ids = []) {
     },
     host,
   );
-  if (!ok) return null;
+  if (!landed(ok)) return null;
   made ??= ok.value.id;
   const id = /** @type {string} */ (made);
   paint({ sel: new Set([id]), focus: id });

@@ -26,6 +26,7 @@ const { build, listing } = await load("library/tree");
 const { store, initialState } = await load("library/files-state");
 const { perform } = await load("library/commands");
 await load("library/pending");
+const { askName } = await load("library/rename");
 const writes = await load("library/files-writes");
 
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
@@ -302,7 +303,10 @@ describe("the write path", () => {
     await tick();
   });
 
-  it("an Undo the server refused keeps its step for the next tap", async () => {
+  it.each([
+    ["a 5xx keeps its step for the next tap", 503, 3],
+    ["a 4xx drops its step", 400, 2],
+  ])("an Undo the server answered with %s", async (_what, status, sends) => {
     const sent = network();
     perform("trash", "notes", host);
     await tick();
@@ -311,13 +315,34 @@ describe("the write path", () => {
     const undo = toast.mock.calls.at(-1)?.[0].action;
     undo.run();
     await tick();
-    sent[1]?.answer(400, { code: "bad_request" });
+    sent[1]?.answer(status, { code: "bad_request" });
     await tick();
     undo.run();
     await tick();
     sent[2]?.answer(200, { done: ["notes"], refused: [] });
     await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/restore"]);
+    expect(sent.map((s) => s.url)).toEqual(
+      ["/api/library/trash", "/api/library/restore", "/api/library/restore"].slice(0, sends),
+    );
+  });
+
+  it("a write that took, with an Undo of its own or not, ends the Undo of an earlier one on the ids it wrote", async () => {
+    const sent = network();
+    perform("rename", "talk", host);
+    askName.mock.calls.at(-1)?.[2]("Keynote");
+    await tick();
+    sent[0]?.answer(200, {});
+    await tick();
+    const renamed = toast.mock.calls.at(-1)?.[0].action;
+    // Trash takes both, the server keeps one back: it has no Undo, but "talk" is written.
+    store.set({ sel: new Set(["notes", "talk"]) });
+    perform("trash", undefined, host);
+    await tick();
+    sent[1]?.answer(200, { done: ["talk"], refused: [{ id: "notes", code: "bad_request" }] });
+    await tick();
+    renamed.run();
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/talk", "/api/library/trash"]);
   });
 
   it("a later change to an item ends the Undo of an earlier one", async () => {

@@ -304,8 +304,8 @@ export function trashFolder(
   due: number,
   by: { id: string; parent: string | null } | null = null,
 ): Statement[] {
-  const landed = `(?5 IS NULL OR EXISTS (SELECT 1 FROM library_folder m WHERE m.user_id = ?1 AND m.id = ?5 AND m.parent_id IS ?6 AND m.trashed_at IS NULL)
-    AND EXISTS (SELECT 1 FROM library_folder h WHERE h.user_id = ?1 AND h.id = ?2 AND h.parent_id IS ?6 AND h.trashed_at IS NULL))`;
+  const landed = `(?5 IS NULL OR ((EXISTS (SELECT 1 FROM library_folder m WHERE m.user_id = ?1 AND m.id = ?5 AND m.parent_id IS ?6 AND m.trashed_at IS NULL))
+    AND (EXISTS (SELECT 1 FROM library_folder h WHERE h.user_id = ?1 AND h.id = ?2 AND h.parent_id IS ?6 AND h.trashed_at IS NULL))))`;
   const binds = [userId, id, now, due, by?.id ?? null, by?.parent ?? null];
   return [
     db

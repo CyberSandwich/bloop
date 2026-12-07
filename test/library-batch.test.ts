@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { COPY_MAX } from "../src/worker/library/copy.ts";
 import { replaceFile, trashFolder } from "../src/worker/library/folders.ts";
+import { replaceLinkStatement } from "../src/worker/library/link-store.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { settleLibrary } from "../src/worker/uploads/quota.ts";
 import { api, cookie, d1, hex, member } from "./harness.ts";
@@ -323,13 +324,16 @@ describe("a name the destination holds", () => {
     const target = await folder(m, "Target");
     const holder = await folder(m, "Same", target);
     const inside = await ready(m, { folder_id: holder });
+    const nested = await ready(m, { folder_id: await folder(m, "Deep", holder) });
     const mover = await folder(m, "Same");
     const answer = await call(m, "/api/library/move", { folders: [mover], to: target, onClash: "replace" });
     expect(answer.body.done).toEqual([mover]);
     expect(answer.body.replaced).toEqual([holder]);
     expect((await file(inside.id, "trashed_at IS NOT NULL AS gone"))?.gone).toBe(1);
+    expect((await file(nested.id, "trashed_at IS NOT NULL AS gone"))?.gone).toBe(1);
     expect((await call(m, "/api/library/restore", { folders: [holder] })).body.done).toEqual([holder]);
     expect((await file(inside.id, "trashed_at"))?.trashed_at).toBeNull();
+    expect((await file(nested.id, "trashed_at"))?.trashed_at).toBeNull();
   });
 
   it("two newcomers of one name under Replace: the first replaces, the second is numbered", async () => {
@@ -384,15 +388,26 @@ describe("a name the destination holds", () => {
       await ready(m, { name: "Deck.pptx", folder_id: home }),
     ];
     const [heldDir, newDir] = [await folder(m, "Notes", home), await folder(m, "Notes 2", home)];
+    for (const id of ["held-link", "new-link"])
+      await d1(
+        "INSERT INTO library_link (id, user_id, folder_id, url, name, created_at, updated_at) VALUES (?, ?, ?, 'https://a.example/', ?, 1, 1)",
+        id,
+        m.id,
+        home,
+        id,
+      );
     // The holders move away after they were read.
+    await d1("UPDATE library_link SET folder_id = ? WHERE id = 'held-link'", elsewhere);
     await d1("UPDATE library_file SET folder_id = ? WHERE id = ?", elsewhere, heldFile.id);
     await d1("UPDATE library_folder SET parent_id = ? WHERE id = ?", elsewhere, heldDir);
     const db = dbOf(env.DB);
     await db.batch([
       replaceFile(db, m.id, heldFile.id, newFile.id, home, Date.now(), Date.now() + DAY),
+      replaceLinkStatement(db, m.id, "held-link", "new-link", home, Date.now(), Date.now() + DAY),
       ...trashFolder(db, m.id, heldDir, Date.now(), Date.now() + DAY, { id: newDir, parent: home }),
     ]);
     expect((await file(heldFile.id, "trashed_at"))?.trashed_at).toBeNull();
+    expect((await one("SELECT trashed_at FROM library_link WHERE id = 'held-link'"))?.trashed_at).toBeNull();
     expect((await one("SELECT trashed_at FROM library_folder WHERE id = ?", heldDir))?.trashed_at).toBeNull();
   });
 
