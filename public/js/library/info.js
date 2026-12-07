@@ -6,7 +6,6 @@
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { V } from "../core/copy-files-pane.js";
-import { countdown } from "../core/format.js";
 import { dateLabel } from "../shared/date.js";
 import { sizeLabel } from "../shared/units.js";
 import { whenOf } from "./when.js";
@@ -32,6 +31,14 @@ function contentsOf(tree, it) {
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => `${count} ${count === 1 ? name.replace(/s$/, "") : name}`)
     .join(", ");
+}
+
+/** A video's length, "0:12" or "1:02:03" (core/format.js countdown would pull the DOM types into the tests). @param {number} ms */
+function lengthOf(ms) {
+  const s = Math.round(ms / 1000);
+  const m = String(Math.floor(s / 60) % 60);
+  const h = Math.floor(s / 3600);
+  return `${h ? `${h}:${m.padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** "3024 x 4032 (12 MP)": a picture's size and its megapixels; a video's has no megapixels. @param {Item} it */
@@ -61,7 +68,7 @@ function aboutOf(it) {
     ];
   }
   if (it.group === "videos")
-    return [...row(V.row.duration, info?.durationMs ? countdown(info.durationMs) : ""), ...dimsOf(it)];
+    return [...row(V.row.duration, info?.durationMs ? lengthOf(info.durationMs) : ""), ...dimsOf(it)];
   return [];
 }
 
