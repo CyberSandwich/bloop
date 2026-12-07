@@ -38,7 +38,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - name: Script tests (image pruning, corpus guard)
-        run: node --test container/test/prune.test.mjs container/test/guard.test.mjs
+        run: node --test container/test/prune.test.mjs container/test/guard.test.mjs container/test/pins.test.mjs
       - run: docker build --target test container
       - run: docker build --tag "$IMAGE" container
       - run: docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/image.tar.gz"

@@ -17,6 +17,18 @@ const slide = (n, extra = {}) => ({ title: `Slide ${n}`, lines: [`Body of slide 
 const deck = (count) => Array.from({ length: count }, (_, i) => slide(i + 1));
 
 put("animated.pptx", pptx([slide(1, { motion: true }), slide(2), slide(3, { motion: true })]));
+// One slide per effect class and transition, for the SVG comparison in converter-checks.yml.
+put(
+  "anim-ladder.pptx",
+  pptx([
+    slide(1, { effect: "entr", transition: "<p:fade/>" }),
+    slide(2, { effect: "exit", transition: '<p:push dir="l"/>' }),
+    slide(3, { effect: "emph", transition: '<p:wipe dir="r"/>' }),
+    slide(4, { effect: "path", transition: '<p:split orient="vert" dir="out"/>' }),
+    slide(5, { transition: '<p:cover dir="u"/>' }),
+    slide(6),
+  ]),
+);
 put(
   "notes.pptx",
   pptx([slide(1, { notes: "Open with the numbers.\nPause here." }), slide(2), slide(3, { notes: "x".repeat(5000) })]),

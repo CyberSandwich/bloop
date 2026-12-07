@@ -15,13 +15,42 @@ RUN go vet ./... && go test -race -count=1 ./...
 
 FROM debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
 
+# Packages come from dated snapshot.debian.org archives, never the live mirrors, so a rebuild installs the same bytes.
+# Bumping the pin is this block (both timestamps and LO_VERSION) plus a regenerated apt.lock: container/README.md,
+# "Pinned packages".
+ARG DEBIAN_SNAPSHOT=20261206T204446Z
+ARG DEBIAN_SECURITY_SNAPSHOT=20261207T015315Z
+ARG LO_VERSION=4:26.8.3.1-0+deb13u1
+# APT_LOCK=print skips the comparison and prints the installed set to the build log; any other value verifies it.
+ARG APT_LOCK=verify
+
 # No recommends: that is what keeps the Java runtime out. libheif-plugin-libde265 is the HEIC decoder.
-RUN apt-get update \
+# Snapshot Release files are long expired by design, hence Check-Valid-Until; their signatures still verify.
+# apt.lock is every installed package and version (dpkg-query -W), so a package the pins do not name cannot drift.
+RUN --mount=type=bind,source=apt.lock,target=/tmp/apt.lock \
+    printf '%s\n' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/" \
+      'Suites: trixie trixie-updates' 'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' '' \
+      'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT}/" \
+      'Suites: trixie-security' 'Components: main' \
+      'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' \
+      > /etc/apt/sources.list.d/debian.sources \
+ && printf '%s\n' 'Acquire::Check-Valid-Until "false";' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/90snapshot \
+ && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      libreoffice-impress libreoffice-writer libreoffice-calc \
+      "libreoffice-impress=${LO_VERSION}" "libreoffice-writer=${LO_VERSION}" "libreoffice-calc=${LO_VERSION}" \
       poppler-utils libvips-tools libheif1 libheif-plugin-libde265 ffmpeg \
       fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 fonts-noto-core \
       fontconfig \
+ && dpkg-query -W -f='${binary:Package} ${Version}\n' | LC_ALL=C sort > /tmp/apt.lock.new \
+ && if [ "${APT_LOCK}" = print ]; then \
+      echo "=== apt.lock ==="; cat /tmp/apt.lock.new; echo "=== end ==="; \
+    elif ! diff -u /tmp/apt.lock /tmp/apt.lock.new; then \
+      echo "apt.lock differs from the installed set; if the change is intended, container/apt.lock becomes:"; \
+      echo "=== apt.lock ==="; cat /tmp/apt.lock.new; echo "=== end ==="; exit 1; \
+    fi \
+ && rm -f /tmp/apt.lock.new \
  && rm -rf /var/lib/apt/lists/* \
  && fc-cache -f \
  && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \

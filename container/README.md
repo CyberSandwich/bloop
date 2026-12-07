@@ -7,7 +7,7 @@ This file owns the job contract. `weekly.yml` tests the image; `container.yml` p
 ## Image
 
 - Base `debian:trixie-slim` (pinned by digest in `Dockerfile`), installed with `--no-install-recommends`, so no Java runtime.
-- LibreOffice Impress, Writer and Calc; poppler-utils; libvips-tools with libheif and the libde265 plugin; ffmpeg.
+- Packages come from dated snapshot.debian.org archives (see Pinned packages). LibreOffice Impress, Writer and Calc; poppler-utils; libvips-tools with libheif and the libde265 plugin; ffmpeg.
 - Fonts: Carlito (Calibri), Caladea (Cambria), Liberation 2 (Arial, Times New Roman, Courier New), Noto core.
 - `bloopconv`, a static Go binary, built in a multi-stage build. Its one Go dependency is goldmark (pinned in `go.mod`, hashes in `go.sum`, verified in the build), which turns markdown into HTML. `docker build --target test container` runs `go vet` and `go test -race`.
 - User `conv` (uid 10001). Setuid and setgid bits are stripped. Only `/work` and `/tmp` need to be writable; the corpus runs with `--read-only --tmpfs /work --tmpfs /tmp`, which the deployed platform does not offer (see Security model).
@@ -182,6 +182,16 @@ Committed binaries, because they cannot be made reproducibly without an encoder 
 | `fixtures/media/photo.heic` | 6947 B | `d7422fc958b556c0313eded33aa5945eebf1085761c8c37ae4ca12b73aa242e0` | `heif-enc -q 30` (libheif 1.23.7) of a 640x480 `testsrc2` frame |
 
 The corpus (`container/test/`: `corpus.mjs` lists the cases, `cases.mjs` and `macros.mjs` hold them, `lib.mjs` the harness) starts one container per case, drives it from the host with curl entered into the container's network namespace (a `--network none` container publishes no port), downloads every output, checks it against the manifest, and also checks the container itself: uid 10001, read-only root, only a loopback interface, no route out, no setuid binary, no Java, the fonts present. A 1 s convert timeout and a 1 s rasterize timeout must each fail the job with `timeout` and leave no `soffice`, `pdftoppm` or `vips` running. It prints deck timings, by stage, to the job summary.
+
+## Pinned packages
+
+`Dockerfile` installs from `snapshot.debian.org` at two timestamps (`DEBIAN_SNAPSHOT` for trixie and trixie-updates, `DEBIAN_SECURITY_SNAPSHOT` for trixie-security, which is where LibreOffice point releases land) with the LibreOffice packages at `LO_VERSION`. `apt.lock` is the whole installed set (`dpkg-query -W`, sorted); the build compares it and fails with a diff and the new lock when they differ, so no package can move unseen. `container.yml`, `weekly.yml` and `converter-checks.yml` all build this Dockerfile, so they test and publish the same packages. `test/pins.test.mjs` catches a half edit.
+
+Bumping the pin: edit the three `ARG` lines, dispatch `converter-checks` with `print-lock` (it skips the comparison and uploads the installed set as the artifact `apt-lock`), replace `apt.lock` with it, and run the weekly corpus by hand before the digest is pinned. LibreOffice versions: `https://snapshot.debian.org/mr/package/libreoffice/`. Debian suites other than trixie, or a base image bump that changes the lock, follow the same steps. Signatures still verify; only the Release expiry is waived (`Check-Valid-Until`).
+
+## Converter checks
+
+`.github/workflows/converter-checks.yml` is by hand only (no secrets, read-only token). It builds the pinned image and runs `test/probe.mjs`: (1) every file in `fixtures/iwork/` (Keynote, Pages, Numbers; none is generated, nothing in the image writes iWork) through `soffice` to PDF with pages and text counts, plus the iWork import support the image ships; (2) the Impress SVG export of `anim-ladder.pptx` (one slide per effect class and transition), `animated.pptx` and the demo deck, with what each export carries against what the deck declares and a static scan of the embedded script for what a strict CSP refuses. Output: the job summary and the artifact `converter-checks`.
 
 ## CI and publishing
 
