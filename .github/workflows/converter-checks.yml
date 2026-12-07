@@ -1,0 +1,58 @@
+name: converter-checks
+
+# Report only, by hand: builds the pinned converter image (container/Dockerfile, the same pins container.yml and the
+# weekly corpus build) and probes it with files LibreOffice reads. What it reports: container/README.md, "Converter checks".
+# No secrets, a read-only token, nothing downloaded beyond the pinned apt sources and the actions below.
+on:
+  push:
+    branches: [lane/conv-ci]
+  workflow_dispatch:
+    inputs:
+      print-lock:
+        description: Skip the apt.lock comparison and upload the installed set as the artifact apt-lock (after a pin bump)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: bloop-converter:ci
+      APT_LOCK: print
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Build the pinned image
+        run: |
+          set -o pipefail
+          docker build --progress=plain --build-arg "APT_LOCK=$APT_LOCK" --tag "$IMAGE" container 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Extract the installed set
+        if: ${{ true }}
+        run: sed -n '/^#[0-9]* [0-9.]* === apt.lock ===$/,/^#[0-9]* [0-9.]* === end ===$/p' "$RUNNER_TEMP/build.log" | sed -E '1d;$d;s/^#[0-9]+ [0-9.]+ //' > "$RUNNER_TEMP/apt.lock"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ true }}
+        with:
+          name: apt-lock
+          path: ${{ runner.temp }}/apt.lock
+          retention-days: 7
+      - name: LibreOffice version
+        run: docker run --rm --network none --entrypoint soffice "$IMAGE" --version | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node container/fixtures/make.mjs
+      - name: Probe the image
+        run: node container/test/probe.mjs
+        env:
+          OUT: ${{ runner.temp }}/probe-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: converter-checks
+          path: ${{ runner.temp }}/probe-out
+          retention-days: 30
