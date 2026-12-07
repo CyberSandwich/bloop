@@ -8,7 +8,7 @@
 
 // The vendored unit's names as L3 serves them (`/x/`, hashed).
 const CONVERTER = "/x/pptx2html-658e2ab6.js";
-const PLAYER = "/x/player-658e2ab6.js";
+const PLAYER = "/x/pptx2html-658e2ab6.player.js";
 
 /** How often a settling player is read, ms. */
 const WATCH_MS = 50;
