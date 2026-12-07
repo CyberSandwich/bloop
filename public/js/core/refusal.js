@@ -11,11 +11,20 @@ const FILE_TYPES = [...new Set(Object.values(EXTENSION_TYPES))]
   .replace(/, (?=[^,]*$)/, " or ");
 
 /**
- * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load".
+ * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load". Online, the cause is a
+ * deploy that replaced the build this page came from, so it offers Reload; offline it says to check the connection.
  * @param {string} thing Title Case, no period
- * @returns {{title: string, body: string, error: true}}
+ * @returns {{title: string, body: string, error: true, action?: {label: string, run: () => void}}}
  */
-export const didntLoad = (thing) => ({ title: `${thing} Didn't Load`, body: OFFLINE_LINE, error: true });
+export const didntLoad = (thing) =>
+  globalThis.navigator?.onLine === false
+    ? { title: `${thing} Didn't Load`, body: OFFLINE_LINE, error: true }
+    : {
+        title: `${thing} Didn't Load`,
+        body: "Reload to try again.",
+        error: true,
+        action: { label: "Reload", run: () => globalThis.location.reload() },
+      };
 
 const TYPE_TITLE = "This File Type Isn't Supported";
 const EMPTY_TITLE = "This File Is Empty";

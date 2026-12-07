@@ -22,7 +22,7 @@ if (process.env.PREBUILT_DIST) {
     build(
       undefined,
       sync().paths.map((rel) => rel.replace(/^public\//, "")),
-      new Map([["_headers", staticHeadersFile()]]),
+      new Map([["_headers", staticHeadersFile]]),
       dev,
     ),
   );

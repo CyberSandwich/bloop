@@ -5,7 +5,8 @@
 // read the log with the GitHub MCP get_job_logs), 2 when no run appeared in 6 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
 // Also 1 when the sha is not on origin/main (its push lost a race).
-// In the sandbox Node needs NODE_USE_ENV_PROXY=1.
+// In the sandbox Node needs NODE_USE_ENV_PROXY=1 (without it every fetch fails with ENOTFOUND), and api.github.com allowed.
+// Exit 3 after 3 fetch errors in a row: the GitHub MCP actions_list (authenticated) reads the run instead.
 
 import { onOriginMain } from "./landed.mjs";
 import { fail, git, ROOT, repoSlug } from "./lib.mjs";
@@ -17,7 +18,9 @@ if (process.argv.includes("--help")) {
   3. git push origin HEAD:main
   4. in the background, so it wakes you (never sleep): NODE_USE_ENV_PROXY=1 node tools/ci-wait.mjs <sha>
 CI then deploys and live-checks. Exit 0: every run passed. 1: a run failed (read it with the GitHub MCP get_job_logs).
-2: no run appeared, as for a docs-only push (read runs with the GitHub MCP actions_list).`);
+2: no run appeared, as for a docs-only push (read runs with the GitHub MCP actions_list).
+3: 3 fetch errors in a row (read the runs with the GitHub MCP actions_list).
+Run it with NODE_USE_ENV_PROXY=1 and api.github.com allowed; without them every fetch fails.`);
   process.exit(0);
 }
 let sha = process.argv[2] ?? "";
@@ -36,6 +39,8 @@ if (!onOriginMain(sha, ROOT)) fail(`${sha} is not on origin/main; rebase, re-gat
 const API = `https://api.github.com/repos/${repoSlug()}/actions`;
 const POLL_MS = 120_000;
 const NO_RUN_MS = 360_000;
+const RETRY_MS = 5_000;
+const MAX_ERRORS = 3;
 /** @param {string} url @returns {Promise<any>} */
 const get = async (url) => {
   const res = await fetch(url, {
@@ -58,6 +63,7 @@ const get = async (url) => {
 const secs = (/** @type {string} */ a, /** @type {string} */ b) => Math.round((Date.parse(b) - Date.parse(a)) / 1000);
 
 let started = Date.now();
+let errors = 0;
 for (;;) {
   /** @type {any[]} */
   let runs = [];
@@ -66,8 +72,18 @@ for (;;) {
     // Push runs only: a dependabot run on the same sha starts later and would stretch the timing.
     runs = (await get(`${API}/runs?head_sha=${sha}&event=push`)).workflow_runs;
     answered = true;
+    errors = 0;
   } catch (e) {
-    console.error(`ci-wait: ${/** @type {Error} */ (e).message}; retrying`);
+    const err = /** @type {Error & { cause?: { code?: string } }} */ (e);
+    console.error(`ci-wait: ${err.message}${err.cause?.code ? ` (${err.cause.code})` : ""}`);
+    if (++errors >= MAX_ERRORS) {
+      console.error(
+        `ci-wait: ${MAX_ERRORS} fetch errors in a row; run with NODE_USE_ENV_PROXY=1 and api.github.com allowed, or read the run with the GitHub MCP actions_list`,
+      );
+      process.exit(3);
+    }
+    await new Promise((r) => setTimeout(r, RETRY_MS));
+    continue;
   }
   if (answered && runs.length === 0 && Date.now() - started > NO_RUN_MS) {
     console.log(`ci-wait: no run for ${sha} after 6 minutes`);

@@ -1,15 +1,17 @@
 // Builds dist/, the directory wrangler serves: public/ copied byte for byte, except each JS module minified on its
-// own (no bundle), so the module graph, lazy import() specifiers and export names stay as written, and each
-// stylesheet stripped of comments and whitespace, and each page of its comments. ADR 0011. `_headers` is not in
+// own (no bundle), so the module graph and export names stay as written, and each
+// stylesheet stripped of comments and whitespace, and each page of its comments. ADR 0011. Then every page script and
+// stylesheet moves under /v/<build>/ (tools/build-prefix.mjs). `_headers` is not in
 // public/: the CLI adds it, written from src/worker/headers.ts (tools/static-headers.mjs).
 // The CLI is tools/build-assets-cli.mjs; wrangler.jsonc `build` runs it before a local `wrangler dev` and `wrangler deploy`
 // (the CI deploy job sets PREBUILT_DIST and ships the check job's dist/).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, posix, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
+import { buildFolder, prefixAssets } from "./build-prefix.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 // The browser floor (design.md): syntax past it is lowered, and syntax that cannot be lowered fails the build.
@@ -164,44 +166,6 @@ export function stripComments(html, rel) {
   return out + html.slice(i);
 }
 
-/**
- * The modules a module script downloads before any import(): itself and everything its static imports reach, as
- * paths under public/. Static imports only, as written in the source (relative specifiers in double quotes).
- * @param {string} entry a path under public/, such as "js/screen.js"
- * @param {(rel: string) => string} read the source of a path under public/
- */
-export function importClosure(entry, read) {
-  const seen = new Set();
-  const stack = [entry];
-  while (stack.length) {
-    const file = /** @type {string} */ (stack.pop());
-    if (seen.has(file)) continue;
-    seen.add(file);
-    for (const m of read(file).matchAll(/^\s*(?:(?:import|export)\s[^;'"]*?from\s*|import\s+)"(\.[^"]+)"/gm)) {
-      stack.push(posix.join(posix.dirname(file), m[1] ?? ""));
-    }
-  }
-  return [...seen].sort();
-}
-
-const MODULE_SCRIPT = /^([ \t]*)<script type="module" src="\/(js\/[^"]+)"><\/script>/m;
-
-/**
- * The page with a `<link rel="modulepreload">` for each module its script imports, ahead of the script, so the browser
- * fetches the whole graph at once instead of one import level per round trip. The script itself is already found.
- * @param {string} html
- * @param {(rel: string) => string} read the source of a path under public/
- */
-export function withModulePreload(html, read) {
-  const found = MODULE_SCRIPT.exec(html);
-  if (!found) return html;
-  const [tag, indent = "", entry = ""] = found;
-  const links = importClosure(entry, read)
-    .filter((rel) => rel !== entry)
-    .map((rel) => `${indent}<link rel="modulepreload" href="/${rel}">\n`);
-  return html.replace(tag, () => `${links.join("")}${tag}`);
-}
-
 /** @param {string} path @param {Buffer | string} data */
 function same(path, data) {
   try {
@@ -293,11 +257,7 @@ export function builtFiles(root = REPO, generated = [], dev = false) {
     if (rel.endsWith(".css")) {
       files.set(rel, minifyCss(bytes.toString("utf8"), rel));
     } else if (rel.endsWith(".html")) {
-      const html = stripComments(bytes.toString("utf8"), rel);
-      files.set(
-        rel,
-        withModulePreload(html, (path) => readFileSync(join(src, path), "utf8")),
-      );
+      files.set(rel, stripComments(bytes.toString("utf8"), rel));
     } else if (rel.endsWith(".js")) {
       const { code, map } = minify(bytes.toString("utf8"), rel);
       files.set(rel, code);
@@ -306,7 +266,7 @@ export function builtFiles(root = REPO, generated = [], dev = false) {
       files.set(rel, bytes);
     }
   }
-  return files;
+  return prefixAssets(files);
 }
 
 /**
@@ -328,13 +288,21 @@ export function staleBuilt(files) {
  * unchanged file is left alone.
  * @param {string} root
  * @param {string[]} [generated] see `builtFiles`
- * @param {Map<string, string>} [extra] files that exist only in dist/, by path (the generated `_headers`)
+ * @param {Map<string, string | ((build: string | undefined) => string)>} [extra] files that exist only in dist/, by path
+ *   (the generated `_headers`, a function of the build's folder name)
  * @param {boolean} [dev] a dev build: see `publicFiles`
  * @returns {{ written: string[], deleted: string[] }}
  */
 export function build(root = REPO, generated = [], extra = new Map(), dev = false) {
   const out = join(root, "dist");
-  const files = new Map([...builtFiles(root, generated, dev), ...extra]);
+  const built = builtFiles(root, generated, dev);
+  const folder = buildFolder(built.keys());
+  const files = new Map([
+    ...built,
+    ...[...extra].map(
+      ([rel, text]) => /** @type {[string, string]} */ ([rel, typeof text === "function" ? text(folder) : text]),
+    ),
+  ]);
   const stale = staleBuilt(files);
   if (stale.length > 0) {
     const list = stale.map((s) => (s.expected ? `${s.unit} should be ${s.expected}` : `${s.unit} has no hash`));

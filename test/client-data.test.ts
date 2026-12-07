@@ -1,6 +1,6 @@
 // The client's data owners read through their public modules: the one fetch wrapper, the size and clock labels, the
 // controls' placement, the refusal words and the format-table readers. Project `node`.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../public/js/core/api.js";
 import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
@@ -119,12 +119,30 @@ describe("what a refused file says", () => {
     });
   });
 
-  it("a part that failed to load is a toast naming it", () => {
+  it("a part that failed to load online (its build was replaced) is a toast naming it, with Reload", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    vi.stubGlobal("navigator", { onLine: true });
+    const toast = didntLoad("Length");
+    expect(toast).toMatchObject({
+      title: "Length Didn't Load",
+      body: "Reload to try again.",
+      error: true,
+      action: { label: "Reload" },
+    });
+    toast.action?.run();
+    expect(reload).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
+  it("a part that failed to load offline says to check the connection, with no action", () => {
+    vi.stubGlobal("navigator", { onLine: false });
     expect(didntLoad("Length")).toEqual({
       title: "Length Didn't Load",
       body: "Check your connection, then try again.",
       error: true,
     });
+    vi.unstubAllGlobals();
   });
 });
 

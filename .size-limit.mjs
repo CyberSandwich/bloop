@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 /** @param {string} page the built page, under dist/ */
 const firstLoad = (page) => [
   `dist/${page}`,
-  ...[...readFileSync(`dist/${page}`, "utf8").matchAll(/(?:href|src)="\/((?:css|js)\/[^"]+)"/g)].map(
+  ...[...readFileSync(`dist/${page}`, "utf8").matchAll(/(?:href|src)="\/((?:v\/[0-9a-f]+\/)?(?:css|js)\/[^"]+)"/g)].map(
     (m) => `dist/${m[1]}`,
   ),
 ];
@@ -22,7 +22,7 @@ export default [
   { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "21378 B", gzip: true },
   { name: "account (/account)", path: firstLoad("account.html"), limit: "26288 B", gzip: true },
   { name: "report (/report)", path: firstLoad("report.html"), limit: "20750 B", gzip: true },
-  { name: "library (/library)", path: firstLoad("library.html"), limit: "33959 B", gzip: true },
+  { name: "library (/library)", path: firstLoad("library.html"), limit: "34035 B", gzip: true },
   { name: "files (/files)", path: firstLoad("files.html"), limit: "29522 B", gzip: true },
   // Not a first load: the animated player's vendored converter and player, fetched on intent inside the frame.
   { name: "animated player unit", path: "dist/js/vendor/pptx2html-*/*.js", limit: "200000 B", gzip: true },

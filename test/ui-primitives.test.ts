@@ -249,6 +249,45 @@ describe("the code step's Paste", async () => {
   });
 });
 
+/** A core module that uses the DOM, loaded by URL: this project is type-checked without the DOM library, so its import must not be followed. */
+const browserModule = (file: string): Promise<any> =>
+  import(/* @vite-ignore */ new URL(`../public/js/core/${file}`, import.meta.url).href);
+
+describe("a lazy sheet's address", () => {
+  it("is the site-root path beside this module's own tree, and a path not from the root throws", async () => {
+    const links: { href: string; onload?: () => void }[] = [];
+    vi.stubGlobal("document", {
+      createElement: () => ({ remove() {} }),
+      head: {
+        append: (link: { href: string; onload: () => void }) => {
+          links.push(link);
+          link.onload();
+        },
+      },
+    });
+    const { styled } = await browserModule("lazy.js");
+    await styled("/css/x.css");
+    expect(links[0]?.href).toMatch(/\/public\/css\/x\.css$/);
+    await expect(styled("css/x.css")).rejects.toThrow(/site root/);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("linger", () => {
+  it("removes an element with no animation in the same tick, and one with animations after they end", async () => {
+    vi.stubGlobal("addEventListener", () => {});
+    const { linger } = await browserModule("ui.js");
+    vi.unstubAllGlobals();
+    const still = vi.fn();
+    linger({ getAnimations: () => [] } as unknown as Element, still);
+    expect(still).toHaveBeenCalledOnce();
+    const moving = vi.fn();
+    linger({ getAnimations: () => [{ finished: Promise.resolve() }] } as unknown as Element, moving);
+    expect(moving).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(moving).toHaveBeenCalledOnce());
+  });
+});
+
 describe("the modal scroll lock", () => {
   const CSS = "public/css";
   const RULE = /:root:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;

@@ -18,14 +18,14 @@ describe("SITE-10 the dev trees in dist/", () => {
   it("a plain build leaves out dev/ and proto/, a dev build holds them, and a plain build after it deletes them", () => {
     const root = mkdtempSync(join(tmpdir(), "bloop-dev-build-"));
     try {
-      for (const rel of ["a.html", "dev/x.html", "proto/y.css"]) {
+      for (const rel of ["a.html", "dev/x.html", "proto/y.json"]) {
         mkdirSync(join(root, "public", rel, ".."), { recursive: true });
         writeFileSync(join(root, "public", rel), "x");
       }
       for (const dev of [false, true, false]) {
         const built = run("build-assets-cli.mjs", [root], dev);
         expect(built.status, built.stderr).toBe(0);
-        const held = ["a.html", "dev/x.html", "proto/y.css"].map((rel) => existsSync(join(root, "dist", rel)));
+        const held = ["a.html", "dev/x.html", "proto/y.json"].map((rel) => existsSync(join(root, "dist", rel)));
         expect(held, `DEV_BUILD ${dev}`).toEqual([true, dev, dev]);
       }
     } finally {

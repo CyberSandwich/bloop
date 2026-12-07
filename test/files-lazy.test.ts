@@ -62,6 +62,12 @@ const styled = vi.fn(async (_href: string) => {});
 vi.mock("../public/js/library/pane.js", () => ({ plain: true }));
 vi.mock("../public/js/library/large.js", () => ({ plain: true }));
 vi.mock("../public/js/core/lazy.js", () => ({ styled }));
+/** A region's file a deploy removed: its import() rejects, as a 404 does. */
+vi.mock("../public/js/library/fix.js", () => {
+  throw new Error("404");
+});
+const shown: { title: string; action: { label: string; run: () => void } }[] = [];
+vi.mock("../public/js/core/toast.js", () => ({ toast: (t: (typeof shown)[number]) => shown.push(t) }));
 
 describe("createParts", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -97,6 +103,16 @@ describe("createParts", () => {
     expect(say).toHaveBeenCalledTimes(1);
     expect(await need("more")).toEqual({ started: true });
     expect(fetches.more).toBe(2);
+  });
+});
+
+describe("a region whose file a deploy removed", () => {
+  it("shows its Didn't Load toast with a Reload action, and answers null", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ready } = await import("../public/js/library/pending.js");
+    expect(await ready("fix", "Repair")).toBeNull();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ title: "Repair Didn't Load", action: { label: "Reload" } });
   });
 });
 

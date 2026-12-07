@@ -105,7 +105,7 @@ describe("headers on real responses", () => {
       const html = res.body as unknown as string;
       // Every script is an external module file; no attribute carries code or style.
       expect(html.match(/<script\b[^>]*>/gi)).toEqual([
-        expect.stringMatching(/^<script type="module" src="\/js\/\w+\.js">$/),
+        expect.stringMatching(/^<script type="module" src="\/v\/[0-9a-f]{12}\/js\/\w+\.js">$/),
       ]);
       expect(html).not.toMatch(/<script\b[^>]*>\s*[^<\s]/i);
       expect(html).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|javascript:/i);
