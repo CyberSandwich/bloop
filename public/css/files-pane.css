@@ -1,0 +1,752 @@
+/* The file manager's preview pane (/files only), loaded after first paint: the right column, the media box and its pages,
+   the text page, the info list, the failed or Open card, and the phone sheet's forms of them. On the phone no pane is drawn
+   (pane.js slides it away), so no layout band is read here. files-large.css expects this file loaded first. */
+:root {
+  /* the pane's width, set per window by script, and the least it narrows to; the phone band's edge (core/placement.js
+     BANDS) a clamp can read, as a container query cannot read a variable */
+  --pane-w: 288px;
+  --pane-min: 280px;
+  --phone-below: 720px;
+  /* the card and the dialog: the same values as files-menus.css, so either file may load first */
+  --r-card-lg: calc(var(--r-card) + 8px);
+  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
+  /* inside a phone sheet (.sheet-card: --r-panel, 8 px padding), concentric with its corner */
+  --r-sheet-inner: calc(var(--r-panel) - 8px);
+  /* progress on a black button (a running retry): its fill and sheen, light on ink */
+  --on-ink-fill: color-mix(in srgb, var(--surface) 20%, transparent);
+  --on-ink-sheen: color-mix(in srgb, var(--surface) 28%, transparent);
+  /* relative: monospace reads larger than Inter at one size, and follows its text's size (pane 14, large view 16) */
+  --fs-mono: 0.9em;
+  /* the pane's folder count (35% of the box's short side) and an unknown file's extension on its big tile */
+  --fs-count-big: 14cqmin;
+  --fs-ext-big: 22px;
+  /* motion: the picture's fade-in and the Play button's hover */
+  --dur-fm-hover: 120ms;
+  --dur-fm-move: 180ms;
+}
+
+/* the right column: the pane and a failed file's card stack in one sticky column; the card sits right under the pane,
+   and when the pane is taller than the window the pane scrolls and the card stays at the bottom */
+.fm-main > .fm-divide {
+  flex: none;
+  align-self: stretch;
+  width: 12px;
+  margin: 0 -12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fm-right {
+  --lift: calc(var(--frame-h) + 12px);
+  --room: calc(100dvh - var(--inset) - var(--right-foot, var(--dock-h)) - var(--lift));
+  position: sticky;
+  z-index: var(--z-panel);
+  top: var(--inset);
+  flex: 0 0 clamp(var(--pane-min), var(--pane-w), min(50%, 100% - var(--phone-below) + var(--pane-min)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: var(--room);
+}
+/* --lift is how much of the top bar is still on screen above the column: it falls to 0 as the page scrolls the bar
+   away, so the column's room grows into the space it rises into; without scroll timelines the room stays the
+   unscrolled one */
+@property --lift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@keyframes fm-lift {
+  to {
+    --lift: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .fm-right {
+    animation: fm-lift linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 calc(var(--frame-h) + 12px);
+  }
+}
+.fm-right > #fix {
+  flex: none;
+}
+.fm-right > #fix:empty {
+  display: none;
+}
+
+/* the pane: only with a selection, narrow by default; the media box keeps the pane's width and takes the item's own shape */
+.fm-pane {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: block;
+  margin: 0;
+  overflow: auto;
+  box-shadow: var(--sh-nav);
+  outline: none;
+}
+/* a link's underline reaches every word inside it and no child can take it off: words in the box (a post) need it off here */
+a.fm-media {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fm-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-inner);
+  background: var(--paper);
+}
+.fm-media:not(:has(> img, > video, > canvas)) {
+  aspect-ratio: 4 / 3;
+}
+/* a tile with no picture (folder, failed, converting) gives up height before the pane scrolls: the details stay whole */
+.fm-pane:has(> .fm-media > .fm-big) {
+  display: flex;
+  flex-direction: column;
+}
+.fm-pane > .fm-media:has(> .fm-big) {
+  flex: 0 1 auto;
+  min-height: 120px;
+}
+.fm-pane:has(> .fm-media > .fm-big) > :not(.fm-media) {
+  flex: none;
+}
+/* capped at 70dvh a tall picture is narrower than the pane: it keeps to the left, in line with the name under it */
+.fm-media:has(> img, > video, > canvas) {
+  aspect-ratio: var(--ar, 16 / 9);
+  max-height: 70dvh;
+  box-shadow: var(--sh-nav);
+}
+/* the picture sits at its final size from the top (its own --ar), so while the box's height glides only the box's edge
+   moves: no re-cropping, nothing zooms or slides */
+.fm-media > :is(img, video, canvas) {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--ar, 16 / 9);
+  object-fit: cover;
+}
+.fm-media > img {
+  animation: fm-fade var(--dur-fm-move) var(--ease-out);
+}
+/* the old box laid over the new while they swap (pane.js morph): hung from the top left at its old size (set
+   there), under the new box's clip and corner; moved, its picture would replay the fade-in above, so it doesn't */
+.fm-media > .is-ghost {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: var(--z-lift);
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+.fm-media.is-ghost > :is(img, canvas) {
+  animation: none;
+}
+/* a YouTube link: its frame with a glass Play, then the player in the same box; both 16:9 (the player's shape), never
+   the read --ar, which the swap can lose */
+.fm-media:is(:has(> .fm-yt-play), :has(> iframe)) {
+  --ar: 16 / 9;
+  aspect-ratio: 16 / 9;
+  /* biome-ignore lint/complexity/noImportantStyles: the morph sets an inline height this must beat */
+  height: auto !important;
+}
+.fm-yt-play {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: var(--sh-pill);
+  color: var(--ink);
+  cursor: pointer;
+  transition: scale var(--dur-fm-hover) var(--ease-out);
+}
+.fm-yt-play:hover {
+  scale: 1.06;
+}
+.fm-yt-play .icon {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+.fm-media:has(> iframe) {
+  max-height: 70dvh;
+  box-shadow: var(--sh-nav);
+}
+.fm-media > iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+/* a scrollable document: the pane takes the column's room down to the dock (growing as the top bar scrolls away) and
+   the media box takes what the details leave, its pages scrolling inside */
+.fm-pane:has(> .fm-media > :is(.fm-doc, .fm-text)) {
+  display: flex;
+  flex-direction: column;
+  height: var(--room);
+}
+.fm-media:has(> :is(.fm-doc, .fm-text)) {
+  flex: 1 1 0;
+  min-height: 160px;
+  aspect-ratio: auto;
+  place-items: stretch;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* text hugs its page: a short file leaves no empty box under it, and only a long one scrolls, inside the same room */
+.fm-pane:has(> .fm-media > .fm-text) {
+  height: auto;
+  max-height: var(--room);
+}
+.fm-media:has(> .fm-text) {
+  flex: 0 1 auto;
+}
+/* txt and md (text.js): a white page on the media box's off-white, as a PDF's pages sit (.fm-doc img); long lines wrap,
+   never scroll sideways */
+.fm-text {
+  align-self: start;
+  min-width: 0;
+  margin: 8px;
+  padding: 16px 18px;
+  border-radius: calc(var(--r-inner) - 8px);
+  background: var(--surface);
+  box-shadow: var(--sh-nav);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.fm-text > :first-child {
+  margin-top: 0;
+}
+.fm-text :is(pre, code) {
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+}
+.fm-text pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.fm-text > pre:not(:only-child),
+.fm-text p > code,
+.fm-text li > code {
+  padding: 1px 4px;
+  border-radius: var(--r-xs);
+  background: var(--paper);
+}
+.fm-text > pre:not(:only-child) {
+  padding: 10px 12px;
+  border-radius: var(--r-chip);
+}
+.fm-text :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.2em 0 0.4em;
+  line-height: 1.25;
+}
+.fm-text h1 {
+  font-size: var(--fs-21);
+}
+.fm-text h2 {
+  font-size: var(--fs-19);
+}
+.fm-text h3 {
+  font-size: var(--fs-16);
+}
+.fm-text :is(h4, h5, h6) {
+  font-size: var(--fs-14);
+}
+.fm-text :is(p, ul, ol, blockquote, .fm-text-table) {
+  margin: 0 0 0.8em;
+}
+.fm-text :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.fm-text li.is-task {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.fm-text li.is-task input {
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+}
+.fm-text blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--hairline);
+  color: var(--ink-2);
+}
+.fm-text hr {
+  margin: 1.2em 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+.fm-text a {
+  color: var(--robin-ink);
+}
+.fm-text-table {
+  overflow-x: auto;
+}
+.fm-text table {
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+.fm-text :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  text-align: left;
+}
+.fm-text :is(th, td)[align="center"] {
+  text-align: center;
+}
+.fm-text :is(th, td)[align="right"] {
+  text-align: right;
+}
+.fm-text-img {
+  color: var(--muted);
+  font-style: italic;
+}
+/* an X post's card (pane.js postCard): who posted it, then its words with their own line breaks. A post is short:
+   the box takes its height whole (no floor to leave empty) */
+.fm-media:has(> .fm-post) {
+  flex: none;
+  min-height: 0;
+}
+.fm-post-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  line-height: 1.3;
+}
+.fm-post-by img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+}
+.fm-post-by span span {
+  color: var(--muted);
+}
+.fm-post-text {
+  margin: 0;
+  white-space: pre-line;
+}
+.fm-text-cut {
+  margin: 1em 0 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+}
+.fm-doc {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 8px;
+}
+/* a page 8 px in (.fm-doc's padding) from the media box's --r-inner corner */
+.fm-doc img {
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--r-inner) - 8px);
+  box-shadow: var(--sh-nav);
+}
+.fm-pct {
+  position: relative;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* paging: each half of the slide pages (the click target); its rounded square shows only while the pointer is in that
+   half's outer fifth (.fm-zone, inside the button so a click there still pages); the page count shows while the pointer
+   is over the slide */
+.fm-flip {
+  position: absolute;
+  z-index: var(--z-lift);
+  inset: 0 auto;
+  width: 50%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.fm-flip.prev {
+  left: 0;
+}
+.fm-flip.next {
+  right: 0;
+}
+.fm-zone {
+  position: absolute;
+  inset: 0 auto;
+  display: grid;
+  align-items: center;
+  width: max(40%, 60px);
+  padding: 0 8px;
+}
+.prev > .fm-zone {
+  left: 0;
+  justify-items: start;
+}
+.next > .fm-zone {
+  right: 0;
+  justify-items: end;
+}
+.fm-zone > span {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-field);
+  box-shadow: var(--sh-glass);
+}
+.fm-flip:disabled {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  :is(.fm-zone > span, .fm-media .count-pill) {
+    opacity: 0;
+    transition: opacity var(--dur-quick) var(--ease-ui);
+  }
+  .fm-zone:hover > span,
+  .fm-flip:focus-visible .fm-zone > span,
+  .fm-media:hover .count-pill {
+    opacity: 1;
+  }
+}
+/* a size container: the folder count scales with the icon it sits in (--fs-count-big) */
+.fm-big {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.fm-big > * {
+  grid-area: 1 / 1;
+}
+/* down into the folder's body by a share of the icon (.fm-big .icon: 44% of the smaller side); a % margin would follow
+   the box's width alone, so a wide pane dropped the count low */
+.fm-big > .fm-fc {
+  margin-top: calc(min(44cqw, 44cqh) * 0.09);
+  font-size: var(--fs-count-big);
+}
+.fm-big .fm-ring-pct {
+  font-size: var(--fs-17);
+}
+.fm-big .fm-ext {
+  font-size: var(--fs-ext-big);
+}
+.fm-big .icon {
+  width: 44%;
+  height: 44%;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .fm-big .glass {
+    background: var(--glass-clear);
+    backdrop-filter: var(--glass-clear-filter);
+  }
+}
+.fm-big .thumb {
+  width: 30%;
+  max-width: 96px;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 22%;
+}
+/* the loader's glass (a backdrop blur) escapes an overflow clip, so the loader and its glass take the box's rounding;
+   over a player still loading too, in the pane and the large view */
+:is(.fm-media, .fm-slide) > .loader {
+  position: absolute;
+  z-index: var(--z-lift);
+  inset: 0;
+  border-radius: inherit;
+}
+:is(.fm-media, .fm-slide) > .loader > .glass {
+  border-radius: inherit;
+}
+/* the page count sits at the foot's center, not the corner */
+.fm-media .count-pill {
+  right: auto;
+  left: 50%;
+  translate: -50% 0;
+}
+
+/* the info list: name, kind, then a two-column list of details */
+.fm-info {
+  padding: 14px 8px 0;
+  overflow-wrap: anywhere;
+}
+.fm-info h2 {
+  font-size: var(--fs-19);
+  line-height: 1.25;
+}
+/* without the list (several selected) the text ends as the list's last row would: 8 px clear */
+.fm-info:not(:has(dl)) {
+  padding-bottom: 8px;
+}
+.fm-info dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 14px 0 0;
+  font-size: var(--fs-14);
+  white-space: nowrap;
+}
+.fm-info :is(dt, dd) {
+  margin: 0;
+  padding: 8px 0;
+  box-shadow: inset 0 1px var(--hairline);
+}
+.fm-info dt {
+  color: var(--muted);
+}
+.fm-info dd {
+  overflow: hidden;
+  padding-left: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+/* click-to-copy name and values: plain text until hovered (orange ink), a copy cursor */
+.fm-copy {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: copy;
+}
+.fm-info dd > .fm-copy {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fm-copy:hover {
+  color: var(--robin-ink);
+}
+/* several selected: up to three cards fanned on one spot (Finder's drag stack), the last on top and whole; all
+   positioned, so the rotated ones don't paint over the unrotated top card */
+.fm-stack {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.fm-stack > span {
+  position: relative;
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 36%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--r-field);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    var(--sh-nav);
+}
+.fm-stack > span > * {
+  grid-area: 1 / 1;
+}
+.fm-stack > :nth-child(1):not(:last-child) {
+  rotate: -9deg;
+  translate: -16% 2%;
+}
+.fm-stack > :nth-child(2):not(:last-child) {
+  rotate: 7deg;
+  translate: 16% 2%;
+}
+.fm-stack .thumb {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* a card without a picture is the pane's big tile in small: its glass tile and folder count scale with the card */
+.fm-stack .fm-big .thumb {
+  width: 44%;
+}
+
+/* the card under the pane (.fm-right), shaped as the large view's controls, secondary left, primary right: a failed
+   file's status with Retry, Download and Get Help (also under the tile in the phone's sheet), else Open and Download. It
+   caps and centers, so a wide pane never stretches it. */
+.fm-fix {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 376px;
+  margin-inline: auto;
+  padding: var(--space-2);
+  border-radius: var(--r-card-lg);
+  box-shadow: var(--sh-glass);
+}
+/* a failed conversion is a warning, not a loss (the original still downloads): the warn dialog's wash and ink; only the
+   row's tile stays red */
+.fm-fail {
+  color: var(--robin-ink);
+  font-size: var(--fs-16);
+  font-weight: 600;
+}
+/* title and lines are one message in a box concentric with the card, over the buttons: two blocks, the gap between
+   them the card's own padding */
+.fm-why {
+  display: grid;
+  gap: var(--space-1);
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: var(--warn-wash);
+  color: var(--ink-2);
+}
+.fm-why > p {
+  margin: 0;
+}
+.fm-fixb {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2);
+}
+/* three: Retry | Download side by side, Get Help across the second row */
+.fm-fixb:has(> :nth-child(3)) {
+  grid-template-columns: 1fr 1fr;
+}
+.fm-fixb > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+.fm-fixb > :only-child {
+  grid-column: 1 / -1;
+}
+:is(.fm-controls, .fm-fixb) .btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: var(--r-card);
+}
+:is(.fm-controls, .fm-fixb) .fm-tab {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-width: 0;
+  padding: 0;
+}
+.fm-tab svg {
+  width: 20px;
+  height: 20px;
+}
+/* a running retry: the black button is its own progress bar, the loader (fill and sheen, left to right) laid under its
+   label in light ink; tabular figures keep the label from jittering as the percent counts. The selector outweighs
+   base.css's faded aria-disabled: busy, not unavailable. */
+.btn.fm-retrying[aria-disabled] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: progress;
+}
+/* the black button is the track: the loader's own grey ground and white glass track would wash it out, label and all */
+.fm-retrying > .loader {
+  --tint: var(--on-ink-fill);
+  --band: var(--on-ink-sheen);
+  position: absolute;
+  z-index: var(--z-under);
+  inset: 0;
+  border-radius: inherit;
+  background: none;
+}
+.fm-retrying > .loader > .glass {
+  display: none;
+}
+/* Open and Download: the card hugs them, centered, both as wide as the longer label (Get Help and Retry keep the card's
+   width) */
+.fm-fix:has(> :is(.fm-halves, .fm-tabbed)) {
+  width: fit-content;
+}
+/* a labeled button and the square open-in-new-tab icon after it */
+.fm-fixb.fm-tabbed {
+  grid-template-columns: minmax(120px, auto) auto;
+}
+/* side by side while both labels fit, else one above the other at the card's width ("New Folder with Selection" in a
+   narrow pane); auto-repeat grids can't size by content, so flex wraps it */
+.fm-fixb.fm-halves {
+  display: flex;
+  flex-wrap: wrap;
+}
+.fm-halves > .btn {
+  flex: 1 0 max-content;
+  min-width: 120px;
+}
+
+/* the phone info sheet, its own forms of the above: the picture reaches the sheet's padding, so its corner follows the
+   sheet's; a text page in it sits its 8 px in, concentric with the box */
+.sheet-card > .fm-info {
+  margin: 4px 8px;
+  width: calc(100% - 16px);
+}
+.sheet-card > .fm-media {
+  border-radius: var(--r-sheet-inner);
+}
+.sheet-card > .fm-media > .fm-text {
+  border-radius: calc(var(--r-sheet-inner) - 8px);
+}
+.sheet-card .fm-fix {
+  margin-top: var(--space-2);
+}
+/* leading the sheet in the tile's place, the failed card is the sheet's main card: its full width, its corners
+   concentric with the sheet's (its message box's with its own), the message at the pane title's size; two halves */
+.sheet-card > .fm-fix:first-child {
+  --r-fix: var(--r-sheet-inner);
+  margin-top: 0;
+  max-width: none;
+  border-radius: var(--r-fix);
+}
+.sheet-card > .fm-fix:first-child .fm-why {
+  gap: var(--space-2);
+  padding: 20px;
+  border-radius: calc(var(--r-fix) - 8px);
+}
+.sheet-card > .fm-fix:first-child .fm-fail {
+  font-size: var(--fs-19);
+}
+.sheet-card > .fm-fix:first-child .fm-why .small {
+  font-size: var(--fs-15);
+}
+.sheet-card .fm-fixb {
+  grid-template-columns: 1fr 1fr;
+}
+/* the end bar (pane.js doneBar) floats under the sheet's glass, as the large view's controls float under its
+   item: the sheet shrinks to leave it room and scrolls, so Done never needs a scroll */
+.sheet[open]:has(> .fm-controls) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sheet > .sheet-card {
+  width: 100%;
+  min-height: 0;
+}
+/* it stands in for the bottom bar (hidden meanwhile), so it takes that bar's ring: 6 px in and between */
+.sheet > .fm-controls {
+  position: static;
+  flex: none;
+  translate: none;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+}
+:root:has(.sheet[open] > .fm-controls) #dock {
+  visibility: hidden;
+}
+/* the browser's modal cap (100% - 2em - 6px) is lower than .sheet-card's own, so a long sheet overflowed its dialog past
+   the screen's foot */
+.sheet {
+  max-height: calc(100dvh - 2 * var(--inset));
+}

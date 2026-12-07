@@ -1,0 +1,54 @@
+// A file's bytes by the short-lived link the server mints for its original or its rendition (a `/p/` link on FILE_ORIGIN,
+// never a path on this origin): for the regions that show or save them (pane, info sheet, large view, Download).
+/** @import {Item} from "./tree.js" */
+/** @import {Source} from "./source.js" */
+import { createApi } from "../core/api.js";
+import { el } from "../core/ui.js";
+
+const api = createApi();
+
+/** A link is asked for again this long before it lapses, so a step never fetches with a dead one. */
+const EARLY_MS = 15_000;
+
+/** @type {Map<string, Promise<{base: string, exp: number} | null>>} */
+const links = new Map();
+
+/**
+ * The link for an item's asset, minted again once it is near its end; null when the server refuses.
+ * @param {string} id @param {Source["asset"]} asset @returns {Promise<{base: string, exp: number} | null>}
+ */
+export async function linkOf(id, asset) {
+  const key = `${id}:${asset}`;
+  const held = await links.get(key);
+  if (held && held.exp - Date.now() > EARLY_MS) return held;
+  const made = api
+    .call("POST", `/api/library/${id}/preview`, { body: { asset } })
+    .then((a) => (a.ok ? { base: String(a.value.base), exp: Number(a.value.exp) } : null));
+  links.set(key, made);
+  return made;
+}
+
+/**
+ * A text file's page: its start, read from the original and set as a page; null when it did not load.
+ * @param {Item} it @param {string} base the original's link @returns {Promise<Node[] | null>}
+ */
+export function textOf(it, base) {
+  return import("./preview-text.js")
+    .then(async (m) => {
+      const head = await m.readHead(api, base, it.bytes);
+      return head ? m.pageView(it.ext, head) : null;
+    })
+    .catch(() => null);
+}
+
+/** The original as the browser's own download. @param {string} id */
+export async function download(id) {
+  const link = await linkOf(id, "original");
+  if (!link) return;
+  // The link is on FILE_ORIGIN, where `download` is ignored until its handler answers an original as an attachment: an
+  // inline PDF or picture opens in a new tab, never over this page.
+  const a = el("a", { href: link.base, download: "", target: "_blank", rel: "noopener" });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}

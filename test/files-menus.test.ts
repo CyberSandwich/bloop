@@ -17,6 +17,7 @@ describe("the shortcuts list", () => {
 
   it("reads each row's keys from its commands, as the platform writes them", () => {
     expect(rows(true).get("Open")).toBe("⌘O or ⌘↓");
+    expect(rows(false).get("Open")).toBe("Enter or Ctrl+O");
     expect(rows(true).get("Rename")).toBe("↩ or F2");
     expect(rows(false).get("Rename")).toBe("F2");
     expect(rows(true).get("Go Up a Folder")).toBe("⌘↑");
@@ -52,7 +53,16 @@ describe("the shortcuts list", () => {
 });
 
 const item = (extra: Partial<Item> = {}) =>
-  ({ id: "a", name: "a.pptx", parent: null, isFolder: false, ext: "pptx", status: "ready", ...extra }) as Item;
+  ({
+    id: "a",
+    name: "a.pptx",
+    parent: null,
+    isFolder: false,
+    ext: "pptx",
+    status: "ready",
+    pages: 3,
+    ...extra,
+  }) as Item;
 const entries = (s: Partial<ReturnType<typeof initialState>>, one: Item | undefined, phone = false) =>
   rowEntries({ s: { ...initialState(), ...s }, phone, one });
 

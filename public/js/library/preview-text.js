@@ -88,6 +88,13 @@ export function textView(ext, { text, cut }) {
   if (ext !== "csv") {
     return [el("pre", { class: "lib-plain", tabindex: "0" }, [text]), ...(cut ? [note(P.textCut)] : [])];
   }
+  const { table, more } = csvTable(text, cut);
+  const wrap = el("div", { class: "lib-plain", tabindex: "0" }, [table]);
+  return [wrap, ...(more ? [note(rowsCut(MAX_ROWS))] : cut ? [note(P.textCut)] : [])];
+}
+
+/** A csv's records as a table, and whether more follow. @param {string} text @param {boolean} cut */
+function csvTable(text, cut) {
   const { rows, more } = parseCsv(text);
   if (cut && !more) rows.pop();
   const body = el(
@@ -101,8 +108,25 @@ export function textView(ext, { text, cut }) {
       ),
     ),
   );
-  const wrap = el("div", { class: "lib-plain", tabindex: "0" }, [el("table", { class: "lib-table" }, [body])]);
-  return [wrap, ...(more ? [note(rowsCut(MAX_ROWS))] : cut ? [note(P.textCut)] : [])];
+  return { table: el("table", { class: "lib-table" }, [body]), more };
+}
+
+/**
+ * The file manager's text page (a `.fm-text` box): Markdown set as a page, a csv as a table, any other text as it is, each
+ * with a note when it is only the start.
+ * @param {string} ext @param {{text: string, cut: boolean}} head @returns {Promise<Node[]>}
+ */
+export async function pageView(ext, { text, cut }) {
+  /** @type {Node[]} */
+  let body;
+  let more = false;
+  if (ext === "md") body = await import("./markdown.js").then((m) => m.markdownView(text));
+  else if (ext === "csv") {
+    const csv = csvTable(text, cut);
+    body = [el("div", { class: "fm-text-table" }, [csv.table])];
+    more = csv.more;
+  } else body = [el("pre", {}, [text])];
+  return [...body, ...(more || cut ? [el("p", { class: "fm-text-cut" }, [more ? rowsCut(MAX_ROWS) : P.textCut])] : [])];
 }
 
 /** @param {string} words */

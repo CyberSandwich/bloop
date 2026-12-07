@@ -27,6 +27,21 @@ export const HANG = Symbol("hang");
 const HOLD_MS = 3000;
 
 /**
+ * The dev server compresses a pack and cuts a range of the compressed bytes, which no page decodes: the whole file is read and
+ * the bytes asked for are cut here, as the file origin sends them.
+ * @param {typeof fetch} realFetch @param {Parameters<typeof fetch>[0]} input @param {RequestInit} init
+ */
+async function ranged(realFetch, input, init) {
+  const headers = new Headers(init.headers);
+  const range = /^bytes=(\d+)-(\d+)$/.exec(headers.get("Range") ?? "");
+  if (!range) return realFetch(input, init);
+  headers.delete("Range");
+  const res = await realFetch(input, { ...init, headers });
+  const bytes = (await res.blob()).slice(Number(range[1]), Number(range[2]) + 1);
+  return new Response(bytes, { status: 206, headers: { "Content-Type": res.headers.get("Content-Type") ?? "" } });
+}
+
+/**
  * @param {{fetch: typeof fetch, setTimeout: typeof setTimeout, location: Location, sessionStorage: Storage,
  *   localStorage: Storage, WebSocket: unknown}} win
  * @param {Wiring} wiring
@@ -59,7 +74,7 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
         typeof input === "string" ? input : "url" in input ? input.url : String(input),
         win.location.href,
       );
-      if (!url.pathname.startsWith("/api/")) return realFetch(input, init);
+      if (!url.pathname.startsWith("/api/")) return ranged(realFetch, input, init);
       const method = (init.method ?? "GET").toUpperCase();
       const body = typeof init.body === "string" && init.body ? JSON.parse(init.body) : null;
       const route = wiring.api?.[`${method} ${url.pathname}`];

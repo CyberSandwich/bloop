@@ -18,4 +18,19 @@ export async function mountChrome(state, host) {
   mountDock(state);
   mountStorage(state);
   mountMenus(host);
+  watchPane(state, host);
+}
+
+/** The preview pane loads with the first selection (its style first), and takes the store from then on. @param {ReturnType<typeof createStore>} state @param {Host} host */
+function watchPane(state, host) {
+  let asked = false;
+  const watch = (/** @type {import("./files-state.js").State} */ s) => {
+    if (asked || s.sel.size === 0) return;
+    asked = true;
+    void Promise.all([styled("/css/files-pane.css"), import("./pane.js")]).then(([, pane]) =>
+      pane.mountPane(state, host),
+    );
+  };
+  state.on(["sel"], watch);
+  watch(state.get());
 }

@@ -2,7 +2,9 @@
 // itself and diffs the rows against another page's. Importing this module first on a page (stage.js does; the oracle
 // mockup's dev hook does) also pins what makes two loads differ: `?now=<ms>` freezes Date.now and stops intervals (so
 // no progress bar moves), `?motion=reduce` ends animation and answers the reduced-motion query, `?hold=loading` keeps the
-// oracle's skeleton (the mockup shows it for 2.5 s, the gallery's never ends).
+// oracle's skeleton (the mockup shows it for 2.5 s, the gallery's never ends), `?do=<verb=arg;...>` replays what a person
+// does on the oracle, which has a mode for few of the states the port has (`click=<selector>`, `key=<KeyboardEvent.key>`,
+// `store=<localStorage key>=<value>` before the page boots; the gallery's own steps do this on the port, so it skips there).
 
 const query = new URLSearchParams(location.search);
 const NOW = Number(query.get("now"));
@@ -79,7 +81,13 @@ function measure() {
   const seen = new Map();
   const rows = [];
   for (const el of document.querySelectorAll(SELECTOR)) {
-    if (el.closest(SKIP) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    // A canvas is a drawn picture, which the mockup's <img> (no row) is too.
+    if (
+      el.localName === "canvas" ||
+      el.closest(SKIP) ||
+      !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    )
+      continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const cs = getComputedStyle(el);
@@ -114,8 +122,71 @@ function measure() {
   return rows;
 }
 
+/** Work the page does on its own after load (the gallery's steps): the state is not ready until it ends. */
+let pending = 0;
+/** @param {Promise<unknown>} work */
+export function busy(work) {
+  pending++;
+  work.finally(() => pending--);
+}
+
+/** How long no file may have arrived: a lazy module still being fetched shows as a page that has stopped changing. */
+const QUIET_MS = 1000;
+
+/**
+ * Whether the page has finished arriving, as opposed to merely holding still: a slow cold load can show the same
+ * partial page (or none) for seconds. The collector counts only ready answers as settled.
+ * @param {number} rowCount
+ */
+function ready(rowCount) {
+  const lastFile = Math.max(0, ...performance.getEntriesByType("resource").map((r) => r.responseEnd));
+  // A covered tab draws no frame, so a page that says it is done there has not drawn what it has.
+  return (
+    document.readyState === "complete" &&
+    !document.hidden &&
+    rowCount > 0 &&
+    !pending &&
+    performance.now() - lastFile >= QUIET_MS
+  );
+}
+
+/** @param {string} selector */
+async function appears(selector) {
+  for (let waited = 0; waited < 8000; waited += 50) {
+    const found = document.querySelector(selector);
+    if (found) return found;
+    await new Promise((go) => setTimeout(go, 50));
+  }
+  return null;
+}
+
+const DO = (query.get("do") ?? "")
+  .split(";")
+  .filter(Boolean)
+  .map((s) => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)]);
+if (DO.length && !query.has("state")) {
+  for (const [verb, arg] of DO)
+    if (verb === "store") localStorage.setItem(arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1));
+  busy(
+    (async () => {
+      // The mockup's own settling timers (520 ms) are over first.
+      await new Promise((go) => addEventListener("load", go, { once: true }));
+      await new Promise((go) => setTimeout(go, 800));
+      for (const [verb, arg] of DO) {
+        if (verb === "click") /** @type {HTMLElement | null} */ (await appears(arg))?.click();
+        if (verb === "key")
+          (document.activeElement ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", { key: arg, bubbles: true, cancelable: true }),
+          );
+        await new Promise((go) => setTimeout(go, 150));
+      }
+    })(),
+  );
+}
+
 // The collector page asks by message and the answer goes back to it; only the window that framed this page is answered.
 addEventListener("message", (e) => {
-  if (e.source === parent && e.data === "parity-measure")
-    parent.postMessage({ parity: measure(), fields: FIELDS }, "*");
+  if (e.source !== parent || e.data !== "parity-measure") return;
+  const rows = measure();
+  parent.postMessage({ parity: rows, fields: FIELDS, ready: ready(rows.length) }, "*");
 });

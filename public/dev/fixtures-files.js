@@ -143,6 +143,23 @@ const emptyTree = () => ({
   prefs: {},
 });
 
+/**
+ * `POST /api/library/<id>/preview`, the link a file's bytes are read through: a deck's pages are the three-page pack
+ * repeated (bundle9), a picture or clip is media/<id>.<ext>, a text file is itself.
+ * @param {string} id @param {string} name
+ */
+const mint = (id, name) => {
+  const base = /\.(pptx|pdf)$/.test(name)
+    ? "/dev/fixtures/bundle9"
+    : /\.(md|txt|csv)$/.test(name)
+      ? `/dev/fixtures/text/${encodeURIComponent(name)}`
+      : `/dev/fixtures/media/${id}.${name.split(".").pop()}`;
+  return [`POST /api/library/${id}/preview`, () => ok({ base, exp: Date.now() + 5 * 60_000 })];
+};
+const MINTS = Object.fromEntries(
+  [...SEED, ...TRASHED, ["deep5", "Old Lecture.pptx"]].map(([id, name]) => mint(id, name)),
+);
+
 /** The mockup's `?mode=` list, as `[mode, title]`; the order is the mockup's dev panel. */
 const MODES = /** @type {const} */ ([
   ["list", "List"],
@@ -194,6 +211,8 @@ const EXTRAS = [
 ];
 
 const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click: '#side [data-arg="recents"]' }];
+/** The large view of an item, asked once the dock is in: a tap on a row sooner reaches no command. @param {string} id */
+const large = (id) => ({ act: "large", arg: id });
 
 /** The modes the port draws, with what each answers and does: another tree, a read that never finishes, the taps that reach it. */
 const PORTED =
@@ -229,6 +248,14 @@ const PORTED =
     },
     "recents-selected": { steps: [GO_RECENTS, { click: ROW_P1 }] },
     "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [{ click: '[data-id="deep5"]' }] },
+    // The large view opens as Space does on a selected row (a tap on the phone, which opens it at once).
+    large: { steps: [large("p1")] },
+    "large-portrait": { steps: [large("i1")] },
+    "large-text": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m")] },
+    "wide-pane": { steps: [{ click: ROW_P1 }, { style: ["#app", "--pane-w", "520px"] }] },
+    // Every folder open down to Spring Term: more rows than the window holds.
+    long: { steps: ["w4", "w4p", "ar", "ar1", "ar2"].map((row) => ({ click: `[data-id="${row}"] ${PIC}` })) },
+    short: {},
   });
 
 /** @type {(id: string, title: string, mode: string, size: [number, number] | null, content: string | null) => object} */
@@ -246,6 +273,7 @@ const state = (id, title, mode, size, content) => {
     clock: NOW,
     ...(ported ? {} : { missing: true }),
     api: {
+      ...MINTS,
       "GET /api/library/tree": () => (ported?.hang ? HANG : ok((ported?.tree ?? tree)(), { ETag: '"gallery-tree"' })),
     },
     frames: () => [],

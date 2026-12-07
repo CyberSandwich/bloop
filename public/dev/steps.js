@@ -18,13 +18,15 @@ const carried = (named) => {
 };
 
 /**
- * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, type?: [string, string], swipe?: [string, number],
+ * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
- *   contextmenu?: [string, number, number], clash?: [{key: string, name: string, folder: boolean, merge: boolean}[], string]}[]} steps
+ *   contextmenu?: [string, number, number], style?: [string, string, string], clash?: [{key: string, name: string, folder: boolean, merge: boolean}[], string]}[]} steps
  *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; clash:
- *   the question a move asks of names the destination holds, until a move asks it
+ *   the question a move asks of names the destination holds, until a move asks it; style: a custom property set on an element
+ *   (a pane dragged wide, which the page keeps in no store yet)
  *   dblclick: a double-click on the element (a desk's way to open a row); act: a tap on a command's button once the dock is in,
- *   for a command the window in front has no button for (the page's own dispatch takes it); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
+ *   for a command the window in front has no button for (the page's own dispatch takes it), on the item `arg` (a tap on a row
+ *   before the dock is in reaches no command); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  */
 export async function walk(steps) {
@@ -74,6 +76,7 @@ export async function walk(steps) {
       // The sidebar is in once the commands the lazy regions register are (the dock may hold no bar to wait for).
       const tap = document.createElement("button");
       tap.dataset.act = step.act;
+      if (step.arg) tap.dataset.arg = step.arg;
       document.body.append(tap);
       tap.click();
       tap.remove();
@@ -97,6 +100,10 @@ export async function walk(steps) {
       void import("../js/library/dialogs.js").then((m) => m.resolveClashes(list, where));
     }
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
+    if (step.style) {
+      const [selector, name, value] = step.style;
+      /** @type {HTMLElement | null} */ (await appears(selector))?.style.setProperty(name, value);
+    }
     if (step.dblclick)
       /** @type {HTMLElement | null} */ (await appears(step.dblclick))?.dispatchEvent(
         new MouseEvent("dblclick", { bubbles: true }),

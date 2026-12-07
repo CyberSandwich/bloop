@@ -5,10 +5,36 @@
 /** @import {Command} from "./commands.js" */
 import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
-import { commandById, register } from "./commands.js";
+import { styled } from "../core/lazy.js";
+import { commandById, perform, register } from "./commands.js";
 
 /** @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
 const later = (id, label, when = () => true, keys = []) => ({ id, label, keys, when, run() {} });
+
+/**
+ * A command whose region loads when it is first asked for: the region registers the real command, which then answers
+ * the same ask. A region that does not register leaves it quiet, never looping.
+ * @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} keys @param {() => Promise<unknown>} load
+ * @returns {Command}
+ */
+function loads(id, label, when, keys, load) {
+  /** @type {Command} */
+  const stub = {
+    id,
+    label,
+    keys,
+    when,
+    run: (arg, host) =>
+      void load().then(
+        () => commandById(id) !== stub && perform(id, arg, host),
+        (error) => console.error(`library/${id} failed`, error),
+      ),
+  };
+  return stub;
+}
+
+/** The row a menu points at, the focused row or the selection. @param {State} s @param {string | undefined} arg */
+const target = (s, arg) => arg !== undefined || s.focus !== null || s.sel.size > 0;
 
 /** Applies to the row a menu points at, else the selection. @param {State} s @param {string | undefined} arg */
 const hasSel = (s, arg) => arg !== undefined || s.sel.size > 0;
@@ -34,18 +60,30 @@ register(
     later("delete-now", C.act.deleteNow, hasSel),
     later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
     later("rename", M.cmd.rename, onRow, [{ key: "Enter", only: "mac" }, { key: "F2" }]),
-    later("info", M.cmd.info, onRow, [
-      { key: "i", mod: true, only: "mac" },
-      { key: "Enter", alt: true, only: "other" },
-    ]),
+    loads(
+      "info",
+      M.cmd.info,
+      target,
+      [
+        { key: "i", mod: true, only: "mac" },
+        { key: "Enter", alt: true, only: "other" },
+      ],
+      () => styled("/css/files-pane.css").then(() => import("./info-sheet.js")),
+    ),
     later("copy", M.cmd.copy, onRow, [{ key: "c", mod: true }]),
     later("paste", M.cmd.paste, onRow, [{ key: "v", mod: true }]),
     later("undo", M.cmd.undo, onRow, [{ key: "z", mod: true }]),
-    later("large", M.cmd.large, onRow, [{ key: " " }]),
+    loads("large", M.cmd.large, target, [{ key: " " }], () =>
+      Promise.all([styled("/css/files-pane.css"), styled("/css/files-large.css")]).then(() => import("./large.js")),
+    ),
     // Everything but a file still uploading.
-    later("download", M.cmd.download, (s, arg) => targets(s, arg).some((it) => it.status !== "uploading"), [
-      { key: "s", mod: true },
-    ]),
+    loads(
+      "download",
+      M.cmd.download,
+      (s, arg) => targets(s, arg).some((it) => it.status !== "uploading"),
+      [{ key: "s", mod: true }],
+      () => import("./download.js"),
+    ),
     later("retry", M.cmd.retry, failed),
     later("support", M.cmd.support, failed),
     // New Folder with Selection: two or more items of a folder's own list.

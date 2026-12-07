@@ -107,17 +107,18 @@ register([
     id: "open",
     label: F.cmd.open,
     keys: [
+      { key: "Enter", only: "other" },
       { key: "o", mod: true },
       { key: "ArrowDown", mod: true, only: "mac" },
-      { key: "Enter", only: "other" },
     ],
     when: (s, arg) => arg !== undefined || s.sel.size > 0,
-    run(arg) {
+    run(arg, host) {
       const [id] = targets(arg);
       const item = id === undefined ? undefined : store.get().tree?.byId.get(id);
       if (!item || store.get().view === "trash") return;
+      // A file opens in the large view, or shows its details where bloop has nothing to show of it (large.js).
       if (item.isFolder) go("files", item.id);
-      else select([item.id]);
+      else perform("large", item.id, host);
     },
   },
   // A tap on a row, and what its modifiers make of it: a click, Cmd or Ctrl click, Shift click, and a tick on its picture.

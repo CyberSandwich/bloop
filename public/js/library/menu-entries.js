@@ -2,11 +2,8 @@
 // copies go and Trash alone, as Finder orders them. Pure: the menu then shows each that applies (menus.js).
 /** @import {State} from "./files-state.js" */
 /** @import {Item} from "./tree.js" */
-import { isFormat } from "../shared/formats.js";
 import { picking } from "./files-state.js";
-
-/** A file bloop can show whole. @param {Item} it */
-const viewable = (it) => it.status === "ready" && !it.isFolder && isFormat(it.ext);
+import { viewable } from "./source.js";
 
 /**
  * The command ids of a row's menu, "-" between groups. `one`: the item it is about, none when it is about several.

@@ -15,6 +15,13 @@ const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+/** The large view's command, which the page's lazy region registers; a spy stands in for it. */
+const stubLarge = () => {
+  const large = vi.fn();
+  register([{ id: "large", label: "", keys: [], when: () => true, run: large }]);
+  return large;
+};
+
 type Wire = Parameters<typeof build>[0];
 const file = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -354,10 +361,12 @@ describe("the command table", () => {
     expect(page.get().sel.size).toBe(2);
   });
 
-  it("opens the row a double tap points at even with nothing selected", () => {
+  it("opens the file a double tap points at, in the large view, even with nothing selected", () => {
+    const large = stubLarge();
     page.set({ tree, view: "files", folder: null, sel: new Set() });
     perform("open", "d", host);
-    expect([...page.get().sel]).toEqual(["d"]);
+    expect(large).toHaveBeenCalledWith("d", host);
+    expect([...page.get().sel]).toEqual([]);
   });
 });
 
@@ -420,13 +429,18 @@ describe("selecting by tap", () => {
     expect(page.get()).toMatchObject({ anchor: from, focus: to, multi: true });
   });
 
-  it.each([
-    ["with no anchor", {}],
-    ["on the phone, which has no Shift", { anchor: "a", layout: "phone" }],
-  ])("Shift click %s is a plain click", (_, extra) => {
-    fresh(extra);
+  it("Shift click with no anchor is a plain click", () => {
+    fresh();
     perform("range", "c", host);
     expect(sel()).toEqual(["c"]);
+  });
+
+  it("Shift click on the phone, which has no Shift, is a plain tap: it opens the file", () => {
+    const large = stubLarge();
+    fresh({ anchor: "a", layout: "phone" });
+    perform("range", "c", host);
+    expect(large).toHaveBeenCalledWith("c", host);
+    expect(sel()).toEqual([]);
   });
 
   it("an anchor no longer in the list reaches only the row", () => {
@@ -470,10 +484,12 @@ describe("selecting by tap", () => {
     expect(page.get().selmode).toBe(false);
   });
 
-  it("a phone's tap on a file outside select mode opens it", () => {
+  it("a phone's tap on a file outside select mode opens it in the large view", () => {
+    const large = stubLarge();
     fresh({ layout: "phone" });
     perform("row", "d", host);
-    expect(sel()).toEqual(["d"]);
+    expect(large).toHaveBeenCalledWith("d", host);
+    expect(sel()).toEqual([]);
   });
 
   it("Select All adds this list's rows to the ticks carried from elsewhere, and Deselect All takes only these back", () => {

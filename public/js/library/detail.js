@@ -1,0 +1,112 @@
+// What the preview pane and the information sheet say of the selection: its picture, its name and its Information rows;
+// for several items a stack of their pictures and their total; for a failed file its card. Both draw it the same way.
+/** @import {State} from "./files-state.js" */
+/** @import {Item} from "./tree.js" */
+import { F } from "../core/copy-files.js";
+import { V } from "../core/copy-files-pane.js";
+import { toast } from "../core/toast.js";
+import { el } from "../core/ui.js";
+import { sizeLabel } from "../shared/units.js";
+import { register } from "./commands.js";
+import { bytesOf, infoRows } from "./info.js";
+import { picture } from "./list.js";
+import { bigTile, hasPic, mediaOf } from "./media.js";
+
+/** @param {string} shown @param {string} [full] */
+const copyable = (shown, full = shown) =>
+  el("button", { class: "fm-copy", type: "button", "data-act": "copy-text", "data-arg": full, title: V.copy }, [shown]);
+
+register([
+  {
+    id: "copy-text",
+    label: V.copy,
+    keys: [],
+    when: (_s, arg) => arg !== undefined,
+    run: (arg) =>
+      void navigator.clipboard.writeText(arg ?? "").then(
+        () => toast({ title: V.copied, body: "" }),
+        () => toast({ title: V.copyFailed, body: "", error: true }),
+      ),
+  },
+]);
+
+/**
+ * The bar floating under the phone's sheet and large view: the item's act (white) and Done (black).
+ * @param {...Node} acts
+ */
+export const doneBar = (...acts) =>
+  el("div", { class: "fm-controls glass" }, [
+    ...acts,
+    el("button", { class: "btn primary", type: "button", "data-close": "" }, [V.done]),
+  ]);
+
+/** The pictures of up to three items fanned on one spot. @param {Item[]} items */
+const stack = (items) =>
+  el(
+    "div",
+    { class: "fm-stack" },
+    items.slice(0, 3).map((it) => el("span", {}, hasPic(it) ? picture(it) : [bigTile(it)])),
+  );
+
+/**
+ * A failed file's card: what it says, and Retry. On desktop Download goes before them; in the phone's sheet it is the
+ * floating bar's, so Get Help takes its place.
+ * @param {Item} it @param {boolean} [sheet]
+ */
+export function failCard(it, sheet = false) {
+  const help = el("button", { class: "btn secondary", type: "button", "data-act": "support", "data-arg": it.id }, [
+    V.getHelp,
+  ]);
+  const retry = el("button", { class: "btn primary", type: "button", "data-act": "retry", "data-arg": it.id }, [
+    V.retry,
+  ]);
+  const download = el("button", { class: "btn secondary", type: "button", "data-act": "download", "data-arg": it.id }, [
+    V.download,
+  ]);
+  return el("div", { class: "fm-fix glass" }, [
+    el("div", { class: "fm-why" }, [
+      el("p", { class: "fm-fail" }, [F.failed]),
+      el("p", { class: "small" }, [V.failedOurs]),
+      el("p", { class: "small" }, [V.stillDownloads]),
+    ]),
+    el("div", { class: "fm-fixb" }, sheet ? [help, retry] : [download, retry, help]),
+  ]);
+}
+
+/**
+ * The selection's face: the picture box then the information, or for several items their stack and total.
+ * @param {State} s @param {{sheet?: boolean, repaint: () => void}} o @returns {HTMLElement[]}
+ */
+export function detail(s, { sheet = false, repaint }) {
+  const { tree } = s;
+  const items = tree ? [...s.sel].flatMap((id) => tree.byId.get(id) ?? []) : [];
+  const [it] = items;
+  if (!tree || !it) return [];
+  if (items.length > 1) {
+    const total = items.reduce((n, item) => n + bytesOf(tree, item), 0);
+    return [
+      el("div", { class: "fm-media" }, [stack(items)]),
+      el("div", { class: "fm-info" }, [
+        el("h2", {}, [V.selected(V.nItems(items.length))]),
+        el("p", { class: "small" }, [V.inTotal(sizeLabel(total))]),
+      ]),
+    ];
+  }
+  const rows = infoRows(tree, it, s.now);
+  // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
+  const lead =
+    it.status === "failed" && sheet
+      ? failCard(it, true)
+      : el("div", { class: "fm-media" }, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
+  return [
+    lead,
+    el("div", { class: "fm-info" }, [
+      el("h2", {}, [copyable(it.name)]),
+      el(
+        "dl",
+        {},
+        rows.flatMap(([label, value]) => [el("dt", {}, [label]), el("dd", {}, [copyable(value)])]),
+      ),
+    ]),
+  ];
+}

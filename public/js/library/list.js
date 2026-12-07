@@ -31,7 +31,7 @@ function svg(tag, attrs, kids = []) {
 }
 
 /** The converting ring: fills clockwise from the top along the tile's own rounded edge, the percentage inside. @param {number} p */
-function ring(p) {
+export function ring(p) {
   const side = String(RING_SIDE);
   const rect = svg("rect", {
     x: String(RING.inset),
@@ -51,11 +51,11 @@ function ring(p) {
 }
 
 /** A failed file's tile: a white warning triangle on solid red, never glass. @param {string} cls */
-const failedTile = (cls) =>
+export const failedTile = (cls) =>
   el("span", { class: `${cls} fm-failed`, role: "img", "aria-label": F.failed }, [glyph("triangle-alert")]);
 
 /** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture, or its kind's tile. @param {Item} it */
-function picture(it) {
+export function picture(it) {
   if (it.isFolder) {
     const count = it.count > COUNT_MAX ? `${COUNT_MAX}+` : String(it.count);
     return [glyph("folder", "fm-folder"), el("span", { class: "fm-folder fm-fc", "aria-hidden": "true" }, [count])];

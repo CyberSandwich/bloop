@@ -2,11 +2,11 @@
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
 public/js/library/glyphs.js, the library page's own set, public/js/library/files-icons.js, the file manager's,
 public/js/library/chrome-icons.js, the file manager's lazy sidebar and bars, and public/js/library/menu-icons.js, its
-lazy menus (each apart, so no page carries another's).
+lazy menus, and public/js/library/pane-icons.js, its lazy pane and large view (each apart, so no page carries another's).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
 biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js
-public/js/library/chrome-icons.js public/js/library/menu-icons.js.
+public/js/library/chrome-icons.js public/js/library/menu-icons.js public/js/library/pane-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
 import json
@@ -92,6 +92,13 @@ MENU_USED = {
 }
 
 
+PANE_OUT = ROOT / 'public' / 'js' / 'library' / 'pane-icons.js'
+# What the lazy pane and large view draw beyond the sets above.
+PANE_USED = {
+    'chevron-left': 'chevron-left',
+}
+
+
 def parts(path):
     root = ElementTree.fromstring(path.read_text())
     out = []
@@ -120,6 +127,7 @@ def main():
     write(icons, FILES_OUT, 'FILES_ICONS', FILES_USED)
     write(icons, CHROME_OUT, 'CHROME_ICONS', CHROME_USED)
     write(icons, MENU_OUT, 'MENU_ICONS', MENU_USED)
+    write(icons, PANE_OUT, 'PANE_ICONS', PANE_USED)
 
 
 if __name__ == '__main__':

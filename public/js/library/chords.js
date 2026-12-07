@@ -8,6 +8,7 @@ export const isMac = /mac|iphone|ipad/i.test(
 /** @type {Record<string, string>} */
 const NAMED = {
   Escape: "Esc",
+  Enter: "Enter",
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",

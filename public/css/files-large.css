@@ -1,0 +1,243 @@
+/* The file manager's large view (/files only), loaded after first paint: the room screen's viewer without its side list
+   (logo left, name centered, Close right; the item as large as fits at its own ratio, rounded as the screen's frame;
+   paging zones inside it; Present, the count and Download in one glass pill under it). It enters from @starting-style.
+   Expects files-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the controls' button shape. */
+:root {
+  /* the floating controls (.fm-controls): a 44 px button and 8 px padding above and below */
+  --controls-h: 60px;
+  /* the room beside the item the stacked controls (156 px wide) need */
+  --stack-room: 172px;
+  /* the text page: wide enough to use a laptop's room, short of lines too long to follow (~100 chars) */
+  --w-read: 960px;
+  --dur-fm-large: 240ms;
+}
+
+.fm-large {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--paper);
+}
+.fm-large[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  transition:
+    opacity var(--dur-float) var(--ease-out),
+    scale var(--dur-fm-large) var(--ease-out);
+}
+@starting-style {
+  .fm-large[open] {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+/* the title is centered on the window and takes only the room the logo and Close leave it (never shrinking them), then
+   ends in an ellipsis */
+.fm-large-top {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--inset);
+}
+.fm-large-top h2 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-22);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fm-large-end {
+  justify-self: end;
+}
+.fm-logo {
+  justify-self: start;
+  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
+  font-size: var(--wordmark);
+  letter-spacing: -0.03em;
+}
+.fm-logo svg {
+  width: var(--mark);
+  height: var(--mark);
+}
+/* the top bar's own step (760): narrow, the logo drops its wordmark for the title. A dialog sits outside the app's
+   container, so the window's width stands in */
+@media (max-width: 760px) {
+  .fm-logo .fm-word {
+    display: none;
+  }
+  .fm-logo {
+    width: var(--frame-h);
+    padding: 0;
+  }
+}
+.fm-stage {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--inset) var(--inset);
+}
+/* the item fits whole above the controls' row (large.js stackControls): centered in that room, the row clear below it,
+   an inset either side of the row */
+.fm-large.is-clear .fm-stage:not(:fullscreen) {
+  padding-bottom: calc(3 * var(--inset) + var(--controls-h));
+}
+.fm-slide {
+  position: relative;
+  display: grid;
+  width: min(100cqw, 100cqh * var(--ar));
+  aspect-ratio: var(--ar);
+  overflow: hidden;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-frame);
+}
+.fm-slide > :is(img, video, canvas) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.fm-slide > iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.fm-slide > img {
+  animation: fm-fade var(--dur-fm-move) var(--ease-out);
+}
+/* the next slide beside the one turning (core/swipe.js lays it after it and moves both): over the same box, no load fade */
+:is(.fm-slide, .fm-media) > :is(img, canvas).ghost {
+  position: absolute;
+  inset: 0;
+  animation: none;
+}
+.fm-slide .fm-zone {
+  padding: 0 16px;
+}
+/* text: the frame is the page, as wide as reading allows (--w-read) and as tall as its text, at body size, centered (as a
+   picture is) in the room above the floating controls: its bottom margin is their room (they sit 2 insets up, the stage
+   1 inset in), and its cap an inset less, so a long text stops clear of them and scrolls inside, its end never under
+   them; a column flex box, as a max-height alone gives the grid no height to shrink the text into. */
+.fm-slide:has(> .fm-text) {
+  display: flex;
+  flex-direction: column;
+  width: min(100cqw, var(--w-read));
+  max-height: calc(100cqh - 2 * var(--inset) - var(--controls-h));
+  margin-bottom: calc(var(--inset) + var(--controls-h));
+  aspect-ratio: auto;
+}
+.fm-slide > .fm-text {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 32px 48px;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: var(--fs-16);
+}
+/* presenting: the stage full screen, the item contained on pure black across the whole window */
+.fm-stage:fullscreen {
+  padding: 0;
+  background: var(--black);
+}
+.fm-stage:fullscreen .fm-slide {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: var(--black);
+  box-shadow: none;
+}
+.fm-stage:fullscreen.is-idle {
+  cursor: none;
+}
+/* Stop Presenting: a neutral glass pill at the top center; --stop-o follows the pointer's distance from the top; usable
+   once half shown, on a tap, or by key */
+.fm-stop {
+  display: none;
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: calc(var(--z-lift) + 1);
+  min-height: 44px;
+  translate: -50%;
+  background: var(--glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--glass-edge), var(--sh-pill);
+  opacity: var(--stop-o, 0);
+  pointer-events: none;
+  transition: opacity var(--dur-fade) var(--ease-ui);
+}
+.fm-stage:fullscreen .fm-stop {
+  display: inline-flex;
+}
+.fm-stage.is-reach .fm-stop {
+  pointer-events: auto;
+  transition-duration: var(--dur-out);
+}
+.fm-stage.is-awake .fm-stop,
+.fm-stop:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-stop {
+    transition: none;
+  }
+}
+/* the screen's order (count, Present, Download, no icons) in the bottom bar's shape, floating over the item */
+.fm-controls {
+  position: fixed;
+  z-index: calc(var(--z-lift) + 1);
+  left: 50%;
+  bottom: calc(var(--inset) * 2);
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--r-card-lg);
+  box-shadow: var(--sh-glass);
+}
+/* the page count: one line that keeps its width (the viewer's .dots is not loaded here) */
+.fm-controls .dots {
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.fm-controls .dots:first-child {
+  padding: 0 8px 0 10px;
+}
+.fm-large.is-stacked .fm-controls {
+  left: auto;
+  right: var(--inset);
+  bottom: var(--inset);
+  translate: none;
+  flex-direction: column;
+  align-items: stretch;
+  width: 156px;
+}
+.fm-large.is-stacked .dots {
+  padding: 6px 0;
+}
+/* a toast over the large view stands 8 px above its controls (their 44 px buttons in 8 px of bar), not the hidden dock;
+   stacked at the side, the controls leave the bottom center free. Set on the toast: the dock writes body's own. */
+body:has(.fm-large[open]) .toast {
+  --toast-lift: calc(var(--inset) + 44px + 2 * 8px + 8px);
+}
+body:has(.fm-large[open].is-stacked) .toast {
+  --toast-lift: 0px;
+}

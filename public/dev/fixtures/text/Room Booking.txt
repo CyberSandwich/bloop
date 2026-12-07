@@ -1,0 +1,13 @@
+ROOM BOOKING
+============
+
+Room:     B2.12 (seats 40)
+Day:      Thursday, 10:00 to 11:00
+Booked:   Autumn term, weeks 1 to 10
+Contact:  Timetabling Office, ext. 2240
+
+Notes
+-----
+- The projector takes HDMI; bring the USB-C adapter from the department office.
+- This line is deliberately long to show that a plain text preview wraps long lines instead of making the reader scroll sideways, which matters most in the narrow pane and on the phone.
+- Return the key to reception by 11:15.

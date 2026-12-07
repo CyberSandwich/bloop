@@ -8,11 +8,13 @@
  *   group: string | null, sel: ReadonlySet<string>, anchor: string | null, focus: string | null,
  *   multi: boolean, selmode: boolean, open: ReadonlySet<string>, sort: Sort, trashSort: Sort, cols: string[],
  *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number, pins: string[], types: string[],
- *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean}} State
+ *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean,
+ *   slide: Readonly<Record<string, number>>, large: string | null}} State
  *   `pins`, `types`: the sidebar's pinned ids and the order of its types, as the account saved them (an empty `types` is
  *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
  *   dock leaves them out; `q`: what the search field holds; `found`: the ids it finds, best first (null while not
- *   searching, which is also while search.js is not yet in); `pull`: the phone's search field is pulled down
+ *   searching, which is also while search.js is not yet in); `pull`: the phone's search field is pulled down; `slide`:
+ *   the page each paged item shows (0-based, by id; none is the first); `large`: the item the large view shows
  */
 
 /** @returns {State} what a new account sees, and what a saved preference falls back to */
@@ -45,6 +47,8 @@ export const initialState = () => ({
   q: "",
   found: null,
   pull: false,
+  slide: {},
+  large: null,
 });
 
 /** A pass that sets state again gets another, up to this many: a region that never settles is a bug, not a loop. */
