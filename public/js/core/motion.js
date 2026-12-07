@@ -233,6 +233,18 @@ export function tint(now, was, box, carry = "") {
 }
 
 /**
+ * How a box hands one item's face to the next. `held`: an old face is there to hand over from. `drawn`: the incoming face
+ * is drawn (false while its loader stands in). The box keeps its old ratio while the incoming face's is unknown, so a
+ * step between items of one ratio never moves it; the old face stays until the incoming one is drawn, then they
+ * cross-fade. Reduced motion cuts, keeping nothing.
+ * @param {boolean} held @param {boolean} drawn @returns {{keep: boolean, wait: boolean, fade: boolean}}
+ */
+export function handover(held, drawn) {
+  const fade = held && !still();
+  return { keep: held, wait: fade && !drawn, fade };
+}
+
+/**
  * Fades `into` in and `out` (already placed over it, in one box) away over 200 ms, opacity only; the last leaves at
  * the end unless a later change took it back (it is no longer inert). A picture is `display: contents`: its img fades.
  * @param {HTMLElement[]} into @param {HTMLElement[]} out

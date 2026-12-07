@@ -92,6 +92,8 @@ export default defineConfig({
             "test/client-data.test.ts",
             "test/files-client.test.ts",
             "test/files-lazy.test.ts",
+            "test/files-present.test.ts",
+            "test/files-handover.test.ts",
             "test/files-stuck.test.ts",
             "test/files-menus.test.ts",
             "test/dev-modes.test.ts",

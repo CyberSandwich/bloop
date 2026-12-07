@@ -9,6 +9,7 @@ import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
 import { bindModal } from "../core/modal.js";
+import { crossfade, handover } from "../core/motion.js";
 import { fit, placeControls } from "../core/placement.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
@@ -61,11 +62,17 @@ function build() {
     light: false,
     opener: () => document.querySelector(`.fm-row[data-id="${CSS.escape(last)}"]`),
   });
+  // The bar is drawn again on a layout change, so the button that started presenting may be gone: focus goes back to
+  // the one drawn now.
+  const stopPresenting = () => {
+    presenter.present(false);
+    /** @type {HTMLElement | null} */ (dialog.querySelector('[data-act="present"]'))?.focus({ preventScroll: true });
+  };
   const presenter = createPresenter({
     view: stage,
     frame: slideBox,
     stop,
-    ask: (on) => presenter.present(on),
+    ask: (on) => (on ? presenter.present(true) : stopPresenting()),
     parked: () => false,
     hide: () => {},
     dragged: () => turn.dragged(),
@@ -101,6 +108,7 @@ function build() {
     slideBox,
     controls,
     presenter,
+    stopPresenting,
     turn,
     remember: (/** @type {string} */ id) => (last = id),
   };
@@ -166,6 +174,44 @@ const endOf = (phone, presentable) =>
         ]),
       ];
 
+/** The face of the item before the one being drawn, kept in the box while the incoming page is read. @type {Element | null} */
+let held = null;
+/** How long the old face stays for an incoming page that is slow (ms), so a name never sits over another item's picture. */
+const HOLD = 700;
+const MEDIA = "canvas, img, video, .loader";
+
+/**
+ * Draws the item in the box. Stepping from one item to another keeps the box's ratio until the incoming face reports its
+ * own (a deck's pages are all alike, so the box never moves), keeps the old face until the incoming page is drawn, and
+ * cross-fades the two; reduced motion cuts.
+ * @param {Item} it @param {number} cur
+ */
+function swapItem(it, cur) {
+  const { slideBox } = view();
+  const changed = slideBox.dataset.item !== it.id;
+  const prev = slideBox.dataset.item
+    ? (held ?? (changed ? slideBox.querySelector(":scope > :is(canvas, img, video):not(.ghost)") : null))
+    : null;
+  slideBox.dataset.item = it.id;
+  const nodes = mediaOf(it, { large: true, slide: cur, repaint: () => render(true) });
+  const face = /** @type {Element | undefined} */ (nodes[0]);
+  const { keep, wait, fade } = handover(!!prev, !face?.matches?.(".loader"));
+  if (!(keep && face?.matches?.(MEDIA)))
+    slideBox.style.setProperty("--ar", String(it.glyph === "video" ? 16 / 9 : 4 / 3));
+  if (wait && prev) {
+    held = prev;
+    setTimeout(() => {
+      if (held !== prev) return;
+      held = null;
+      render(true);
+    }, HOLD);
+    return;
+  }
+  held = null;
+  slideBox.replaceChildren(...nodes, ...(fade && prev ? [prev] : []));
+  if (fade && prev && face) crossfade([/** @type {HTMLElement} */ (face)], [/** @type {HTMLElement} */ (prev)]);
+}
+
 /** What shows: the title, the item in its box, and the bar. A step redraws these only; the frame stays. @param {boolean} [force] */
 function render(force = false) {
   const it = itemOf();
@@ -178,12 +224,9 @@ function render(force = false) {
   title.textContent = it.name;
   title.title = it.name;
   const same = slideBox.dataset.item === it.id && !force;
-  if (slideBox.dataset.item === it.id && slideBox.querySelector(".fm-flip")) showPage(slideBox, it, cur, true, render);
-  else if (!same || force) {
-    slideBox.dataset.item = it.id;
-    slideBox.style.setProperty("--ar", String(it.glyph === "video" ? 16 / 9 : 4 / 3));
-    slideBox.replaceChildren(...mediaOf(it, { large: true, slide: cur, repaint: () => render(true) }));
-  }
+  if (!held && slideBox.dataset.item === it.id && slideBox.querySelector(".fm-flip"))
+    showPage(slideBox, it, cur, true, render);
+  else if (!same || force) swapItem(it, cur);
   // The bar and the end of the top row are redrawn when what they hold changes, not at every step, so focus stays on them.
   const sig = [it.id, n, phone, s.view].join();
   if (sig !== barOf.get(controls)) {
@@ -234,7 +277,7 @@ function open(id) {
 const live = () => store.get().large !== null;
 
 // The frame's own keys: Space closes, the arrows turn pages and step files. Presenting, Space never closes the view behind
-// the full screen.
+// the stage.
 view().dialog.addEventListener("keydown", (e) => {
   const v = view();
   /** @type {Record<string, () => void>} */
@@ -244,6 +287,8 @@ view().dialog.addEventListener("keydown", (e) => {
     ArrowRight: () => v.turn.go(1),
     ArrowUp: () => stepFile(-1),
     ArrowDown: () => stepFile(1),
+    // Full screen takes Esc itself; where it was refused, Esc ends presenting and leaves the view open.
+    ...(v.presenter.presenting() && { Escape: v.stopPresenting }),
   };
   const run = keys[e.key];
   const from = /** @type {Element} */ (e.target);

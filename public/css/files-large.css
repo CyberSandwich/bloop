@@ -86,7 +86,7 @@
 }
 /* the item fits whole above the controls' row (large.js stackControls): centered in that room, the row clear below it,
    an inset either side of the row */
-.fm-large.is-clear .fm-stage:not(:fullscreen) {
+body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   padding-bottom: calc(3 * var(--inset) + var(--controls-h));
 }
 .fm-slide {
@@ -144,12 +144,24 @@
   box-shadow: none;
   font-size: var(--fs-16);
 }
-/* presenting: the stage full screen, the item contained on pure black across the whole window */
-.fm-stage:fullscreen {
-  padding: 0;
+/* presenting (viewer-present.js sets body.is-presenting, then asks the stage for browser full screen, which iPhone and a
+   denied request never grant): the layout itself fills the window and full screen only hides the browser's chrome. The
+   chrome goes, the stage takes the dialog whole, the item contained on pure black. */
+.is-presenting .fm-large {
   background: var(--black);
 }
-.fm-stage:fullscreen .fm-slide {
+.is-presenting .fm-large[open] {
+  grid-template-rows: minmax(0, 1fr);
+}
+.is-presenting :is(.fm-large-top, .fm-controls) {
+  display: none;
+}
+.is-presenting .fm-stage {
+  position: relative;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--black);
+}
+.is-presenting .fm-stage .fm-slide {
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
@@ -157,7 +169,7 @@
   background: var(--black);
   box-shadow: none;
 }
-.fm-stage:fullscreen.is-idle {
+.is-presenting .fm-stage.is-idle {
   cursor: none;
 }
 /* Stop Presenting: a neutral glass pill at the top center; --stop-o follows the pointer's distance from the top; usable
@@ -178,7 +190,7 @@
   pointer-events: none;
   transition: opacity var(--dur-fade) var(--ease-ui);
 }
-.fm-stage:fullscreen .fm-stop {
+.is-presenting .fm-stop {
   display: inline-flex;
 }
 .fm-stage.is-reach .fm-stop {

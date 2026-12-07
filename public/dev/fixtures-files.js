@@ -207,9 +207,12 @@ const EXTRAS = [
   ["short", "A short window", "list", [1280, 480], null],
   ["large-portrait", "Large view, a portrait picture", "large", null, "portrait"],
   ["large-text", "Large view, a text file", "large", null, "text"],
+  ["large-present", "Large view, presenting a picture", "large", null, "present"],
+  ["large-text-present", "Large view, presenting a text file", "large", null, "text-present"],
 ];
 
 const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click: '#side [data-arg="recents"]' }];
+const PRESENT = '.fm-large [data-act="present"]';
 /** The large view of an item, asked once the dock is in: a tap on a row sooner reaches no command. @param {string} id */
 const large = (id) => ({ act: "large", arg: id });
 
@@ -251,6 +254,9 @@ const PORTED =
     large: { steps: [large("p1")] },
     "large-portrait": { steps: [large("i1")] },
     "large-text": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m")] },
+    // Presenting by its command's button: a script's click is no user gesture, so full screen is refused and the layout alone shows.
+    "large-present": { steps: [large("p1"), { click: PRESENT }] },
+    "large-text-present": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m"), { click: PRESENT }] },
     "wide-pane": { steps: [{ click: ROW_P1 }, { style: ["#app", "--pane-w", "520px"] }] },
     // Every folder open down to Spring Term: more rows than the window holds.
     long: { steps: ["w4", "w4p", "ar", "ar1", "ar2"].map((row) => ({ click: `[data-id="${row}"] ${PIC}` })) },
