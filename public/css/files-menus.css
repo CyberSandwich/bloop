@@ -103,9 +103,6 @@
 .sheet-head + .sheet-menu {
   margin-top: 8px;
 }
-.sheet-menu > * + * {
-  border-top: 1px solid var(--hairline);
-}
 .sheet-menu .menu-item {
   gap: 12px;
   min-height: 52px;

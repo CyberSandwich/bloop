@@ -109,7 +109,7 @@
 }
 .fm-head {
   position: sticky;
-  z-index: var(--z-lift);
+  z-index: var(--z-panel);
   top: calc(var(--inset) + var(--list-pad));
   display: flex;
   align-items: center;
@@ -449,6 +449,7 @@
 .fm-kids > div::before {
   content: "";
   position: absolute;
+  z-index: calc(var(--z-under) - 1); /* under the hover and selection tints (z-under) */
   top: 2px;
   bottom: 6px;
   left: calc(8px + var(--depth) * var(--indent) + var(--indent) / 2 - 3px);

@@ -147,26 +147,29 @@ function rowFace(it, depth, open, s, cols) {
   return row;
 }
 
-/** A row shaped as a file's with a plus tile: an empty folder's one row. @param {"div" | "button" | "p"} tag @param {Record<string, string>} attrs @param {string} icon @param {string} label @param {string} [line] */
-function stubRow(tag, attrs, icon, label, line) {
+/** A row shaped as a file's with a plus tile: an empty folder's one row. @param {"div" | "button" | "p"} tag @param {Record<string, string>} attrs @param {string} icon @param {string} label @param {string} [line] @param {number} [depth] */
+function stubRow(tag, attrs, icon, label, line, depth = 0) {
   const row = el(tag, { class: "row fm-add", ...attrs }, [
+    ...(depth ? [el("span", { class: "fm-indent" })] : []),
     el("span", { class: "fm-pic" }, [el("span", { class: "thumb fm-add-tile" }, [glyph(icon)])]),
     el("span", { class: "row-text" }, [
       el("span", { class: "row-name fm-name" }, [label]),
       ...(line ? [el("span", { class: "small" }, [line])] : []),
     ]),
   ]);
-  row.style.setProperty("--depth", "0");
+  row.style.setProperty("--depth", String(depth));
   return row;
 }
 
-/** The empty folder's one row, Add Files into `dest` (the library's top is "root"). @param {string | null} dest */
-const addRow = (dest) =>
+/** The empty folder's one row, Add Files into `dest` (the library's top is "root"), at the `depth` of the rows it stands for. @param {string | null} dest @param {number} [depth] */
+const addRow = (dest, depth = 0) =>
   stubRow(
     "button",
     { type: "button", "data-act": "upload-to", "data-id": dest ?? "root", "data-drop": dest ?? "root" },
     "plus",
     F.addFiles,
+    undefined,
+    depth,
   );
 
 /** The order the header marks: Recents' Last Used, a view's own sort, none while searching. @param {State} s */
@@ -272,7 +275,7 @@ export function mountList(store) {
     if (!kids) return [held.node];
     const inner = el("div", {}, kids.length ? kids.flatMap((k) => rowsOf(k, depth + 1, s, cols)) : []);
     inner.style.setProperty("--depth", String(depth));
-    if (!kids.length) inner.append(addRow(item.id));
+    if (!kids.length) inner.append(addRow(item.id, depth + 1));
     return [held.node, el("div", { class: "fm-kids", role: "group", "data-kids": item.id }, [inner])];
   }
 
