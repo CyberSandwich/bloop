@@ -379,6 +379,20 @@ describe("the library", () => {
     for (const who of [u, other])
       await d1("INSERT INTO account_pref (user_id, prefs, updated_at) VALUES (?, '{}', 0)", who.id);
     await env.LIBRARY.put(`h/keep-${u.id}`, "hold");
+    // A link in a folder, with a stored picture: the rows go by cascade and the picture with the prefix (LINK-04).
+    await d1(
+      "INSERT INTO library_folder (id, user_id, name, created_at, updated_at) VALUES (?, ?, 'Reading', 1, 1)",
+      `fo-${u.id}`,
+      u.id,
+    );
+    await d1(
+      "INSERT INTO library_link (id, user_id, folder_id, url, name, pic_key, created_at, updated_at) VALUES (?, ?, ?, 'https://site.example/', 'Site', ?, 1, 1)",
+      `li-${u.id}`,
+      u.id,
+      `fo-${u.id}`,
+      `u/${u.id}/l/li-${u.id}/pic.png`,
+    );
+    await env.LIBRARY.put(`u/${u.id}/l/li-${u.id}/pic.png`, "png");
     const calls: string[] = [];
     const deps = purgeDeps(NOW, {
       endScreens: async (id) => void calls.push(`screens:${id}`),
@@ -386,6 +400,7 @@ describe("the library", () => {
     });
     expect(await purgeUser(env, u.id, budget(), deps)).toBe("purged");
     expect(await keysUnder(env.LIBRARY, `u/${u.id}/`)).toEqual([]);
+    expect(await count("SELECT count(*) AS n FROM library_link WHERE user_id = ?", u.id)).toBe(0);
     expect(await keysUnder(env.LIBRARY, keep.prefix)).toEqual([keep.key]);
     expect(await env.LIBRARY.head(`h/keep-${u.id}`)).not.toBeNull();
     expect(await count("SELECT count(*) AS n FROM app_user WHERE id = ?", u.id)).toBe(0);

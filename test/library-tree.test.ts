@@ -8,7 +8,14 @@ type Who = Awaited<ReturnType<typeof member>>;
 interface Tree {
   folders: { id: string; parentId: string | null; name: string }[];
   files: { id: string; folderId?: string; openedAt?: number }[];
-  trash: { count: number; bytes: number; files: { id: string }[]; folders: { id: string; purgeAfter?: number }[] };
+  links: { id: string }[];
+  trash: {
+    count: number;
+    bytes: number;
+    files: { id: string }[];
+    links: { id: string }[];
+    folders: { id: string; purgeAfter?: number }[];
+  };
   quota: { used: number; limit: number };
   prefs: Record<string, unknown>;
 }
@@ -45,7 +52,8 @@ describe("the whole-library read", () => {
     const { body } = await tree(await member());
     expect(body.folders).toEqual([]);
     expect(body.files).toEqual([]);
-    expect(body.trash).toEqual({ count: 0, bytes: 0, files: [], folders: [] });
+    expect(body.links).toEqual([]);
+    expect(body.trash).toEqual({ count: 0, bytes: 0, files: [], links: [], folders: [] });
     expect(body.prefs).toEqual({});
     expect(body.quota.used).toBe(0);
   });

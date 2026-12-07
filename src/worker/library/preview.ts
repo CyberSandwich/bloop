@@ -6,10 +6,11 @@ import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex, utf8 } from ".
 
 const PREVIEW_TTL_MS = 300_000;
 
-type Asset = "bundle" | "original";
+/** `link`: a link's icon and picture, named by the path's last part. */
+type Asset = "bundle" | "original" | "link";
 
 export interface Claims {
-  /** File id. */
+  /** File id, or the link id for a `link` token. */
   f: string;
   /** The version the token was minted for; a row at another version refuses it. */
   v: number;
@@ -38,7 +39,7 @@ const isClaims = (c: unknown): c is Claims => {
     typeof x?.f === "string" &&
     typeof x.s === "string" &&
     Number.isSafeInteger(x.v) &&
-    (x.a === "bundle" || x.a === "original") &&
+    (x.a === "bundle" || x.a === "original" || x.a === "link") &&
     Number.isSafeInteger(x.exp)
   );
 };

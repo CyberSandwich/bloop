@@ -35,9 +35,13 @@ export type ReserveRefusal = "quota_exceeded" | "library_full" | "upload_gone" |
  */
 export const slotGuard = (p: { user: number; bytes: number; now: number; quota: number; max: number }): string =>
   `id = ?${p.user} AND status = 'active' AND suspended_at IS NULL
-   AND used_bytes + reserved_bytes + ?${p.bytes} <= COALESCE(quota_bytes, ?${p.quota})
-   AND (SELECT count(*) FROM library_file WHERE user_id = ?${p.user} AND ${countedFile()})
-     + (SELECT count(*) FROM upload WHERE user_id = ?${p.user} AND ${live(p.now)}) < ?${p.max}`;
+   AND used_bytes + reserved_bytes + ?${p.bytes} <= COALESCE(quota_bytes, ?${p.quota}) AND ${countGuard(p)}`;
+
+/** The cap alone: files, live uploads and links (which take a slot and no bytes) stay under `max`. */
+export const countGuard = (p: { user: number; now: number; max: number }): string =>
+  `(SELECT count(*) FROM library_file WHERE user_id = ?${p.user} AND ${countedFile()})
+     + (SELECT count(*) FROM upload WHERE user_id = ?${p.user} AND ${live(p.now)})
+     + (SELECT count(*) FROM library_link WHERE user_id = ?${p.user}) < ?${p.max}`;
 
 /** A reserve refused for a reason that is gone when read is tried again this many times in all. */
 const RESERVE_TRIES = 3;
@@ -87,7 +91,8 @@ async function precheckLibrary(
     .prepare(
       `SELECT status, suspended_at AS suspendedAt, used_bytes + reserved_bytes + ?2 <= COALESCE(quota_bytes, ?3) AS fits,
          (SELECT count(*) FROM library_file WHERE user_id = ?1 AND ${countedFile()})
-           + (SELECT count(*) FROM upload WHERE user_id = ?1 AND ${live(4)}) AS files
+           + (SELECT count(*) FROM upload WHERE user_id = ?1 AND ${live(4)})
+           + (SELECT count(*) FROM library_link WHERE user_id = ?1) AS files
        FROM app_user WHERE id = ?1`,
     )
     .bind(userId, bytes, limits.quotaBytes, now)

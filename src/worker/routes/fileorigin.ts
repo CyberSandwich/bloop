@@ -12,7 +12,9 @@ import { withPolicy } from "../headers.ts";
 import { fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { assetOf, storedBundle } from "../library/bundle.ts";
-import { previewKeys, verifyPreview } from "../library/preview.ts";
+import { linkAssetKey } from "../library/link-store.ts";
+import { IMAGE_TYPES } from "../library/links.ts";
+import { type Claims, previewKeys, verifyPreview } from "../library/preview.ts";
 import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
 import { LibraryFileSource } from "../seams/file-source/library.ts";
@@ -50,6 +52,28 @@ function attachment(name: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
+/**
+ * A link's icon or picture: stored raster bytes under the owner's prefix, served only to the minting session while the
+ * link is live (LINK-04). The type comes from the stored key's extension, which the fetch set from the bytes' magic.
+ */
+async function serveLinkAsset(
+  request: Request,
+  env: Env,
+  config: Config,
+  claims: Claims,
+  rel: string | undefined,
+): Promise<Response> {
+  if (rel !== "icon" && rel !== "pic") return gone();
+  const key = await linkAssetKey(libDbOf(env.DB), claims.f, rel, { publicId: claims.s, now: Date.now() });
+  const type = key && IMAGE_TYPES[key.slice(key.lastIndexOf(".") + 1)];
+  const object = key && type ? await bucketOf(env.LIBRARY).get(key) : null;
+  if (!object || !type) return gone();
+  const answer = new Response(request.method === "HEAD" ? null : object.body, {
+    headers: { "Content-Type": type, "Content-Length": String(object.size) },
+  });
+  return withPolicy(forApp(answer, config), "file-bundle");
+}
+
 async function servePreview(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
   const tooMany = await limited(env, "RL_FETCH", request, config);
   if (tooMany) return tooMany;
@@ -59,6 +83,7 @@ async function servePreview(request: Request, env: Env, config: Config, match: U
   const claims = await verifyPreview(previewKeys(config.secrets), match.pathname.groups.token ?? "", Date.now());
   if (!claims) return gone();
   const db = libDbOf(env.DB);
+  if (claims.a === "link") return serveLinkAsset(request, env, config, claims, match.pathname.groups.rel);
   // The owner is the row's, never the token's; the predicate then pins the version and the minting session (LIB-04).
   const owner = await db
     .prepare("SELECT user_id FROM library_file WHERE id = ?")

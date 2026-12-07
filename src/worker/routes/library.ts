@@ -3,12 +3,11 @@
 // the same 404 as an unknown one. Every write is an absolute state, so a doubled request lands the same result.
 import { z } from "zod";
 import { isPrefs } from "../../../public/js/shared/prefs.js";
-import type { Config } from "../config.ts";
 import { cancelTrashed } from "../convert/cancel.ts";
 import { convertDepsFor } from "../convert/deps.ts";
 import { startConversion } from "../convert/start.ts";
 import type { Env } from "../env.ts";
-import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
+import { fail, json, readJson, revalidated } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
 import { type CopyAnswer, copyItems } from "../library/copy.ts";
@@ -26,7 +25,7 @@ import {
   restoreItems,
   trashItems,
 } from "../library/folders.ts";
-import { type Member, type Resolved, resolveMember } from "../library/member.ts";
+import { allLinks, makeLinksDue } from "../library/link-store.ts";
 import { type Prefs, prefsOf, savePrefs } from "../library/prefs.ts";
 import { mintPreview } from "../library/preview.ts";
 import { limitsWire, wireRow } from "../library/response.ts";
@@ -57,26 +56,22 @@ import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
 import { refusal } from "../spend/client.ts";
 import { spendFor } from "../spend/guard.ts";
-import { effectiveAll } from "../spend/switches.ts";
-import { tellChanged, userLibraryStub } from "../stubs.ts";
+import { userLibraryStub } from "../stubs.ts";
 import { convertWhenReady } from "../uploads/convert-ready.ts";
 import { listOpen } from "../uploads/store.ts";
-import { limited, withConfig } from "./common.ts";
 import { makeExportRoute } from "./library-export.ts";
-
-/** A switch's value in force: `on`, `readonly` (reads work, writes stop) or `off`. G's registry decides it. */
-type SwitchValue = "on" | "readonly" | "off";
-interface Switches {
-  uploads: SwitchValue;
-  previews: SwitchValue;
-  export: SwitchValue;
-}
-
-export interface LibraryDeps {
-  resolve(request: Request, env: Env, config: Config, now: number): Promise<Resolved>;
-  switches(env: Env): Promise<Switches>;
-  now(): number;
-}
+import {
+  type Ctx,
+  defaultDeps,
+  fileBase,
+  type Handler,
+  type LibraryDeps,
+  memberFront,
+  once,
+  type Switches,
+  TOKEN_STEP_MS,
+} from "./library-front.ts";
+import { linkRoutes, linkWires } from "./library-links.ts";
 
 const ID = z.string().min(1).max(ID_MAX_CHARS);
 const empty = z.strictObject({});
@@ -95,14 +90,19 @@ const query = z.strictObject({
  */
 const FOLDERS_MAX = 90;
 const FILES_MAX = 400;
+const LINKS_MAX = 60;
 const ITEMS_BODY_BYTES = 16 * 1024;
 const items = {
   files: z.array(ID).max(FILES_MAX).default([]),
   folders: z.array(ID).max(FOLDERS_MAX).default([]),
+  links: z.array(ID).max(LINKS_MAX).default([]),
 };
-const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length > 0);
+const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length + b.links.length > 0);
 const moveBody = z.strictObject({ ...items, to: ID.nullable(), onClash: z.enum(CLASHES).default("keep_both") });
-const copyBody = z.strictObject({ ...items, to: ID.nullable() }).refine((b) => b.files.length + b.folders.length > 0);
+/** A link is not copied (its address is the whole of it; a second one is an Add Link). */
+const copyBody = z
+  .strictObject({ files: items.files, folders: items.folders, to: ID.nullable() })
+  .refine((b) => b.files.length + b.folders.length > 0);
 const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.nullable().default(null) });
 const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
@@ -110,32 +110,16 @@ const upNextBody = z.strictObject({ ids: z.array(ID).max(UP_NEXT_MAX) });
 /** 150 ids at 25 characters each stay under the body cap that every JSON route shares. */
 const deleteBody = z.union([
   z
-    .strictObject({ ids: z.array(ID).max(150).default([]), folders: z.array(ID).max(FOLDERS_MAX).default([]) })
-    .refine((b) => b.ids.length + b.folders.length > 0),
+    .strictObject({
+      ids: z.array(ID).max(150).default([]),
+      folders: z.array(ID).max(FOLDERS_MAX).default([]),
+      links: z.array(ID).max(30).default([]),
+    })
+    .refine((b) => b.ids.length + b.folders.length + b.links.length > 0),
   z.strictObject({ all: z.literal(true) }),
 ]);
 const previewBody = z.strictObject({ asset: z.enum(["bundle", "original"]) });
 const prefsBody = z.custom<Prefs>(isPrefs);
-
-/**
- * Where preview links point: the file origin, which keeps a served file out of the app's own origin (LIB-05). Without one
- * no link is minted; only the test harness may fall back to the app's origin.
- */
-const fileBase = (config: Config): string | null =>
-  config.library.fileOrigin ?? (config.testTiming ? config.origin : null);
-
-/** A thumbnail's token expires on a 150 s boundary, so the list answer (and its ETag) holds still between refreshes. */
-const TOKEN_STEP_MS = 150_000;
-
-/** The switches in force: the deploy-time vars and the `setting` rows, the stricter of each. */
-async function switchesOf(env: Env): Promise<Switches> {
-  const all = effectiveAll(env as unknown as Record<string, unknown>, await readSettings(env));
-  return {
-    uploads: all.uploads as SwitchValue,
-    previews: all.previews as SwitchValue,
-    export: all.export as SwitchValue,
-  };
-}
 
 /** One export start against the account's day: false when the cap is spent or the guard is unreachable. */
 async function takeExport(env: Env, userId: string): Promise<boolean> {
@@ -143,52 +127,8 @@ async function takeExport(env: Env, userId: string): Promise<boolean> {
   return (await spendFor(env, () => caps).take("export_user", 1, userId)).ok;
 }
 
-const defaultDeps: LibraryDeps = {
-  resolve: (request, env, config) => resolveMember(request, env, config),
-  switches: switchesOf,
-  now: Date.now,
-};
-
-interface Ctx {
-  request: Request;
-  execution: Pick<ExecutionContext, "waitUntil">;
-  env: Env;
-  config: Config;
-  member: Member;
-  now: number;
-}
-
-type Handler = (ctx: Ctx, match: URLPatternResult) => Response | Promise<Response>;
-/** `write` adds the Origin and JSON checks; `upgrade` checks the Origin alone, before any session work. */
-type Kind = "read" | "write" | "upgrade";
-
 function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
-  /** The front of every route: config, the request checks, the member, then the platform limit. */
-  const member =
-    (handler: Handler, kind: Kind) =>
-    (request: Request, env: Env, match: URLPatternResult, execution: ExecutionContext): Promise<Response> | Response =>
-      withConfig(async (req, e, config, execution) => {
-        const refused =
-          kind === "write"
-            ? checkWrite(req, config.origin)
-            : kind === "upgrade"
-              ? checkOrigin(req, config.origin)
-              : null;
-        if (refused) return refused;
-        const now = deps.now();
-        // The coarse per-IP meter comes before the first session read (AUTH-19).
-        const flood = await limited(e, "RL_MEMBER_IP", req, config);
-        if (flood) return flood;
-        const who = await deps.resolve(req, e, config, now);
-        if (!who.ok) return who.response;
-        const tooMany = await limited(e, "RL_LIBRARY", req, config, who.member.userId);
-        if (tooMany) return tooMany;
-        const answer = await handler({ request: req, execution, env: e, config, member: who.member, now }, match);
-        // The one seam of live changes: an accepted write tells the user's other open pages; a refusal changed nothing.
-        if (kind === "write" && answer.ok) execution.waitUntil(tellChanged(e, who.member.userId));
-        return answer;
-      })(request, env, match, execution);
-
+  const member = memberFront(deps);
   const fileId = (match: URLPatternResult) => match.pathname.groups.id ?? "";
 
   /** A thumbnail link once slides exist: a bundle token, so the browser may load it in an img. */
@@ -286,12 +226,15 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     const switches = await deps.switches(ctx.env);
     const shared = await sharedOf(ctx, files, switches);
     const { quota, trash } = await overview(db, userId, ctx.config.library.quotaBytes);
+    const previewsOn = switches.previews === "on";
     return revalidated(ctx.request, {
       folders: await folderTree(db, userId),
       files: await Promise.all(files.map((f) => wireOf(ctx, f, shared))),
+      links: await linkWires(ctx, await allLinks(db, userId, "files"), previewsOn),
       trash: {
         ...trash,
         files: await Promise.all(trashed.map((f) => wireOf(ctx, f, shared))),
+        links: await linkWires(ctx, await allLinks(db, userId, "trash"), previewsOn),
         folders: await childFolders(db, userId, null, "trash", ctx.now),
       },
       quota,
@@ -437,38 +380,6 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     return json({ ...(status === ok ? {} : { code: first?.code }), ...b, ...extra }, status);
   };
 
-  /**
-   * `work` once per Idempotency-Key (ADR 0017, through idem.ts; the Durable Object keeps the answer for a day): the same
-   * key and body again answer the first request's reply without doing the work. A refusal is not kept, so its retry is
-   * judged afresh. Two requests of one key in flight at once are not told apart.
-   */
-  async function once(ctx: Ctx, scope: string, bodyText: string, work: () => Promise<Response>): Promise<Response> {
-    const stub = userLibraryStub(ctx.env, ctx.member.userId);
-    const idem = await idempotency<string>(
-      ctx.request,
-      bodyText,
-      ctx.member.userId,
-      {
-        find: async (_owner, keyHash) => {
-          const hit = await stub.idemGet(`${scope}:${keyHash}`);
-          return hit ? { bodyHash: hit.bodyHash, stored: hit.answer } : null;
-        },
-      },
-      ctx.now,
-    );
-    if (idem.kind === "bad" || idem.kind === "conflict") return fail(idemError(idem));
-    if (idem.kind === "replay") {
-      const first = JSON.parse(idem.stored) as { status: number; body: object };
-      return json(first.body, first.status);
-    }
-    const answer = await work();
-    if (idem.kind === "fresh" && answer.ok) {
-      const first = { status: answer.status, body: await answer.clone().json() };
-      await stub.idemPut(`${scope}:${idem.keyHash}`, idem.bodyHash, JSON.stringify(first));
-    }
-    return answer;
-  }
-
   const deleteNow: Handler = async (ctx) => {
     const parsed = await readJson(ctx.request, deleteBody);
     if (!parsed.ok) return parsed.response;
@@ -479,11 +390,19 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       // A retry finds its files already due and may still need the purge started, so the kick never depends on it.
       const kick = () => userLibraryStub(ctx.env, userId).kickPurge(userId);
       if ("all" in body) {
-        const due = (await makeDue(db, userId, "all", ctx.now)) + (await makeFoldersDue(db, userId, "all", ctx.now));
+        const due =
+          (await makeDue(db, userId, "all", ctx.now)) +
+          (await makeFoldersDue(db, userId, "all", ctx.now)) +
+          (await makeLinksDue(db, userId, "all", ctx.now));
         await kick();
         return json({ due }, 202);
       }
-      const { due, ...batch } = await dueItems(db, userId, { files: body.ids, folders: body.folders }, ctx.now);
+      const { due, ...batch } = await dueItems(
+        db,
+        userId,
+        { files: body.ids, folders: body.folders, links: body.links },
+        ctx.now,
+      );
       await kick();
       return batchAnswer(batch, { due }, 202);
     });
@@ -662,5 +581,6 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
 
 export const libraryRoutes: readonly Route[] = [
   ...makeLibraryRoutes(defaultDeps),
+  ...linkRoutes,
   makeExportRoute({ ...defaultDeps, take: takeExport }),
 ];

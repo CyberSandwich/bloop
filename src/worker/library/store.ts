@@ -30,6 +30,23 @@ export const chunks = <T>(list: readonly T[]): T[][] =>
     list.slice(i * IDS_PER_STATEMENT, (i + 1) * IDS_PER_STATEMENT),
   );
 
+/** The owner's rows among `ids`, as `select` reads them, in calls under D1's bind limit. `select` ends in a WHERE on ?1, the owner. */
+export async function among<T>(db: Db, userId: string, ids: readonly string[], select: string): Promise<T[]> {
+  const found: T[] = [];
+  for (const part of chunks(ids)) {
+    const { results } = await db
+      .prepare(`${select} AND id IN (${marks(2, part.length)})`)
+      .bind(userId, ...part)
+      .all<T>();
+    found.push(...results);
+  }
+  return found;
+}
+
+/** A destination ?3 that is the root or a live folder of the owner ?1. */
+export const PARENT_LIVE =
+  "(?3 IS NULL OR EXISTS (SELECT 1 FROM library_folder WHERE id = ?3 AND user_id = ?1 AND trashed_at IS NULL))";
+
 /**
  * The serving rule, written once (LIB-14): the aliases are f for the file row and u for the owner. The conversion's
  * start and publish import it, so what a presenter may fetch and what a conversion may publish never drift.
@@ -407,7 +424,8 @@ export async function overview(db: Db, userId: string, defaultQuota: number): Pr
     .prepare(
       // The count is the trash's rows: a file a trashed folder took is part of that folder's row; the bytes are all of them.
       `SELECT COALESCE(SUM(trashed_via IS NULL), 0)
-           + (SELECT count(*) FROM library_folder WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL) AS n,
+           + (SELECT count(*) FROM library_folder WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL)
+           + (SELECT count(*) FROM library_link WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL) AS n,
          COALESCE(SUM(bytes), 0) AS b FROM library_file
        WHERE user_id = ?1 AND trashed_at IS NOT NULL AND status != 'purged'`,
     )

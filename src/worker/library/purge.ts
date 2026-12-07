@@ -2,6 +2,7 @@
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { dropDueFolders } from "./folders.ts";
+import { linkPrefix } from "./link-store.ts";
 import { countedFile, libDbOf, marks } from "./store.ts";
 
 /** The longest a conversion can still write after it was cancelled: its lease plus a minute. Pass 2 waits this long. */
@@ -123,6 +124,39 @@ async function dueBatch(
 }
 
 /**
+ * Due links: the asset prefix first, then the row, so a crash leaves a row over an empty prefix that the next run clears.
+ * A link holds no quota bytes, so one pass is enough. Suspended and purging owners keep theirs, as files do.
+ */
+async function purgeDueLinks(
+  env: { DB: unknown; LIBRARY: unknown },
+  options: { userId?: string; budget: Budget },
+  now: number,
+): Promise<{ purged: number; more: boolean }> {
+  const db = libDbOf(env.DB);
+  const { results } = await db
+    .prepare(
+      `SELECT l.id, l.user_id FROM library_link l JOIN app_user u ON u.id = l.user_id
+       WHERE l.purge_after IS NOT NULL AND l.purge_after <= ?1 AND u.suspended_at IS NULL AND u.status != 'purging'
+         ${options.userId === undefined ? "" : "AND l.user_id = ?3"}
+       ORDER BY l.purge_after, l.id LIMIT ?2`,
+    )
+    .bind(now, ROW_BATCH, ...(options.userId === undefined ? [] : [options.userId]))
+    .all<{ id: string; user_id: string }>();
+  let purged = 0;
+  for (const row of results) {
+    if (await deletePrefix(bucketOf(env.LIBRARY), linkPrefix(row.user_id, row.id), options.budget)) {
+      return { purged, more: true };
+    }
+    await db
+      .prepare("DELETE FROM library_link WHERE user_id = ?1 AND id = ?2 AND purge_after <= ?3")
+      .bind(row.user_id, row.id, now)
+      .run();
+    purged++;
+  }
+  return { purged, more: results.length === ROW_BATCH };
+}
+
+/**
  * Pass 1 releases the owner's bytes once and marks the row `purged` with a later due time; pass 2, once that time
  * passes, empties the prefix again (a put already awaiting during pass 1 can still land) and deletes the rows. A racing
  * run finds the status already `purged`, so the bytes drop once (LIB-02 race). Suspended and purging owners are skipped,
@@ -176,7 +210,10 @@ export async function purgeDueFiles(
     if (await deletePrefix(bucketOf(env.LIBRARY), filePrefix(row.user_id, row.id), options.budget))
       return { ...report, more: true };
   }
-  // A folder goes once the files it held are gone; a run that ran out of budget leaves them to the next.
+  const links = await purgeDueLinks(env, options, now);
+  report.purged += links.purged;
+  report.more ||= links.more;
+  // A folder goes once the files and links it held are gone; a run that ran out of budget leaves them to the next.
   await dropDueFolders(db, now, options.userId);
   if (options.userId !== undefined) {
     const next = await db

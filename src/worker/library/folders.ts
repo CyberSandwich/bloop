@@ -6,8 +6,24 @@
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { newRef } from "../ids.ts";
+import {
+  makeLinksDue,
+  moveLinkStatement,
+  replaceLinkStatement,
+  restoreLinkStatement,
+  trashLinkStatement,
+} from "./link-store.ts";
 import { folderName, natural, numbered, suffixed } from "./names.ts";
-import { chunks, countedFile, makeDue, marks, RESTORE_MARGIN_MS, restoreStatement, trashStatement } from "./store.ts";
+import {
+  among,
+  countedFile,
+  makeDue,
+  marks,
+  PARENT_LIVE,
+  RESTORE_MARGIN_MS,
+  restoreStatement,
+  trashStatement,
+} from "./store.ts";
 
 /** The deepest a folder tree can be: the config's upper bound for LIBRARY_FOLDER_DEPTH. */
 const MAX_DEPTH = 32;
@@ -32,19 +48,6 @@ const DEPTH_3 = `WITH RECURSIVE up(id, parent_id, d) AS (
   SELECT id, parent_id, 1 FROM library_folder WHERE id = ?3 AND user_id = ?1
   UNION ALL SELECT p.id, p.parent_id, up.d + 1 FROM library_folder p JOIN up ON p.id = up.parent_id WHERE p.user_id = ?1)
   SELECT COALESCE(MAX(d), 0) FROM up`;
-
-/** The owner's rows among `ids`, as `select` reads them, in calls under D1's bind limit. `select` ends in a WHERE on ?1, the owner. */
-async function among<T>(db: Db, userId: string, ids: readonly string[], select: string): Promise<T[]> {
-  const found: T[] = [];
-  for (const part of chunks(ids)) {
-    const { results } = await db
-      .prepare(`${select} AND id IN (${marks(2, part.length)})`)
-      .bind(userId, ...part)
-      .all<T>();
-    found.push(...results);
-  }
-  return found;
-}
 
 /** A live folder of this owner, or null. */
 export async function liveFolder(db: Db, userId: string, id: string) {
@@ -90,7 +93,9 @@ export async function childFolders(
          (SELECT count(*) FROM library_file x WHERE x.user_id = f.user_id AND ${countedFile("x.status")}
             AND ${trash ? "x.trashed_via = f.id" : "x.folder_id = f.id AND x.trashed_at IS NULL"})
          + (SELECT count(*) FROM library_folder c WHERE c.user_id = f.user_id
-            AND ${trash ? "c.trashed_via = f.id" : "c.parent_id = f.id AND c.trashed_at IS NULL"}) AS items
+            AND ${trash ? "c.trashed_via = f.id" : "c.parent_id = f.id AND c.trashed_at IS NULL"})
+         + (SELECT count(*) FROM library_link k WHERE k.user_id = f.user_id
+            AND ${trash ? "k.trashed_via = f.id" : "k.folder_id = f.id AND k.trashed_at IS NULL"}) AS items
        FROM library_folder f WHERE f.user_id = ?1 AND ${
          trash
            ? "f.trashed_at IS NOT NULL AND f.trashed_via IS NULL AND f.purge_after > ?2"
@@ -130,9 +135,6 @@ async function siblingNames(db: Db, userId: string, parentId: string | null, exc
     .all<{ name: string }>();
   return new Set(results.map((r) => r.name.toLowerCase()));
 }
-
-const PARENT_LIVE =
-  "(?3 IS NULL OR EXISTS (SELECT 1 FROM library_folder WHERE id = ?3 AND user_id = ?1 AND trashed_at IS NULL))";
 
 /** A new folder from a typed name (judged by `folderName`), placed as `insertFolder` does. */
 export async function createFolder(
@@ -313,6 +315,12 @@ function trashFolder(
       .bind(...binds),
     db
       .prepare(
+        `UPDATE library_link SET trashed_at = ?3, purge_after = ?4, trashed_via = ?2
+         WHERE user_id = ?1 AND trashed_at IS NULL AND folder_id IN (${BELOW_2}) AND ${landed}`,
+      )
+      .bind(...binds),
+    db
+      .prepare(
         `UPDATE library_folder SET trashed_at = ?3, purge_after = ?4, trashed_via = CASE WHEN id = ?2 THEN NULL ELSE ?2 END
          WHERE user_id = ?1 AND trashed_at IS NULL AND id IN (${BELOW_2}) AND ${landed}`,
       )
@@ -326,23 +334,32 @@ function trashFolder(
  * refusal part-way (a depth the move would break) leaves what moved and `from` standing, and answers false.
  */
 async function mergeInto(db: BatchDb, userId: string, from: string, into: string, now: number, depthMax: number) {
-  const live = (table: "library_file" | "library_folder", col: "folder_id" | "parent_id", at: string) =>
+  const live = (
+    table: "library_file" | "library_folder" | "library_link",
+    col: "folder_id" | "parent_id",
+    at: string,
+  ) =>
     db
       .prepare(
         `SELECT id, name FROM ${table} WHERE user_id = ?1 AND ${col} = ?2 AND trashed_at IS NULL${table === "library_file" ? " AND status != 'purged'" : ""}`,
       )
       .bind(userId, at)
       .all<Held>();
-  const [files, kids, heldFiles, heldFolders] = await Promise.all([
+  const [files, kids, heldFiles, heldFolders, links, heldLinks] = await Promise.all([
     live("library_file", "folder_id", from),
     live("library_folder", "parent_id", from),
     live("library_file", "folder_id", into),
     live("library_folder", "parent_id", into),
+    live("library_link", "folder_id", from),
+    live("library_link", "folder_id", into),
   ]);
   const fileSlot = placing(heldFiles.results, "keep_both");
+  const linkSlot = placing(heldLinks.results, "keep_both");
   const statements = [
     ...files.results.map((f) => moveFile(db, userId, f.id, into, fileSlot(f.name, suffixed).name)),
+    ...links.results.map((l) => moveLinkStatement(db, userId, l.id, into, linkSlot(l.name, numbered).name)),
     db.prepare("UPDATE library_file SET folder_id = ?3 WHERE user_id = ?1 AND folder_id = ?2").bind(userId, from, into),
+    db.prepare("UPDATE library_link SET folder_id = ?3 WHERE user_id = ?1 AND folder_id = ?2").bind(userId, from, into),
     db
       .prepare(
         "UPDATE library_folder SET parent_id = ?3 WHERE user_id = ?1 AND parent_id = ?2 AND trashed_at IS NOT NULL",
@@ -362,6 +379,7 @@ async function mergeInto(db: BatchDb, userId: string, from: string, into: string
     .prepare(
       `DELETE FROM library_folder WHERE user_id = ?1 AND id = ?2
          AND NOT EXISTS (SELECT 1 FROM library_file WHERE folder_id = ?2)
+         AND NOT EXISTS (SELECT 1 FROM library_link WHERE folder_id = ?2)
          AND NOT EXISTS (SELECT 1 FROM library_folder WHERE parent_id = ?2)`,
     )
     .bind(userId, from)
@@ -379,21 +397,22 @@ async function mergeInto(db: BatchDb, userId: string, from: string, into: string
 export async function moveItems(
   db: BatchDb,
   userId: string,
-  items: { files: readonly string[]; folders: readonly string[]; to: string | null },
+  items: { files: readonly string[]; folders: readonly string[]; links: readonly string[]; to: string | null },
   now: number,
   caps: { depth: number; trashDays: number },
   onClash: Clash,
 ): Promise<Batch> {
   const files = [...new Set(items.files)];
   const folders = [...new Set(items.folders)];
+  const links = [...new Set(items.links)];
   const { to } = items;
   const refused: Batch["refused"] = [];
   const target = to === null ? [] : await pathOf(db, userId, to);
   if (to !== null && target.length === 0) {
-    return { done: [], refused: [...files, ...folders].map((id) => ({ id, code: "not_found" })) };
+    return { done: [], refused: [...files, ...folders, ...links].map((id) => ({ id, code: "not_found" })) };
   }
   type At = Held & { at: string | null };
-  const [fileRows, folderRows, heldFiles, heldFolders] = await Promise.all([
+  const [fileRows, folderRows, heldFiles, heldFolders, linkRows, heldLinks] = await Promise.all([
     among<At>(
       db,
       userId,
@@ -416,6 +435,16 @@ export async function moveItems(
       .prepare("SELECT id, name FROM library_folder WHERE user_id = ?1 AND parent_id IS ?2 AND trashed_at IS NULL")
       .bind(userId, to)
       .all<Held>(),
+    among<At>(
+      db,
+      userId,
+      links,
+      "SELECT id, name, folder_id AS at FROM library_link WHERE user_id = ?1 AND trashed_at IS NULL",
+    ),
+    db
+      .prepare("SELECT id, name FROM library_link WHERE user_id = ?1 AND folder_id IS ?2 AND trashed_at IS NULL")
+      .bind(userId, to)
+      .all<Held>(),
   ]);
   const done: string[] = [];
   const statements: Statement[] = [];
@@ -431,6 +460,16 @@ export async function moveItems(
     const slot = fileSlot(f.name, suffixed);
     landing.push({ id: f.id, at: statements.push(moveFile(db, userId, f.id, to, slot.name)) - 1 });
     for (const old of slot.replaced) statements.push(replaceFile(db, userId, old, f.id, to, now, due));
+  }
+  const linkSlot = placing(heldLinks.results, onClash === "replace" ? "replace" : "keep_both");
+  for (const l of named(links, linkRows, refused)) {
+    if (l.at === to) {
+      done.push(l.id);
+      continue;
+    }
+    const slot = linkSlot(l.name, numbered);
+    landing.push({ id: l.id, at: statements.push(moveLinkStatement(db, userId, l.id, to, slot.name)) - 1 });
+    for (const old of slot.replaced) statements.push(replaceLinkStatement(db, userId, old, l.id, to, now, due));
   }
   const folderSlot = placing(heldFolders.results, onClash);
   for (const f of named(folders, folderRows, refused)) {
@@ -468,14 +507,15 @@ export async function moveItems(
 export async function trashItems(
   db: BatchDb,
   userId: string,
-  items: { files: readonly string[]; folders: readonly string[] },
+  items: { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
   now: number,
   trashDays: number,
 ): Promise<Batch> {
   const unique = [...new Set(items.folders)];
   const files = [...new Set(items.files)];
+  const links = [...new Set(items.links)];
   const refused: Batch["refused"] = [];
-  const [folderRows, fileRows] = await Promise.all([
+  const [folderRows, fileRows, linkRows] = await Promise.all([
     among<{ id: string }>(
       db,
       userId,
@@ -483,16 +523,22 @@ export async function trashItems(
       "SELECT id FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL",
     ),
     among<{ id: string }>(db, userId, files, "SELECT id FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL"),
+    among<{ id: string }>(db, userId, links, "SELECT id FROM library_link WHERE user_id = ?1 AND trashed_at IS NULL"),
   ]);
-  const [foldersDone, filesDone] = [named(unique, folderRows, refused), named(files, fileRows, refused)];
+  const [foldersDone, filesDone, linksDone] = [
+    named(unique, folderRows, refused),
+    named(files, fileRows, refused),
+    named(links, linkRows, refused),
+  ];
   const due = now + trashDays * DAY_MS;
   // Folders first: a named file inside a named folder goes with the folder, and comes back with it.
   const statements = [
     ...foldersDone.flatMap((f) => trashFolder(db, userId, f.id, now, due)),
     ...filesDone.map((f) => trashStatement(db, userId, f.id, now, trashDays)),
+    ...linksDone.map((l) => trashLinkStatement(db, userId, l.id, now, trashDays)),
   ];
   if (statements.length) await db.batch(statements);
-  return { done: [...foldersDone, ...filesDone].map((r) => r.id), refused };
+  return { done: [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id), refused };
 }
 
 /**
@@ -502,14 +548,15 @@ export async function trashItems(
 export async function restoreItems(
   db: BatchDb,
   userId: string,
-  items: { files: readonly string[]; folders: readonly string[] },
+  items: { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
   now: number,
 ): Promise<Batch> {
   const unique = [...new Set(items.folders)];
   const files = [...new Set(items.files)];
+  const links = [...new Set(items.links)];
   const refused: Batch["refused"] = [];
   const due = `purge_after > ${Math.trunc(now + RESTORE_MARGIN_MS)}`;
-  const [folderRows, fileRows] = await Promise.all([
+  const [folderRows, fileRows, linkRows] = await Promise.all([
     among<{ id: string; parentId: string | null; name: string }>(
       db,
       userId,
@@ -522,8 +569,18 @@ export async function restoreItems(
       files,
       `SELECT id FROM library_file WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL AND ${due}`,
     ),
+    among<{ id: string }>(
+      db,
+      userId,
+      links,
+      `SELECT id FROM library_link WHERE user_id = ?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL AND ${due}`,
+    ),
   ]);
-  const [foldersDone, filesDone] = [named(unique, folderRows, refused), named(files, fileRows, refused)];
+  const [foldersDone, filesDone, linksDone] = [
+    named(unique, folderRows, refused),
+    named(files, fileRows, refused),
+    named(links, linkRows, refused),
+  ];
   const statements: Statement[] = [];
   for (const f of foldersDone) {
     const parent = f.parentId !== null && (await liveFolder(db, userId, f.parentId)) ? f.parentId : null;
@@ -532,6 +589,11 @@ export async function restoreItems(
       db
         .prepare(
           "UPDATE library_file SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3",
+        )
+        .bind(userId, f.id, now + RESTORE_MARGIN_MS),
+      db
+        .prepare(
+          "UPDATE library_link SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3",
         )
         .bind(userId, f.id, now + RESTORE_MARGIN_MS),
       // Due folders stay put, as their files do: a folder that came back over files going away would list empty.
@@ -551,8 +613,9 @@ export async function restoreItems(
     );
   }
   statements.push(...filesDone.map((f) => restoreStatement(db, userId, f.id, now)));
+  statements.push(...linksDone.map((l) => restoreLinkStatement(db, userId, l.id, now)));
   if (statements.length) await db.batch(statements);
-  return { done: [...foldersDone, ...filesDone].map((r) => r.id), refused };
+  return { done: [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id), refused };
 }
 
 /**
@@ -563,11 +626,11 @@ export async function restoreItems(
 export async function dueItems(
   db: Db,
   userId: string,
-  items: { files: readonly string[]; folders: readonly string[] },
+  items: { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
   now: number,
 ): Promise<Batch & { due: number }> {
   const refused: Batch["refused"] = [];
-  const [fileRows, folderRows] = await Promise.all([
+  const [fileRows, folderRows, linkRows] = await Promise.all([
     among<{ id: string }>(
       db,
       userId,
@@ -580,12 +643,24 @@ export async function dueItems(
       items.folders,
       "SELECT id FROM library_folder WHERE user_id = ?1 AND trashed_at IS NOT NULL",
     ),
+    among<{ id: string }>(
+      db,
+      userId,
+      items.links,
+      "SELECT id FROM library_link WHERE user_id = ?1 AND trashed_at IS NOT NULL",
+    ),
   ]);
-  const [filesDone, foldersDone] = [named(items.files, fileRows, refused), named(items.folders, folderRows, refused)];
+  const [filesDone, foldersDone, linksDone] = [
+    named(items.files, fileRows, refused),
+    named(items.folders, folderRows, refused),
+    named(items.links, linkRows, refused),
+  ];
   const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
   const due =
-    (await makeDue(db, userId, ids(filesDone), now)) + (await makeFoldersDue(db, userId, ids(foldersDone), now));
-  return { done: [...ids(foldersDone), ...ids(filesDone)], refused, due };
+    (await makeDue(db, userId, ids(filesDone), now)) +
+    (await makeFoldersDue(db, userId, ids(foldersDone), now)) +
+    (await makeLinksDue(db, userId, ids(linksDone), now));
+  return { done: [...ids(foldersDone), ...ids(filesDone), ...ids(linksDone)], refused, due };
 }
 
 /** Delete Now and Empty Trash for folders: the named trashed folders, their subtrees and files become due at once. */
@@ -614,6 +689,12 @@ export async function makeFoldersDue(
     )
     .bind(userId, gone, ...ids)
     .run();
+  const links = await db
+    .prepare(
+      `UPDATE library_link SET purge_after = ?2 WHERE user_id = ?1 AND trashed_at IS NOT NULL AND purge_after > ?2 AND trashed_via IN (${named})`,
+    )
+    .bind(userId, gone, ...ids)
+    .run();
   const folders = await db
     .prepare(
       `UPDATE library_folder SET purge_after = ?2 WHERE user_id = ?1 AND trashed_at IS NOT NULL AND purge_after > ?2
@@ -621,7 +702,7 @@ export async function makeFoldersDue(
     )
     .bind(userId, gone, ...ids)
     .run();
-  return files.meta.changes + folders.meta.changes;
+  return files.meta.changes + links.meta.changes + folders.meta.changes;
 }
 
 /**
@@ -634,6 +715,7 @@ export async function dropDueFolders(db: Db, now: number, userId?: string): Prom
     `DELETE FROM library_folder WHERE purge_after IS NOT NULL AND purge_after <= ?1 ${userId === undefined ? "" : "AND user_id = ?2"}
        AND user_id IN (SELECT id FROM app_user WHERE suspended_at IS NULL AND status != 'purging')
        AND NOT EXISTS (SELECT 1 FROM library_file f WHERE f.folder_id = library_folder.id)
+       AND NOT EXISTS (SELECT 1 FROM library_link k WHERE k.folder_id = library_folder.id)
        AND NOT EXISTS (SELECT 1 FROM library_folder c WHERE c.parent_id = library_folder.id)`,
   );
   // The depth cap is at most 32 (config), so a tree is gone in that many rounds.

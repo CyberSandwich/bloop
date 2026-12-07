@@ -169,13 +169,15 @@ export function resumeClocks(db: LibDb, userId: string, now: number): Statement[
            AND purge_after > (SELECT suspended_at FROM app_user WHERE id = ?1)`,
       )
       .bind(userId, now),
-    db
-      .prepare(
-        `UPDATE library_folder SET purge_after = purge_after + (SELECT ${paused} FROM app_user WHERE id = ?1)
-         WHERE user_id = ?1 AND purge_after IS NOT NULL
-           AND purge_after > (SELECT suspended_at FROM app_user WHERE id = ?1)`,
-      )
-      .bind(userId, now),
+    ...(["library_folder", "library_link"] as const).map((table) =>
+      db
+        .prepare(
+          `UPDATE ${table} SET purge_after = purge_after + (SELECT ${paused} FROM app_user WHERE id = ?1)
+           WHERE user_id = ?1 AND purge_after IS NOT NULL
+             AND purge_after > (SELECT suspended_at FROM app_user WHERE id = ?1)`,
+        )
+        .bind(userId, now),
+    ),
     db
       .prepare(
         `UPDATE app_user SET delete_after = CASE WHEN delete_after IS NULL THEN NULL ELSE delete_after + ${paused} END,

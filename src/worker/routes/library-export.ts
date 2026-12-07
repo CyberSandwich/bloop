@@ -28,7 +28,7 @@ import { parseRange } from "../seams/open-path/range.ts";
 import { auditFor } from "../stores.ts";
 import { userLibraryStub } from "../stubs.ts";
 import { limited, withConfig } from "./common.ts";
-import type { LibraryDeps } from "./library.ts";
+import type { LibraryDeps } from "./library-front.ts";
 
 declare const FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
 
