@@ -2,7 +2,7 @@
 // because a declared size or hash is a claim and never a measure. No Workers types: node-testable.
 import { toHex } from "../ids.ts";
 import { concat, latin1, majorBrand, readCapped } from "../seams/guest-drop/bytes.ts";
-import { scanPdfChunks } from "../seams/guest-drop/pdf-scan.ts";
+import { PDF_WINDOW_BYTES, scanPdfChunks } from "../seams/guest-drop/pdf-scan.ts";
 import {
   isDocument,
   KIND_BY_EXT,
@@ -207,9 +207,12 @@ const TAIL_BYTES = 1024;
 
 /**
  * The upload scanner (`scanPdfChunks`, which decodes escaped names and reads object streams) run over a stream as it
- * passes: `feed` hands it a chunk and resolves once it has taken it, `verdict` ends the input and throws when it refuses.
+ * passes: `feed` hands it the bytes and resolves once it has taken them, `verdict` ends the input and throws when it
+ * refuses. The scanner copies its buffer on every pull, so it is fed whole windows, not the fetch's small chunks.
  */
-function pdfScan(path: string) {
+export function pdfScan(path: string, scanner: typeof scanPdfChunks = scanPdfChunks) {
+  let parts: Uint8Array[] = [];
+  let held = 0;
   const waiting: ((c: Uint8Array | null) => void)[] = [];
   const queue: (Uint8Array | null)[] = [];
   let taken: (() => void) | null = null;
@@ -225,20 +228,33 @@ function pdfScan(path: string) {
     if (w) w(chunk);
     else queue.push(chunk);
   };
-  const scan = scanPdfChunks(next).then(
+  const scan = scanner(next).then(
     (r) => r.ok,
     () => false,
   );
+  const hand = (chunk: Uint8Array) => {
+    const done = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    push(chunk);
+    // A scan that ended early would leave `taken` unsignalled and hang the put.
+    return Promise.race([done, scan.then(() => undefined)]);
+  };
+  const window = () => {
+    const out = concat(...parts);
+    parts = [];
+    held = 0;
+    return out;
+  };
   return {
-    feed: (chunk: Uint8Array) => {
-      const done = new Promise<void>((resolve) => {
-        taken = resolve;
-      });
-      push(chunk);
-      // A scan that ended early (it never throws today) would leave `taken` unsignalled and hang the put.
-      return Promise.race([done, scan.then(() => undefined)]);
+    feed: async (chunk: Uint8Array) => {
+      // A copy: the original goes on downstream, where a put may detach it.
+      parts.push(chunk.slice());
+      held += chunk.length;
+      if (held >= PDF_WINDOW_BYTES) await hand(window());
     },
     verdict: async () => {
+      if (held > 0) await hand(window());
       push(null);
       if (!(await scan)) throw new OutputError(path, "pdf_active_content");
     },

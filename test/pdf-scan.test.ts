@@ -1,6 +1,7 @@
 // The PDF name scan reads names, not stream data: image and font bytes hold refused names by chance. Project `node`.
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { pdfScan } from "../src/worker/convert/outputs.ts";
 import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 
 const enc = new TextEncoder();
@@ -42,6 +43,33 @@ const chunked = (bytes: Uint8Array, size: number) => {
     return Promise.resolve(chunk);
   };
 };
+
+describe("CONV-04 doc.pdf reaches the scanner in whole windows", () => {
+  const MIB = 1024 * 1024;
+  const sizes = async (total: number, chunk: number) => {
+    const seen: number[] = [];
+    const scan = pdfScan("doc.pdf", async (next) => {
+      for (let c = await next(); c !== null; c = await next()) seen.push(c.length);
+      return { ok: true };
+    });
+    for (let sent = 0; sent < total; sent += chunk) await scan.feed(new Uint8Array(Math.min(chunk, total - sent)));
+    await scan.verdict();
+    return seen;
+  };
+
+  it("hands over 8 MiB windows and the remainder, not the fetch's 16 KiB chunks", async () => {
+    expect(await sizes(20 * MIB + 5, 16 * 1024)).toEqual([8 * MIB, 8 * MIB, 4 * MIB + 5]);
+  });
+
+  it("does not hang, and refuses, when the scanner itself fails", async () => {
+    const scan = pdfScan("doc.pdf", async () => {
+      throw new Error("boom");
+    });
+    await scan.feed(new Uint8Array(9 * MIB));
+    await scan.feed(new Uint8Array(9 * MIB));
+    await expect(scan.verdict()).rejects.toMatchObject({ reason: "pdf_active_content" });
+  });
+});
 
 describe("DROP-13 the PDF scan reads names, not stream data", () => {
   it.each([1, 4093, 1 << 20])("names inside an image stream are data, whatever the chunk size (%i)", async (size) => {
