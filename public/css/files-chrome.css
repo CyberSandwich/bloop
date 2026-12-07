@@ -79,6 +79,7 @@
   display: none;
   height: 0;
   overflow: hidden;
+  transition: height var(--dur-enter) var(--ease-out);
 }
 .fm-pull.is-open {
   height: 48px;
@@ -212,11 +213,6 @@
   z-index: var(--z-nav);
   inset: 0;
   background: var(--scrim);
-}
-@keyframes fm-fade {
-  from {
-    opacity: 0;
-  }
 }
 /* the unseen box as large as the window (library/room.js) */
 .fm-view {

@@ -5,13 +5,41 @@
   --robin-hover: color-mix(in srgb, var(--robin) 12%, var(--surface));
   /* a hover's fade, a picture's fade-in and a tint's glide from row to row, a bar's fade-out, a morph and a glide */
   --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
-  --dur-fm-hover: 120ms;
-  --dur-fm-move: 180ms;
+  --dur-hover: 120ms;
+  --dur-move: 180ms;
+  --dur-large: 240ms;
   --dur-glide: 280ms;
   /* a dragged column's neighbours sliding aside */
   --dur-col: 220ms;
   /* the other selected rows flying into the one dragged */
   --dur-gather: 320ms;
+}
+
+@keyframes fm-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* a dialog and a sheet fade in and out with their backdrop: a closed one stays displayed, in the top layer, until the
+   transition ends (ui.js linger holds its node) */
+:is(.fm-dialog, .sheet),
+:is(.fm-dialog, .sheet)::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--dur-out) var(--ease-out),
+    overlay var(--dur-out) allow-discrete,
+    display var(--dur-out) allow-discrete;
+}
+:is(.fm-dialog, .sheet)[open],
+:is(.fm-dialog, .sheet)[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  :is(.fm-dialog, .sheet)[open],
+  :is(.fm-dialog, .sheet)[open]::backdrop {
+    opacity: 0;
+  }
 }
 
 /* hover: one tint per list slides from row to row under the pointer (core/motion.js hover), in place of each row's own

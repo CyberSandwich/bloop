@@ -127,7 +127,7 @@ a.fm-media {
   object-fit: cover;
 }
 .fm-media > img {
-  animation: fm-fade var(--dur-fm-move) var(--ease-out);
+  animation: fm-fade var(--dur-move) var(--ease-out);
 }
 /* the old box laid over the new while they swap (pane.js morph): hung from the top left at its old size (set
    there), under the new box's clip and corner; moved, its picture would replay the fade-in above, so it doesn't */
@@ -164,7 +164,7 @@ a.fm-media {
   box-shadow: var(--sh-pill);
   color: var(--ink);
   cursor: pointer;
-  transition: scale var(--dur-fm-hover) var(--ease-out);
+  transition: scale var(--dur-hover) var(--ease-out);
 }
 .fm-yt-play:hover {
   scale: 1.06;

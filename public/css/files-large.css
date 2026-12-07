@@ -1,6 +1,6 @@
 /* The file manager's large view (/files only), loaded after first paint: the room screen's viewer without its side list
    (logo left, name centered, Close right; the item as large as fits at its own ratio, rounded as the screen's frame;
-   paging zones inside it; Present, the count and Download in one glass pill under it). It enters from @starting-style.
+   paging zones inside it; Present, the count and Download in one glass pill under it). It enters from @starting-style and leaves by the same transition.
    Expects files-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the controls' button shape. */
 :root {
   /* the floating controls (.fm-controls): a 44 px button and 8 px padding above and below */
@@ -9,7 +9,6 @@
   --stack-room: 172px;
   /* the text page: wide enough to use a laptop's room, short of lines too long to follow (~100 chars) */
   --w-read: 960px;
-  --dur-fm-large: 240ms;
 }
 
 .fm-large {
@@ -21,13 +20,19 @@
   padding: 0;
   border: 0;
   background: var(--paper);
+  opacity: 0;
+  scale: 0.98;
+  transition:
+    opacity var(--dur-float) var(--ease-out),
+    scale var(--dur-large) var(--ease-out),
+    overlay var(--dur-float) allow-discrete,
+    display var(--dur-float) allow-discrete;
 }
 .fm-large[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  transition:
-    opacity var(--dur-float) var(--ease-out),
-    scale var(--dur-fm-large) var(--ease-out);
+  opacity: 1;
+  scale: 1;
 }
 @starting-style {
   .fm-large[open] {
@@ -110,7 +115,7 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   border: 0;
 }
 .fm-slide > img {
-  animation: fm-fade var(--dur-fm-move) var(--ease-out);
+  animation: fm-fade var(--dur-move) var(--ease-out);
 }
 /* the next slide beside the one turning (core/swipe.js lays it after it and moves both): over the same box, no load fade */
 :is(.fm-slide, .fm-media) > :is(img, canvas).ghost {

@@ -192,7 +192,7 @@ function place(g, row, box, jump) {
       g,
       g.animate(
         { translate: [from.translate, to.translate], width: [from.width, to.width], height: [from.height, to.height] },
-        timing("--dur-fm-move", "--ease-out"),
+        timing("--dur-move", "--ease-out"),
       ),
     );
   carryMore(g, row, r);
@@ -202,7 +202,7 @@ function unlight() {
   const g = tintOf(lit);
   lit = null;
   if (!g) return;
-  if (!still()) g.animate({ opacity: [1, 0] }, timing("--dur-fm-hover", "--ease-out"));
+  if (!still()) g.animate({ opacity: [1, 0] }, timing("--dur-hover", "--ease-out"));
   g.style.setProperty("opacity", "0");
 }
 
@@ -224,7 +224,7 @@ export function hover(e) {
   }
   const fresh = lit !== box || g.style.opacity !== "1";
   place(g, row, box, fresh);
-  if (fresh && !still()) g.animate({ opacity: [0, 1] }, timing("--dur-fm-hover", "--ease-out"));
+  if (fresh && !still()) g.animate({ opacity: [0, 1] }, timing("--dur-hover", "--ease-out"));
   lit = box;
 }
 

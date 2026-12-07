@@ -4,7 +4,7 @@
 // Its sheet is components.css's `.sheet` holding one `.sheet-bubble`; the one close button is `closeButton`.
 import { ICONS } from "./icons.js";
 import { liftToast } from "./toast.js";
-import { el, icon } from "./ui.js";
+import { el, icon, linger } from "./ui.js";
 
 /**
  * The sheet's one close button: a round X that closes the dialog holding it.
@@ -41,7 +41,7 @@ export function bindModal(dialog, { keep = false, light = true, opener, lost } =
   });
   dialog.addEventListener("close", () => {
     liftToast();
-    if (!keep) dialog.remove();
+    if (!keep) linger(dialog, () => dialog.remove());
     const back = opener ? opener() : from;
     if (back?.isConnected) /** @type {HTMLElement} */ (back).focus();
     else lost?.();

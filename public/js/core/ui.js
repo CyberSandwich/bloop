@@ -8,6 +8,9 @@ export function byId(id) {
   return el;
 }
 
+/** Takes `then` once the element's own transitions end (a popover or dialog that fades out stays displayed until then), in a microtask when it has none. @param {Element} el @param {() => void} then */
+export const linger = (el, then) => void Promise.allSettled(el.getAnimations().map((a) => a.finished)).then(then);
+
 /** @param {HTMLElement} el @param {string} text */
 export function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;

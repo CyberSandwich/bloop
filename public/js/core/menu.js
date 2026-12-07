@@ -4,7 +4,7 @@
 // is menu-sheet.js, built from the same items.
 import "./dismiss.js";
 import { place, placeAtPoint, step, typeahead } from "./menu-keys.js";
-import { el, icon } from "./ui.js";
+import { el, icon, linger } from "./ui.js";
 
 /**
  * @typedef {object} MenuItem
@@ -110,7 +110,7 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
   menu.addEventListener("toggle", (e) => {
     if (/** @type {ToggleEvent} */ (e).newState !== "closed") return;
     gone.abort();
-    menu.remove();
+    linger(menu, () => menu.remove());
     opener?.setAttribute("aria-expanded", "false");
     closed?.();
     if (restore && from instanceof HTMLElement && from.isConnected) from.focus();

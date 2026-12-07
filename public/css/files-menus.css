@@ -31,7 +31,25 @@
   border-radius: var(--r-menu);
   box-shadow: var(--sh-glass);
   transform-origin: top left;
-  animation: toast-in var(--dur-enter) var(--ease-out) backwards;
+  /* it rises in and sinks out: the popover stays in the top layer until the transition ends (ui.js linger holds its node) */
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    opacity var(--dur-out) var(--ease-out),
+    translate var(--dur-out) var(--ease-out),
+    overlay var(--dur-out) allow-discrete,
+    display var(--dur-out) allow-discrete;
+}
+.menu.fm-menu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--dur-enter);
+}
+@starting-style {
+  .menu.fm-menu:popover-open {
+    opacity: 0;
+    translate: 0 8px;
+  }
 }
 :is(.fm-menu, .sheet-menu) .menu-item {
   font-size: var(--fs-17);
@@ -75,7 +93,12 @@
   border-radius: var(--r-panel);
   box-shadow: var(--sh-glass);
   overflow: auto;
-  animation: toast-in var(--dur-in) var(--ease-out) backwards;
+  transition: translate var(--dur-in) var(--ease-out);
+}
+@starting-style {
+  .sheet[open] > .sheet-card {
+    translate: 0 8px;
+  }
 }
 .sheet-head {
   display: flex;
@@ -164,7 +187,6 @@
 .fm-dialog[open] {
   display: grid;
   gap: 8px;
-  animation: fm-fade var(--dur-enter) var(--ease-out);
 }
 .fm-dialog::backdrop {
   background: var(--scrim);
