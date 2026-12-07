@@ -244,8 +244,9 @@ func TestValidateVideoAndImage(t *testing.T) {
 		t.Fatalf("the 4K rendition was refused: %v %+v", err, groups)
 	}
 	put(t, img, "i/3840.jpg", fakeJPEG(3841, 2880))
-	if _, _, err := validateOutputs(img, want(kindImage)); !errors.Is(err, errInvalid) {
-		t.Fatalf("a 4K rendition over 3840 passed: %v", err)
+	// The 4K rendition is optional: one that fails its check is left out and the picture keeps its 1920.
+	if files, groups, err := validateOutputs(img, want(kindImage)); err != nil || !groups[groupImage].OK || slices.Contains(paths(files), "i/3840.jpg") {
+		t.Fatalf("a 4K rendition over 3840 wide: %v %+v %v", err, groups, paths(files))
 	}
 	if err := os.Remove(filepath.Join(img, "i", "3840.jpg")); err != nil {
 		t.Fatal(err)

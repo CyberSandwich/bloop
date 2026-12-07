@@ -524,14 +524,29 @@ func TestImageJob(t *testing.T) {
 	}
 }
 
-func TestImageNarrowerThan4KMakesNoLargeRendition(t *testing.T) {
-	tools := newFakeTools(0)
-	tools.imageWidth = "1920"
-	h := newHarness(t, tools)
+func TestImageLargeRenditionFollowsTheUprightWidthAndNeverFailsTheJob(t *testing.T) {
 	heic := append([]byte{0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0, 0, 0, 0, 'm', 'i', 'f', '1', 'h', 'e', 'i', 'c'}, make([]byte, 32)...)
-	h.post("j1", "heic", heic)
-	if m := h.mustSucceed(h.wait()); m.has("i/3840.jpg") || !m.has("i/1920.jpg") {
-		t.Fatalf("files: %+v", m.Files)
+	for _, c := range []struct {
+		name                       string
+		width, height, orientation string
+		failMatch                  string
+		wantLarge                  bool
+	}{
+		{"wide", "4032", "3024", "", "", true},
+		{"no wider than 1920", "1920", "1080", "", "", false},
+		{"on its side, 2400 wide is 1800 upright", "2400", "1800", "6", "", false},
+		{"on its side, 1800 wide is 2400 upright", "1800", "2400", "8", "", true},
+		{"the large one fails", "4032", "3024", "", "3840", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tools := newFakeTools(0)
+			tools.imageWidth, tools.imageHeight, tools.orientation, tools.failMatch = c.width, c.height, c.orientation, c.failMatch
+			h := newHarness(t, tools)
+			h.post("j1", "heic", heic)
+			if m := h.mustSucceed(h.wait()); m.has("i/3840.jpg") != c.wantLarge || !m.has("i/1920.jpg") {
+				t.Fatalf("files: %+v", m.Files)
+			}
+		})
 	}
 }
 

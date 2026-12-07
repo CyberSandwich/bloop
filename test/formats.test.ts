@@ -168,11 +168,26 @@ describe("each present route on a live screen", () => {
     expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/heic", ORIGINAL]);
   });
 
-  it("LIB-14 a gif's view is the original while its jpeg is not stored, and its download is always the original", async () => {
+  it("LIB-14 a gif's view is the original while its conversion is pending, and its download is always the original", async () => {
     const { scr, file, view, served } = await approvedHeic("gif");
     await d1("DELETE FROM derived WHERE file_id = ?", file.id);
     expect(await served(view)).toEqual([200, "image/gif", ORIGINAL]);
     expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/gif", ORIGINAL]);
+  });
+
+  it.each([
+    ["gif", "refused by the converter", "failed"],
+    ["heic", "still converting", "running"],
+  ])("LIB-14 a %s %s: its view is never the original", async (ext, _why, status) => {
+    const { file, view, served } = await approvedHeic(ext);
+    await d1("DELETE FROM derived WHERE file_id = ?", file.id);
+    await d1(
+      "INSERT INTO derived (file_id, version, owner_kind, status, attempts, run_id, created_at, updated_at, error) VALUES (?1, 1, 'library', ?2, 1, 'r', 1, 1, ?3)",
+      file.id,
+      status,
+      status === "failed" ? "output_invalid" : null,
+    );
+    expect((await served(view))[0]).toBe(404);
   });
 
   it.each([

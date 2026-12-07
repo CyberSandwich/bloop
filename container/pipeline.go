@@ -244,7 +244,15 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 				}
 			}
 			if err := s.soffice(ctx, in, pdfFormat(job.kind, job.ext), src, infilter); err != nil {
-				return err
+				if ctx.Err() != nil {
+					return err
+				}
+				// The named filter belongs to one module: a file LibreOffice opens in another (a misnamed office
+				// file) must not lose its conversion for it. The plain export may keep form fields; the scanner decides.
+				log.Printf("job %s: %s export failed, retrying with the default filter: %v", job.id, pdfFormat(job.kind, job.ext), err)
+				if err := s.soffice(ctx, in, "pdf", src, infilter); err != nil {
+					return err
+				}
 			}
 		}
 		_, err := s.tool(ctx, "pdftocairo", "-pdf", src, pdfPath)

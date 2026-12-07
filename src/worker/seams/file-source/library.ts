@@ -6,8 +6,10 @@
 import { FORMATS, isFormat, type Present } from "../../../../public/js/shared/formats.js";
 import { MIB } from "../../../../public/js/shared/units.js";
 import type { FileEntry, FileType, LinkPurpose, SourceError } from "../../../shared/protocol.ts";
+import { dbOf } from "../../auth/db.ts";
 import { notesSchema } from "../../convert/contract.ts";
 import { outputKey, prefixOf } from "../../convert/keys.ts";
+import { readRun } from "../../convert/results.ts";
 import { validLibraryRef } from "../../items.ts";
 import type { LibraryBucket } from "../../library/bucket.ts";
 import { assetOf, storedBundle } from "../../library/bundle.ts";
@@ -26,9 +28,11 @@ interface Rendition {
   /** Stored names, the first one present served. */
   rels: readonly string[];
   type: FileType;
-  /** The original stands in until the rendition is stored (it is the format's own bytes and mime); a video has no stand-in. */
+  /** The original may stand in while the conversion is pending (see `standIn`); a video has no stand-in. */
   original?: true;
 }
+/** Formats every screen browser renders as they are. */
+const NATIVE_PICTURES: readonly FileType[] = ["jpg", "png", "gif", "webp"];
 /** What a screen is served for a file presented from a rendition. */
 const SHOWN: Readonly<Partial<Record<Present, Rendition>>> = {
   image: { rels: ["i/1920.jpg"], type: "jpg", original: true },
@@ -82,9 +86,20 @@ export class LibraryFileSource implements FileSource {
     if (!found.ok) return found;
     const shown = purpose === "view" ? SHOWN[FORMATS[found.type].present] : undefined;
     if (!shown) return { ok: true, file: resolvedOf(this.env, found.row, found.type) } as const;
-    const file =
-      (await this.rendition(found, shown)) ?? (shown.original ? resolvedOf(this.env, found.row, found.type) : null);
+    const file = (await this.rendition(found, shown)) ?? (await this.standIn(found, shown));
     return file ? ({ ok: true, file } as const) : ({ ok: false, error: "file_not_found" } as const);
+  }
+
+  /**
+   * The original, for a picture a screen's browser renders as it is, while its conversion has not finished (no run, queued
+   * or running). Never after the converter refused or failed it (its rendition would have stripped the metadata and
+   * bounded the size), and never a format a browser cannot decode.
+   */
+  private async standIn(found: Found, shown: Rendition): Promise<Resolved | null> {
+    if (!shown.original || !NATIVE_PICTURES.includes(found.type)) return null;
+    const run = await readRun(dbOf(this.env.DB), found.row.id, found.row.version, "library");
+    const pending = !run || run.status === "queued" || run.status === "running";
+    return pending ? resolvedOf(this.env, found.row, found.type) : null;
   }
 
   /** A PDF is its own rendition; any other file's is its finished conversion's PDF. */

@@ -89,7 +89,10 @@ type fakeTools struct {
 	probeOut string        // ffprobe JSON for the mp4
 	delay    time.Duration // added to every call
 
-	imageWidth string // what vipsheader reports as the upload's width; empty is 4032
+	imageWidth  string // what vipsheader reports as the upload's width; empty is 4032
+	imageHeight string // its height; empty is 3024
+	orientation string // its EXIF orientation; empty is a missing field (vipsheader fails)
+	failMatch   string // a tool run whose joined arguments contain this fails
 
 	firstAU        []byte             // what the first-access-unit read returns; nil is an IDR slice
 	encodeLeft     time.Duration      // time the last encode had before its budget ended
@@ -191,6 +194,9 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 	if spec.name == "ffmpeg" && f.failOnCopy && slices.Contains(spec.args, "copy") {
 		return nil, fmt.Errorf("ffmpeg: exit status 1")
 	}
+	if f.failMatch != "" && strings.Contains(strings.Join(spec.args, " "), f.failMatch) {
+		return nil, fmt.Errorf("%s: exit status 1", spec.name)
+	}
 	if spec.name == f.failOn {
 		return nil, fmt.Errorf("%s: exit status 1", spec.name)
 	}
@@ -243,6 +249,15 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 				return []byte(f.imageWidth + "\n"), nil
 			}
 			return []byte("4032\n"), nil
+		}
+		if after(a, "-f") == "orientation" {
+			if f.orientation == "" {
+				return nil, fmt.Errorf("vipsheader: no such field")
+			}
+			return []byte(f.orientation + "\n"), nil
+		}
+		if f.imageHeight != "" {
+			return []byte(f.imageHeight + "\n"), nil
 		}
 		return []byte("3024\n"), nil
 	case "vips":

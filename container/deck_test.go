@@ -148,6 +148,18 @@ func TestADeckIsKeptOnlyWhenItsReexportKeptEveryClickGroup(t *testing.T) {
 	}
 }
 
+func TestAFilteredPDFExportThatFailsIsRetriedWithTheDefaultFilter(t *testing.T) {
+	tools := newFakeTools(1)
+	tools.failMatch = "writer_pdf_Export"
+	h := newHarness(t, tools)
+	h.post("j1", "docx", mkZip([2]string{"word/document.xml", "<w:document/>"}))
+	h.mustSucceed(h.wait())
+	calls := tools.called("soffice")
+	if len(calls) != 2 || !contains(calls[1].args, "pdf") {
+		t.Fatalf("soffice calls = %+v", calls)
+	}
+}
+
 func TestEveryPDFExportTurnsFormFieldsOff(t *testing.T) {
 	const off = `:{"ExportFormFields":{"type":"boolean","value":"false"}}`
 	for _, c := range []struct{ kind, ext, filter string }{
@@ -201,6 +213,9 @@ func TestValidateDeckPptx(t *testing.T) {
 		{"an ole object", [][2]string{presentationPart, {"ppt/embeddings/oleObject1.bin", "x"}}},
 		{"a macro-enabled content type", [][2]string{presentationPart, {"[Content_Types].xml", `<Override ContentType="application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"/>`}}},
 		{"no presentation part", [][2]string{{"ppt/slides/slide1.xml", "<p:sld/>"}}},
+		{"an embedded workbook", [][2]string{presentationPart, {"ppt/embeddings/Microsoft_Excel_Sheet1.xlsx", "x"}}},
+		{"a macro-enabled package by name", [][2]string{presentationPart, {"ppt/media/a.docm", "x"}}},
+		{"a relationship to outside the file", [][2]string{presentationPart, {"ppt/slides/_rels/slide1.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="x" Target="https://a.example/" TargetMode="External"/></Relationships>`}}},
 		{"more entries than the limit", append([][2]string{presentationPart}, slices.Repeat([][2]string{{"ppt/media/a.png", "x"}}, 100)...)},
 	} {
 		files, groups, err := validateOutputs(deckOut(t, c.parts...), deckWantWithLimits())

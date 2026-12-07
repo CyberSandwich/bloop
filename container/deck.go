@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -36,7 +37,8 @@ func checkDeck(path string, lim Limits) error {
 		case name == "ppt/presentation.xml":
 			pres = true
 		case strings.Contains(name, "vbaproject"), strings.HasPrefix(name, "ppt/activex/"),
-			strings.HasSuffix(name, ".bin"), strings.Contains(name, "oleobject"):
+			strings.HasPrefix(name, "ppt/embeddings/"), strings.HasSuffix(name, ".bin"),
+			strings.Contains(name, "oleobject"), macroExt.MatchString(name):
 			return fmt.Errorf("deck holds %s", f.Name)
 		}
 	}
@@ -47,8 +49,27 @@ func checkDeck(path string, lim Limits) error {
 	if ct, _ := p.part("[Content_Types].xml"); bytes.Contains(bytes.ToLower(ct), []byte("macroenabled")) {
 		return errors.New("deck is macro-enabled")
 	}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(strings.ToLower(f.Name), ".rels") {
+			continue
+		}
+		b, ok := p.part(f.Name)
+		if !ok {
+			return fmt.Errorf("deck: %s cannot be read", f.Name)
+		}
+		if externalRel.Match(b) {
+			return fmt.Errorf("deck: %s links outside the file", f.Name)
+		}
+	}
 	return nil
 }
+
+var (
+	// macroExt: any macro-enabled Office package name, wherever it sits.
+	macroExt = regexp.MustCompile(`\.(?:docm|dotm|xlsm|xltm|xlam|pptm|potm|ppsm|ppam|sldm)$`)
+	// externalRel: a relationship whose target is outside the package (a link, a remote picture).
+	externalRel = regexp.MustCompile(`(?i)targetmode\s*=\s*["']external["']`)
+)
 
 var errNoLossCheck = errors.New("no loss check for this format")
 

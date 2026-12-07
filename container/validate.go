@@ -34,6 +34,7 @@ const (
 
 	thumbWidth = 480
 	deckPath   = "deck.pptx"
+	image4K    = "i/3840.jpg"
 	mimePPTX   = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 )
 
@@ -314,6 +315,7 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 	}
 
 	failed := map[string]string{}
+	dropped := map[string]bool{} // optional files that failed their check and are left out
 	dims := map[string][2]int{}
 	pages := map[int]map[int]bool{}
 	types := map[string]string{}
@@ -326,6 +328,10 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 			}
 			if err != nil {
 				log.Printf("output %s: %v", f.rel, err)
+				if f.rel == image4K {
+					dropped[f.rel] = true // optional: the screen uses the 1920 when this is missing
+					continue
+				}
 				failed[group] = errOutputInvalid
 				continue
 			}
@@ -433,6 +439,9 @@ func validateOutputs(dir string, want expectation) ([]OutFile, map[string]GroupR
 		results[g] = GroupResult{OK: true}
 		passing++
 		for _, f := range byGroup[g] {
+			if dropped[f.rel] {
+				continue
+			}
 			sum, err := fileSHA256(filepath.Join(dir, filepath.FromSlash(f.rel)))
 			if err != nil {
 				return nil, nil, err

@@ -427,16 +427,32 @@ func (s *Server) imageJob(job jobInfo, meta *metaJSON) error {
 			return failed(errBadMedia, fmt.Errorf("image is %d x %d", px[0], px[1]))
 		}
 		jpg := filepath.Join(dir, "1920.jpg")
-		renditions := [][]string{
-			{jpg + "[Q=85,keep=none]", "1920"},
-			{s.dir("out", "t.webp") + "[Q=80,keep=none]", "480"},
+		thumbnail := func(out, width string) error {
+			_, err := s.tool(ctx, "vips", "thumbnail", orig, out+"[Q=85,keep=none]", width, "--height", "1000000", "--size", "down")
+			return err
 		}
-		if px[0] > 1920 { // a 4K screen shows this one; a narrower picture has no use for it
-			renditions = append(renditions, []string{filepath.Join(dir, "3840.jpg") + "[Q=85,keep=none]", "3840"})
+		if err := thumbnail(jpg, "1920"); err != nil {
+			return convertErr(err)
 		}
-		for _, o := range renditions {
-			if _, err := s.tool(ctx, "vips", "thumbnail", orig, o[0], o[1], "--height", "1000000", "--size", "down"); err != nil {
-				return convertErr(err)
+		if _, err := s.tool(ctx, "vips", "thumbnail", orig, s.dir("out", "t.webp")+"[Q=80,keep=none]", "480", "--height", "1000000", "--size", "down"); err != nil {
+			return convertErr(err)
+		}
+		// A 4K screen shows this one; a picture narrower than that once turned upright has no use for it. It is
+		// optional: when it fails the picture still has its 1920.
+		shown := px[0]
+		if out, err := s.tool(ctx, "vipsheader", "-f", "orientation", orig); err == nil { // absent: the call fails
+			if o, _ := strconv.Atoi(strings.TrimSpace(string(out))); o >= 5 && o <= 8 {
+				shown = px[1]
+			}
+		}
+		if shown > 1920 {
+			big := filepath.Join(dir, "3840.jpg")
+			if err := thumbnail(big, "3840"); err != nil {
+				if ctx.Err() != nil {
+					return convertErr(err)
+				}
+				log.Printf("image: no 3840 rendition: %v", err)
+				os.Remove(big)
 			}
 		}
 		f, err := os.Open(jpg)
