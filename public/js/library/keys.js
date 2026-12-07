@@ -3,22 +3,76 @@
 // reads the chords), so a key and a tap respect the same `when`.
 /** @import {State} from "./files-state.js" */
 /** @import {Command} from "./commands.js" */
+import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
+import { M } from "../core/copy-files-menus.js";
 import { typeahead } from "../core/menu-keys.js";
-import { isMac, keyLabel } from "./chords.js";
-import { commandList, extendTo, go, perform, register, select } from "./commands.js";
+import { chordLabel, isMac } from "./chords.js";
+import { commandById, extendTo, go, perform, register, select } from "./commands.js";
 import { store } from "./files-state.js";
 import { orderOf } from "./tree.js";
 
 /**
- * What the shortcuts dialog lists: each command with a chord on this platform, its name and its keys, in table order.
+ * The shortcuts list in the order it reads: groups of rows, each a name and the commands whose keys it shows (every chord
+ * the first has on this platform, or the first of each when a row names two); `text` stands where there is no chord.
+ * @type {{name: string, ids?: string[], text?: string}[][]}
+ */
+const HELP = [
+  [
+    { name: F.cmd.open, ids: ["open"] },
+    { name: M.cmd.large, ids: ["large"] },
+    { name: M.cmd.info, ids: ["info"] },
+  ],
+  [
+    { name: F.cmd.pane, ids: ["pane"] },
+    { name: F.cmd.side, ids: ["side"] },
+  ],
+  [
+    { name: M.help.upDown, ids: ["prev", "next"] },
+    { name: F.cmd.toggleOpen, ids: ["step-in", "step-out"] },
+    { name: C.keys.up, ids: ["up"] },
+  ],
+  [
+    { name: C.search, ids: ["find"] },
+    { name: C.keys.jump, text: M.help.jumpKeys },
+  ],
+  [
+    { name: C.act.selectAll, ids: ["select-all"] },
+    { name: M.help.clearSelection, ids: ["done"] },
+  ],
+  [
+    { name: M.cmd.rename, ids: ["rename"] },
+    { name: C.act.newFolder, ids: ["new-folder"] },
+  ],
+  [
+    { name: M.help.copyPaste, ids: ["copy", "paste"] },
+    { name: M.cmd.undo, ids: ["undo"] },
+  ],
+  [{ name: C.act.moveToTrash, ids: ["trash"] }],
+  [{ name: M.help.thisList, ids: ["help"] }],
+];
+
+/** @param {string} id @param {boolean} mac @returns {string[]} the chords the command has on this platform */
+const chordsOf = (id, mac) =>
+  (commandById(id)?.keys ?? [])
+    .filter((chord) => chord.only === undefined || chord.only === (mac ? "mac" : "other"))
+    .map((chord) => chordLabel(chord, mac));
+
+/**
+ * What the shortcuts dialog lists, from the commands table: a row's keys are its commands' chords on this platform, and a
+ * row none of whose commands has one is left out.
  * @param {boolean} [mac]
- * @returns {{ id: string, label: string, keys: string }[]}
+ * @returns {(readonly [string, string])[][]} groups of [name, keys]
  */
 export const shortcuts = (mac = isMac) =>
-  commandList()
-    .map((c) => ({ id: c.id, label: c.label, keys: keyLabel(c, mac) }))
-    .filter((r) => r.keys !== "");
+  HELP.map((group) =>
+    group.flatMap(({ name, ids, text }) => {
+      const all = (ids ?? []).map((id) => chordsOf(id, mac));
+      const keys =
+        text ?? (all.length === 1 ? (all[0] ?? []).join(" or ") : all.flatMap((c) => c.slice(0, 1)).join(" "));
+      return keys.trim() === "" ? [] : [/** @type {const} */ ([name, keys])];
+    }),
+  ).filter((group) => group.length > 0);
 
 /** The row the keys act on: the one with focus, else none. @param {State} s */
 const focused = (s) => (s.focus !== null && orderOf(s).includes(s.focus) ? s.focus : null);
@@ -118,9 +172,8 @@ register([
       { key: "?", shift: true },
       { key: "/", mod: true },
     ],
-    // Off until the shortcuts dialog (L4c's dialogs) exists; its run lazy-imports that module and lists `shortcuts()`.
-    when: () => false,
-    run() {},
+    when: () => true,
+    run: () => void import("./dialogs.js").then((m) => m.helpDialog()),
   },
   {
     // A letter jumps to the next name after the focused row that starts with it; the same letter again goes on to the next.

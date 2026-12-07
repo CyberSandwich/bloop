@@ -47,10 +47,11 @@ async function load() {
 const [main, files] = [byId("fm-main"), byId("files")];
 mountList(store);
 // The sidebar, dock, storage meter and keys come after the list; a key pressed before they are in waits for them.
-const ready = import("./library/chrome.js")
-  .then((m) => m.mountChrome(store))
+/** @type {import("./library/commands.js").Host} */
+const host = { load: () => void load(), ready: Promise.resolve() };
+host.ready = import("./library/chrome.js")
+  .then((m) => m.mountChrome(store, host))
   .catch((error) => console.error("library/chrome failed", error));
-const host = { load: () => void load(), ready };
 listen(host);
 // The only writer of the layout band: the page's CSS reads it as data-layout, the store's regions as `layout`.
 fit.add(main, (width) => {

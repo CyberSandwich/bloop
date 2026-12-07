@@ -23,6 +23,22 @@ export function place(anchor, size, slot) {
 }
 
 /**
+ * Where a menu of `size` opens at a point (a pointer's, a press's): its corner on the point, kept EDGE inside the slot;
+ * `up` ends it above the point instead.
+ * @param {{x: number, y: number, up?: boolean}} point
+ * @param {{w: number, h: number}} size @param {{w: number, h: number}} slot
+ * @returns {{left: number, top: number, maxHeight: number}}
+ */
+export function placeAtPoint({ x, y, up = false }, size, slot) {
+  const clamp = (/** @type {number} */ v, /** @type {number} */ room) => Math.max(EDGE, Math.min(v, room - EDGE));
+  return {
+    left: clamp(x, slot.w - size.w),
+    top: up ? y - size.h - 2 * GAP : clamp(y, slot.h - size.h),
+    maxHeight: Math.max(0, slot.h - 2 * EDGE),
+  };
+}
+
+/**
  * The index a key moves to from `at` among `count` items (arrows wrap, Home and End jump), or null for any other key.
  * @param {string} key @param {number} at @param {number} count
  */

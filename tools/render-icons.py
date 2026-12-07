@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
 public/js/library/glyphs.js, the library page's own set, public/js/library/files-icons.js, the file manager's,
-and public/js/library/chrome-icons.js, the file manager's lazy sidebar and bars (each apart, so no page carries
-another's).
+public/js/library/chrome-icons.js, the file manager's lazy sidebar and bars, and public/js/library/menu-icons.js, its
+lazy menus (each apart, so no page carries another's).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
 biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js
-public/js/library/chrome-icons.js.
+public/js/library/chrome-icons.js public/js/library/menu-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
 import json
@@ -73,6 +73,23 @@ CHROME_USED = {
     'square-check': 'square-check',
     'folder-input': 'folder-input',
 }
+MENU_OUT = ROOT / 'public' / 'js' / 'library' / 'menu-icons.js'
+# What the lazy menus draw beyond the sets above.
+MENU_USED = {
+    'pencil': 'pencil',
+    'download': 'download',
+    'rotate-ccw': 'rotate-ccw',
+    'copy': 'copy',
+    'info': 'info',
+    'pin': 'pin',
+    'maximize': 'maximize-2',
+    'mail': 'mail',
+    'folder-search': 'folder-search',
+    'folder-up': 'folder-up',
+    'arrow-up-down': 'arrow-up-down',
+    'arrow-left': 'arrow-left',
+    'arrow-right': 'arrow-right',
+}
 
 
 def parts(path):
@@ -102,6 +119,7 @@ def main():
     write(icons, LIBRARY_OUT, 'GLYPHS', LIBRARY_USED)
     write(icons, FILES_OUT, 'FILES_ICONS', FILES_USED)
     write(icons, CHROME_OUT, 'CHROME_ICONS', CHROME_USED)
+    write(icons, MENU_OUT, 'MENU_ICONS', MENU_USED)
 
 
 if __name__ == '__main__':

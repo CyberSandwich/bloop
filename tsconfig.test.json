@@ -17,6 +17,7 @@
     "test/machine.property.test.ts",
     "test/viewer-client.test.ts",
     "test/client-data.test.ts",
-    "test/files-client.test.ts"
+    "test/files-client.test.ts",
+    "test/files-menus.test.ts"
   ]
 }

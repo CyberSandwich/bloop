@@ -19,7 +19,10 @@ const carried = (named) => {
 
 /**
  * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, type?: [string, string], swipe?: [string, number],
- *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string}[]} steps
+ *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
+ *   contextmenu?: [string, number, number], clash?: [{key: string, name: string, folder: boolean, merge: boolean}[], string]}[]} steps
+ *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; clash:
+ *   the question a move asks of names the destination holds, until a move asks it
  *   dblclick: a double-click on the element (a desk's way to open a row); act: a tap on a command's button once the dock is in,
  *   for a command the window in front has no button for (the page's own dispatch takes it); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
@@ -74,6 +77,24 @@ export async function walk(steps) {
       document.body.append(tap);
       tap.click();
       tap.remove();
+    }
+    if (step.contextmenu && (await appears("#side [data-act]"))) {
+      const [selector, dx, dy] = step.contextmenu;
+      const target = await appears(selector);
+      const box = target?.getBoundingClientRect();
+      if (target && box)
+        target.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: box.left + dx,
+            clientY: box.bottom + dy,
+          }),
+        );
+    }
+    if (step.clash && (await appears("#side [data-act]"))) {
+      const [list, where] = step.clash;
+      void import("../js/library/dialogs.js").then((m) => m.resolveClashes(list, where));
     }
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
     if (step.dblclick)

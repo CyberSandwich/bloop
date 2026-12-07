@@ -1,7 +1,7 @@
 // The client's shared UI parts that hold logic: the menu's keys and placement, and the toast's life and focus return.
 // Project `node`: the toast runs against a small stand-in for the document.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { place, step, typeahead } from "../public/js/core/menu-keys.js";
+import { place, placeAtPoint, step, typeahead } from "../public/js/core/menu-keys.js";
 
 describe("menu keys (APG Menu)", () => {
   it.each([
@@ -53,6 +53,25 @@ describe("menu placement", () => {
   it("holds a menu taller than the slot inside it and scrolls it", () => {
     const at = place({ left: 20, right: 64, top: 100, bottom: 144 }, { w: 200, h: 900 }, slot);
     expect(at).toEqual({ left: 20, top: 8, maxHeight: 584 });
+  });
+
+  describe("at a point", () => {
+    it("puts its corner on the point when it fits", () => {
+      expect(placeAtPoint({ x: 100, y: 120 }, size, slot)).toMatchObject({ left: 100, top: 120 });
+    });
+
+    it("keeps 8 px inside the slot at its right and foot, and at its start", () => {
+      expect(placeAtPoint({ x: 390, y: 590 }, size, slot)).toMatchObject({ left: 192, top: 442 });
+      expect(placeAtPoint({ x: -5, y: -5 }, size, slot)).toMatchObject({ left: 8, top: 8 });
+    });
+
+    it("ends above the point when asked, as a folded path's menu rises from its button", () => {
+      expect(placeAtPoint({ x: 100, y: 500, up: true }, size, slot).top).toBe(500 - 150 - 8);
+    });
+
+    it("holds a menu taller than the slot to the room it has", () => {
+      expect(placeAtPoint({ x: 0, y: 0 }, { w: 200, h: 900 }, slot).maxHeight).toBe(584);
+    });
   });
 });
 

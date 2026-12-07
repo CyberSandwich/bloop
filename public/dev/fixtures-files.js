@@ -216,6 +216,17 @@ const PORTED =
     // A row, then select mode (the phone's Select button, which a wide window has none of).
     select: { steps: [{ click: '[data-id="i1"]' }, { act: "select" }] },
     search: { steps: [{ type: ["#side [data-q]", "lecture"] }] },
+    // The row's menu opens where a right-click 260 px along its foot would (the phone has no pointer: its long press opens it).
+    menu: { steps: [{ click: ROW_P1 }, { contextmenu: [ROW_P1, 260, -10] }] },
+    keys: { steps: [{ act: "help" }] },
+    // Moving "Lecture 5" into Archive, which holds one of that name: the move asks (its owner, S5, calls the same question).
+    dialog: {
+      steps: [
+        {
+          clash: [[{ key: "p1", name: "Lecture 5 - Trade and Tariffs.pptx", folder: false, merge: false }], "Archive"],
+        },
+      ],
+    },
     "recents-selected": { steps: [GO_RECENTS, { click: ROW_P1 }] },
     "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [{ click: '[data-id="deep5"]' }] },
   });

@@ -1,13 +1,18 @@
 // Parity probe (dev only, never in a deploy build): the parity tool (a local script outside this repo) frames a page, asks it to measure
 // itself and diffs the rows against another page's. Importing this module first on a page (stage.js does; the oracle
 // mockup's dev hook does) also pins what makes two loads differ: `?now=<ms>` freezes Date.now and stops intervals (so
-// no progress bar moves), `?motion=reduce` ends animation and answers the reduced-motion query.
+// no progress bar moves), `?motion=reduce` ends animation and answers the reduced-motion query, `?hold=loading` keeps the
+// oracle's skeleton (the mockup shows it for 2.5 s, the gallery's never ends).
 
 const query = new URLSearchParams(location.search);
 const NOW = Number(query.get("now"));
 if (NOW) {
   Date.now = () => NOW;
   window.setInterval = () => 0;
+}
+if (query.get("hold") === "loading") {
+  const set = window.setTimeout.bind(window);
+  window.setTimeout = /** @type {typeof setTimeout} */ ((fn, ms, ...rest) => (ms === 2500 ? 0 : set(fn, ms, ...rest)));
 }
 if (query.get("motion") === "reduce") {
   const sheet = new CSSStyleSheet();

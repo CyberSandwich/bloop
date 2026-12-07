@@ -230,9 +230,6 @@ const pressed = (e, mac, chord) =>
 export const commandFor = (e, s, mac) =>
   [...table.values()].find((c) => c.when(s, undefined) && c.keys.some((chord) => pressed(e, mac, chord)));
 
-/** Every registered command, in registration order, for the shortcuts list. */
-export const commandList = () => [...table.values()];
-
 /** A command by id, for the surfaces that name it (a bar's button, a menu's row). @param {string} id */
 export const commandById = (id) => table.get(id);
 

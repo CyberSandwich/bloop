@@ -2,7 +2,6 @@
 // table (its label, its key, whether it applies), so the buttons, the menus and the keyboard never disagree. The strip
 // folds its oldest folders into "…" for room, and the dock tells the page how much room to keep below the list.
 /** @import {State} from "./files-state.js" */
-/** @import {Command} from "./commands.js" */
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
@@ -14,6 +13,7 @@ import { commandById, go, register, select } from "./commands.js";
 import { picking, searching, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
+import "./pending.js";
 import { insetPx, room, tokenPx } from "./room.js";
 import { orderOf } from "./tree.js";
 
@@ -54,24 +54,6 @@ const BARS = {
     { id: "done", tone: "ink", only: "phone" },
   ],
 };
-
-/** A command a bar names whose work another region registers later: the button shows and applies, and does nothing yet. @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
-const later = (id, label, when = () => true, keys = []) => ({ id, label, keys, when, run() {} });
-const hasSel = (/** @type {State} */ s) => s.sel.size > 0;
-register(
-  [
-    later("new-folder", C.act.newFolder, undefined, [{ key: "n", shift: true }]),
-    later("add-link", C.act.addLink),
-    later("upload", C.act.upload),
-    later("bar-more", C.act.more),
-    later("sel-more", C.act.more, hasSel),
-    later("trash", C.act.trash, hasSel),
-    later("move", C.act.move, hasSel),
-    later("restore", C.act.restore, hasSel),
-    later("delete-now", C.act.deleteNow, hasSel),
-    later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
-  ].filter((c) => !commandById(c.id)),
-);
 
 register([
   {
@@ -124,7 +106,7 @@ function pathNav(s, fold) {
             {
               type: "button",
               "data-act": "fold",
-              "data-ids": folded.join(","),
+              "data-arg": folded.join(","),
               "aria-label": C.nMoreFolders(folded.length),
               title: C.nMoreFolders(folded.length),
               "aria-haspopup": "menu",

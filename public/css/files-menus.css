@@ -1,0 +1,326 @@
+/* The file manager's menus, sheets and dialogs (/files only), loaded after first paint with the sidebar and bars. The
+   menu is components.css's .menu (core/menu.js) in the file manager's shape; its phone form is a .sheet (core/menu-sheet.js);
+   the dialog is core/choose.js's. Lengths here are the ones the menus and dialogs alone use. */
+:root {
+  /* the dialog's radius, 8 px out from the cards in it; a warning's message box, the pale of its robin-ink icon */
+  --r-card-lg: calc(var(--r-card) + 8px);
+  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
+  /* the phone's menu sheet: its rows' icons, labels and dividers this far in from the card's edge; the shortcuts list's column */
+  --sheet-row-x: 24px;
+  --keys-col: 300px;
+}
+/* while a modal is open (a dialog, a phone sheet) the page under it holds still: a wheel or a swipe on it never scrolls
+   the list behind */
+:root:has(dialog:modal) {
+  overflow: hidden;
+}
+
+/* A row the menu is about when the pane would have moved it (a menu on an unselected row): ringed, its ⋯ shown. */
+.fm-row.is-menu {
+  outline: 2px solid var(--robin-deep);
+  outline-offset: -2px;
+}
+.fm-row.is-menu .fm-more {
+  visibility: visible;
+}
+
+/* the menu at the pointer: clear glass in the list's shape, its rows concentric with it */
+.menu.fm-menu {
+  width: max-content;
+  min-width: 240px;
+  padding: var(--list-pad);
+  border-radius: var(--r-menu);
+  box-shadow: var(--sh-glass);
+  transform-origin: top left;
+  animation: toast-in var(--dur-enter) var(--ease-out) backwards;
+}
+:is(.fm-menu, .sheet-menu) .menu-item {
+  font-size: var(--fs-17);
+}
+.fm-menu .menu-item {
+  gap: 10px;
+  padding: 0 14px 0 10px;
+  border-radius: var(--r-inner);
+}
+:is(.fm-menu, .sheet-menu, .fm-rows) kbd {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+/* a group divider, inset to the rows' text so it reads as a pause, not a box edge */
+:is(.fm-menu, .sheet-menu, .fm-rows) hr {
+  margin: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+/* a folded folder's level in the path, in the icon's box and ink */
+.menu-level {
+  flex: none;
+  width: var(--icon-size, 20px);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* the phone's menu: one glass card holding the item's name as its own card above the actions (iOS action sheets), the
+   rows inset by --list-pad so a pressed row is a tile concentric with the card; under it the foot bar */
+.sheet-card {
+  max-height: calc(100dvh - 2 * var(--inset));
+  padding: 8px;
+  border-radius: var(--r-panel);
+  box-shadow: var(--sh-glass);
+  overflow: auto;
+  animation: toast-in var(--dur-in) var(--ease-out) backwards;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: var(--r-menu);
+  background: var(--surface);
+}
+.sheet-head h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-19);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.sheet-menu {
+  display: grid;
+  padding: var(--list-pad);
+  border-radius: var(--r-menu);
+  background: var(--surface);
+  overflow: hidden;
+}
+.sheet-head + .sheet-menu {
+  margin-top: 8px;
+}
+.sheet-menu > * + * {
+  border-top: 1px solid var(--hairline);
+}
+.sheet-menu .menu-item {
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 calc(var(--sheet-row-x) - var(--list-pad));
+  border-radius: calc(var(--r-menu) - var(--list-pad));
+}
+.sheet-menu hr {
+  margin-inline: calc(var(--sheet-row-x) - var(--list-pad));
+}
+.sheet-menu .menu-item:active {
+  background: var(--wash);
+}
+/* it stands where the page's bottom bar does, so that bar steps out while it shows; the sheet shrinks to leave it room */
+.sheet[open]:has(> .sheet-foot) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.sheet > .sheet-card {
+  width: 100%;
+  min-height: 0;
+}
+.sheet-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+}
+.sheet-foot .btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: var(--r-card);
+}
+:root:has(.sheet[open] > .sheet-foot) #dock {
+  visibility: hidden;
+}
+.sheet {
+  max-height: calc(100dvh - 2 * var(--inset));
+}
+
+/* the dialog: compact glass over the scrim; the message (icon over title over line, left-aligned) in its own box tinted by
+   its tone; then any list, "Apply to All" and the buttons. Box, list and buttons share --r-card, 8 px in from a
+   --r-card-lg dialog: every corner concentric. */
+.fm-dialog {
+  container-type: inline-size;
+  width: min(100% - 2 * var(--pad), 400px);
+  padding: 8px;
+  border: 0;
+  border-radius: var(--r-card-lg);
+  box-shadow: var(--sh-glass);
+}
+.fm-dialog[open] {
+  display: grid;
+  gap: 8px;
+  animation: fm-fade var(--dur-enter) var(--ease-out);
+}
+.fm-dialog::backdrop {
+  background: var(--scrim);
+}
+/* under 640 a dialog stands at the foot, in the thumb's reach; from there up it is centered */
+@media (max-width: 639.98px) {
+  .fm-dialog {
+    margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
+  }
+}
+.fm-dialog {
+  --tone: var(--surface);
+  --tone-ink: var(--ink-2);
+}
+.fm-dialog:has(> .fm-msg.is-warn) {
+  --tone: var(--warn-wash);
+  --tone-ink: var(--robin-ink);
+}
+.fm-dialog:has(> .fm-msg.is-danger) {
+  --tone: color-mix(in srgb, var(--rose) 60%, var(--surface));
+  --tone-ink: var(--rose-ink);
+}
+.fm-msg {
+  display: grid;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: var(--r-card);
+  background: var(--tone);
+}
+.fm-msg > .icon {
+  width: 44px;
+  height: 44px;
+  margin-left: -3px;
+  color: var(--tone-ink);
+}
+.fm-msg.is-danger > h2 {
+  color: var(--rose-ink);
+}
+.fm-dialog h2 {
+  font-size: var(--fs-17);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.fm-dialog p {
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+}
+.fm-dialog .fm-all {
+  padding: 0 18px;
+}
+.fm-btns {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+/* three buttons: two rows, the choice side by side (dangerous left, primary right) and Cancel across the bottom */
+.fm-btns:has(> :nth-child(3)) {
+  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: row;
+}
+.fm-btns:has(> :nth-child(3)) > [value="cancel"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+@container (max-width: 290px) {
+  .fm-btns {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+}
+.fm-btns .framed {
+  --frame-h: 44px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: var(--r-card);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: var(--fs-15);
+}
+/* "Apply to All": its own box in the message's tone, all of it the hit area; the tick a rounded square that fills with the
+   tone's ink (the real checkbox stays for keys and readers) */
+.fm-all {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-radius: var(--r-card);
+  background: var(--tone);
+  font-size: var(--fs-15);
+  cursor: pointer;
+}
+.fm-all input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.fm-tickbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-tick);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--tone-ink);
+  color: var(--surface);
+}
+.fm-tickbox .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+  visibility: hidden;
+}
+.fm-all input:checked + .fm-tickbox {
+  background: var(--tone-ink);
+}
+.fm-all input:checked + .fm-tickbox .icon {
+  visibility: visible;
+}
+.fm-all input:focus-visible + .fm-tickbox {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Keyboard Shortcuts: one list in a single column that scrolls inside the window, the dialog as narrow as its rows. From
+   720 px it stands at the window's right edge, as the preview pane. */
+.fm-dialog.is-list {
+  width: min(100% - 2 * var(--pad), var(--keys-col) + 2 * (var(--list-pad) + 8px));
+  max-height: calc(100dvh - 2 * var(--inset));
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+@media (min-width: 720px) {
+  .fm-dialog.is-list {
+    margin: auto var(--inset) auto auto;
+  }
+}
+.fm-rows {
+  display: block;
+  padding: var(--list-pad);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.fm-rows dl,
+.fm-rows :is(dt, dd) {
+  margin: 0;
+}
+.fm-rows > dl > div {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  padding: 0 14px 0 10px;
+  border-radius: var(--r-inner);
+}
+.fm-rows :is(dt, dd) {
+  white-space: nowrap;
+}
+.fm-rows dd {
+  margin-left: auto;
+  text-align: right;
+}

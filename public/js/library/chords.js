@@ -6,7 +6,15 @@ export const isMac = /mac|iphone|ipad/i.test(
 );
 
 /** @type {Record<string, string>} */
-const NAMED = { Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", " ": "Space" };
+const NAMED = {
+  Escape: "Esc",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  " ": "Space",
+  Delete: "Delete",
+};
 /** @type {Record<string, string>} */
 const NAMED_MAC = { Backspace: "⌫", Enter: "↩" };
 
