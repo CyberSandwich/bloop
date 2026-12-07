@@ -61,17 +61,19 @@ const MAX_OBJECT_STREAMS = 4096;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
 const NAME = /\/[^\x00\t\n\f\r /<>[\](){}%]+/g;
 /**
- * A dictionary opening (`obj<<`, white space bounded so every scan sees the whole match), an `endobj` keyword, or a
- * stream word after white space or `>>`, with its EOL (CR LF, LF, or the CR alone a reader also takes) when it is the
- * keyword the scan reads from, found in one pass. A stream word without that EOL (`stream \n`) is matched too: a
+ * An `obj` keyword (after white space or a digit, `0obj` too, before a delimiter or white space), an `endobj` keyword,
+ * or a stream word after white space or `>>`, with its EOL (CR LF, LF, or the CR alone a reader also takes) when it is
+ * the keyword the scan reads from, found in one pass. A stream word without that EOL (`stream \n`) is matched too: a
  * lenient reader may still take it. The left boundaries keep `/ObjStmstream` and `/endobj` names, not keywords.
+ * `obj` is the anchor of an object header however its number and generation are spelled (gaps of any length, comments),
+ * so inside stream data any one is a hidden object: a reader reaches objects by offset, not by the stream's length.
  */
 const MARKS =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
-  /(?<![^\x00\t\n\f\r 0-9])obj[\x00\t\n\f\r ]{0,64}<<|(?<![^\x00\t\n\f\r >)\]])endobj(?![^\x00\t\n\f\r /<>[\](){}%])|(?<![^\x00\t\n\f\r >])stream(?:\r\n|\r|\n)?|[(%]/g;
-/** A dictionary opening or an `endobj` as the marks pass reads them: inside a string or comment they would steer it. */
+  /(?<![^\x00\t\n\f\r 0-9])obj(?![^\x00\t\n\f\r /<>[\](){}%])|(?<![^\x00\t\n\f\r >)\]])endobj(?![^\x00\t\n\f\r /<>[\](){}%])|(?<![^\x00\t\n\f\r >)\]])trailer(?![^\x00\t\n\f\r /<>[\](){}%])|(?<![^\x00\t\n\f\r >])stream(?:\r\n|\r|\n)?|[(%]/g;
+/** An `obj` or an `endobj` as the marks pass reads them: inside a string or comment they would steer it. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
-const FORGEABLE = /endobj|obj[\x00\t\n\f\r ]{0,64}<</;
+const FORGEABLE = /obj[\x00\t\n\f\r /<>[\](){}%]/;
 /** What follows `/First` in an outline: a reference. Anything else is an object stream's count. */
 const REFERENCE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is PDF white space
@@ -139,6 +141,58 @@ function quotedEnd(text: string, open: number, atEof: boolean): number {
     else if (c === ")" && --depth === 0) return i + 1;
   }
   return unended;
+}
+
+/**
+ * True when `text[from, to)` is an object's dictionary and nothing more: after `obj` its `<<` closes at the last `>>`
+ * (strings, hex strings and comments left out of the count). Only a `stream` word after that is a stream's keyword; one
+ * inside a dictionary or after an array is a name or a malformed key a reader may still read.
+ */
+function closedDict(text: string, from: number, to: number): boolean {
+  let i = from;
+  const blank = (): void => {
+    while (i < to) {
+      const c = text[i] as string;
+      if (c === "%") while (i < to && text[i] !== "\n" && text[i] !== "\r") i++;
+      else if (c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r" || c === "\0") i++;
+      else return;
+    }
+  };
+  if (text.startsWith("obj", i)) i += 3;
+  blank();
+  if (!text.startsWith("<<", i)) return false;
+  let depth = 0;
+  while (i < to) {
+    const c = text[i];
+    if (c === "(") {
+      for (let open = 1, j = i + 1; ; j++) {
+        if (j >= to) return false;
+        if (text[j] === "\\") j++;
+        else if (text[j] === "(") open++;
+        else if (text[j] === ")" && --open === 0) {
+          i = j + 1;
+          break;
+        }
+      }
+    } else if (c === "%") {
+      while (i < to && text[i] !== "\n" && text[i] !== "\r") i++;
+    } else if (c === "<" && text[i + 1] === "<") {
+      depth++;
+      i += 2;
+    } else if (c === ">" && text[i + 1] === ">") {
+      depth--;
+      i += 2;
+      if (depth === 0) {
+        blank();
+        return i >= to;
+      }
+    } else if (c === "<") {
+      const end = text.indexOf(">", i + 1);
+      if (end === -1 || end >= to) return false;
+      i = end + 1;
+    } else i++;
+  }
+  return false;
 }
 
 /**
@@ -236,6 +290,12 @@ export async function scanPdfChunks(
   const safeEnd = () => (last ? base + data.length : base + Math.max(0, data.length - HOLD_BACK));
 
   const tokens = new RegExp(NAME);
+  /**
+   * Stream data in file order, disjoint: bytes a reader takes as data, not names (a compressed or JPEG stream holds
+   * `/JS`, `/EF` or `/RF` by chance, about once in 90 MB). An object stream's data is inflated and read separately.
+   */
+  const skips: { start: number; end: number }[] = [];
+  let skipAt = 0;
   /** No name starts in `[namesDone, nameAhead)`: a scan up to each keyword is then not a search to the buffer's end. */
   let nameAhead = 0;
   /** Scans the names that start before `to`; `text` must hold the bytes past `to` that the hold-back promises. */
@@ -245,6 +305,8 @@ export async function scanPdfChunks(
       tokens.lastIndex = namesDone - base;
       let m = tokens.exec(text);
       for (; m !== null && base + m.index < to; m = tokens.exec(text)) {
+        while ((skips[skipAt]?.end ?? Number.POSITIVE_INFINITY) <= base + m.index) skipAt++;
+        if ((skips[skipAt]?.start ?? Number.POSITIVE_INFINITY) <= base + m.index) continue;
         const n = decodeName(m[0]);
         if (REFUSED.has(n)) found.add(n);
         if (!tracking() || (n !== "ObjStm" && n !== "First")) continue;
@@ -281,10 +343,13 @@ export async function scanPdfChunks(
   /** Between a stream keyword and its `endstream`: marks there are binary noise, except an object boundary. */
   let inData = false;
   let dataEnd = Number.POSITIVE_INFINITY;
+  /** The skip entry of the stream being read; its end follows `dataEnd`. */
+  let plainData: { start: number; end: number } | null = null;
   /** Finds the `endstream` at or after `from` in the buffer; infinity when it has not arrived. */
   const refind = (from: number): void => {
     const end = endOf(Math.max(0, from - base));
     dataEnd = end === -1 ? Number.POSITIVE_INFINITY : base + end;
+    if (plainData) plainData.end = dataEnd;
   };
 
   for (let more = true; more; ) {
@@ -318,8 +383,9 @@ export async function scanPdfChunks(
         skipTo = base + end;
         continue;
       }
-      // An object boundary inside a stream's data is an object a reader reaches by offset: fail closed.
-      if (inData && tracking() && (m[0].startsWith("obj") || m[0] === "endobj")) stray();
+      // An object boundary or a trailer inside a stream's data is one a reader reaches by offset: fail closed.
+      if (inData && tracking() && (m[0].startsWith("obj") || m[0] === "endobj" || m[0] === "trailer")) stray();
+      if (m[0] === "trailer") continue;
       if (m[0].startsWith("obj")) {
         dictAt = at;
         continue;
@@ -342,12 +408,20 @@ export async function scanPdfChunks(
       onWork?.(dict.length);
       if (!isObjStm(dict)) {
         if (tracking()) streamMet(Number.POSITIVE_INFINITY);
-        if (!inData) {
+        // Data is skipped only when this keyword closes a dictionary read whole; doubt leaves the bytes scanned.
+        const closed =
+          dictStart !== -1 && at - dictStart <= DICT_LOOKBACK && closedDict(text, dictStart - base, m.index);
+        onWork?.(dict.length);
+        if (!inData && closed) {
           inData = true;
+          plainData = { start: at + m[0].length, end: Number.POSITIVE_INFINITY };
+          skips.push(plainData);
           refind(at + m[0].length);
         }
         continue;
       }
+      // A stream still open when an object stream begins: its `endstream` was never read, so nothing is trusted.
+      if (inData && dataEnd === Number.POSITIVE_INFINITY) found.add("unscannable");
       inData = false;
       const from = at + m[0].length;
       let end = -1;
@@ -377,6 +451,7 @@ export async function scanPdfChunks(
       }
       budget -= inflated.length;
       streams++;
+      skips.push({ start: from, end });
       for (const n of names(latin1.decode(inflated))) if (REFUSED.has(n)) found.add(n);
       if (tracking()) dictRead(dictStart, at);
       if (tracking()) streamMet(dictStart);
@@ -400,6 +475,8 @@ export async function scanPdfChunks(
     // Keep the dictionary lookback before the cut so a mark just after it still finds its dictionary.
     cut(Math.min(namesDone, Math.max(base, safe - DICT_LOOKBACK)));
   }
+  // A stream with no `endstream` leaves every name after it unread: refuse, never guess where its data ends.
+  if (inData && dataEnd === Number.POSITIVE_INFINITY) found.add("unscannable");
   return found.size === 0 ? OK : { ...fail("macro_content", "pdf active content"), found: [...found].sort() };
 }
 
