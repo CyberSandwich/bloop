@@ -209,7 +209,7 @@ describe("the Sample Deck", () => {
     const [first, second] = [await sample(m), await sample(m)];
     expect([first.status, second.status]).toEqual([201, 201]);
     const names = (await d1("SELECT name FROM library_file WHERE user_id = ? ORDER BY name", m.id)).map((r) => r.name);
-    expect(names).toEqual(["Deck (2).pptx", "Deck.pptx"]);
+    expect(names).toEqual(["Deck 2.pptx", "Deck.pptx"]);
     const files = await d1("SELECT id, status, bytes, sha256, r2_key FROM library_file WHERE user_id = ?", m.id);
     for (const f of files) {
       expect(f.status).toBe("ready");

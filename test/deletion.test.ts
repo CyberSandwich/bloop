@@ -626,7 +626,7 @@ describe("the library", () => {
         else for (const go of run) await go();
         const row = await one("SELECT name, trashed_at, purge_after FROM library_file WHERE id = ?", f.id);
         // Every file the loop renames shares the user, so a later rename keeps its twin and takes a suffix (D20).
-        expect(String(row?.name), order.join()).toMatch(new RegExp(`^(${f.id}|Renamed( \\(\\d+\\))?)\\.pptx$`));
+        expect(String(row?.name), order.join()).toMatch(new RegExp(`^(${f.id}|Renamed( \\d+)?)\\.pptx$`));
         expect(row?.trashed_at === null, order.join()).toBe(row?.purge_after === null);
       }
     }
@@ -789,7 +789,7 @@ describe("presenting from the library", () => {
     ]);
   });
 
-  it("LIB-15 renaming onto a name the owner already has keeps both: the second gets (2), then (3), without case or trash counting; a name at the length limit is cut to fit its suffix", async () => {
+  it("LIB-15 renaming onto a name the owner already has keeps both: the second gets 2, then 3, without case or trash counting; a name at the length limit is cut to fit its suffix", async () => {
     const u = await member();
     const db = libDbOf(env.DB);
     const [a, b, c] = [await libFile(u.id, { name: "Talk.pptx" }), await libFile(u.id), await libFile(u.id)];
@@ -798,16 +798,16 @@ describe("presenting from the library", () => {
       expect(await rename(db, u.id, id, name)).toBe("ok");
       return (await one("SELECT name FROM library_file WHERE id = ?", id))?.name;
     };
-    expect(await renamed(b.id, "talk")).toBe("talk (2).pptx");
-    expect(await renamed(c.id, "TALK")).toBe("TALK (3).pptx");
+    expect(await renamed(b.id, "talk")).toBe("talk 2.pptx");
+    expect(await renamed(c.id, "TALK")).toBe("TALK 3.pptx");
     expect(await renamed(a.id, "Talk")).toBe("Talk.pptx");
     expect(await renamed(b.id, "Trashed")).toBe("Trashed.pptx");
     const stem = "x".repeat(195);
     await libFile(u.id, { name: `${stem}.pptx` });
-    expect(await renamed(c.id, stem)).toBe(`${"x".repeat(191)} (2).pptx`);
+    expect(await renamed(c.id, stem)).toBe(`${"x".repeat(193)} 2.pptx`);
   });
 
-  it("LIB-15 two uploads with the same name settle as Deck.pptx and Deck (2).pptx; a non-ASCII name folds the same way", async () => {
+  it("LIB-15 two uploads with the same name settle as Deck.pptx and Deck 2.pptx; a non-ASCII name folds the same way", async () => {
     const u = await member();
     const settle = async (name: string) => {
       const [id, fileId] = [`up-${tag()}`, `f${tag()}`];
@@ -820,7 +820,7 @@ describe("presenting from the library", () => {
       return (await one("SELECT name FROM library_file WHERE id = ?", fileId))?.name;
     };
     const names = [await settle("Deck.pptx"), await settle("Deck.pptx"), await settle("deck.pptx")];
-    expect(names).toEqual(["Deck.pptx", "Deck (2).pptx", "deck (3).pptx"]);
-    expect([await settle("Été.pptx"), await settle("été.pptx")]).toEqual(["Été.pptx", "été (2).pptx"]);
+    expect(names).toEqual(["Deck.pptx", "Deck 2.pptx", "deck 3.pptx"]);
+    expect([await settle("Été.pptx"), await settle("été.pptx")]).toEqual(["Été.pptx", "été 2.pptx"]);
   });
 });

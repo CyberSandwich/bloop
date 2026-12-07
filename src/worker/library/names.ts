@@ -1,55 +1,42 @@
 // The one place a library file name is judged (LIB-06). Names reach the page only through textContent, and downloads use
 // filename*; this file keeps the stored value free of characters that reorder, hide or break a line.
 
-import { isValidName, NAME_MAX, refusedChar } from "../../shared/name-rule.ts";
+import { copyName, freeName, nameRefusal } from "../../../public/js/shared/file-name.js";
+import { NAME_MAX, refusedChar } from "../../shared/name-rule.ts";
 
 /**
  * A rename's new name: `base` NFC-normalized and trimmed, joined to the file's unchanged extension. A typed extension
- * stays part of the base. Null when the base is empty or the whole name is not valid (src/shared/name-rule.ts: NAME_MAX code
- * points, no refused character).
+ * stays part of the base. Null when the base is empty or `nameRefusal` refuses the whole name.
  */
 export function renamed(base: string, ext: string): string | null {
   const stem = base.normalize("NFC").trim();
   const name = `${stem}.${ext}`;
-  return stem !== "" && isValidName(name) ? name : null;
+  return stem !== "" && nameRefusal(name) === null ? name : null;
 }
 
-/**
- * `name` as it is, or the first of `stem (2).ext`, `stem (3).ext` not in `taken` (lower-cased, as Windows and macOS
- * compare). A stem too long for the suffix is cut on a code point (D20: both files are kept).
- */
-export function suffixed(name: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(name.toLowerCase())) return name;
-  const dot = name.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
-  for (let n = 2; ; n++) {
-    const tail = ` (${n})${ext}`;
-    const room = NAME_MAX - Array.from(tail).length;
-    const candidate = `${Array.from(stem).slice(0, room).join("")}${tail}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-}
+/** Names compare without case, as Windows and macOS do: `taken` holds lower-cased names. */
+const heldBy = (taken: ReadonlySet<string>) => (name: string) => taken.has(name.toLowerCase());
+
+/** `name` as it is, or the first of `stem 2.ext`, `stem 3.ext` not in `taken`; the stem is cut to fit (D20: both are kept). */
+export const suffixed = (name: string, taken: ReadonlySet<string>): string =>
+  freeName(name, heldBy(taken), { max: NAME_MAX });
+
+/** A copy's name: `name` when free, else `stem copy.ext`, `stem copy 2.ext`; a folder has no extension. */
+export const copied = (name: string, taken: ReadonlySet<string>, folder = false): string =>
+  taken.has(name.toLowerCase()) ? copyName(name, heldBy(taken), { folder, max: NAME_MAX }) : name;
 
 /** Names in the order a person reads them: digits as numbers ("a2" before "a10"), case ignored. */
 export const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** A folder's name: NFC-normalized and trimmed; null when empty or not a valid name (src/shared/name-rule.ts). */
+/** A folder's name: NFC-normalized and trimmed; null when empty or `nameRefusal` refuses it. */
 export function folderName(raw: string): string | null {
   const name = raw.normalize("NFC").trim();
-  return isValidName(name) ? name : null;
+  return name !== "" && nameRefusal(name) === null ? name : null;
 }
 
-/** `name`, or the first of `name 2`, `name 3` not in `taken` (lower-cased); a long name is cut on a code point. */
-export function numbered(name: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(name.toLowerCase())) return name;
-  for (let n = 2; ; n++) {
-    const tail = ` ${n}`;
-    const candidate = `${Array.from(name)
-      .slice(0, NAME_MAX - tail.length)
-      .join("")}${tail}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-}
+/** `name`, or the first of `name 2`, `name 3` not in `taken`: a folder's name has no extension to keep. */
+export const numbered = (name: string, taken: ReadonlySet<string>): string =>
+  freeName(name, heldBy(taken), { folder: true, max: NAME_MAX });
 
 /** Characters Windows refuses in a file name, besides the ones `refused` covers. */
 const WINDOWS_NAME_CHARS = new Set([":", "<", ">", '"', "|", "?", "*"]);

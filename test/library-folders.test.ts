@@ -74,15 +74,24 @@ describe("library folders", () => {
   it.each([
     ["trash", "/api/library/trash", false],
     ["move", "/api/library/move", true],
-  ])("LIB-01 a bulk %s that names one foreign id is refused whole and applies nothing", async (_name, path, moves) => {
+  ])("LIB-01 a bulk %s that names one foreign id refuses that id alone", async (_name, path, moves) => {
     const [mine, theirs] = [await member(), await member()];
     const [target, keep] = [await folder(mine, "Target"), await folder(mine, "Keep")];
     const [a, b, foreign] = [await libraryFile(mine.id), await libraryFile(mine.id), await libraryFile(theirs.id)];
     const body = { files: [a.id, b.id, foreign.id], folders: [keep], ...(moves ? { to: target } : {}) };
-    expect(await status(mine, path, body)).toBe(404);
+    const answer = await call(mine, path, body);
+    expect([answer.status, answer.body.done.sort(), answer.body.refused]).toEqual([
+      200,
+      [a.id, b.id, keep].sort(),
+      [{ id: foreign.id, code: "not_found" }],
+    ]);
+    expect(await fileRow(foreign.id, "trashed_at, folder_id")).toEqual({ trashed_at: null, folder_id: null });
+    // What was named and mine has left the root, by trash or by move; the foreign file never did.
     const where = "user_id = ? AND trashed_at IS NULL AND folder_id IS NULL";
-    expect(await d1(`SELECT id FROM library_file WHERE ${where}`, mine.id)).toHaveLength(2);
-    expect(await folderRow(keep, "trashed_at, parent_id")).toEqual({ trashed_at: null, parent_id: null });
+    expect(await d1(`SELECT id FROM library_file WHERE ${where}`, mine.id)).toEqual([]);
+    expect(await folderRow(keep, "trashed_at IS NOT NULL AS trashed, parent_id")).toEqual(
+      moves ? { trashed: 0, parent_id: target } : { trashed: 1, parent_id: null },
+    );
   });
 
   it.each([
@@ -134,7 +143,7 @@ describe("library folders", () => {
     const same = await libraryFile(m.id, { name: "Deck.pptx", folder_id: target });
     expect(await status(m, "/api/library/move", { files: [inRoot.id], to: target })).toBe(200);
     expect([await fileRow(inRoot.id, "name"), await fileRow(same.id, "name")]).toEqual([
-      { name: "Deck (2).pptx" },
+      { name: "Deck 2.pptx" },
       { name: "Deck.pptx" },
     ]);
   });
@@ -233,7 +242,7 @@ describe("library folders", () => {
       return fileRow(fileId, "folder_id, name");
     };
     expect(await settle(1)).toEqual({ folder_id: target, name: "Deck.pptx" });
-    expect(await settle(2)).toEqual({ folder_id: target, name: "Deck (2).pptx" });
+    expect(await settle(2)).toEqual({ folder_id: target, name: "Deck 2.pptx" });
     const trashedMeanwhile = await settle(3, () => call(m, "/api/library/trash", { folders: [target] }));
     expect(trashedMeanwhile).toEqual({ folder_id: null, name: "Deck.pptx" });
   });

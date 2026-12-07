@@ -29,7 +29,7 @@ async function save(sid: string, fingerprint: string, extra: Record<string, unkn
 }
 
 describe("UP-17 a file the owner already has saved", () => {
-  it("is answered with the saved file and opens nothing; Keep Both stores a second file named (2)", async () => {
+  it("is answered with the saved file and opens nothing; Keep Both stores a second file named 2", async () => {
     const m = await member();
     const fp = await hex(`dup-${m.id}`);
     const trips = { body: { name: "Trips", parentId: null }, ...cookie(m.sid) };
@@ -44,7 +44,7 @@ describe("UP-17 a file the owner already has saved", () => {
     await save(m.sid, fp, { allowDuplicate: true, folderId });
     expect(await d1("SELECT name, folder_id FROM library_file WHERE user_id = ? ORDER BY created_at", m.id)).toEqual([
       { name: "clip.mp4", folder_id: folderId },
-      { name: "clip (2).mp4", folder_id: folderId },
+      { name: "clip 2.mp4", folder_id: folderId },
     ]);
   });
 

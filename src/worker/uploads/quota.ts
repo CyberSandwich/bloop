@@ -5,8 +5,10 @@
 //
 // Invariant: for each user, `reserved_bytes` is the sum of their open library uploads' bytes and `used_bytes` the sum of
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
+import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db } from "../auth/db.ts";
-import { countedFile, freeName, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { replaceFile } from "../library/folders.ts";
+import { countedFile, freeName, holdersOf, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import {
   CLAIM_MS,
   claimFree,
@@ -114,9 +116,11 @@ export async function settleLibrary(
   u: { id: string; userId: string; fileId: string; bytes: number },
   claimToken: number,
   now: number,
+  replaceDays?: number,
 ): Promise<boolean> {
   const held = `EXISTS (SELECT 1 FROM upload WHERE id = ?1 AND completing_at = ?2 AND ${OPEN})`;
   // D20: a name the owner already has keeps both files, with a suffix. Read before the batch; a race can leave a twin.
+  // `replaceDays` (the owner chose Replace): the file takes the name and the holders go to the trash for that many days.
   const upload = await db
     .prepare("SELECT name, folder_id FROM upload WHERE id = ?1")
     .bind(u.id)
@@ -130,7 +134,8 @@ export async function settleLibrary(
           .first<{ id: string }>()
       )?.id ?? null)
     : null;
-  const name = upload ? await freeName(db, u.userId, upload.name, null, folder) : null;
+  const replaced = upload && replaceDays !== undefined ? await holdersOf(db, u.userId, upload.name, folder) : [];
+  const name = !upload ? null : replaced.length ? upload.name : await freeName(db, u.userId, upload.name, null, folder);
   const [, , closed] = await db.batch([
     db
       .prepare(
@@ -155,6 +160,8 @@ export async function settleLibrary(
          AND EXISTS (SELECT 1 FROM library_file WHERE id = ?4 AND status = 'checking')`,
       )
       .bind(u.id, claimToken, now, u.fileId),
+    // After the insert: a holder goes only if the file that replaces it landed.
+    ...replaced.map((id) => replaceFile(db, u.userId, id, u.fileId, folder, now, now + (replaceDays ?? 0) * DAY_MS)),
   ]);
   return (closed?.meta.changes ?? 0) > 0;
 }

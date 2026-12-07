@@ -14,7 +14,7 @@ import type { BatchDb } from "../auth/db.ts";
 import type { Config } from "../config.ts";
 import { IDEM_WINDOW_MS } from "../idem.ts";
 import { newRef } from "../ids.ts";
-import { liveFolder } from "../library/folders.ts";
+import { type Clash, liveFolder } from "../library/folders.ts";
 import { originalKey } from "../library/purge.ts";
 import type { FormatType } from "../seams/guest-drop/formats.ts";
 import type { Spend } from "../spend/client.ts";
@@ -437,6 +437,7 @@ export async function completeLibrary(
   d: Deps,
   row: store.UploadRow,
   last?: { n: number; etag: string; bytes: number },
+  onClash?: Clash,
 ): Promise<Out<CompleteAnswer>> {
   if (last && (modeOf(d) !== "direct" || last.n !== row.parts || last.bytes !== partSize(row, last.n))) {
     return no("bad_request");
@@ -475,7 +476,7 @@ export async function completeLibrary(
   }
   const head = await d.mp.head(row.r2Key);
   if (!head || head.size !== row.bytes) return give("size_mismatch");
-  return settleAndCheck(d, row, now);
+  return settleAndCheck(d, row, now, onClash);
 }
 
 /**
@@ -483,9 +484,15 @@ export async function completeLibrary(
  * settle that changed nothing (the owner is no longer active, or another claimant settled) releases under the same
  * claim; a release that loses too means another claimant owns the row, whose outcome is the answer.
  */
-export async function settleAndCheck(d: Deps, row: store.UploadRow, claimToken: number): Promise<Out<CompleteAnswer>> {
+export async function settleAndCheck(
+  d: Deps,
+  row: store.UploadRow,
+  claimToken: number,
+  onClash?: Clash,
+): Promise<Out<CompleteAnswer>> {
   const owned = { id: row.id, userId: row.userId as string, fileId: row.fileId, bytes: row.bytes };
-  if (await settleLibrary(d.db, owned, claimToken, d.now())) return checkFile(d, targetOf(row));
+  const replaceDays = onClash === "replace" ? d.config.library.trashDays : undefined;
+  if (await settleLibrary(d.db, owned, claimToken, d.now(), replaceDays)) return checkFile(d, targetOf(row));
   return (await reclaim(d.mp, row, () => releaseLibrary(d.db, owned, d.now(), claimToken)))
     ? no("upload_gone")
     : outcomeOf(d, row);

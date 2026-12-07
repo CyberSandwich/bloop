@@ -1,0 +1,174 @@
+// Copies (G8): new rows with their own bytes, saved like an upload (add.ts), so the quota and the file count guard each
+// one. The bytes are copied, never shared: a purge empties a file's whole R2 prefix, so a second row over the same key
+// would lose its bytes the day the first is deleted. A copy converts on its own, from its own original.
+import type { BatchDb } from "../auth/db.ts";
+import { newRef } from "../ids.ts";
+import { addFile } from "./add.ts";
+import { bucketOf } from "./bucket.ts";
+import { type Batch, type BatchCode, insertFolder, liveFolder, pathOf, subtreeOf } from "./folders.ts";
+import { copied } from "./names.ts";
+
+/** Files and folders one call copies at most, those inside a copied folder counted. */
+export const COPY_MAX = 50;
+
+export interface CopyDeps {
+  env: { DB: unknown; LIBRARY: unknown };
+  db: BatchDb;
+  userId: string;
+  now: number;
+  limits: { quotaBytes: number; maxFiles: number; folderDepth: number; maxFolders: number };
+  /** Spends the R2 operations of one file's copy: the refusal when the allowance is gone, else null. */
+  spend(): Promise<BatchCode | null>;
+  /** A copy became ready: start its conversion. */
+  ready(file: { id: string; ext: string }): Promise<void>;
+}
+
+/** A source id answered with the id of its copy. */
+export type CopyAnswer = Batch & { copies: { id: string; copy: string }[] };
+
+interface Source {
+  name: string;
+  ext: string;
+  bytes: number;
+  status: string;
+  disabled_at: number | null;
+  sha256: string | null;
+  crc32: number | null;
+  r2_key: string;
+}
+
+type Outcome = { id: string } | { code: BatchCode };
+
+/** One file into `to`, named as `copied` makes it free among `names` (lower-cased, which gains the new name). */
+async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<string>): Promise<Outcome> {
+  const src = await d.db
+    .prepare(
+      `SELECT name, ext, bytes, status, disabled_at, sha256, crc32, r2_key FROM library_file
+       WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND status != 'purged'`,
+    )
+    .bind(d.userId, id)
+    .first<Source>();
+  if (!src) return { code: "not_found" };
+  if (src.status !== "ready" || src.disabled_at !== null || src.sha256 === null || src.crc32 === null) {
+    return { code: "bad_request" };
+  }
+  const refused = await d.spend();
+  if (refused) return { code: refused };
+  const copy = newRef();
+  const name = copied(src.name, names);
+  const file = { id: copy, name, ext: src.ext, bytes: src.bytes, sha256: src.sha256, crc32: src.crc32, folderId: to };
+  try {
+    const bytes = async () => {
+      const original = await bucketOf(d.env.LIBRARY).get(src.r2_key);
+      if (!original) throw new Error("the original's bytes are missing");
+      return original.body;
+    };
+    const added = await addFile(d.env, d.userId, file, bytes, d.limits, d.now);
+    if (!added.ok) return { code: added.error };
+  } catch {
+    return { code: "internal" };
+  }
+  names.add(name.toLowerCase());
+  await d.ready({ id: copy, ext: src.ext });
+  return { id: copy };
+}
+
+/**
+ * A folder's live files and folders, copied under a new folder `parent` of its own. It stops at the first refusal:
+ * what was copied by then stays, an ordinary folder, and the refusal is the answer for the source folder.
+ */
+async function copyFolder(d: CopyDeps, id: string, parent: string | null, names: Set<string>): Promise<Outcome> {
+  const src = await liveFolder(d.db, d.userId, id);
+  if (!src) return { code: "not_found" };
+  const name = copied(src.name, names, true);
+  const made = await insertFolder(d.db, d.userId, name, parent, d.now, {
+    depth: d.limits.folderDepth,
+    max: d.limits.maxFolders,
+  });
+  if (made.change !== "ok" || made.id === undefined) return { code: made.change === "ok" ? "internal" : made.change };
+  names.add(name.toLowerCase());
+  const [files, folders] = await Promise.all([
+    d.db
+      .prepare(
+        "SELECT id FROM library_file WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL AND status = 'ready'",
+      )
+      .bind(d.userId, id)
+      .all<{ id: string }>(),
+    d.db
+      .prepare("SELECT id FROM library_folder WHERE user_id = ?1 AND parent_id = ?2 AND trashed_at IS NULL")
+      .bind(d.userId, id)
+      .all<{ id: string }>(),
+  ]);
+  const fileNames = new Set<string>();
+  for (const f of files.results) {
+    const out = await copyFile(d, f.id, made.id, fileNames);
+    if ("code" in out) return out;
+  }
+  const folderNames = new Set<string>();
+  for (const f of folders.results) {
+    const out = await copyFolder(d, f.id, made.id, folderNames);
+    if ("code" in out) return out;
+  }
+  return { id: made.id };
+}
+
+/**
+ * The named files and folders copied into `to` (null: the root), one after another, each judged alone: a foreign or
+ * trashed id is `not_found`, a file that is not ready `bad_request`, and when the quota or the file count gives out
+ * the ones before it stay copied and the rest answer `quota_exceeded` or `library_full`. A name the destination holds
+ * is copied as "name copy". A folder cannot be copied into itself.
+ */
+export async function copyItems(
+  d: CopyDeps,
+  items: { files: readonly string[]; folders: readonly string[]; to: string | null },
+): Promise<CopyAnswer> {
+  const files = [...new Set(items.files)];
+  const folders = [...new Set(items.folders)];
+  const { to } = items;
+  const answer: CopyAnswer = { done: [], refused: [], copies: [] };
+  const target = to === null ? [] : await pathOf(d.db, d.userId, to);
+  if (to !== null && target.length === 0) {
+    answer.refused = [...files, ...folders].map((id) => ({ id, code: "not_found" }));
+    return answer;
+  }
+  // One request is one Worker invocation: a call that would copy more than it can finish is refused whole, and the
+  // client sends it in parts.
+  let weight = files.length;
+  for (const id of folders) {
+    const row = await d.db
+      .prepare(
+        `${subtreeOf("SELECT ?2, 1")} SELECT (SELECT count(*) FROM sub) + (SELECT count(*) FROM library_file
+           WHERE user_id = ?1 AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL AND status = 'ready') AS n`,
+      )
+      .bind(d.userId, id)
+      .first<{ n: number }>();
+    weight += row?.n ?? 1;
+  }
+  if (weight > COPY_MAX) {
+    answer.refused = [...files, ...folders].map((id) => ({ id, code: "bad_request" }));
+    return answer;
+  }
+  const held = async (table: "library_file" | "library_folder", col: "folder_id" | "parent_id") => {
+    const { results } = await d.db
+      .prepare(`SELECT name FROM ${table} WHERE user_id = ?1 AND ${col} IS ?2 AND trashed_at IS NULL`)
+      .bind(d.userId, to)
+      .all<{ name: string }>();
+    return new Set(results.map((r) => r.name.toLowerCase()));
+  };
+  const fileNames = await held("library_file", "folder_id");
+  const folderNames = await held("library_folder", "parent_id");
+  const path = new Set(target.map((p) => p.id));
+  const record = (id: string, out: Outcome) => {
+    if ("code" in out) answer.refused.push({ id, code: out.code });
+    else {
+      answer.done.push(id);
+      answer.copies.push({ id, copy: out.id });
+    }
+  };
+  for (const id of files) record(id, await copyFile(d, id, to, fileNames));
+  // A folder copied into itself or below would copy its own copy.
+  for (const id of folders) {
+    record(id, path.has(id) ? { code: "bad_request" } : await copyFolder(d, id, to, folderNames));
+  }
+  return answer;
+}

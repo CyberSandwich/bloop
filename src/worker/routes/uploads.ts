@@ -13,6 +13,7 @@ import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, noContent, readJson } from "../http.ts";
 import { type IdemStore, idemError, idempotency } from "../idem.ts";
 import { sha256Hex } from "../ids.ts";
+import { CLASHES } from "../library/folders.ts";
 import type { Route } from "../router.ts";
 import { route } from "../router.ts";
 import { sha } from "../shapes.ts";
@@ -39,12 +40,15 @@ const doneBody = z.strictObject({
   etag: z.string().regex(ETAG),
   bytes: z.number().int().min(1),
 });
+/** `onClash` is what to do with a name the folder holds when the file settles; the sweep, which has no say, keeps both. */
+const onClash = z.enum(CLASHES).optional();
 const completeBody = z.union([
-  z.strictObject({}),
+  z.strictObject({ onClash }),
   z.strictObject({
     n: z.number().int().min(1),
     etag: z.string().regex(ETAG),
     bytes: z.number().int().min(1),
+    onClash,
   }),
 ]);
 
@@ -230,7 +234,7 @@ const complete: Handler = async ({ request, row, d }) => {
   const body = await readJson(request, completeBody);
   if (!body.ok) return body.response;
   const last = "n" in body.value ? { n: body.value.n, etag: body.value.etag, bytes: body.value.bytes } : undefined;
-  return reply(await pipeline.completeLibrary(d, row, last));
+  return reply(await pipeline.completeLibrary(d, row, last, body.value.onClash));
 };
 
 /** A pure read of D1: no settings read, no R2, no charge, so it needs no switch. */

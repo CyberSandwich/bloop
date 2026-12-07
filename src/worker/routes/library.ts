@@ -11,9 +11,13 @@ import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson, revalidated } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
+import { type CopyAnswer, copyItems } from "../library/copy.ts";
 import {
+  type Batch,
+  CLASHES,
   childFolders,
   createFolder,
+  dueItems,
   folderTree,
   makeFoldersDue,
   moveItems,
@@ -51,6 +55,7 @@ import {
 import { type Route, route } from "../router.ts";
 import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
+import { refusal } from "../spend/client.ts";
 import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
 import { tellChanged, userLibraryStub } from "../stubs.ts";
@@ -96,7 +101,8 @@ const items = {
   folders: z.array(ID).max(FOLDERS_MAX).default([]),
 };
 const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length > 0);
-const moveBody = z.strictObject({ ...items, to: ID.nullable() });
+const moveBody = z.strictObject({ ...items, to: ID.nullable(), onClash: z.enum(CLASHES).default("keep_both") });
+const copyBody = z.strictObject({ ...items, to: ID.nullable() }).refine((b) => b.files.length + b.folders.length > 0);
 const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.nullable().default(null) });
 const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
@@ -421,18 +427,66 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     return again ? json(await wireOf(ctx, again), 202) : fail("not_found");
   };
 
+  /**
+   * A call over many ids answers each one: `{done, refused: [{id, code}]}`. Some landed: 200 (or `ok`). None did: the
+   * first refusal's status and `code`, so a client that reads only the status still sees a refusal.
+   */
+  const batchAnswer = (b: Batch, extra: object = {}, ok = 200): Response => {
+    const first = b.refused[0];
+    const status = b.done.length === 0 && first ? fail(first.code).status : ok;
+    return json({ ...(status === ok ? {} : { code: first?.code }), ...b, ...extra }, status);
+  };
+
+  /**
+   * `work` once per Idempotency-Key (ADR 0017, through idem.ts; the Durable Object keeps the answer for a day): the same
+   * key and body again answer the first request's reply without doing the work. A refusal is not kept, so its retry is
+   * judged afresh. Two requests of one key in flight at once are not told apart.
+   */
+  async function once(ctx: Ctx, scope: string, bodyText: string, work: () => Promise<Response>): Promise<Response> {
+    const stub = userLibraryStub(ctx.env, ctx.member.userId);
+    const idem = await idempotency<string>(
+      ctx.request,
+      bodyText,
+      ctx.member.userId,
+      {
+        find: async (_owner, keyHash) => {
+          const hit = await stub.idemGet(`${scope}:${keyHash}`);
+          return hit ? { bodyHash: hit.bodyHash, stored: hit.answer } : null;
+        },
+      },
+      ctx.now,
+    );
+    if (idem.kind === "bad" || idem.kind === "conflict") return fail(idemError(idem));
+    if (idem.kind === "replay") {
+      const first = JSON.parse(idem.stored) as { status: number; body: object };
+      return json(first.body, first.status);
+    }
+    const answer = await work();
+    if (idem.kind === "fresh" && answer.ok) {
+      const first = { status: answer.status, body: await answer.clone().json() };
+      await stub.idemPut(`${scope}:${idem.keyHash}`, idem.bodyHash, JSON.stringify(first));
+    }
+    return answer;
+  }
+
   const deleteNow: Handler = async (ctx) => {
     const parsed = await readJson(ctx.request, deleteBody);
     if (!parsed.ok) return parsed.response;
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
     const body = parsed.value;
-    const due =
-      (await makeDue(db, userId, "all" in body ? "all" : body.ids, ctx.now)) +
-      (await makeFoldersDue(db, userId, "all" in body ? "all" : body.folders, ctx.now));
-    // A retry finds its files already due (due 0) and may still need the purge started, so the kick never depends on it.
-    await userLibraryStub(ctx.env, userId).kickPurge(userId);
-    return json({ due }, 202);
+    return once(ctx, "delete", parsed.text, async () => {
+      // A retry finds its files already due and may still need the purge started, so the kick never depends on it.
+      const kick = () => userLibraryStub(ctx.env, userId).kickPurge(userId);
+      if ("all" in body) {
+        const due = (await makeDue(db, userId, "all", ctx.now)) + (await makeFoldersDue(db, userId, "all", ctx.now));
+        await kick();
+        return json({ due }, 202);
+      }
+      const { due, ...batch } = await dueItems(db, userId, { files: body.ids, folders: body.folders }, ctx.now);
+      await kick();
+      return batchAnswer(batch, { due }, 202);
+    });
   };
 
   const folderList: Handler = async (ctx) =>
@@ -463,14 +517,21 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
   const move: Handler = async (ctx) => {
     const parsed = await readJson(ctx.request, moveBody, ITEMS_BODY_BYTES);
     if (!parsed.ok) return parsed.response;
-    const changed = await moveItems(
-      libDbOf(ctx.env.DB),
-      ctx.member.userId,
-      parsed.value,
-      ctx.now,
-      ctx.config.library.folderDepth,
-    );
-    return changed === "ok" ? json({}) : fail(changed);
+    const { folderDepth: depth, trashDays } = ctx.config.library;
+    return once(ctx, "move", parsed.text, async () => {
+      const { onClash } = parsed.value;
+      const moved = await moveItems(
+        libDbOf(ctx.env.DB),
+        ctx.member.userId,
+        parsed.value,
+        ctx.now,
+        { depth, trashDays },
+        onClash,
+      );
+      // A Replace trashed what it replaced, which stops their conversions as any trash does.
+      if (onClash === "replace" && moved.done.length > 0) await stopTrashed(ctx);
+      return batchAnswer(moved);
+    });
   };
 
   /** Many files and folders into the trash (or, by `back`, out of it) in one call: the select bar's Trash and its Undo. */
@@ -481,12 +542,44 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
       if (!parsed.ok) return parsed.response;
       const { userId } = ctx.member;
       const db = libDbOf(ctx.env.DB);
-      const changed = back
-        ? await restoreItems(db, userId, parsed.value, ctx.now)
-        : await trashItems(db, userId, parsed.value, ctx.now, ctx.config.library.trashDays);
-      if (changed === "ok" && !back) await stopTrashed(ctx);
-      return changed === "ok" ? json({}) : fail(changed);
+      return once(ctx, back ? "restore" : "trash", parsed.text, async () => {
+        const moved = back
+          ? await restoreItems(db, userId, parsed.value, ctx.now)
+          : await trashItems(db, userId, parsed.value, ctx.now, ctx.config.library.trashDays);
+        if (!back && moved.done.length > 0) await stopTrashed(ctx);
+        return batchAnswer(moved);
+      });
     };
+
+  /** Copies of many files and folders into a folder (Paste): `copies` names each new id beside the id it came from. */
+  const copy: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, copyBody, ITEMS_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const { userId } = ctx.member;
+    const { library } = ctx.config;
+    return once(ctx, "copy", parsed.text, async () => {
+      const db = libDbOf(ctx.env.DB);
+      const caps = capOverridesOf(await readSettings(ctx.env));
+      const meter = spendFor(ctx.env, () => caps);
+      const copied: CopyAnswer = await copyItems(
+        {
+          env: ctx.env,
+          db,
+          userId,
+          now: ctx.now,
+          limits: library,
+          // A file's copy is one read (class B) and one write (class A) of R2.
+          spend: async () => {
+            const taken = [await meter.charge("B", 1), await meter.charge("A", 1)].find((t) => !t.ok);
+            return taken ? refusal(taken).code : null;
+          },
+          ready: (file) => convertWhenReady(ctx.env, ctx.execution)({ ...file, userId, version: 1 }),
+        },
+        parsed.value,
+      );
+      return batchAnswer(copied, { copies: copied.copies }, 201);
+    });
+  };
 
   const preview: Handler = async (ctx, match) => {
     const parsed = await readJson(ctx.request, previewBody);
@@ -554,6 +647,7 @@ function makeLibraryRoutes(deps: LibraryDeps): readonly Route[] {
     route(["POST"], "/api/library/folders", "api", member(newFolder, "write")),
     route(["PATCH"], "/api/library/folders/:id", "api", member(patchFolder, "write")),
     route(["POST"], "/api/library/move", "api", member(move, "write")),
+    route(["POST"], "/api/library/copy", "api", member(copy, "write")),
     route(["POST"], "/api/library/trash", "api", member(manyToTrash(false), "write")),
     route(["POST"], "/api/library/restore", "api", member(manyToTrash(true), "write")),
     route(["PATCH"], "/api/library/:id", "api", member(patch, "write")),

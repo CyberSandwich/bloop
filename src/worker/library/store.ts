@@ -445,7 +445,7 @@ export async function rename(db: Db, userId: string, id: string, base: string): 
 }
 
 /**
- * The name a new or renamed file keeps (D20): `wanted`, or with ` (2)`, ` (3)` when another of the owner's files in
+ * The name a new or renamed file keeps (D20): `wanted`, or with ` 2`, ` 3` when another of the owner's files in
  * the same folder (null: the root) that is not in the trash already has it, compared without case. `exceptId` is the
  * file being renamed. A race between two writers can still leave a twin; both files are kept either way.
  */
@@ -456,15 +456,26 @@ export async function freeName(
   exceptId: string | null,
   folderId: string | null,
 ): Promise<string> {
-  // Folded in JS, not SQL: SQLite's lower() is ASCII-only, so "Été" and "été" would not collide.
+  const held = await liveNamed(db, userId, folderId);
+  return suffixed(wanted, new Set(held.filter((f) => f.id !== exceptId).map((f) => f.name.toLowerCase())));
+}
+
+/** The ids of the owner's live files in the folder (null: the root) named `name`, compared without case: what a Replace trashes. */
+export async function holdersOf(db: Db, userId: string, name: string, folderId: string | null): Promise<string[]> {
+  return (await liveNamed(db, userId, folderId))
+    .filter((f) => f.name.toLowerCase() === name.toLowerCase())
+    .map((f) => f.id);
+}
+
+/** Folded in JS, not SQL: SQLite's lower() is ASCII-only, so "Été" and "été" would not collide. */
+async function liveNamed(db: Db, userId: string, folderId: string | null): Promise<{ id: string; name: string }[]> {
   const { results } = await db
     .prepare(
-      `SELECT name FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND id != ?2
-         AND folder_id IS ?3`,
+      "SELECT id, name FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND status != 'purged' AND folder_id IS ?2",
     )
-    .bind(userId, exceptId ?? "", folderId)
-    .all<{ name: string }>();
-  return suffixed(wanted, new Set(results.map((r) => r.name.toLowerCase())));
+    .bind(userId, folderId)
+    .all<{ id: string; name: string }>();
+  return results;
 }
 
 /** Absolute state: ticking a ticked row, or unticking an unticked one, is a success that changes nothing. */

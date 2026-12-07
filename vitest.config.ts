@@ -86,12 +86,13 @@ export default defineConfig({
             "test/framed.test.ts",
             "test/viewer-client.test.ts",
             "test/client-data.test.ts",
+            "test/names-rule.test.ts",
             "test/ui-primitives.test.ts",
           ],
         },
       },
       worker("worker", [
-        "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-tree,library-duplicate,library-convert,library-frames,formats}.test.ts",
+        "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-tree,library-batch,library-duplicate,library-convert,library-frames,formats}.test.ts",
       ]),
       worker("graph", ["test/{auth,oidc}.test.ts"], GRAPH_VARS),
       worker(
