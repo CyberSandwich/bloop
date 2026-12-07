@@ -39,6 +39,12 @@ describe("the first load of /files", () => {
     expect(graph.size).toBeGreaterThan(10);
     expect([...graph].filter((f) => regions.includes(f) || tables.includes(f))).toEqual([]);
   });
+
+  it("asks for the library before it fetches the first region", () => {
+    const boot = readFileSync(`${JS}/files.js`, "utf8");
+    expect(boot.indexOf("mountRead(")).toBeGreaterThan(0);
+    expect(boot.indexOf("mountRead(")).toBeLessThan(boot.indexOf('import("./library/'));
+  });
 });
 
 /** Stands a region's module in: `start` when it has one, and a count of how often it was fetched. Throws its first `failures` fetches. */

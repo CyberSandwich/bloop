@@ -82,7 +82,10 @@ function warmOnIntent(state) {
 function watchPane(state, host) {
   let asked = false;
   const watch = (/** @type {import("./files-state.js").State} */ s) => {
-    if (asked || s.sel.size === 0) return;
+    if (s.sel.size === 0) return;
+    // Touch has no hover to warm Download on, and with the pane off nothing else asks for it before the tap.
+    if (!s.paneOn) warm("download");
+    if (asked) return;
     asked = true;
     void need("pane").then((pane) => pane?.mountPane(state, host));
   };
