@@ -25,9 +25,9 @@ async function load() {
   const mine = store.get().reads + 1;
   store.set({ error: null, reads: mine });
   const reply = await api.call("GET", "/api/library/tree", { timeout: READ_MS });
-  if (!reply.ok) return store.set({ loading: false, error: reply.error });
-  // An answer older than the one shown (reads can overtake each other) is dropped.
+  // An answer older than the one shown (reads can overtake each other) is dropped, its error too.
   if (mine < store.get().read) return;
+  if (!reply.ok) return store.set({ loading: false, error: reply.error });
   const now = Date.now();
   const tree = build(reply.value, now);
   const [prefs, base] = [reply.value.prefs, initialState()];

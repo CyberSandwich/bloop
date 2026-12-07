@@ -187,13 +187,15 @@ function writeRoutes(live, ids) {
       (w, b) => E.purged(w, b.all ? "all" : [...b.ids, ...b.folders]),
       () => ({ due: 1 }),
     ),
-    "POST /api/library/move": route((w, b) => {
+    "POST /api/library/move": (/** @type {any} */ b) => {
       const answer = { keep_both: "keep", replace: "replace", merge: "merge" }[
         /** @type {string} */ (b.onClash ?? "keep_both")
       ];
+      const w = live.wire;
       const plan = E.plan(w, all(b), b.to, new Map(all(b).map((id) => [id, answer ?? "keep"])));
-      return E.merged(E.moved(E.trashed(w, plan.replaced, NOW, 30), plan.moves), plan.merged, b.to);
-    }),
+      live.wire = E.merged(E.moved(E.trashed(w, plan.replaced, NOW, 30), plan.moves), plan.merged, b.to);
+      return ok({ done: all(b), refused: [], replaced: plan.replaced });
+    },
     "POST /api/library/copy": route(
       (w, b) => E.copied(w, all(b), b.to, (/** @type {string} */ id) => `${id}c`),
       (b) => ({ done: all(b), refused: [], copies: all(b).map((id) => ({ id, copy: `${id}c` })) }),

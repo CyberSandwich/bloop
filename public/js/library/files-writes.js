@@ -32,7 +32,7 @@ const TRASH_DAYS = 30;
  * @typedef {{edit: (w: Wire) => Wire, after: number | null}} Edit a write's change, kept over the server's answer until a
  *   read sent after the write finished has it (`after`: how many reads had been sent when it finished; null while it is in flight)
  * @typedef {{id: number, ids: readonly string[], run: () => Promise<unknown>}} Step one change Undo can take back, with the
- *   trash items it would bring back or touch
+ *   items it acts on (Undo holds them like any write; a purge of one drops the step)
  */
 
 /** The last answer the server gave, the edits drawn over it, and what was drawn. */
@@ -85,8 +85,8 @@ async function exclusive(ids, go) {
  * @param {(() => Promise<Reply>)[]} sends @returns {Promise<Reply>}
  */
 async function inTurn(sends) {
-  /** @type {{done: string[], refused: {id: string, code: string}[]}} */
-  const all = { done: [], refused: [] };
+  /** @type {{done: string[], refused: {id: string, code: string}[], replaced: string[]}} */
+  const all = { done: [], refused: [], replaced: [] };
   /** @type {any} */
   let value = {};
   for (const [i, send] of sends.entries()) {
@@ -95,6 +95,7 @@ async function inTurn(sends) {
     value = reply.value;
     all.done.push(...(reply.value?.done ?? []));
     all.refused.push(...(reply.value?.refused ?? []));
+    all.replaced.push(...(reply.value?.replaced ?? []));
   }
   return { ok: true, status: 200, headers: new Headers(), value: { ...value, ...all } };
 }
@@ -197,7 +198,7 @@ function refuse(reply, host) {
   toast({ title: W.notSaved, body: W.checkConnection, error: true });
 }
 
-/** @param {readonly string[]} ids the trash items the step touches @param {() => Promise<unknown>} run @returns {Step} */
+/** @param {readonly string[]} ids the items the step acts on @param {() => Promise<unknown>} run @returns {Step} */
 function remember(ids, run) {
   const step = { id: ++stepSeq, ids, run };
   undos.push(step);
@@ -208,11 +209,11 @@ function remember(ids, run) {
  * A write that finished: its toast says so and offers Undo (which takes back this change alone; Cmd+Z takes the latest).
  * A write some of whose items were refused says that instead, and leaves no Undo.
  * @param {{refused: unknown[]} | null} result @param {string} title
- * @param {{ids?: readonly string[], run: () => Promise<unknown>} | null} undo
+ * @param {{ids: readonly string[], run: () => Promise<unknown>} | null} undo the ids it acts on, which no other write may hold
  */
 export function done(result, title, undo) {
   if (!result || result.refused.length) return;
-  const step = undo && remember(undo.ids ?? [], undo.run);
+  const step = undo && remember(undo.ids, undo.run);
   toast({
     title,
     body: "",
@@ -220,21 +221,25 @@ export function done(result, title, undo) {
       ? {
           action: {
             label: commandById("undo")?.label ?? "",
-            // A tap on a toast already going is not an Undo.
-            run: () => void (document.querySelector(".toast.out") ? null : undoStep(step.id)),
+            // A tap on this toast while it is going is not an Undo (the click event names the button's toast).
+            run: /** @param {any} [e] */ (e) =>
+              void (e?.currentTarget.closest(".toast.out") ? null : undoStep(step.id)),
           },
         }
       : {}),
   });
 }
 
-/** Takes back one step, if it is still there. @param {number} id */
+/** Takes back one step, if it is still there and none of its items is being written (it stays for the next tap). @param {number} id */
 async function undoStep(id) {
   const step = undos.find((s) => s.id === id);
   if (!step) return;
-  undos = undos.filter((s) => s !== step);
-  release();
-  if (await step.run()) toast({ title: W.undone, body: "", ms: 3000 });
+  const ran = await exclusive(step.ids, async (free) => {
+    if (free.length < step.ids.length) return false;
+    undos = undos.filter((s) => s !== step);
+    return step.run();
+  });
+  if (ran) toast({ title: W.undone, body: "", ms: 3000 });
 }
 
 /** Cmd+Z: the latest change. */
@@ -243,20 +248,34 @@ const undoLast = () => undos.length && undoStep(/** @type {Step} */ (undos.at(-1
 /** What Empty Trash holds in `busy`: a second one is ignored while the first asks or sends. */
 const EMPTYING = "*empty-trash";
 
+/** The body a batch route takes for `ids` as `w` knows them, or null when it knows none. @param {Wire} w @param {readonly string[]} ids */
+function bodyOf(w, ids) {
+  const body = E.itemsOf(w, ids);
+  return body.files.length || body.folders.length ? body : null;
+}
+
 /** Into the trash, with Undo putting each back where it was. @param {string[]} ids @param {Host} host */
-const trash = (ids, host) =>
-  exclusive(ids, async (free) => {
-    const s = store.get();
-    const before = /** @type {Wire} */ (shown);
-    const names = free.map(nameOf);
-    const days = daysOf(s);
-    const ok = await write(
-      { edit: (w) => E.trashed(w, free, s.now, days), send: () => post("/api/library/trash", E.itemsOf(before, free)) },
-      host,
-    );
-    done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host) });
-    return !!ok;
-  });
+const trash = (ids, host) => exclusive(ids, (free) => trashHeld(free, host));
+
+/**
+ * Trashes ids already held by the caller. `known` says which are files and which folders: a folder just restored is not
+ * in the library answer until the next read, so Undo of that Restore passes the answer from before it. Nothing known:
+ * nothing is sent, said or remembered.
+ * @param {string[]} free @param {Host} host @param {Wire} [known] @param {string[]} [names]
+ */
+async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names = free.map(nameOf)) {
+  const body = bodyOf(known, free);
+  if (!body) return false;
+  const s = store.get();
+  const before = /** @type {Wire} */ (shown);
+  const days = daysOf(s);
+  const ok = await write(
+    { edit: (w) => E.trashed(w, free, s.now, days), send: () => post("/api/library/trash", body) },
+    host,
+  );
+  done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host) });
+  return !!ok;
+}
 
 /** Undo of a trash: each back as `before` held it. @param {Wire} before @param {string[]} ids @param {Host} host */
 const putBack = (before, ids, host) =>
@@ -270,11 +289,10 @@ const restore = (ids, host) =>
   exclusive(ids, async (free) => {
     const before = /** @type {Wire} */ (shown);
     const names = free.map(nameOf);
-    const ok = await write(
-      { edit: (w) => E.restored(w, free), send: () => post("/api/library/restore", E.itemsOf(before, free)) },
-      host,
-    );
-    done(ok, W.restored(W.what(names)), { run: () => trash(free, host) });
+    const body = bodyOf(before, free);
+    if (!body) return;
+    const ok = await write({ edit: (w) => E.restored(w, free), send: () => post("/api/library/restore", body) }, host);
+    done(ok, W.restored(W.what(names)), { ids: free, run: () => trashHeld(free, host, before, names) });
   });
 
 /**
@@ -284,7 +302,6 @@ const restore = (ids, host) =>
  */
 const purge = (ids, host) =>
   exclusive(ids === "all" ? [EMPTYING] : ids, async (free) => {
-    const before = /** @type {Wire} */ (shown);
     const all = ids === "all";
     const names = all ? [] : free.map(nameOf);
     const answer = await choose({
@@ -298,6 +315,8 @@ const purge = (ids, host) =>
       ],
     });
     if (answer.value !== "delete") return;
+    // What the trash holds is read now: it may have changed while the dialog was open.
+    const before = /** @type {Wire} */ (shown);
     const gone = all ? [...before.trash.files, ...before.trash.folders].map((r) => r.id) : free;
     const body = all ? { all: true } : (({ files, folders }) => ({ ids: files, folders }))(E.itemsOf(before, free));
     const ok = await write(
@@ -348,10 +367,14 @@ export async function moveTo(ids, to, copy, host) {
     );
     const ids = [...plan.moves.map((m) => m.id), ...plan.merged];
     const what = W.what(ids.map((id) => E.nameIn(before, id)));
+    // Undo brings back what the server says it trashed, not what was planned.
+    const replaced = /** @type {string[]} */ (ok?.value.replaced ?? []);
     done(
       ok,
       plan.merged.length === ids.length ? W.mergedInto(what, where) : W.moved(what, where),
-      plan.merged.length ? null : { ids: plan.replaced, run: () => moveBack(before, plan.moves, plan.replaced, host) },
+      plan.merged.length
+        ? null
+        : { ids: [...ids, ...replaced], run: () => moveBack(before, plan.moves, replaced, host) },
     );
     return !!ok;
   });
@@ -427,7 +450,7 @@ async function copyInto(ids, to, host) {
     );
   paint();
   const what = W.what(ids.map((id) => E.nameIn(before, id)));
-  done(ok, W.copiedTo(what, nameOf(to)), { run: () => trash(made, host) });
+  done(ok, W.copiedTo(what, nameOf(to)), made.length ? { ids: made, run: () => trashHeld(made, host) } : null);
   return true;
 }
 
@@ -467,7 +490,7 @@ export async function newFolder(host, ids = []) {
   made ??= ok.value.id;
   const id = /** @type {string} */ (made);
   paint({ sel: new Set([id]), focus: id });
-  remember([], () =>
+  remember([id, ...ids], () =>
     write(
       {
         edit: (w) => E.trashed(E.moved(w, E.movesBack(before, ids)), [id], store.get().now, daysOf(store.get())),
@@ -498,7 +521,7 @@ async function rename(id, typed, host) {
   const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
   const named = (/** @type {string} */ to) =>
     write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
-  done(await named(name), W.renamedTo(name), { run: () => named(old) });
+  done(await named(name), W.renamedTo(name), { ids: [id], run: () => named(old) });
 }
 
 /** The commands whose stand-ins pending.js keeps, each taking over its own id. @type {Record<string, (arg: string | undefined, host: Host) => unknown>} */

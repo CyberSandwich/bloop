@@ -320,4 +320,51 @@ describe("the write path", () => {
     sent[0]?.answer(202, { due: 1 });
     await tick();
   });
+
+  it("a second Trash of an item still being trashed sends nothing", async () => {
+    const sent = network();
+    perform("trash", "notes", host);
+    perform("trash", "notes", host);
+    await tick();
+    expect(sent.map((s) => s.body)).toEqual([{ files: ["notes"], folders: [] }]);
+    sent[0]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+  });
+
+  it("a read sent before a write finished keeps its edit; the first read sent after it drops it", async () => {
+    const sent = network();
+    perform("trash", "notes", host);
+    await tick();
+    store.set({ reads: reads + 1 });
+    sent[0]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+    const inTrash = () => store.get().tree.trash.map((i: { id: string }) => i.id);
+    store.set({ answer: library(), read: reads + 1 });
+    store.flush();
+    expect(inTrash()).toContain("notes");
+    store.set({ reads: reads + 2 });
+    store.set({ answer: library(), tree: build(library(), NOW), read: reads + 2 });
+    store.flush();
+    expect(inTrash()).not.toContain("notes");
+  });
+
+  it("Undo of a folder's Restore trashes that folder, which the library does not list until the next read", async () => {
+    const w = library();
+    w.trash.folders.push({ id: "tf", name: "Old Talks", items: 2, purgeAfter: NOW + DAY } as never);
+    store.set({ answer: w, tree: build(w, NOW), view: "trash" });
+    store.flush();
+    const sent = network();
+    perform("restore", "tf", host);
+    await tick();
+    sent[0]?.answer(200, { done: ["tf"], refused: [] });
+    await tick();
+    perform("undo", undefined, host);
+    await tick();
+    expect(sent.map((s) => [s.url, s.body])).toEqual([
+      ["/api/library/restore", { files: [], folders: ["tf"] }],
+      ["/api/library/trash", { files: [], folders: ["tf"] }],
+    ]);
+    sent[1]?.answer(200, { done: ["tf"], refused: [] });
+    await tick();
+  });
 });

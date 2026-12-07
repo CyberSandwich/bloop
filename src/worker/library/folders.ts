@@ -391,7 +391,7 @@ async function mergeInto(db: BatchDb, userId: string, from: string, into: string
  * Files and folders into `to` (null: the root); each id is judged alone. A foreign or trashed id is `not_found`; a
  * folder into itself or its own subtree, past the depth `caps.depth`, or onto a target that went meanwhile, is
  * `bad_request`. A name the destination holds is `onClash`: keep both numbers the newcomer, replace moves the holder to
- * the trash (due `caps.trashDays` on; undoable) once the newcomer has landed, and merge joins a folder into the folder of
+ * the trash (due `caps.trashDays` on; undoable; `replaced` names the ones trashed) once the newcomer has landed, and merge joins a folder into the folder of
  * its name (a file clash under merge keeps both).
  */
 export async function moveItems(
@@ -401,7 +401,7 @@ export async function moveItems(
   now: number,
   caps: { depth: number; trashDays: number },
   onClash: Clash,
-): Promise<Batch> {
+): Promise<Batch & { replaced: string[] }> {
   const files = [...new Set(items.files)];
   const folders = [...new Set(items.folders)];
   const links = [...new Set(items.links)];
@@ -409,7 +409,11 @@ export async function moveItems(
   const refused: Batch["refused"] = [];
   const target = to === null ? [] : await pathOf(db, userId, to);
   if (to !== null && target.length === 0) {
-    return { done: [], refused: [...files, ...folders, ...links].map((id) => ({ id, code: "not_found" })) };
+    return {
+      done: [],
+      refused: [...files, ...folders, ...links].map((id) => ({ id, code: "not_found" })),
+      replaced: [],
+    };
   }
   type At = Held & { at: string | null };
   const [fileRows, folderRows, heldFiles, heldFolders, linkRows, heldLinks] = await Promise.all([
@@ -450,6 +454,8 @@ export async function moveItems(
   const statements: Statement[] = [];
   const landing: { id: string; at: number }[] = [];
   const merging: { id: string; into: string }[] = [];
+  /** The holders a Replace sends to the trash, each judged by the statement that does it. */
+  const replacing: { id: string; at: number }[] = [];
   const due = now + caps.trashDays * DAY_MS;
   const fileSlot = placing(heldFiles.results, onClash === "replace" ? "replace" : "keep_both");
   for (const f of named(files, fileRows, refused)) {
@@ -459,7 +465,8 @@ export async function moveItems(
     }
     const slot = fileSlot(f.name, suffixed);
     landing.push({ id: f.id, at: statements.push(moveFile(db, userId, f.id, to, slot.name)) - 1 });
-    for (const old of slot.replaced) statements.push(replaceFile(db, userId, old, f.id, to, now, due));
+    for (const old of slot.replaced)
+      replacing.push({ id: old, at: statements.push(replaceFile(db, userId, old, f.id, to, now, due)) - 1 });
   }
   const linkSlot = placing(heldLinks.results, onClash === "replace" ? "replace" : "keep_both");
   for (const l of named(links, linkRows, refused)) {
@@ -469,7 +476,8 @@ export async function moveItems(
     }
     const slot = linkSlot(l.name, numbered);
     landing.push({ id: l.id, at: statements.push(moveLinkStatement(db, userId, l.id, to, slot.name)) - 1 });
-    for (const old of slot.replaced) statements.push(replaceLinkStatement(db, userId, old, l.id, to, now, due));
+    for (const old of slot.replaced)
+      replacing.push({ id: old, at: statements.push(replaceLinkStatement(db, userId, old, l.id, to, now, due)) - 1 });
   }
   const folderSlot = placing(heldFolders.results, onClash);
   for (const f of named(folders, folderRows, refused)) {
@@ -483,8 +491,11 @@ export async function moveItems(
       continue;
     }
     landing.push({ id: f.id, at: statements.push(moveFolder(db, userId, f.id, to, slot.name, now, caps.depth)) - 1 });
-    for (const old of slot.replaced)
-      statements.push(...trashFolder(db, userId, old, now, due, { id: f.id, parent: to }));
+    for (const old of slot.replaced) {
+      // The last statement trashes the holder's own row.
+      const trash = trashFolder(db, userId, old, now, due, { id: f.id, parent: to });
+      replacing.push({ id: old, at: statements.push(...trash) - 1 });
+    }
   }
   const results = statements.length ? await db.batch(statements) : [];
   for (const { id, at } of landing) {
@@ -496,7 +507,8 @@ export async function moveItems(
     if (fits && (await mergeInto(db, userId, id, into, now, caps.depth))) done.push(id);
     else refused.push({ id, code: "bad_request" });
   }
-  return { done, refused };
+  const replaced = replacing.filter(({ at }) => (results[at]?.meta.changes ?? 0) > 0).map(({ id }) => id);
+  return { done, refused, replaced };
 }
 
 /**

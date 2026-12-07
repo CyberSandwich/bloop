@@ -291,6 +291,7 @@ describe("a name the destination holds", () => {
     const f = await ready(m, { name: "Deck.pptx" }, "new");
     const answer = await call(m, "/api/library/move", { files: [f.id], to: target, onClash: "replace" });
     expect(answer.body.done).toEqual([f.id]);
+    expect(answer.body.replaced).toEqual([holder.id]);
     expect(await file(f.id, "name, folder_id")).toEqual({ name: "Deck.pptx", folder_id: target });
     const trashed = await file(holder.id, "trashed_at, purge_after");
     expect([trashed?.trashed_at !== null, (trashed?.purge_after as number) > Date.now() + 29 * DAY]).toEqual([
@@ -312,6 +313,7 @@ describe("a name the destination holds", () => {
     // The mover's two levels under the seventh make nine: past the cap of eight.
     const answer = await call(m, "/api/library/move", { folders: [mover], to: levels[6], onClash: "replace" });
     expect(answer.body.refused).toEqual([{ id: mover, code: "bad_request" }]);
+    expect(answer.body.replaced).toEqual([]);
     expect((await one("SELECT trashed_at FROM library_folder WHERE id = ?", holder))?.trashed_at).toBeNull();
   });
 
@@ -323,6 +325,7 @@ describe("a name the destination holds", () => {
     const mover = await folder(m, "Same");
     const answer = await call(m, "/api/library/move", { folders: [mover], to: target, onClash: "replace" });
     expect(answer.body.done).toEqual([mover]);
+    expect(answer.body.replaced).toEqual([holder]);
     expect((await file(inside.id, "trashed_at IS NOT NULL AS gone"))?.gone).toBe(1);
     expect((await call(m, "/api/library/restore", { folders: [holder] })).body.done).toEqual([holder]);
     expect((await file(inside.id, "trashed_at"))?.trashed_at).toBeNull();
