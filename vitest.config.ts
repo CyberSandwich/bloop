@@ -90,6 +90,7 @@ export default defineConfig({
             "test/files-client.test.ts",
             "test/files-lazy.test.ts",
             "test/files-menus.test.ts",
+            "test/dev-modes.test.ts",
             "test/files-pane.test.ts",
             "test/files-search.test.ts",
             "test/names-rule.test.ts",

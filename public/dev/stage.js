@@ -20,5 +20,7 @@ if (state) {
   // reload shows the same state.
   addEventListener("load", () => history.replaceState(null, "", address));
   // The page boots after this module; its steps wait for what they touch.
+  // The files page swaps its Help link for the Mode menu; the menu's code loads for no other page.
+  if (state.surface === "files") import("./modes.js").then((m) => m.mount(state));
   busy(new Promise((go) => setTimeout(go, 0)).then(() => walk(state.steps ?? [])));
 }
