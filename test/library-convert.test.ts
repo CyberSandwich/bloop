@@ -29,7 +29,9 @@ const setSwitch = (key: string, value: string) =>
   d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES (?, ?, 0)", key, value);
 const clearSwitch = (key: string) => d1("DELETE FROM setting WHERE key = ?", key);
 /** A derived row as a past run left it. */
-const DAY_START = Date.now() - (Date.now() % 86_400_000);
+// The day-limit cases run at a fixed noon: near UTC midnight a row written at the day's start is also "a moment ago".
+const DAY_START = Date.UTC(2026, 5, 15);
+const sweepAtNoon = () => sweepConversions({ ...convertDepsFor(env), now: () => DAY_START + 12 * 3_600_000 });
 const planted = (fileId: string, o: { status: string; error?: string | null; runId?: string | null; at?: number }) =>
   d1(
     `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at)
@@ -71,8 +73,6 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     ["a skip written a moment ago", { ext: "pptx" }, { status: "skipped", error: "queue_full", at: Date.now() }],
     ["a finished run", { ext: "pptx" }, { status: "done", error: null }],
     ["a final failure", { ext: "pptx" }, { status: "failed", error: "too_large" }],
-    // The day's take is spent per start: retrying a skip that followed one would burn the allowance for no work.
-    ["a skip after today's take", { ext: "pptx" }, { status: "skipped", error: "daily_limit", at: DAY_START }],
     ["a file of a suspended user", { ext: "pptx" }, { status: "skipped", error: "off" }, { suspended_at: 1 }],
   ])("CONV-08 %s is left as it is", async (_name, file, row, user: Record<string, number> = {}) => {
     const m = await member(undefined, user);
@@ -81,6 +81,14 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     await sweepConversions(convertDepsFor(env));
     const after = await derivedOf(f.id);
     expect([after?.status, after?.run_id]).toEqual([row.status, "old-run"]);
+  });
+
+  // The day's take is spent per start: retrying a skip that followed one would burn the allowance for no work.
+  it("CONV-08 a skip after today's take is left as it is", async () => {
+    const f = await libraryFile((await member()).id);
+    await planted(f.id, { status: "skipped", error: "daily_limit", at: DAY_START });
+    await sweepAtNoon();
+    expect([(await derivedOf(f.id))?.status, (await derivedOf(f.id))?.run_id]).toEqual(["skipped", "old-run"]);
   });
 
   it("CONV-11 a skip after yesterday's take is retried, a restored file's cancelled run converts", async () => {
@@ -92,7 +100,7 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     expect((await post(m, `/api/library/${restored.id}/trash`)).status).toBe(200);
     expect((await post(m, `/api/library/${restored.id}/restore`)).status).toBe(200);
     await d1("UPDATE derived SET updated_at = 1 WHERE file_id = ?", restored.id);
-    await sweepConversions(convertDepsFor(env));
+    await sweepAtNoon();
     for (const f of [yesterday, restored]) expect((await derivedOf(f.id))?.run_id).not.toMatch(/^(old-run|live)$/);
   });
 
