@@ -14,6 +14,7 @@ func TestExifTextDropsLibvipsAnnotationAndControls(t *testing.T) {
 		{"Plain (no annotation)", "Plain (no annotation)"},
 		{"a\x00b\x1b[31m  c", "ab[31m c"},
 		{strings.Repeat("x", 80), strings.Repeat("x", infoTextRunes)},
+		{"a‮b​c", "abc"},
 		{"", ""},
 	} {
 		if got := exifText(c.in); got != c.want {
@@ -59,7 +60,8 @@ func TestCheckInfoRefusesWhatTheWorkerWould(t *testing.T) {
 		kind string
 	}{
 		"on a video":   {ok, kindVideo},
-		"too many px":  {&PictureInfo{W: 20000, H: 20000}, kindImage},
+		"a huge side":  {&PictureInfo{W: infoMaxSide + 1, H: 1}, kindImage},
+		"bidi":         {&PictureInfo{Camera: "a‮b"}, kindImage},
 		"bad moment":   {&PictureInfo{Taken: "2026-13-24T14:41:05"}, kindImage},
 		"control char": {&PictureInfo{Camera: "a\x07b"}, kindImage},
 		"long name":    {&PictureInfo{Lens: strings.Repeat("x", infoTextRunes+1)}, kindImage},

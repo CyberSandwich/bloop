@@ -19,6 +19,12 @@ type PictureInfo struct {
 	Lens   string `json:"lens,omitempty"`
 }
 
+// infoMaxSide bounds a side; the image job's own pixel limit (BLOOP_MAX_IMAGE_PIXELS) caps the product.
+const infoMaxSide = 1_000_000
+
+// isInvisible is a control or a format character (bidi override, zero-width), which could spoof a displayed name.
+func isInvisible(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
 // infoTextRunes bounds camera and lens; the Worker allows 100 UTF-16 units, which 50 runes never exceed.
 const infoTextRunes = 50
 
@@ -58,7 +64,7 @@ func unannotated(s string) string {
 func exifText(raw string) string {
 	s := unannotated(strings.TrimSpace(raw))
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if isInvisible(r) {
 			return -1
 		}
 		return r
@@ -119,14 +125,14 @@ func checkInfo(info *PictureInfo, kind string) error {
 	if kind != kindImage {
 		return invalid("meta.json info on a %s", kind)
 	}
-	if info.W < 0 || info.H < 0 || int64(info.W)*int64(info.H) > 100_000_000 {
+	if info.W < 0 || info.H < 0 || info.W > infoMaxSide || info.H > infoMaxSide {
 		return invalid("meta.json info has size %d x %d", info.W, info.H)
 	}
 	if _, err := time.Parse(takenLayout, info.Taken); info.Taken != "" && err != nil {
 		return invalid("meta.json info taken is not a moment")
 	}
 	for _, t := range []string{info.Camera, info.Lens} {
-		if !utf8.ValidString(t) || utf8.RuneCountInString(t) > infoTextRunes || strings.ContainsFunc(t, unicode.IsControl) {
+		if !utf8.ValidString(t) || utf8.RuneCountInString(t) > infoTextRunes || strings.ContainsFunc(t, isInvisible) {
 			return invalid("meta.json info has a bad name")
 		}
 	}

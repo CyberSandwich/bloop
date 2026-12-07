@@ -820,7 +820,9 @@ describe("the converter", () => {
       ["an empty lens", { ...good, lens: "" }],
       ["a control character", { ...good, camera: "a\u0007b" }],
       ["a moment with a zone or no time", { ...good, taken: "2026-11-24T14:41:05Z" }],
-      ["more than 100 megapixels", { w: 20000, h: 20000 }],
+      ["a bidi override", { ...good, lens: "a‮b" }],
+      ["a zero-width space", { ...good, camera: "a​b" }],
+      ["a side over a million", { w: 1_000_001, h: 1 }],
       ["a negative length", { durationMs: -1 }],
     ])("refuses %s", (_, info) => {
       expect(() => read({ info })).toThrow();

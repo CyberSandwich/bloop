@@ -119,25 +119,26 @@ const name = z
   .string()
   .max(100)
   .refine((t) => !CONTROLS.test(t) && !t.includes("\n"), "control character");
-const text = name.min(1);
+/** Camera and lens: no format characters (bidi overrides, zero-width) that would spoof what a row says. */
+const text = name.min(1).refine((t) => !/\p{Cf}/u.test(t), "format character");
+/** The longest side of a picture; the container's own pixel limit (BLOOP_MAX_IMAGE_PIXELS) caps the product. */
+const MAX_SIDE = 1_000_000;
 /**
  * What the Information rows say about a file: the one shape the container sends, the Worker stores and the page reads.
  * Strict and fixed: a key outside it (above all a position or place) is refused, never stored.
  */
-export const infoSchema = z
-  .strictObject({
-    w: z.number().int().positive().optional(),
-    h: z.number().int().positive().optional(),
-    durationMs: int.max(4 * HOUR_MS).optional(),
-    /** The camera's clock as written, no zone: `2026-11-24T14:41:05`. */
-    taken: z
-      .string()
-      .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/)
-      .optional(),
-    camera: text.optional(),
-    lens: text.optional(),
-  })
-  .refine((i) => (i.w ?? 1) * (i.h ?? 1) <= 1e8, "pixels");
+export const infoSchema = z.strictObject({
+  w: z.number().int().positive().max(MAX_SIDE).optional(),
+  h: z.number().int().positive().max(MAX_SIDE).optional(),
+  durationMs: int.max(4 * HOUR_MS).optional(),
+  /** The camera's clock as written, no zone: `2026-11-24T14:41:05`. */
+  taken: z
+    .string()
+    .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/)
+    .optional(),
+  camera: text.optional(),
+  lens: text.optional(),
+});
 export type Info = z.infer<typeof infoSchema>;
 
 export const metaSchema = z.strictObject({
