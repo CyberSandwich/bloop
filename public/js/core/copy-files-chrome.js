@@ -69,43 +69,5 @@ export const C = {
     jump: "Jump to a Name",
   },
   prefsLost: { title: "Change Not Saved", body: "Try again in a moment." },
-  help: {
-    title: "Keyboard Shortcuts",
-    done: "Done",
-    /** The rows in reading order, split into groups by the item menu's dividers; `mod` is the platform's Command or Ctrl. */
-    rows: (/** @type {boolean} */ mac, /** @type {string} */ mod) => [
-      [
-        ["Open", mac ? "⌘O or ⌘↓" : "Enter or Ctrl+O"],
-        ["Large View", "Space"],
-        ["Get Info", mac ? "⌘I" : "Alt+Enter"],
-      ],
-      [
-        ["Preview Pane", "Alt+P"],
-        ["Sidebar", mac ? "⌥⌘S" : "Ctrl+B"],
-      ],
-      [
-        ["Up and Down", "↑ ↓ (Shift Adds)"],
-        ["Open or Close in Place", "→ ←"],
-        ["Go Up a Folder", mac ? "⌘↑" : "Alt+↑"],
-      ],
-      [
-        ["Search", `/ or ${mod}K`],
-        ["Jump to a Name", "Type Its Name"],
-      ],
-      [
-        ["Select All", `${mod}A`],
-        ["Clear Selection", "Esc"],
-      ],
-      [
-        ["Rename", mac ? "Return or F2" : "F2"],
-        ["New Folder", mac ? "⇧N" : "Shift+N"],
-      ],
-      [
-        ["Copy, Paste", `${mod}C, ${mod}V`],
-        ["Undo", `${mod}Z`],
-      ],
-      [["Move to Trash", mac ? "⌘⌫" : "Delete"]],
-      [["This List", `? or ${mod}/`]],
-    ],
-  },
+  help: { title: "Keyboard Shortcuts" },
 };

@@ -5,9 +5,20 @@
 /** @import {Command} from "./commands.js" */
 import { C } from "../core/copy-files-chrome.js";
 import { typeahead } from "../core/menu-keys.js";
-import { go, perform, register, select } from "./commands.js";
+import { isMac, keyLabel } from "./chords.js";
+import { commandList, go, perform, register, select } from "./commands.js";
 import { store } from "./files-state.js";
 import { orderOf } from "./tree.js";
+
+/**
+ * What the shortcuts dialog lists: each command with a chord on this platform, its name and its keys, in table order.
+ * @param {boolean} [mac]
+ * @returns {{ id: string, label: string, keys: string }[]}
+ */
+export const shortcuts = (mac = isMac) =>
+  commandList()
+    .map((c) => ({ id: c.id, label: c.label, keys: keyLabel(c, mac) }))
+    .filter((r) => r.keys !== "");
 
 /** The row the keys act on: the one with focus, else none. @param {State} s */
 const focused = (s) => (s.focus !== null && orderOf(s).includes(s.focus) ? s.focus : null);
@@ -111,8 +122,9 @@ register([
       { key: "?", shift: true },
       { key: "/", mod: true },
     ],
-    when: () => true,
-    run: () => void import("./help.js").then((m) => m.helpDialog()),
+    // Off until the shortcuts dialog (L4c's dialogs) exists; its run lazy-imports that module and lists `shortcuts()`.
+    when: () => false,
+    run() {},
   },
   {
     // A letter jumps to the next name after the focused row that starts with it; the same letter again goes on to the next.

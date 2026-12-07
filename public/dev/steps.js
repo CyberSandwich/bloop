@@ -19,11 +19,9 @@ const carried = (named) => {
 
 /**
  * @param {{click?: string, clickAll?: string, dblclick?: string, type?: [string, string], swipe?: [string, number],
- *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
- *   press?: [string, string]}[]} steps
+ *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string}[]} steps
  *   dblclick: a double-click on the element (a desk's way to open a row); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
- *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows; press:
- *   a key pressed at the page once the selector shows ("?" with Shift, as a keyboard types it)
+ *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  */
 export async function walk(steps) {
   for (const step of steps) {
@@ -66,10 +64,6 @@ export async function walk(steps) {
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }
     }
-    if (step.press && (await appears(step.press[1])))
-      document.dispatchEvent(
-        new KeyboardEvent("keydown", { key: step.press[0], shiftKey: step.press[0] === "?", bubbles: true }),
-      );
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
     if (step.dblclick)
       /** @type {HTMLElement | null} */ (await appears(step.dblclick))?.dispatchEvent(

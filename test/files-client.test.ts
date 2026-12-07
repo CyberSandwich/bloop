@@ -5,6 +5,7 @@ import { layoutFor } from "../public/js/core/placement.js";
 import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
 import { createStore, initialState, store as page } from "../public/js/library/files-state.js";
+import { shortcuts } from "../public/js/library/keys.js";
 import { group, palette } from "../public/js/library/kinds.js";
 import { build, listing, orderOf, RECENTS_MAX, type Tree } from "../public/js/library/tree.js";
 import { whenLabel } from "../public/js/library/when.js";
@@ -356,6 +357,17 @@ describe("the command table", () => {
     page.set({ tree, view: "files", folder: null, sel: new Set() });
     perform("open", "d", host);
     expect([...page.get().sel]).toEqual(["d"]);
+  });
+});
+
+describe("the shortcuts list", () => {
+  it("names each command that has a chord on the platform, and leaves out the rest", () => {
+    const mac = shortcuts(true);
+    const other = shortcuts(false);
+    expect(mac.find((r) => r.id === "up")?.keys).toBe("⌘↑");
+    expect(other.find((r) => r.id === "up")?.keys).toBe("Alt+↑");
+    expect(mac.some((r) => r.id === "jump")).toBe(false);
+    expect(mac.every((r) => r.keys !== "")).toBe(true);
   });
 });
 

@@ -202,7 +202,6 @@ const PORTED =
     empty: { tree: emptyTree },
     loading: { hang: true },
     recents: { steps: [{ click: '#side [data-arg="recents"]' }] },
-    keys: { steps: [{ press: ["?", ".fm-row"] }] },
     // The address names the folder (`?f=`), as a link to it does.
     deep: { search: "f=ar2" },
     deepest: { tree: deepestTree, search: "f=deep4" },
