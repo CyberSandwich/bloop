@@ -38,9 +38,10 @@ export function screenCopy(key, f) {
     case "choosing":
       return {
         ...base,
-        heading: f.room,
-        line: f.mine ? "Finish on this device." : `${WAITING_LINE}. Your phone shows ${f.match ?? ""}.`,
-        controls: f.mine ? ["start_over", "continue"] : ["start_over"],
+        // The number alone shows (screen.css); the line is for screen readers.
+        heading: "",
+        line: `${WAITING_LINE}. Your phone shows ${f.match ?? ""}.`,
+        controls: ["start_over"],
       };
     case "approved":
       return {

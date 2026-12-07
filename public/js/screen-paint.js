@@ -5,12 +5,12 @@
 import { screenCopy } from "./core/copy-screen.js";
 import { itemName } from "./core/format.js";
 import { firstFile, hasPdf, screenKey } from "./core/states.js";
-import { PID_KEY, refOf, sameScreen } from "./core/store.js";
+import { refOf } from "./core/store.js";
 import { CODE_GRACE_MS, ENDED_QR_RETURN_MS, ENDED_SKIP_GRACE_MS, ERROR_RECOVER_MS } from "./core/timing.js";
 import { focusTitle, lostFocus, setText, show } from "./core/ui.js";
 import { drawCode, updateRing } from "./screen-code.js";
 import { fitQr } from "./screen-qr.js";
-import { after, buttons, cancel, DEMO, dom, ending, pids, reportLink, s, serverNow } from "./screen-state.js";
+import { after, buttons, cancel, DEMO, dom, ending, reportLink, s, serverNow } from "./screen-state.js";
 import { clockLabel } from "./shared/date.js";
 import { IN_SESSION } from "./shared/session.js";
 
@@ -75,7 +75,6 @@ export function createPaint({ viewer, launcher }) {
       parks,
       item: viewer.item() ?? firstFile(view?.items ?? []),
       demo: DEMO,
-      mine: sameScreen(s.sid, pids.get(PID_KEY)),
       click: launcher.needsClick(),
       endLine: ending.line,
       host: location.host,
@@ -99,7 +98,6 @@ export function createPaint({ viewer, launcher }) {
       waiting: v?.state === "offered" ? v.items.length : (v?.stagedCount ?? 0),
       demo: f.demo,
       openMode: v?.openMode ?? null,
-      mine: f.mine,
       click: f.click,
       endLine: f.endLine,
       inSession: !!v?.endsAt && v.state !== "ended",
@@ -133,13 +131,11 @@ export function createPaint({ viewer, launcher }) {
     dom.qrPanel.classList.toggle("is-empty", s.shown === null);
     setText(dom.matchEl, v?.match ?? "");
     show(dom.matchEl, mode === "scanned");
-    // A claim's status only: files waiting say how many.
+    // A claim shows the number alone; the line keeps the status for screen readers.
     const claimed = key === "scanned" || key === "choosing";
     dom.main.classList.toggle("is-claimed", claimed);
 
     const has = (/** @type {ScreenControl} */ c) => copy.controls.includes(c);
-    // Another phone's claim shows the title and the number alone; this browser's own shows its line and Continue.
-    dom.main.classList.toggle("is-pending", claimed && !has("continue"));
     // Waiting or refreshing is all a busy room screen can do: Back would leave the lectern on the home page.
     show(
       buttons.back,
@@ -156,10 +152,7 @@ export function createPaint({ viewer, launcher }) {
     show(buttons.here, has("here") && !!code);
     show(buttons.phone, has("here") && !!code);
     if (code) for (const b of [buttons.here, buttons.phone]) b.setAttribute("href", `/a?c=${code.code}`);
-    show(buttons.continue, has("continue"));
     show(buttons.waitlist, has("waitlist"));
-    setText(dom.awaiting, copy.line);
-    show(dom.awaiting, claimed && has("continue"));
     document.body.classList.add("is-ready");
     show(buttons.open, has("open") || f.click);
     setText(buttons.open, key === "files_waiting" ? "Show" : "Open");

@@ -185,7 +185,7 @@ export interface ScreenLauncher {
  * `start_over` is the back arrow, `end` the End pill and the bloop mark (end, then home), `here` the demo's
  * "Approve on This Device" pill.
  */
-export type ScreenControl = "start_over" | "end" | "open" | "download" | "pdf" | "here" | "continue" | "waitlist";
+export type ScreenControl = "start_over" | "end" | "open" | "download" | "pdf" | "here" | "waitlist";
 
 export interface ScreenCopy {
   heading: string;
@@ -210,8 +210,6 @@ export interface ScreenFacts {
   demo?: boolean;
   /** How the screen opened the file; only `protocol` is a PowerPoint launch. */
   openMode?: OpenMode | null;
-  /** This browser holds the claim too (the pid in localStorage names this screen). */
-  mine?: boolean;
   /** The launch needs a click (no user gesture). */
   click?: boolean;
   /** The line under Session Ended (endLine in copy-screen.js). */
@@ -227,8 +225,6 @@ export interface PhoneAction {
   label: string;
   kind: "primary" | "secondary" | "text" | "rose";
   href?: string | undefined;
-  /** The accessible name, when the label alone is not enough (the match digits). */
-  aria?: string;
   /** Shown but not usable yet (Approve before a row is ticked). */
   disabled?: boolean;
   /** A link to the waitlist form: it carries data-waitlist, so one grep finds every such link. */
@@ -284,8 +280,6 @@ export interface PhoneFacts {
   demo?: boolean;
   /** This tab is also the demo screen (the one-device round trip), so it can go back to it. */
   back?: boolean;
-  /** The 2 match digits the screen shows, carried on the button that commits. */
-  match?: string | null;
   /** /a opened with no code and no pairing. */
   nocode?: boolean;
   /** An approved session is up: a failure keeps Revoke. */

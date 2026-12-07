@@ -45,7 +45,6 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
           const attrs = {
             class: `btn ${a.kind}`,
             "data-action": a.id,
-            ...(a.aria ? { "aria-label": a.aria } : {}),
             ...(a.waitlist ? { "data-waitlist": "" } : {}),
           };
           return a.href ? el("a", { ...attrs, href: a.href }) : el("button", { ...attrs, type: "button" });

@@ -101,11 +101,6 @@ export function phoneCopy(key, f) {
   // A room with no name (unregistered) has none here either: the title says "This Screen".
   const to = (/** @type {string} */ word) => (f.room ? ` ${word} ${f.room}` : "");
   const disconnect = f.account ? [DISCONNECT] : [];
-  // A demo's match digits ride on the button that commits: the person compares them with the screen. One device has
-  // nothing to compare, and a live phone compared them in the pick.
-  const match = f.back || !f.demo ? null : f.match;
-  const code = match ? ` (${match})` : "";
-  const aria = (/** @type {string} */ verb) => (match ? { aria: `${verb}, code ${match} on the screen` } : {});
   // Held while a ticked file still uploads: it says how many are left and never half-approves (D10).
   const held = f.holding ?? 0;
   const APPROVE = held
@@ -117,9 +112,8 @@ export function phoneCopy(key, f) {
       }
     : {
         id: "approve",
-        label: `Approve${code}`,
+        label: "Approve",
         kind: /** @type {const} */ ("primary"),
-        ...aria("Approve"),
       };
   // A live phone's line: it approves one file.
   const accountLine = VERIFIED.accountNeverReaches
@@ -260,14 +254,14 @@ export function phoneCopy(key, f) {
       return {
         ...base,
         title: f.nocode ? "Scan the Code" : "This Code Has Expired",
-        body: f.nocode ? "Point your phone camera at the code." : "Scan the new code on the screen.",
+        body: f.nocode ? "Point your phone camera at the code." : "Scan the new code on the screen",
         actions: [ENTER_CODE],
       };
     case "taken":
       return {
         ...base,
         title: "This Code Was Already Used",
-        body: "Scan the new code on the screen.",
+        body: "Scan the new code on the screen",
         actions: [ENTER_CODE],
       };
     case "typed_wrong":

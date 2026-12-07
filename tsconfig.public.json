@@ -18,6 +18,7 @@
     "src/shared/*.ts",
     "test/viewer-client.test.ts",
     "test/remote-command.test.ts",
+    "test/copy-pair.test.ts",
     "test/client-data.test.ts",
     "test/files-client.test.ts"
   ],

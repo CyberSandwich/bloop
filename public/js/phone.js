@@ -1,6 +1,5 @@
 // The phone page (/a): claims the QR's code (it leaves the address bar first, core/boot-code.js); live, picks the
-// screen's number (core/match.js); lists the items to select and approves them (a demo's match digits on the
-// button); then the items, the time left and Revoke. This file draws the state; its jobs are in phone/: the list,
+// screen's number (core/match.js); lists the items to select and approves them; then the items, the time left and Revoke. This file draws the state; its jobs are in phone/: the list,
 // the bottom panel's actions, the claim and the pairing, and the files that reach the page.
 
 import { addedRows, paintAdds, sigOf } from "./core/add-rows.js";
@@ -94,7 +93,6 @@ function wordsFor(key, state, page) {
       file: firstFile(v?.items ?? [])?.name ?? null,
       account: state.account,
       demo: state.info?.mode === "demo",
-      match: state.info?.match ?? null,
       back: page.back,
       nocode: page.nocode,
       live: !!v && IN_SESSION.includes(v.state),
