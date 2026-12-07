@@ -41,6 +41,8 @@ function say(heading, text) {
   setText(line, text);
   focusTitle(title);
 }
+/** A refused request that is not about the typed address: the toast account and admin use. @param {{error?: string}} res */
+const refused = async (res) => (await import("./auth/notify.js")).failed(res, COPY.blocked);
 function check() {
   go.disabled = busy || cookiesOff || email.value === "" || !email.validity.valid;
 }
@@ -114,7 +116,8 @@ form.addEventListener("submit", async (e) => {
       line: COPY.sent,
     });
   }
-  showError(refusalLine(res.error ?? ""));
+  if (res.error === "email_invalid") return showError(refusalLine(res.error));
+  refused(res);
 });
 
 // Google and Microsoft: plain links, so the redirect needs no script. The providers come from the server's config.
@@ -161,7 +164,7 @@ passkey.addEventListener("click", async () => {
   options = null;
   const [{ get }, got] = await Promise.all([webauthn(), asked]);
   const credential = got.ok ? await get(got.value.options) : null;
-  if (!got.ok) return showError(refusalLine(got.error));
+  if (!got.ok) return refused(got);
   if (!credential) return;
   const res = await signInPasskey(got.value.challengeId, credential, next);
   if (res.ok) return location.assign(landing(res.value.next));

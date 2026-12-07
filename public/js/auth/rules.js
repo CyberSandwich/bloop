@@ -27,17 +27,18 @@ export function clock(ms) {
 }
 
 /**
- * The line for a failed answer: transport failures say so; any other failure is one server answer, so which of three
- * lines reads from local state.
- * @param {string} error @param {{tries: number, expiresAt: number, now: number}} local
+ * The line under the field for a code that did not pass: any failure here is one server answer, so which of three lines
+ * reads from local state. A transport failure (`isTransport`) is not about the code and never gets here.
+ * @param {{tries: number, expiresAt: number, now: number}} local
  */
-export function codeFailure(error, { tries, expiresAt, now }) {
-  if (TRANSPORT.has(error)) return refusalLine(error, COPY.down);
+export function codeFailure({ tries, expiresAt, now }) {
   if (now > expiresAt) return COPY.codeExpired;
   return tries >= TRIES ? COPY.codeTries : COPY.codeWrong;
 }
 
 const TRANSPORT = new Set(["offline", "rate_limited", "service_down"]);
+/** Whether a refusal is the network, the limit or the service rather than the answer to what was typed. @param {string} error */
+export const isTransport = (error) => TRANSPORT.has(error);
 
 /**
  * The sentence for a refused request: the network, the address, the rate limit or the service; any other code reads as

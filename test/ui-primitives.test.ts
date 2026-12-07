@@ -194,6 +194,39 @@ describe("toast", async () => {
   });
 });
 
+describe("a refused sign-in request", async () => {
+  vi.stubGlobal("document", page);
+  const { failed } = await import("../public/js/auth/notify.js");
+  const { isTransport } = await import("../public/js/auth/rules.js");
+
+  afterEach(() => {
+    vi.useRealTimers();
+    for (const n of [...page.body.children]) n.remove();
+  });
+
+  it.each([
+    ["offline", "Check your connection, then try again."],
+    ["rate_limited", "Too many tries. Wait a minute."],
+    ["service_down", "bloop is unavailable. Try again in a moment."],
+    ["network_blocked", "Something on this network blocked sign-in."],
+  ])("a %s failure is a toast reading %j, not a line under the field", (error, body) => {
+    vi.useFakeTimers();
+    failed({ error }, "Something on this network blocked sign-in.");
+    const t = shown() as Node;
+    expect([t.children[0]?.textContent, t.children[1]?.textContent]).toEqual(["Not Done", body]);
+  });
+
+  it("only the network, the limit and the service are transport; a wrong code is not", () => {
+    expect(["offline", "rate_limited", "service_down"].map(isTransport)).toEqual([true, true, true]);
+    expect(["code_invalid", "email_invalid", "network_blocked", ""].map(isTransport)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+});
+
 describe("the modal scroll lock", () => {
   const CSS = "public/css";
   const RULE = /:root:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;

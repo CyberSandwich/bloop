@@ -770,13 +770,12 @@ describe("the sign-in pages' client rules", () => {
   });
 
   it.each([
-    ["code_invalid", 1, 0, "That code didn't match. Try again."],
-    ["code_invalid", 5, 0, "Too many tries. Ask for a new code."],
-    ["code_invalid", 1, -1, "That code expired. Ask for a new one."],
-    ["offline", 1, 0, "Check your connection, then try again."],
-  ])("AUTH-10 one server answer, %s on try %i with %i ms left, reads as %j", (error, tries, left, line) => {
+    [1, 0, "That code didn't match. Try again."],
+    [5, 0, "Too many tries. Ask for a new code."],
+    [1, -1, "That code expired. Ask for a new one."],
+  ])("AUTH-10 one server answer, on try %i with %i ms left, reads as %j", (tries, left, line) => {
     const now = Date.now();
-    expect(codeFailure(error, { tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
+    expect(codeFailure({ tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
   });
 
   // A loop would never settle, so each case has a short timeout.

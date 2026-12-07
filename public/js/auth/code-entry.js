@@ -4,7 +4,8 @@
 import { COPY } from "../core/copy-auth.js";
 import { openModal } from "../core/modal.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
-import { clock, codeFailure, digitsOf, grouped, LENGTH, refusalLine, TTL_MS, WAIT_MS } from "./rules.js";
+import { failed } from "./notify.js";
+import { clock, codeFailure, digitsOf, grouped, isTransport, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
 
 const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
 
@@ -70,8 +71,11 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
       clearTimeout(timer);
       return done(res);
     }
-    tries += 1;
-    showError(codeFailure(res.error ?? "", { tries, expiresAt, now: Date.now() }));
+    if (isTransport(res.error ?? "")) failed(res, COPY.down);
+    else {
+      tries += 1;
+      showError(codeFailure({ tries, expiresAt, now: Date.now() }));
+    }
     // A wrong code leaves the digits selected, so the next try types over them.
     field.focus();
     field.select();
@@ -87,7 +91,7 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     again.disabled = true;
     const sent = await resend();
     again.disabled = false;
-    if (!sent.ok) return showError(refusalLine(sent.error ?? "", COPY.down));
+    if (!sent.ok) return failed(sent, COPY.down);
     expiresAt = Date.now() + TTL_MS;
     tries = 0;
     readyAt = Date.now() + WAIT_MS;
