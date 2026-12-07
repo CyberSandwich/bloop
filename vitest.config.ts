@@ -83,6 +83,7 @@ export default defineConfig({
             "test/library-upload.test.ts",
             "test/machine.property.test.ts",
             "test/dev-build.test.ts",
+            "test/gate-citations.test.ts",
             "test/framed.test.ts",
             "test/viewer-client.test.ts",
             "test/client-data.test.ts",

@@ -11,7 +11,6 @@ import { HANG, ok } from "./stubs.js";
 /** The moment every file manager state runs at (stage.js pins the clock to it): the ages below are before it. */
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const PORTRAIT = "/dev/fixtures/portrait.jpg";
-const PLAN = "Seminar Plan";
 
 // [id, name, folder, age in hours, size in KB, extra]; a folder has no size
 /** @type {[string, string, string | null, number, number, Record<string, any>?][]} */
@@ -21,7 +20,7 @@ const SEED = [
   ["w4b", "Reading List.pdf", "w4", 27, 420, { failed: true }],
   ["w4c", "Seminar Notes.docx", "w4", 72, 88],
   ["w4p", "Photos", "w4", 72, 0, { folder: true }],
-  ["w4m", `${PLAN}.md`, "w4", 20, 1],
+  ["w4m", "Seminar Plan.md", "w4", 20, 1],
   ["w4t", "Room Booking.txt", "w4", 50, 1],
   ["ar", "Archive", null, 96, 0, { folder: true }],
   ["ar1", "2025", "ar", 4800, 0, { folder: true }],

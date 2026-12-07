@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { citedDocs } from "./citations.mjs";
 import { git as gitIn, MAIN, ROOT } from "./lib.mjs";
 
 const TARGET_S = 60;
@@ -411,7 +412,7 @@ function citations() {
   for (const f of [...tracked].filter(
     (f) => /^(?:src|public)\/.+\.(?:[jt]s|css|html)$/.test(f) && existsSync(`${ROOT}${f}`),
   )) {
-    for (const [, path = ""] of readFileSync(`${ROOT}${f}`, "utf8").matchAll(/([\w./-]+\.md)\b/g)) {
+    for (const path of citedDocs(readFileSync(`${ROOT}${f}`, "utf8"))) {
       const priv = !path.includes("/") || path.startsWith("internal/");
       const ok =
         path === "CLAUDE.md" ||
