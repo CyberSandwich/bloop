@@ -4,6 +4,7 @@
 import { styled } from "../core/lazy.js";
 import { mountDock } from "./dock.js";
 import "./keys.js";
+import "./pick.js";
 import { mountSide } from "./side.js";
 import { mountStorage } from "./storage.js";
 

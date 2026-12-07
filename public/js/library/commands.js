@@ -1,8 +1,10 @@
 // The file manager's commands, one table: what menus, bars, tooltips and the keyboard read, so a command is named, keyed
 // and enabled in one place. A surface asks `perform(id, arg, host)`; it never holds the command's work.
 /** @import {State} from "./files-state.js" */
+/** @import {Item} from "./tree.js" */
 import { F } from "../core/copy-files.js";
-import { picking, sideFloating, sideShown, store } from "./files-state.js";
+import { picking, searching, sideFloating, sideShown, store } from "./files-state.js";
+import { range } from "./range.js";
 import { orderOf } from "./tree.js";
 
 /**
@@ -24,6 +26,37 @@ export function select(ids, anchor = ids.at(-1) ?? null, multi = ids.length > 1)
   store.set({ sel: new Set(ids), multi, anchor: anchor ?? store.get().anchor, focus: ids.at(-1) ?? store.get().focus });
 }
 
+/** Adds or takes away one row, leaving the rest: a tick, or a Cmd or Ctrl click. @param {string} id @param {ReadonlySet<string>} [base] */
+function toggle(id, base = store.get().sel) {
+  const sel = new Set(base);
+  if (!sel.delete(id)) sel.add(id);
+  store.set({ sel, multi: true, anchor: id, focus: id });
+}
+
+/** Selects every row from the anchor to `id`; the anchor stays, so the next one reaches from the same place. @param {string} id */
+export function extendTo(id) {
+  const s = store.get();
+  store.set({ sel: new Set(range(orderOf(s), s.anchor, id)), multi: true, focus: id });
+}
+
+/**
+ * Shows another view. Select mode carries its ticks from folder to folder, never into another view; a search, the pulled
+ * field and the floating sidebar end with the move.
+ * @param {{view: State["view"], folder: string | null, group: string | null}} to
+ */
+function arrive(to) {
+  const carry = store.get().selmode && store.get().view === "files" && to.view === "files";
+  store.set({
+    ...to,
+    ...(carry ? {} : { sel: new Set(), anchor: null, multi: false }),
+    focus: null,
+    sideOpen: false,
+    q: "",
+    found: null,
+    pull: false,
+  });
+}
+
 /** The address of a folder, every other query (the gallery's state) kept. @param {string | null} folder */
 function addressOf(folder) {
   const url = new URL(location.href);
@@ -39,7 +72,7 @@ function addressOf(folder) {
 export function go(view, folder, group = null) {
   const to = { view, folder, group };
   history.pushState(to, "", addressOf(folder));
-  store.set({ ...to, sel: new Set(), anchor: null, focus: null, multi: false, sideOpen: false });
+  arrive(to);
   scrollTo({ top: 0 });
 }
 
@@ -53,6 +86,21 @@ const table = new Map();
 export function register(commands) {
   for (const c of commands) table.set(c.id, c);
 }
+
+/**
+ * A command a tap on a row asks for, with no name, key or condition: it acts on the row it points at, when the library has it.
+ * @param {string} id @param {(item: Item, s: State, host: Host) => void} run @returns {Command}
+ */
+const tap = (id, run) => ({
+  id,
+  label: "",
+  keys: [],
+  when: () => true,
+  run(arg, host) {
+    const item = arg === undefined ? undefined : store.get().tree?.byId.get(arg);
+    if (item) run(item, store.get(), host);
+  },
+});
 
 register([
   {
@@ -72,32 +120,25 @@ register([
       else select([item.id]);
     },
   },
-  { id: "select", label: F.cmd.select, keys: [], when: () => true, run: (arg) => arg && select([arg]) },
-  {
-    // The picture of a row: a folder opens in place; a file is picked like a click on it (ticks come with multi-select).
-    id: "pic",
-    label: F.cmd.select,
-    keys: [],
-    when: () => true,
-    run(arg, host) {
-      const folder = arg !== undefined && store.get().tree?.byId.get(arg)?.isFolder;
-      perform(folder && !picking(store.get()) ? "toggle-open" : "select", arg, host);
-    },
-  },
-  {
-    id: "select-all",
-    label: F.cmd.selectAll,
-    keys: [{ key: "a", mod: true }],
-    when: (s) => orderOf(s).some((id) => !s.sel.has(id)),
-    run: () => select(orderOf(store.get()), undefined, true),
-  },
-  {
-    id: "clear-selection",
-    label: F.cmd.clearSelection,
-    keys: [{ key: "Escape" }],
-    when: (s) => s.sel.size > 0 && !sideFloating(s),
-    run: () => select([]),
-  },
+  // A tap on a row, and what its modifiers make of it: a click, Cmd or Ctrl click, Shift click, and a tick on its picture.
+  tap("row", (item, s, host) => {
+    // On the phone a tap opens (a folder, in select mode, to carry the ticks into it).
+    if (s.layout === "phone" && s.selmode && item.isFolder && s.view !== "trash") return go("files", item.id);
+    if (picking(s)) return toggle(item.id);
+    if (s.layout === "phone") return perform("open", item.id, host);
+    select([item.id]);
+  }),
+  tap("toggle", (item) => toggle(item.id)),
+  // From the anchor to the row; with no anchor, or on the phone (no Shift), a plain click.
+  tap("range", (item, s, host) =>
+    s.anchor !== null && s.layout !== "phone" ? extendTo(item.id) : perform("row", item.id, host),
+  ),
+  // A folder's picture opens it in place; any other ticks the row, which starts a pick (on the phone, select mode).
+  tap("pic", (item, s, host) => {
+    if (item.isFolder && !picking(s)) return perform("toggle-open", item.id, host);
+    if (s.layout === "phone") store.set({ selmode: true });
+    toggle(item.id, picking(store.get()) ? s.sel : new Set());
+  }),
   {
     id: "toggle-open",
     label: F.cmd.toggleOpen,
@@ -106,6 +147,8 @@ register([
     run(arg) {
       const { open, view } = store.get();
       if (!arg || view === "trash") return;
+      // A found folder is a row of the results, never open in place: it opens as itself.
+      if (searching(store.get())) return go("files", arg);
       const next = new Set(open);
       if (!next.delete(arg)) next.add(arg);
       store.set({ open: next });
@@ -158,7 +201,7 @@ register([
     id: "sort",
     label: F.cmd.sort,
     keys: [],
-    when: (s) => s.view !== "recents",
+    when: (s) => s.view !== "recents" && !searching(s),
     run(arg) {
       const s = store.get();
       const [name, was] = [sortOf(s), s[sortOf(s)]];
@@ -202,13 +245,5 @@ export function perform(id, arg, host) {
 /** Back and Forward: the view the entry recorded, else the top of All Files. @param {unknown} recorded */
 export function restore(recorded) {
   const to = /** @type {{view?: State["view"], folder?: string | null, group?: string | null} | null} */ (recorded);
-  store.set({
-    view: to?.view ?? "files",
-    folder: to?.folder ?? null,
-    group: to?.group ?? null,
-    sel: new Set(),
-    anchor: null,
-    focus: null,
-    multi: false,
-  });
+  arrive({ view: to?.view ?? "files", folder: to?.folder ?? null, group: to?.group ?? null });
 }

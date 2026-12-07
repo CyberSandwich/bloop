@@ -26,6 +26,8 @@ export const F = {
     days: "Days Left",
   },
   recentsOrder: "Recents always lists the files you used last first.",
+  searchOrder: "Search lists the best matches first.",
+  noMatches: "No Matches",
   hideSidebar: "Hide Sidebar",
   showSidebar: "Show Sidebar",
   previewPane: "Preview Pane",
@@ -42,9 +44,6 @@ export const F = {
   /** What a command is called where it is shown (a menu, a tooltip, a bar). */
   cmd: {
     open: "Open",
-    select: "Select",
-    selectAll: "Select All",
-    clearSelection: "Deselect All",
     toggleOpen: "Open or Close in Place",
     side: "Sidebar",
     pane: "Preview Pane",

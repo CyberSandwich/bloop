@@ -4,17 +4,14 @@
 import { F } from "../core/copy-files.js";
 import { sizeLabel } from "../shared/units.js";
 import { usedAt } from "./tree.js";
-import { whenLabel } from "./when.js";
-
-/** @param {number} ms @param {number} now */
-const when = (ms, now) => (ms ? whenLabel(ms, now, F.when) : F.never);
+import { whenOf } from "./when.js";
 
 /** @type {Record<string, {label: string, value: (item: Item, now: number) => string}>} */
 export const COLS = {
-  mod: { label: F.col.mod, value: (i, now) => when(i.mod, now) },
-  used: { label: F.col.used, value: (i, now) => when(usedAt(i), now) },
-  created: { label: F.col.created, value: (i, now) => (i.created ? when(i.created, now) : F.none) },
-  presented: { label: F.col.presented, value: (i, now) => (i.isFolder ? F.none : when(i.shownAt, now)) },
+  mod: { label: F.col.mod, value: (i, now) => whenOf(i.mod, now) },
+  used: { label: F.col.used, value: (i, now) => whenOf(usedAt(i), now) },
+  created: { label: F.col.created, value: (i, now) => (i.created ? whenOf(i.created, now) : F.none) },
+  presented: { label: F.col.presented, value: (i, now) => (i.isFolder ? F.none : whenOf(i.shownAt, now)) },
   size: { label: F.col.size, value: (i) => (i.bytes ? sizeLabel(i.bytes) : F.none) },
   kind: { label: F.col.kind, value: (i) => i.label },
   slides: { label: F.col.slides, value: (i) => (i.pages ? String(i.pages) : F.none) },

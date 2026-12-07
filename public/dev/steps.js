@@ -18,13 +18,16 @@ const carried = (named) => {
 };
 
 /**
- * @param {{click?: string, clickAll?: string, dblclick?: string, type?: [string, string], swipe?: [string, number],
+ * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string}[]} steps
- *   dblclick: a double-click on the element (a desk's way to open a row); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
+ *   dblclick: a double-click on the element (a desk's way to open a row); act: a tap on a command's button once the dock is in,
+ *   for a command the window in front has no button for (the page's own dispatch takes it); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  */
 export async function walk(steps) {
   for (const step of steps) {
+    // The page repaints in a microtask after a step's tap: the next step looks at what it drew.
+    await new Promise((done) => setTimeout(done, 0));
     if (step.pick && (await appears("[data-action=send-file]"))) {
       const input = /** @type {HTMLInputElement} */ (document.getElementById("file-pick"));
       input.files = carried(step.pick).files;
@@ -63,6 +66,14 @@ export async function walk(steps) {
         field.value = step.type[1];
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }
+    }
+    if (step.act && (await appears("#side [data-act]"))) {
+      // The sidebar is in once the commands the lazy regions register are (the dock may hold no bar to wait for).
+      const tap = document.createElement("button");
+      tap.dataset.act = step.act;
+      document.body.append(tap);
+      tap.click();
+      tap.remove();
     }
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
     if (step.dblclick)

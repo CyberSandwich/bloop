@@ -8,7 +8,7 @@ import { splitName } from "../core/format.js";
 import { loader } from "../core/loader.js";
 import { byId, el } from "../core/ui.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
-import { picking, sideShown } from "./files-state.js";
+import { picking, searching, sideShown } from "./files-state.js";
 import { glyph, kindTile } from "./glyph.js";
 import { listing, orderOf } from "./tree.js";
 
@@ -147,7 +147,7 @@ function rowFace(it, depth, open, s, cols) {
   return row;
 }
 
-/** A row shaped as a file's with a plus tile: an empty folder's one row. @param {"div" | "button"} tag @param {Record<string, string>} attrs @param {string} icon @param {string} label @param {string} [line] */
+/** A row shaped as a file's with a plus tile: an empty folder's one row. @param {"div" | "button" | "p"} tag @param {Record<string, string>} attrs @param {string} icon @param {string} label @param {string} [line] */
 function stubRow(tag, attrs, icon, label, line) {
   const row = el(tag, { class: "row fm-add", ...attrs }, [
     el("span", { class: "fm-pic" }, [el("span", { class: "thumb fm-add-tile" }, [glyph(icon)])]),
@@ -169,24 +169,30 @@ const addRow = (dest) =>
     F.addFiles,
   );
 
+/** The order the header marks: Recents' Last Used, a view's own sort, none while searching. @param {State} s */
+const sortShown = (s) =>
+  s.view === "recents" ? { key: "used", dir: -1 } : searching(s) ? null : s.view === "trash" ? s.trashSort : s.sort;
+
 /**
- * The header: the sidebar's toggle, a button per heading (Recents has its one order, so its headings are labels), the
- * preview pane's toggle.
+ * The header: the sidebar's toggle, a button per heading (Recents and a search have their one order, so their headings are
+ * labels), the preview pane's toggle.
  * @param {State} s @param {string[]} cols
  */
 function header(s, cols) {
   const recents = s.view === "recents";
-  const { key, dir } = recents ? { key: "used", dir: -1 } : s.view === "trash" ? s.trashSort : s.sort;
+  const fixed = recents || searching(s);
+  const sort = sortShown(s);
   /** @param {string} k @param {string} label */
   const heading = (k, label) => {
     /** @type {Record<string, string>} */
-    const attrs = recents
-      ? { class: `${k === "name" ? "fm-head-name" : "fm-c"} fm-hfix`, title: F.recentsOrder }
+    const attrs = fixed
+      ? { class: `${k === "name" ? "fm-head-name" : "fm-c"} fm-hfix`, title: recents ? F.recentsOrder : F.searchOrder }
       : { class: k === "name" ? "fm-head-name" : "fm-c", type: "button", "data-act": "sort", "data-arg": k };
+    const on = sort?.key === k;
     const node = el(
-      recents ? "span" : "button",
-      { ...attrs, "data-c": k, ...(key === k ? { "aria-sort": dir > 0 ? "ascending" : "descending" } : {}) },
-      [el("span", { class: "fm-hl" }, [label]), ...(key === k ? [glyph(dir > 0 ? "arrow-up" : "arrow-down")] : [])],
+      fixed ? "span" : "button",
+      { ...attrs, "data-c": k, ...(on ? { "aria-sort": sort.dir > 0 ? "ascending" : "descending" } : {}) },
+      [el("span", { class: "fm-hl" }, [label]), ...(on ? [glyph(sort.dir > 0 ? "arrow-up" : "arrow-down")] : [])],
     );
     if (k !== "name") node.style.setProperty("--w", `var(--w-${k})`);
     return node;
@@ -273,7 +279,7 @@ export function mountList(store) {
       return;
     }
     const cols = colsOf(s.view, s.cols);
-    const sig = JSON.stringify([s.view, s.view === "trash" ? s.trashSort : s.sort, cols]);
+    const sig = JSON.stringify([s.view, sortShown(s), searching(s), cols]);
     if (!head || sig !== headSig) {
       const held = head?.contains(document.activeElement) ? document.activeElement?.getAttribute("data-c") : null;
       const next = header(s, cols);
@@ -306,14 +312,18 @@ export function mountList(store) {
       );
     } else {
       const nodes = listing(s.tree, { name: s.view, folder: s.folder, group: s.group }, s);
-      const tree = el("div", { role: "tree", "aria-label": labelOf(s) });
-      if (nodes.length === 0) {
-        tree.append(addRow(s.folder));
+      if (nodes.length === 0 && searching(s)) {
+        body = [stubRow("p", { "aria-live": "polite" }, "minus", F.noMatches)];
       } else {
-        tree.setAttribute("aria-multiselectable", "true");
-        tree.append(...nodes.flatMap((n) => rowsOf(n, 0, s, cols)));
+        const tree = el("div", { role: "tree", "aria-label": labelOf(s) });
+        if (nodes.length === 0) {
+          tree.append(addRow(s.folder));
+        } else {
+          tree.setAttribute("aria-multiselectable", "true");
+          tree.append(...nodes.flatMap((n) => rowsOf(n, 0, s, cols)));
+        }
+        body = [tree];
       }
-      body = [tree];
       for (const id of drawn.keys()) if (!s.tree.byId.has(id)) drawn.delete(id);
     }
     card.append(...body);
@@ -350,8 +360,14 @@ export function mountList(store) {
     files.classList.toggle("fm-selmode", s.selmode);
   }
 
-  store.on(["error", "view", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn"], paintHead);
-  store.on(["tree", "loading", "error", "view", "folder", "group", "sort", "trashSort", "cols", "open"], paintRows);
+  store.on(
+    ["error", "view", "found", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn"],
+    paintHead,
+  );
+  store.on(
+    ["tree", "loading", "error", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open"],
+    paintRows,
+  );
   store.on(["sel", "focus", "multi", "selmode"], paintSelection);
   // The store starts loading, so nothing changes to bring the header and skeleton: they are drawn now.
   paintHead(store.get());

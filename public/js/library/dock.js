@@ -11,7 +11,7 @@ import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register, select } from "./commands.js";
-import { picking, sideShown, store } from "./files-state.js";
+import { picking, searching, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
 import { insetPx, room, tokenPx } from "./room.js";
@@ -65,10 +65,8 @@ register(
     later("upload", C.act.upload),
     later("bar-more", C.act.more),
     later("sel-more", C.act.more, hasSel),
-    later("select", F.cmd.select, (s) => !s.loading && orderOf(s).length > 0),
     later("trash", C.act.trash, hasSel),
     later("move", C.act.move, hasSel),
-    later("done", C.act.done),
     later("restore", C.act.restore, hasSel),
     later("delete-now", C.act.deleteNow, hasSel),
     later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
@@ -93,7 +91,9 @@ register([
 
 /** The item whose home the strip shows, away from a folder's own list: the one selected item of Recents or a type (Finder); a trashed item has none. @param {State} s */
 const locating = (s) =>
-  s.view === "files" || s.view === "trash" || s.sel.size !== 1 ? null : (s.tree?.byId.get([...s.sel][0] ?? "") ?? null);
+  (s.view === "files" && !searching(s)) || s.view === "trash" || s.sel.size !== 1
+    ? null
+    : (s.tree?.byId.get([...s.sel][0] ?? "") ?? null);
 
 /** The folders from the top to `folder`, the top as null. @param {State} s @param {string | null} folder @returns {(string | null)[]} */
 function folderIds(s, folder) {
@@ -107,7 +107,7 @@ const pathIds = (/** @type {State} */ s) => folderIds(s, locating(s)?.parent ?? 
 const nameOf = (/** @type {State} */ s, /** @type {string | null} */ id) =>
   id === null ? F.rootName : (s.tree?.byId.get(id)?.name ?? "");
 /** Whether there is a place to show: a folder below the top, or an item away from its folder. @param {State} s */
-const showsPath = (s) => locating(s) !== null || (s.view === "files" && s.folder !== null);
+const showsPath = (s) => locating(s) !== null || (s.view === "files" && s.folder !== null && !searching(s));
 
 /** The strip, `fold` of the folders after All Files behind "…", the oldest first. @param {State} s @param {number} fold */
 function pathNav(s, fold) {
@@ -213,7 +213,7 @@ function faceOf(b, s) {
     ...b,
     act: command?.id ?? b.id,
     name,
-    tip: C.tip(b.id === "trash" ? C.act.moveToTrash : name, keyLabel(command)),
+    tip: C.tip(b.id === "trash" ? C.act.moveToTrash : name, keyLabel(commandById(b.id))),
     off: !command?.when(s, undefined),
     expanded: b.id === "side" ? sideShown(s) : null,
   };
@@ -322,6 +322,7 @@ export function mountDock(state) {
       "view",
       "folder",
       "group",
+      "found",
       "sel",
       "selmode",
       "multi",

@@ -19,7 +19,7 @@ export function mountStorage(state) {
   full.prepend(lead);
   const left = el("span", { class: "fm-q-left" });
   const used = el("span", { class: "fm-used" });
-  const meter = el("span", { class: "fm-meter", role: "progressbar" }, [used]);
+  const meter = el("span", { class: "fm-meter", role: "progressbar", "aria-label": C.storage.used }, [used]);
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", C.storage.label);
   box.replaceChildren(el("span", { class: "fm-quota" }, [full, left]), meter);

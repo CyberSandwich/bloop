@@ -2,7 +2,7 @@
 // still lands): a tap or key becomes a command by its `data-act` or its chord, and the command does the work.
 import { isMac } from "./chords.js";
 import { commandFor, perform, restore } from "./commands.js";
-import { store } from "./files-state.js";
+import { picking, store } from "./files-state.js";
 
 /** What takes typed keys itself: a command's chord never fires from it. */
 const TYPING = "input, textarea, select, [contenteditable]";
@@ -30,12 +30,16 @@ export function listen(host) {
     const id = row instanceof HTMLElement ? row.dataset.id : undefined;
     if (act instanceof HTMLElement)
       return perform(act.dataset.act ?? "", act.dataset.arg ?? act.dataset.id ?? id, host);
-    if (id && !target?.closest("input")) perform("select", id, host);
+    // Shift reaches from the anchor, Cmd or Ctrl joins the pick, else the row is the one selected.
+    if (id && !target?.closest("input"))
+      perform(e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "toggle" : "row", id, host);
   });
   document.addEventListener("dblclick", (e) => {
     const target = e.target instanceof Element ? e.target : null;
     const row = target?.closest(".fm-row");
-    if (row instanceof HTMLElement && !target?.closest("button, input, .fm-pic")) perform("open", row.dataset.id, host);
+    const s = store.get();
+    if (row instanceof HTMLElement && s.layout !== "phone" && !picking(s) && !target?.closest("button, input, .fm-pic"))
+      perform("open", row.dataset.id, host);
   });
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || (e.target instanceof Element && e.target.closest(TYPING))) return;

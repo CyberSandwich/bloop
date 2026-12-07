@@ -131,6 +131,9 @@ const DEEPER = /** @type {[string, string, string | null, number, number, Record
   ].map(([id, name, parent]) => [id, name, parent, 5000, 0, { folder: true }])
 );
 const deepestTree = () => tree([...SEED, ...DEEPER]);
+/** The deepest folder holding one file, which the state selects. */
+const deepestSelectedTree = () =>
+  tree([...SEED, ...DEEPER, ["deep5", "Old Lecture.pptx", "deep4", 7200, 6250, { pages: 2 }]]);
 const emptyTree = () => ({
   ...tree(),
   folders: [],
@@ -190,6 +193,8 @@ const EXTRAS = [
   ["large-text", "Large view, a text file", "large", null, "text"],
 ];
 
+const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click: '#side [data-arg="recents"]' }];
+
 /** The modes the port draws, with what each answers and does: another tree, a read that never finishes, the taps that reach it. */
 const PORTED =
   /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[], search?: string}>} */ ({
@@ -201,15 +206,23 @@ const PORTED =
     },
     empty: { tree: emptyTree },
     loading: { hang: true },
-    recents: { steps: [{ click: '#side [data-arg="recents"]' }] },
+    recents: { steps: [GO_RECENTS] },
     // The address names the folder (`?f=`), as a link to it does.
     deep: { search: "f=ar2" },
     deepest: { tree: deepestTree, search: "f=deep4" },
+    selected: { steps: [{ click: ROW_P1 }] },
+    ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
+    multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
+    // A row, then select mode (the phone's Select button, which a wide window has none of).
+    select: { steps: [{ click: '[data-id="i1"]' }, { act: "select" }] },
+    search: { steps: [{ type: ["#side [data-q]", "lecture"] }] },
+    "recents-selected": { steps: [GO_RECENTS, { click: ROW_P1 }] },
+    "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [{ click: '[data-id="deep5"]' }] },
   });
 
 /** @type {(id: string, title: string, mode: string, size: [number, number] | null, content: string | null) => object} */
 const state = (id, title, mode, size, content) => {
-  const ported = id === mode ? PORTED[mode] : undefined;
+  const ported = PORTED[id];
   return {
     id: `fm-${id}`,
     group: "File manager",

@@ -60,6 +60,7 @@ FILES_USED = {
     'panel-right': 'panel-right',
     'file': 'file',
     'table': 'table',
+    'minus': 'minus',
 }
 CHROME_OUT = ROOT / 'public' / 'js' / 'library' / 'chrome-icons.js'
 # What the lazy sidebar, dock and storage bar draw beyond the sets above (first paint carries only the list's).

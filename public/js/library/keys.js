@@ -6,7 +6,7 @@
 import { C } from "../core/copy-files-chrome.js";
 import { typeahead } from "../core/menu-keys.js";
 import { isMac, keyLabel } from "./chords.js";
-import { commandList, go, perform, register, select } from "./commands.js";
+import { commandList, extendTo, go, perform, register, select } from "./commands.js";
 import { store } from "./files-state.js";
 import { orderOf } from "./tree.js";
 
@@ -42,12 +42,8 @@ function step(dir, extend) {
   const s = store.get();
   const next = neighbor(s, dir);
   if (!next) return;
-  if (extend) {
-    const ids = orderOf(s);
-    const from = ids.indexOf(s.anchor && ids.includes(s.anchor) ? s.anchor : next);
-    const to = ids.indexOf(next);
-    store.set({ sel: new Set(ids.slice(Math.min(from, to), Math.max(from, to) + 1)), multi: true, focus: next });
-  } else select([next]);
+  if (extend) extendTo(next);
+  else select([next]);
   focusRow(next);
 }
 

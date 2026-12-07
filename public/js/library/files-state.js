@@ -8,10 +8,11 @@
  *   group: string | null, sel: ReadonlySet<string>, anchor: string | null, focus: string | null,
  *   multi: boolean, selmode: boolean, open: ReadonlySet<string>, sort: Sort, trashSort: Sort, cols: string[],
  *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number, pins: string[], types: string[],
- *   shut: ReadonlySet<string>, docked: ReadonlySet<string>}} State
+ *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean}} State
  *   `pins`, `types`: the sidebar's pinned ids and the order of its types, as the account saved them (an empty `types` is
  *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
- *   dock leaves them out
+ *   dock leaves them out; `q`: what the search field holds; `found`: the ids it finds, best first (null while not
+ *   searching, which is also while search.js is not yet in); `pull`: the phone's search field is pulled down
  */
 
 /** @returns {State} what a new account sees, and what a saved preference falls back to */
@@ -41,6 +42,9 @@ export const initialState = () => ({
   types: [],
   shut: new Set(),
   docked: new Set(),
+  q: "",
+  found: null,
+  pull: false,
 });
 
 /** A pass that sets state again gets another, up to this many: a region that never settles is a bug, not a loop. */
@@ -95,6 +99,9 @@ export const store = createStore(initialState());
 
 /** Tick boxes and the selection bar show only while picking: a tick, Cmd or Shift, a marquee, or the phone's Select. @param {State} s */
 export const picking = (s) => s.selmode || (s.multi && s.sel.size > 0);
+
+/** Search results are in front of the list: one order (best first), no folder opens in place. @param {State} s */
+export const searching = (s) => s.found !== null;
 
 /** Whether the sidebar is on show: the wide layout keeps it unless it was hidden, a narrower one only while opened. @param {State} s */
 export const sideShown = (s) => (s.layout === "wide" ? !s.sideHidden : s.sideOpen);

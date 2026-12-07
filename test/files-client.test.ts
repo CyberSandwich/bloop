@@ -7,6 +7,7 @@ import { commandFor, perform, register } from "../public/js/library/commands.js"
 import { createStore, initialState, store as page } from "../public/js/library/files-state.js";
 import { shortcuts } from "../public/js/library/keys.js";
 import { group, palette } from "../public/js/library/kinds.js";
+import "../public/js/library/pick.js";
 import { build, listing, orderOf, RECENTS_MAX, type Tree } from "../public/js/library/tree.js";
 import { whenLabel } from "../public/js/library/when.js";
 
@@ -357,6 +358,164 @@ describe("the command table", () => {
     page.set({ tree, view: "files", folder: null, sel: new Set() });
     perform("open", "d", host);
     expect([...page.get().sel]).toEqual(["d"]);
+  });
+});
+
+describe("selecting by tap", () => {
+  const host = { load: vi.fn(), ready: Promise.resolve() };
+  /** The page showing the whole tree open, nothing selected: rows a, b, e, c, d. */
+  const fresh = (extra: Record<string, unknown> = {}) =>
+    page.set({
+      tree,
+      view: "files",
+      folder: null,
+      group: null,
+      open: new Set(["a", "b"]),
+      sel: new Set(),
+      anchor: null,
+      focus: null,
+      multi: false,
+      selmode: false,
+      layout: "wide",
+      loading: false,
+      now: NOW + 30 * DAY,
+      q: "",
+      found: null,
+      ...extra,
+    });
+  const sel = () => [...page.get().sel];
+  const key = (k: string) =>
+    ({ key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false }) as KeyboardEvent;
+
+  it("a click selects the one row and a click on another moves the selection", () => {
+    fresh();
+    perform("row", "d", host);
+    perform("row", "c", host);
+    expect(sel()).toEqual(["c"]);
+    expect(page.get()).toMatchObject({ anchor: "c", focus: "c", multi: false });
+  });
+
+  it("Cmd or Ctrl click adds a row and takes it away again, and the next click on a row starts over only when not picking", () => {
+    fresh();
+    perform("row", "d", host);
+    perform("toggle", "c", host);
+    expect(sel()).toEqual(["d", "c"]);
+    expect(page.get().multi).toBe(true);
+    perform("row", "e", host);
+    expect(sel()).toEqual(["d", "c", "e"]);
+    perform("toggle", "c", host);
+    perform("toggle", "d", host);
+    expect(sel()).toEqual(["e"]);
+  });
+
+  it.each([
+    ["down the list", "a", "c", ["a", "b", "e", "c"]],
+    ["up the list", "d", "b", ["b", "e", "c", "d"]],
+    ["to the anchor itself", "e", "e", ["e"]],
+  ])("Shift click reaches %s from the anchor and keeps it", (_, from, to, ids) => {
+    fresh();
+    perform("row", from, host);
+    perform("range", to, host);
+    expect(sel()).toEqual(ids);
+    expect(page.get()).toMatchObject({ anchor: from, focus: to, multi: true });
+  });
+
+  it.each([
+    ["with no anchor", {}],
+    ["on the phone, which has no Shift", { anchor: "a", layout: "phone" }],
+  ])("Shift click %s is a plain click", (_, extra) => {
+    fresh(extra);
+    perform("range", "c", host);
+    expect(sel()).toEqual(["c"]);
+  });
+
+  it("an anchor no longer in the list reaches only the row", () => {
+    fresh({ anchor: "gone" });
+    perform("range", "c", host);
+    expect(sel()).toEqual(["c"]);
+  });
+
+  it("a tick starts a pick: the row alone at first, the next join it, the first of a folder opens it instead", () => {
+    fresh({ open: new Set() });
+    perform("pic", "a", host);
+    expect([[...page.get().open], sel()]).toEqual([["a"], []]);
+    perform("pic", "d", host);
+    expect([sel(), page.get().multi]).toEqual([["d"], true]);
+    perform("pic", "a", host);
+    expect(sel()).toEqual(["d", "a"]);
+  });
+
+  it("a tick on a plainly selected row ticks it rather than letting it go", () => {
+    fresh();
+    perform("row", "d", host);
+    perform("pic", "c", host);
+    expect(sel()).toEqual(["c"]);
+    expect(page.get().multi).toBe(true);
+  });
+
+  it("select mode ticks without a modifier, and a phone's tick starts it", () => {
+    fresh();
+    perform("select", undefined, host);
+    perform("row", "d", host);
+    perform("row", "c", host);
+    expect([page.get().selmode, sel()]).toEqual([true, ["d", "c"]]);
+    fresh({ layout: "phone" });
+    perform("pic", "d", host);
+    expect([page.get().selmode, sel()]).toEqual([true, ["d"]]);
+  });
+
+  it("select mode needs a row to select", () => {
+    fresh({ tree: build(wire({}), NOW) });
+    perform("select", undefined, host);
+    expect(page.get().selmode).toBe(false);
+  });
+
+  it("a phone's tap on a file outside select mode opens it", () => {
+    fresh({ layout: "phone" });
+    perform("row", "d", host);
+    expect(sel()).toEqual(["d"]);
+  });
+
+  it("Select All adds this list's rows to the ticks carried from elsewhere, and Deselect All takes only these back", () => {
+    fresh({ sel: new Set(["elsewhere"]), selmode: true });
+    perform("select-all", undefined, host);
+    expect(sel()).toEqual(["elsewhere", "a", "b", "e", "c", "d"]);
+    perform("clear-selection", undefined, host);
+    expect(sel()).toEqual(["elsewhere"]);
+    expect(page.get().selmode).toBe(true);
+  });
+
+  it("Esc, or Done, lets the selection and select mode go, and gives way to the floating sidebar", () => {
+    fresh({ sel: new Set(["a", "d"]), multi: true, selmode: true, layout: "float", sideOpen: true });
+    expect(commandFor(key("Escape"), page.get(), false)?.id).toBe("side-close");
+    page.set({ sideOpen: false });
+    expect(commandFor(key("Escape"), page.get(), false)?.id).toBe("done");
+    perform("done", undefined, host);
+    expect([sel(), page.get().multi, page.get().selmode]).toEqual([[], false, false]);
+    expect(commandFor(key("Escape"), page.get(), false)).toBeUndefined();
+  });
+
+  it("a folder in the results opens as itself, ending the search", () => {
+    vi.stubGlobal("history", { pushState: vi.fn() });
+    vi.stubGlobal("location", { href: "https://bloop.test/files" });
+    vi.stubGlobal("scrollTo", vi.fn());
+    fresh({ q: "arch", found: ["a"], open: new Set(), view: "recents" });
+    perform("toggle-open", "a", host);
+    expect(page.get()).toMatchObject({ view: "files", folder: "a", q: "", found: null });
+    expect(page.get().open.size).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
+  it("once search is mounted the finds follow the query and the library, and the rows in front are the finds", async () => {
+    const { mountSearch } = await import("../public/js/library/search.js");
+    fresh();
+    mountSearch(page);
+    page.set({ q: "top" });
+    await vi.waitFor(() => expect(page.get().found).toEqual(["d"]));
+    expect(orderOf(page.get())).toEqual(["d"]);
+    page.set({ q: "" });
+    await vi.waitFor(() => expect(page.get().found).toBeNull());
+    expect(orderOf(page.get())).toEqual(["a", "b", "e", "c", "d"]);
   });
 });
 

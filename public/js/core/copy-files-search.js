@@ -1,0 +1,66 @@
+// The words a person searches the file manager by, beyond a file's own name: loaded with search, after first paint.
+// The search field's and list's own labels are in copy-files.js and copy-files-chrome.js.
+
+export const SEARCH = {
+  /** When a file was changed (library/search.js): names by Date's index, seasons by month (northern), parts of the day, the relative words, holidays by key. */
+  dateWords: {
+    months: [
+      "january",
+      "february",
+      "march",
+      "april",
+      "may",
+      "june",
+      "july",
+      "august",
+      "september",
+      "october",
+      "november",
+      "december",
+    ],
+    weekdays: ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
+    weekend: "weekend",
+    seasons: [
+      "winter",
+      "winter",
+      "spring",
+      "spring",
+      "spring",
+      "summer",
+      "summer",
+      "summer",
+      "autumn fall",
+      "autumn fall",
+      "autumn fall",
+      "winter",
+    ],
+    morning: "morning",
+    afternoon: "afternoon",
+    evening: "evening",
+    night: "night",
+    thisWeek: "this week",
+    lastWeek: "last week",
+    thisMonth: "this month",
+    lastMonth: "last month",
+    thisYear: "this year",
+    lastYear: "last year",
+    recent: "recent recently",
+    holidays: {
+      christmas: "christmas xmas",
+      newYear: "new year",
+      easter: "easter",
+      halloween: "halloween",
+      valentine: "valentine valentines",
+      thanksgiving: "thanksgiving",
+    },
+  },
+  /** What people call a whole type, singular (a plural typed matches too). A format or an app ("pdf", "keynote") is one kind's: its extension and kind name already find it. */
+  kindWords: /** @type {Record<string, string>} */ ({
+    presentations: "slide deck slideshow ppt pres presentation",
+    documents: "doc document text note essay paper report",
+    spreadsheets: "sheet spreadsheet table",
+    images: "photo picture pic pix img image screenshot snap selfie",
+    videos: "video vid movie clip film recording footage",
+    folders: "folder directory dir",
+  }),
+};

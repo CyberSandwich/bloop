@@ -162,17 +162,25 @@ const listed = (list, sort, mixed = false) =>
       ];
 
 /**
- * The rows of a view as a tree: an open folder holds its own rows.
- * @param {Tree} tree @param {View} view @param {{sort: Sort, trashSort: Sort, open: ReadonlySet<string>}} how
+ * The rows of a view as a tree: an open folder holds its own rows. A search (`found`, the ids best first) lists what it
+ * found flat, in any view but Trash: a matching folder is one row, never open, and its matching contents are rows of
+ * their own.
+ * @param {Tree} tree @param {View} view
+ * @param {{sort: Sort, trashSort: Sort, open: ReadonlySet<string>, found?: readonly string[] | null | undefined}} how
  * @returns {Node[]}
  */
-export function listing(tree, view, { sort, trashSort, open }) {
+export function listing(tree, view, { sort, trashSort, open, found }) {
   /** @param {Item} item @returns {Node} */
   const node = (item) => ({
     item,
     kids: item.isFolder && open.has(item.id) ? listed(tree.kids.get(item.id) ?? [], sort).map(node) : null,
   });
   if (view.name === "trash") return listed(tree.trash, trashSort, true).map((item) => ({ item, kids: null }));
+  if (found)
+    return found
+      .map((id) => tree.byId.get(id))
+      .filter((item) => item !== undefined)
+      .map((item) => ({ item, kids: null }));
   const files = tree.all.filter((i) => !i.isFolder);
   if (view.name === "recents") {
     const used = [...files].sort((a, b) => usedAt(b) - usedAt(a) || names.compare(a.name, b.name));
@@ -189,8 +197,8 @@ export function listing(tree, view, { sort, trashSort, open }) {
 /** Every id in the rows, an open folder's own after it: the order the keys and a range walk. @param {Node[]} nodes @returns {string[]} */
 const idsOf = (nodes) => nodes.flatMap((n) => [n.item.id, ...(n.kids ? idsOf(n.kids) : [])]);
 
-/** @typedef {Pick<import("./files-state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open">} Reading */
-const READ = /** @type {const} */ (["tree", "view", "folder", "group", "sort", "trashSort", "open"]);
+/** @typedef {Pick<import("./files-state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open"> & {found?: readonly string[] | null | undefined}} Reading */
+const READ = /** @type {const} */ (["tree", "view", "folder", "group", "sort", "trashSort", "open", "found"]);
 /** @type {{reading: Reading, ids: string[]} | null} */
 let last = null;
 
@@ -213,6 +221,7 @@ export function orderOf(s) {
       sort: s.sort,
       trashSort: s.trashSort,
       open: s.open,
+      found: s.found,
     },
     ids,
   };

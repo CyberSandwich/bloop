@@ -19,4 +19,5 @@ export const FILES_ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
     "M14 2v5a1 1 0 0 0 1 1h5",
   ],
   table: ["M12 3v18", ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], "M3 9h18", "M3 15h18"],
+  minus: ["M5 12h14"],
 });

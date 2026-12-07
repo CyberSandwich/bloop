@@ -74,11 +74,14 @@
 .fm-search:has(input:not(:placeholder-shown)) input {
   width: calc(7ch - 24px);
 }
-/* the phone's field above the list; it opens with the pull gesture and the search state, which come with the list's search */
+/* the phone's field above the list; it opens with the pull gesture, "/" or a query */
 .fm-pull {
   display: none;
   height: 0;
   overflow: hidden;
+}
+.fm-pull.is-open {
+  height: 48px;
 }
 .fm-pull .fm-search {
   background: var(--surface);
