@@ -4,18 +4,21 @@
 import { initialState } from "./files-state.js";
 import { build } from "./tree.js";
 
+/** The page's window; this file is type-checked without the DOM library, as the tests import it. @type {any} */
+const g = globalThis;
+
 /** A read gives up after this and counts as offline. */
 const READ_MS = 15_000;
 
 /** The folder the address names when the library has it, else the top. @param {import("./tree.js").Tree} tree */
 function folderOf(tree) {
-  const id = new URLSearchParams(location.search).get("f");
+  const id = new URLSearchParams(g.location.search).get("f");
   return id && tree.all.some((i) => i.isFolder && i.id === id) ? id : null;
 }
 
 /**
  * Starts the first read and returns the function that reads again; a list already shown stays while it is read again.
- * @param {ReturnType<typeof import("../core/api.js").createApi>} api
+ * @param {{call: (method: "GET", path: string, options: {timeout: number}) => Promise<any>}} api
  * @param {ReturnType<typeof import("./files-state.js").createStore>} store
  */
 export function mountRead(api, store) {
@@ -27,7 +30,7 @@ export function mountRead(api, store) {
     // An answer older than the one shown (reads can overtake each other) is dropped, its error too.
     if (mine < store.get().read) return;
     if (!reply.ok) {
-      if (reply.status === 401) return location.assign("/signin?next=/files");
+      if (reply.status === 401) return g.location.assign("/signin?next=/files");
       return store.set({ loading: false, error: reply.error });
     }
     const now = Date.now();
@@ -47,9 +50,9 @@ export function mountRead(api, store) {
       types: prefs.types ?? base.types,
       ...(first ? { folder: folderOf(tree) } : {}),
     });
-    if (first) history.replaceState({ view: "files", folder: store.get().folder }, "");
+    if (first) g.history.replaceState({ view: "files", folder: store.get().folder }, "");
   }
-  addEventListener("online", () => void load());
+  g.addEventListener("online", () => void load());
   void load();
   return load;
 }
