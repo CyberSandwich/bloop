@@ -140,7 +140,8 @@ export async function buildStubOutputs(
     files.set("i/1920.jpg", stubJpeg(1920, 1080));
     files.set("i/3840.jpg", stubJpeg(3840, 2160)); // the meta says 4032 wide, so the container made it
     files.set("t.webp", stubWebp(480, 270));
-    files.set("meta.json", json({ v: 1, sha256: originalSha, kind, image: { w: 4032, h: 3024 } }));
+    const info = { w: 4032, h: 3024, camera: "Stub Camera", taken: "2026-01-02T03:04:05" };
+    files.set("meta.json", json({ v: 1, sha256: originalSha, kind, image: { w: 4032, h: 3024 }, info }));
     groups = { image: { ok: true } };
   } else {
     files.set("doc.pdf", stubPdf(rendered));

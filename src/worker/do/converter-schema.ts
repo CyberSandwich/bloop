@@ -1,6 +1,7 @@
 // The Converter's one stored record (`v: 1`), parsed on every wake: a record that does not parse is destroyed and the
 // row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema).
 import { z } from "zod";
+import { infoSchema } from "../convert/contract.ts";
 import { int, sha } from "../shapes.ts";
 
 const PHASES = ["admit", "lease", "start", "health", "input", "run", "store", "publish", "finish", "done"] as const;
@@ -34,6 +35,8 @@ const plan = z.strictObject({
   motion: z.boolean(),
   media: z.boolean(),
   fonts: z.array(z.string()),
+  /** What the Information rows say (a picture's camera, a video's length); absent when the file has none. */
+  info: infoSchema.optional(),
   /** The video's mp4 is the 720p (the early publish, or the full encode did not finish). */
   preview: z.boolean().default(false),
 });

@@ -127,6 +127,7 @@ export async function prepare(env: StoreEnv, j: JobRecord): Promise<{ fail: stri
     motion,
     media,
     fonts: meta.fontsMissing ?? [],
+    ...((meta.info ?? meta.video) ? { info: meta.info ?? meta.video } : {}),
     preview: loaded.preview,
   };
   j.unit = 0;

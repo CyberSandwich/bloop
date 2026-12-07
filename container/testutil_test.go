@@ -94,6 +94,8 @@ type fakeTools struct {
 	orientation string // its EXIF orientation; empty is a missing field (vipsheader fails)
 	failMatch   string // a tool run whose joined arguments contain this fails
 
+	exif map[string]string // what vipsheader prints for each EXIF field, as libvips annotates it; absent fields fail
+
 	firstAU        []byte             // what the first-access-unit read returns; nil is an IDR slice
 	encodeLeft     time.Duration      // time the last encode had before its budget ended
 	onRun          func(spec cmdSpec) // called for every tool run before it does anything
@@ -244,6 +246,12 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 		}
 		return nil, write(last+".ppm", []byte("ppm"))
 	case "vipsheader":
+		if field := after(a, "-f"); strings.HasPrefix(field, "exif-") {
+			if v, ok := f.exif[field]; ok {
+				return []byte(v + "\n"), nil
+			}
+			return nil, fmt.Errorf("vipsheader: no such field")
+		}
 		if after(a, "-f") == "width" {
 			if f.imageWidth != "" {
 				return []byte(f.imageWidth + "\n"), nil

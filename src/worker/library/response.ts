@@ -1,6 +1,7 @@
 // What the library routes send: a file row as the page reads it, and the list answer around it (seam: library).
 // Null fields are left out, so a row names only what is true of it.
 import { type Glyph as FileKind, FORMATS, isFormat } from "../../../public/js/shared/formats.js";
+import type { Info } from "../convert/contract.ts";
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 
 /** What the row's glyph says it is (design-surfaces.md "Library"); a stored type outside the table reads as a document. */
@@ -22,7 +23,7 @@ export interface WireRow {
   trashedAt?: number;
   purgeAfter?: number;
   disabled: boolean;
-  derived: { state: string; done?: number; total?: number; pages?: number; fontsMissing?: string[] };
+  derived: { state: string; done?: number; total?: number; pages?: number; fontsMissing?: string[]; info?: Info };
   thumb?: string;
   folder?: string;
 }
@@ -53,6 +54,7 @@ export function wireRow(
   if (row.purgeAfter !== null) out.purgeAfter = row.purgeAfter;
   if (derived.pages !== null) out.derived.pages = derived.pages;
   if (derived.fontsMissing.length > 0) out.derived.fontsMissing = derived.fontsMissing;
+  if (derived.info) out.derived.info = derived.info;
   if (derived.state === "preparing" && progress) {
     out.derived.done = progress.done;
     out.derived.total = progress.total;

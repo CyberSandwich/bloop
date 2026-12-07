@@ -119,11 +119,34 @@ const name = z
   .string()
   .max(100)
   .refine((t) => !CONTROLS.test(t) && !t.includes("\n"), "control character");
+const text = name.min(1);
+/**
+ * What the Information rows say about a file: the one shape the container sends, the Worker stores and the page reads.
+ * Strict and fixed: a key outside it (above all a position or place) is refused, never stored.
+ */
+export const infoSchema = z
+  .strictObject({
+    w: z.number().int().positive().optional(),
+    h: z.number().int().positive().optional(),
+    durationMs: int.max(4 * HOUR_MS).optional(),
+    /** The camera's clock as written, no zone: `2026-11-24T14:41:05`. */
+    taken: z
+      .string()
+      .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/)
+      .optional(),
+    camera: text.optional(),
+    lens: text.optional(),
+  })
+  .refine((i) => (i.w ?? 1) * (i.h ?? 1) <= 1e8, "pixels");
+export type Info = z.infer<typeof infoSchema>;
+
 export const metaSchema = z.strictObject({
   v: z.literal(1),
   sha256: sha,
   kind: z.enum(KINDS),
   fontsMissing: z.array(name).max(50).optional(),
+  /** A picture's own size, camera, lens and moment taken. A video's facts are `video`. */
+  info: infoSchema.optional(),
   video: z
     .strictObject({
       w: z.number().int().positive().max(8192),

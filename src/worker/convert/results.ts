@@ -5,6 +5,7 @@ import type { Db } from "../auth/db.ts";
 import { marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
 import { MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
+import type { Info } from "./contract.ts";
 import { guestServable, type OwnerKind } from "./keys.ts";
 
 /** `ready720`: a video's 720p mp4 is stored and playable; the full encode is still running (the row has a stage) or has
@@ -125,6 +126,8 @@ export interface DonePayload {
   hasNotes: boolean;
   hasMotion: boolean;
   fontsMissing: readonly string[];
+  /** Already checked against `infoSchema`; null when the file has none. */
+  info: Info | null;
   outputs: Outputs;
   bytes: number;
 }
@@ -143,7 +146,7 @@ export async function publishDone(
 ): Promise<boolean> {
   const r = await db
     .prepare(
-      `UPDATE derived SET status = ?, stage = ?, error = NULL, pages = ?, has_notes = ?, has_motion = ?, fonts_missing = ?, outputs = ?, bytes = ?, updated_at = ?
+      `UPDATE derived SET status = ?, stage = ?, error = NULL, pages = ?, has_notes = ?, has_motion = ?, fonts_missing = ?, meta = ?, outputs = ?, bytes = ?, updated_at = ?
        WHERE ${GUARD} AND (status = 'running' OR (status = 'ready720' AND stage IS NOT NULL)) AND (
          (owner_kind = 'library' AND EXISTS (SELECT 1 FROM ${SERVABLE_FROM} WHERE f.id = derived.file_id AND f.version = derived.version AND ${SERVABLE_WHERE}))
          OR (owner_kind = 'guest' AND ${guestServable("derived.file_id")}))`,
@@ -155,6 +158,7 @@ export async function publishDone(
       p.hasNotes ? 1 : 0,
       p.hasMotion ? 1 : 0,
       JSON.stringify(p.fontsMissing),
+      p.info && JSON.stringify(p.info),
       JSON.stringify(p.outputs),
       p.bytes,
       now,

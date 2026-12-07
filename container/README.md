@@ -115,7 +115,7 @@ For `deck`, `doc`, `sheet`, `pdf` and `text` (every one makes `t.webp`, page 1 a
 
 For `video`: `m/0.mp4` (or `m/720.mp4` when only the 720p finished), `t.webp` (a frame at 1 s or half the duration, at most 480 wide), `meta.json` with `video {w,h,durationMs}`.
 
-For `image`: `i/1920.jpg`, `i/3840.jpg` (only when the picture is wider than 1920), `t.webp` (480), `meta.json` with `image {w,h}`.
+For `image`: `i/1920.jpg`, `i/3840.jpg` (only when the picture is wider than 1920), `t.webp` (480), `meta.json` with `image {w,h}` (the 1920 rendition) and `info`: `{w,h,camera,lens,taken}`, the picture's own size as shown (orientation applied) and what its EXIF says, each key left out when the tag is missing. It is a fixed list: only `exif-ifd0-Make`, `exif-ifd0-Model`, `exif-ifd2-LensModel` and `exif-ifd2-DateTimeOriginal` are read (through `vipsheader`, libvips' annotation cut off), so a position or any other tag has no key to travel in. `camera` is the model led by the make unless the model says it already; `lens` and `camera` have controls removed and at most 50 characters; `taken` is the camera's clock without a zone, `YYYY-MM-DDTHH:MM:SS`, left out unless it is a real moment. `info` appears only for `image`; a video's `video {w,h,durationMs}` is its information. The Worker checks `info` again with a strict schema (unknown keys refused) and stores it in `derived.meta`.
 
 Nothing else may exist in the output tree.
 

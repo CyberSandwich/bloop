@@ -714,6 +714,7 @@ export class JobRunner {
         hasNotes: has("notes") && plan.noteCount > 0,
         hasMotion: plan.motion,
         fontsMissing: plan.fonts,
+        info: plan.info ?? null,
         outputs,
         bytes: j.stored.reduce((n, s) => n + s.size, 0),
       },

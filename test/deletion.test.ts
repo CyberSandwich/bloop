@@ -478,6 +478,34 @@ describe("the library", () => {
     expect(await fileRow(dbOf(env.DB), u.id, due.id)).toBeNull();
   });
 
+  it("META-01 what a conversion read from a file (camera, moment taken) goes with its row in both purges, and no other owner's does", async () => {
+    const [u, bystander] = [await member(), await member()];
+    const meta = (camera: string) => JSON.stringify({ w: 4032, h: 3024, camera, taken: "2026-11-24T14:41:05" });
+    const withMeta = async (userId: string, camera: string, over: Record<string, string | number | null> = {}) => {
+      const f = await libFile(userId, over);
+      await d1(
+        `INSERT INTO derived (file_id, version, owner_kind, status, meta, attempts, created_at, updated_at)
+         VALUES (?, 1, 'library', 'done', ?, 0, 1, 1)`,
+        f.id,
+        meta(camera),
+      );
+      return f;
+    };
+    const cameras = (name: string) => count("SELECT count(*) AS n FROM derived WHERE meta LIKE ?", `%${name}%`);
+    const trashed = await withMeta(u.id, `Camera Trash ${tag()}`, { trashed_at: NOW - 10, purge_after: NOW - 1 });
+    await withMeta(bystander.id, "Camera Bystander");
+    await purgeDueFiles(env, { userId: u.id, budget: budget() }, purgeDeps());
+    await purgeDueFiles(env, { userId: u.id, budget: budget() }, purgeDeps(NOW + LATE_WRITE_WINDOW_MS + 1));
+    expect(await count("SELECT count(*) AS n FROM derived WHERE file_id = ?", trashed.id)).toBe(0);
+    const kept = await withMeta(u.id, "Camera Account");
+    await dueUser(u.id, `, email_norm = '${u.id}@x.test'`);
+    expect(await cameras("Camera Account")).toBe(1);
+    expect(await purgeUser(env, u.id, budget(), purgeDeps())).toBe("purged");
+    expect(await count("SELECT count(*) AS n FROM derived WHERE file_id = ?", kept.id)).toBe(0);
+    expect(await cameras("Camera Account")).toBe(0);
+    expect(await cameras("Camera Bystander")).toBe(1);
+  });
+
   describe("the notices around a deletion", () => {
     it("LIB-09 an inactive member is mailed the warning before the deletion clock starts, and with mail off nobody is marked", async () => {
       clearDevMailbox();

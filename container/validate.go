@@ -86,12 +86,13 @@ type notesJSON struct {
 }
 
 type metaJSON struct {
-	V            int        `json:"v"`
-	SHA256       string     `json:"sha256"`
-	Kind         string     `json:"kind"`
-	FontsMissing []string   `json:"fontsMissing"`
-	Video        *VideoMeta `json:"video,omitempty"`
-	Image        *ImageMeta `json:"image,omitempty"`
+	V            int          `json:"v"`
+	SHA256       string       `json:"sha256"`
+	Kind         string       `json:"kind"`
+	FontsMissing []string     `json:"fontsMissing"`
+	Video        *VideoMeta   `json:"video,omitempty"`
+	Image        *ImageMeta   `json:"image,omitempty"`
+	Info         *PictureInfo `json:"info,omitempty"`
 }
 
 // VideoMeta describes the transcoded mp4.
@@ -586,6 +587,9 @@ func checkMeta(dir string, want expectation) error {
 	}
 	if _, err := hex.DecodeString(meta.SHA256); err != nil {
 		return invalid("meta.json sha256: %v", err)
+	}
+	if err := checkInfo(meta.Info, meta.Kind); err != nil {
+		return err
 	}
 	if len(meta.FontsMissing) > maxFontsMissing || !sort.StringsAreSorted(meta.FontsMissing) {
 		return invalid("meta.json fontsMissing has %d names or is unsorted", len(meta.FontsMissing))

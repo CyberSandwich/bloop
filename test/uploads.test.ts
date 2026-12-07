@@ -9,7 +9,7 @@ import { dbOf } from "../src/worker/auth/db.ts";
 import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { bundleAllowlist, outputKey } from "../src/worker/convert/keys.ts";
-import { checkManifest, parsePath, pieceGuard, storedPaths } from "../src/worker/convert/outputs.ts";
+import { checkManifest, checkMeta, parsePath, pieceGuard, storedPaths } from "../src/worker/convert/outputs.ts";
 import { realPort } from "../src/worker/convert/port.ts";
 import { PROFILES } from "../src/worker/convert/profile.ts";
 import { readRun } from "../src/worker/convert/results.ts";
@@ -17,6 +17,7 @@ import { startConversion } from "../src/worker/convert/start.ts";
 import { buildStubOutputs } from "../src/worker/convert/stub-outputs.ts";
 import { crc32 } from "../src/worker/crc32.ts";
 import { sha256Hex } from "../src/worker/ids.ts";
+import { fileRow } from "../src/worker/library/store.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
@@ -799,6 +800,68 @@ describe("the converter", () => {
     const big = files.get("i/3840.jpg") as Uint8Array;
     expect((await guarded("i/3840.jpg", big)).byteLength).toBe(big.length);
     await expect(guarded("i/1920.jpg", big)).rejects.toBeDefined();
+  });
+
+  describe("META-02 what a picture's meta.json may say about it", () => {
+    const base = { v: 1, sha256: "b".repeat(64), kind: "image", image: { w: 1920, h: 1080 } };
+    const read = (over: Record<string, unknown>, kind: "image" | "video" = "image") =>
+      checkMeta(new TextEncoder().encode(JSON.stringify({ ...base, kind, ...over })), { kind });
+    const good = { w: 4032, h: 3024, camera: "Apple iPhone 15 Pro", lens: "Back Camera", taken: "2026-11-24T14:41:05" };
+
+    it("takes the fixed fields and nothing else", () => {
+      expect(read({ info: good }).info).toEqual(good);
+    });
+
+    it.each([
+      ["a position", { ...good, gps: { lat: 51.5, lon: -0.1 } }],
+      ["a latitude key", { ...good, GPSLatitude: "51/1 30/1 0/1" }],
+      ["a place name", { ...good, location: "London" }],
+      ["a camera over 100 characters", { ...good, camera: "x".repeat(101) }],
+      ["an empty lens", { ...good, lens: "" }],
+      ["a control character", { ...good, camera: "a\u0007b" }],
+      ["a moment with a zone or no time", { ...good, taken: "2026-11-24T14:41:05Z" }],
+      ["more than 100 megapixels", { w: 20000, h: 20000 }],
+      ["a negative length", { durationMs: -1 }],
+    ])("refuses %s", (_, info) => {
+      expect(() => read({ info })).toThrow();
+    });
+
+    it("refuses info on a video", () => {
+      expect(() =>
+        read({ info: good, image: undefined, video: { w: 1280, h: 720, durationMs: 1500 } }, "video"),
+      ).toThrow();
+    });
+  });
+
+  it("META-02 a converted picture stores its info and a video its length beside the row, and the tree answer carries both", async () => {
+    const stored = async (ext: string) => {
+      const m = await member();
+      const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
+      const key = `u/${m.id}/${fileId}/v1/orig`;
+      await env.LIBRARY.put(key, "x".repeat(50));
+      await d1(
+        "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'ready', 0, 0, 0)",
+        ...[fileId, m.id, `a.${ext}`, ext, 50, "a".repeat(64), key],
+      );
+      const target = { kind: "library", userId: m.id } as const;
+      const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
+      expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
+      await vi.waitFor(
+        async () => {
+          await runDurableObjectAlarm(converterStub(env, fileId, 1));
+          expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done" });
+        },
+        { timeout: 10_000, interval: 1 },
+      );
+      return (await fileRow(dbOf(env.DB), m.id, fileId))?.derived.info;
+    };
+    expect(await stored("heic")).toEqual({
+      w: 4032,
+      h: 3024,
+      camera: "Stub Camera",
+      taken: "2026-01-02T03:04:05",
+    });
+    expect(await stored("mp4")).toEqual({ w: 1280, h: 720, durationMs: 1500 });
   });
 
   // A conversion that read the deck's click groups: the timing reaches the stored slides.json, and a ppt, pps or odp

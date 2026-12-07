@@ -8,6 +8,7 @@ import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
+import { type Info, infoSchema } from "../convert/contract.ts";
 import { base64url, fromBase64url } from "../ids.ts";
 import { natural, renamed, suffixed } from "./names.ts";
 
@@ -153,6 +154,8 @@ interface DerivedState {
   stage: string | null;
   pages: number | null;
   fontsMissing: string[];
+  /** What the conversion read from the file; null before it ends or when it found nothing. */
+  info: Info | null;
 }
 
 export interface FileRow {
@@ -197,11 +200,12 @@ interface DbFile {
   d_stage: string | null;
   d_pages: number | null;
   d_fonts: string | null;
+  d_meta: string | null;
 }
 
 const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.updated_at, f.last_presented_at,
   f.opened_at, f.folder_id, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
-  d.status AS d_status, d.stage AS d_stage, d.pages AS d_pages, d.fonts_missing AS d_fonts
+  d.status AS d_status, d.stage AS d_stage, d.pages AS d_pages, d.fonts_missing AS d_fonts, d.meta AS d_meta
   FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
   WHERE f.user_id = ?1 AND f.status != 'purged'`;
 
@@ -220,6 +224,16 @@ function fontsOf(text: string | null): string[] {
     return Array.isArray(parsed) ? parsed.filter((n): n is string => typeof n === "string") : [];
   } catch {
     return [];
+  }
+}
+
+/** Stored text read through the same schema that admitted it, so a row never answers more than the schema allows. */
+function infoOf(text: string | null): Info | null {
+  try {
+    const r = infoSchema.safeParse(text === null ? null : JSON.parse(text));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
   }
 }
 
@@ -244,6 +258,7 @@ const rowOf = (r: DbFile): FileRow => ({
     stage: r.d_stage,
     pages: r.d_pages,
     fontsMissing: fontsOf(r.d_fonts),
+    info: infoOf(r.d_meta),
   },
 });
 

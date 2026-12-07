@@ -439,10 +439,10 @@ func (s *Server) imageJob(job jobInfo, meta *metaJSON) error {
 		}
 		// A 4K screen shows this one; a picture narrower than that once turned upright has no use for it. It is
 		// optional: when it fails the picture still has its 1920.
-		shown := px[0]
+		shown, turned := px[0], false
 		if out, err := s.tool(ctx, "vipsheader", "-f", "orientation", orig); err == nil { // absent: the call fails
 			if o, _ := strconv.Atoi(strings.TrimSpace(string(out))); o >= 5 && o <= 8 {
-				shown = px[1]
+				shown, turned = px[1], true
 			}
 		}
 		if shown > 1920 {
@@ -466,6 +466,7 @@ func (s *Server) imageJob(job jobInfo, meta *metaJSON) error {
 			return failed(errOutputInvalid, err)
 		}
 		meta.Image = &ImageMeta{W: w, H: h}
+		meta.Info = s.readInfo(ctx, orig, px[0], px[1], turned)
 		return nil
 	})
 }

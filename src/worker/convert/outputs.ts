@@ -214,6 +214,7 @@ export function checkMeta(bytes: Uint8Array, ctx: { kind: Kind }) {
   if (m.kind !== ctx.kind) throw new OutputError("meta.json", "kind");
   if ((ctx.kind === "video") !== (m.video !== undefined)) throw new OutputError("meta.json", "video");
   if ((ctx.kind === "image") !== (m.image !== undefined)) throw new OutputError("meta.json", "image");
+  if (m.info && ctx.kind !== "image") throw new OutputError("meta.json", "info");
   return m;
 }
 
