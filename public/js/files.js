@@ -22,15 +22,19 @@ function folderOf(tree) {
 /** Reads the library and shows it; a list already shown stays while it is read again. */
 async function load() {
   if (!store.get().tree) store.set({ loading: true });
-  store.set({ error: null });
+  const mine = store.get().reads + 1;
+  store.set({ error: null, reads: mine });
   const reply = await api.call("GET", "/api/library/tree", { timeout: READ_MS });
   if (!reply.ok) return store.set({ loading: false, error: reply.error });
+  // An answer older than the one shown (reads can overtake each other) is dropped.
+  if (mine < store.get().read) return;
   const now = Date.now();
   const tree = build(reply.value, now);
   const [prefs, base] = [reply.value.prefs, initialState()];
   const first = store.get().tree === null;
   store.set({
     answer: reply.value,
+    read: mine,
     tree,
     now,
     loading: false,

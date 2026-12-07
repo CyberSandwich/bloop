@@ -8,6 +8,7 @@ import { M } from "../core/copy-files-menus.js";
 import { didntLoad } from "../core/refusal.js";
 import { toast } from "../core/toast.js";
 import { commandById, perform, register } from "./commands.js";
+import { dropsOn } from "./gesture.js";
 import { need } from "./regions.js";
 
 /** @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
@@ -50,8 +51,20 @@ const target = (s, arg) => arg !== undefined || s.focus !== null || s.sel.size >
 
 /** Applies to the row a menu points at, else the selection. @param {State} s @param {string | undefined} arg */
 const hasSel = (s, arg) => arg !== undefined || s.sel.size > 0;
-/** Applies to a row pointed at, never to a key. @param {State} _s @param {string | undefined} arg */
-const onRow = (_s, arg) => arg !== undefined;
+/** Out of Trash and out of Move's choosing: where the selection's writes apply. @param {State} s @param {string | undefined} arg */
+const live = (s, arg) => s.view !== "trash" && !s.moving && hasSel(s, arg);
+/** In Trash, on the row pointed at or the selection. @param {State} s @param {string | undefined} arg */
+const inTrash = (s, arg) => s.view === "trash" && hasSel(s, arg);
+/** Move Here: a folder's own list that is not where the items are, nor one of them or inside one. @param {State} s */
+const movesHere = (s) =>
+  !!s.moving &&
+  s.view === "files" &&
+  s.found === null &&
+  s.folder !== s.moving.from &&
+  dropsOn(s.tree?.byId ?? new Map(), s.moving.ids, s.folder ?? "");
+
+/** A write: its work is the writes region's (files-writes.js), loaded on first use and warmed on intent. @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} [keys] */
+const writes = (id, label, when, keys = []) => loads(id, label, when, keys, "writes");
 
 /** The items a command acts on: the one it points at, else the selection. @param {State} s @param {string | undefined} arg */
 const targets = (s, arg) => (arg ? [arg] : [...s.sel]).flatMap((id) => s.tree?.byId.get(id) ?? []);
@@ -60,21 +73,28 @@ const failed = (/** @type {State} */ s, /** @type {string | undefined} */ arg) =
 
 register(
   [
-    later("new-folder", C.act.newFolder, undefined, [{ key: "n", shift: true }]),
+    writes("new-folder", C.act.newFolder, (s) => s.view !== "trash", [{ key: "n", mod: true, shift: true }]),
     later("add-link", C.act.addLink),
     later("upload", C.act.upload),
-    later("trash", C.act.trash, hasSel, [
+    writes("trash", C.act.trash, live, [
       { key: "Backspace", mod: true, only: "mac" },
       { key: "Delete", only: "other" },
     ]),
-    later("move", C.act.move, hasSel),
+    writes("move", C.act.move, live),
+    writes("move-here", C.act.moveHere, movesHere),
+    writes("move-cancel", C.act.cancel, (s) => !!s.moving, [{ key: "Escape" }]),
     // The selection dropped on a folder (the id, or "root" for the top): moved, or with Alt copied.
-    later("move-to", C.act.move, hasSel),
-    later("copy-to", M.cmd.copy, hasSel),
-    later("restore", C.act.restore, hasSel),
-    later("delete-now", C.act.deleteNow, hasSel),
-    later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
-    later("rename", M.cmd.rename, onRow, [{ key: "Enter", only: "mac" }, { key: "F2" }]),
+    writes("move-to", C.act.move, hasSel),
+    writes("copy-to", M.cmd.copy, hasSel),
+    writes("restore", C.act.restore, inTrash),
+    writes("delete-now", C.act.deleteNow, inTrash),
+    writes("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
+    writes(
+      "rename",
+      M.cmd.rename,
+      (s, arg) => s.view !== "trash" && !s.moving && (arg !== undefined || s.sel.size === 1),
+      [{ key: "Enter", only: "mac" }, { key: "F2" }],
+    ),
     loads(
       "info",
       M.cmd.info,
@@ -85,9 +105,10 @@ register(
       ],
       "info",
     ),
-    later("copy", M.cmd.copy, onRow, [{ key: "c", mod: true }]),
-    later("paste", M.cmd.paste, onRow, [{ key: "v", mod: true }]),
-    later("undo", M.cmd.undo, onRow, [{ key: "z", mod: true }]),
+    writes("copy", M.cmd.copy, (s, arg) => s.view !== "trash" && hasSel(s, arg), [{ key: "c", mod: true }]),
+    // Nothing is copied, nor done, before the writes are in: their own `when` takes over (files-writes.js).
+    writes("paste", M.cmd.paste, () => false, [{ key: "v", mod: true }]),
+    writes("undo", M.cmd.undo, () => false, [{ key: "z", mod: true }]),
     loads("large", M.cmd.large, target, [{ key: " " }], "large"),
     // Everything but a file still uploading.
     loads(
@@ -100,6 +121,6 @@ register(
     later("retry", M.cmd.retry, failed),
     later("support", M.cmd.support, failed),
     // New Folder with Selection: two or more items of a folder's own list.
-    later("folder-with", M.cmd.folderWith(0), (s) => s.sel.size > 1 && s.view === "files" && s.found === null),
+    writes("folder-with", M.cmd.folderWith(0), (s) => s.sel.size > 1 && s.view === "files" && s.found === null),
   ].filter((c) => !commandById(c.id)),
 );

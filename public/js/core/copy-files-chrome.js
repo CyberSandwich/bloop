@@ -28,6 +28,8 @@ export const C = {
   path: "Path",
   nMoreFolders: (/** @type {number} */ n) => plural(n, "More Folder"),
   showInFolder: "Show in Folder",
+  /** What the move bar says is moving: files, or items once a folder is among them. */
+  moving: (/** @type {number} */ n, /** @type {boolean} */ folders) => plural(n, folders ? "Item" : "File"),
   /** A shortcut named after what it does: "Move to Trash (⌘⌫)". */
   tip: (/** @type {string} */ label, /** @type {string} */ key) => (key ? `${label} (${key})` : label),
   /** What the bars' commands are called. */

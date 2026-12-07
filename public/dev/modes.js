@@ -33,6 +33,16 @@ const SECTIONS = /** @type {const} */ ([
     ["long", "Long List"],
   ],
   [
+    ["move", "Move Mode"],
+    ["undo", "Undo Toast"],
+    ["rename", "Inline Rename"],
+    ["rename-refused", "Rename Refused"],
+    ["dialog", "Name Clash"],
+    ["clash-many", "Name Clash, Several"],
+    ["clash-folder", "Folder Clash, Merge"],
+    ["clash-folder-same", "Folder Clash, Replace"],
+  ],
+  [
     ["menu", "Item Menu"],
     ["keys", "Keyboard Shortcuts"],
   ],

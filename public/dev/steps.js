@@ -20,9 +20,9 @@ const carried = (named) => {
 /**
  * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
- *   contextmenu?: [string, number, number], style?: [string, string, string], clash?: [{key: string, name: string, folder: boolean, merge: boolean}[], string]}[]} steps
- *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; clash:
- *   the question a move asks of names the destination holds, until a move asks it; style: a custom property set on an element
+ *   contextmenu?: [string, number, number], style?: [string, string, string], key?: [string, string]}[]} steps
+ *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; key: a
+ *   key pressed in the element (a typed name saved with Enter); style: a custom property set on an element
  *   (a pane dragged wide, which the page keeps in no store yet)
  *   dblclick: a double-click on the element (a desk's way to open a row); act: a tap on a command's button once the dock is in,
  *   for a command the window in front has no button for (the page's own dispatch takes it), on the item `arg` (a tap on a row
@@ -95,10 +95,10 @@ export async function walk(steps) {
           }),
         );
     }
-    if (step.clash && (await appears("#side [data-act]"))) {
-      const [list, where] = step.clash;
-      void import("../js/library/dialogs.js").then((m) => m.resolveClashes(list, where));
-    }
+    if (step.key)
+      (await appears(step.key[0]))?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: step.key[1], bubbles: true, cancelable: true }),
+      );
     if (step.click) /** @type {HTMLElement | null} */ (await appears(step.click))?.click();
     if (step.style) {
       const [selector, name, value] = step.style;

@@ -1,0 +1,606 @@
+// The file manager's writes (lazy region "writes"): one path every change takes. A write paints at once over the last
+// answer the server gave, sends, and on a refusal takes back its own edit alone (a later write in flight keeps its own);
+// the rows it moves fold out, glide or fade in as the list redraws. Each write that can be undone leaves an Undo toast
+// and a step for Cmd+Z. The commands are registered over pending.js's stand-ins, keeping their names, keys and `when`.
+/** @import {State} from "./files-state.js" */
+/** @import {Host} from "./commands.js" */
+/** @import {Wire, Move, Clash} from "./edits.js" */
+import { createApi } from "../core/api.js";
+import { choose } from "../core/choose.js";
+import { F } from "../core/copy-files.js";
+import { C } from "../core/copy-files-chrome.js";
+import { W } from "../core/copy-files-writes.js";
+import { fade, fold, glide, timing } from "../core/motion.js";
+import { still } from "../core/still.js";
+import { toast } from "../core/toast.js";
+import { commandById, go, register } from "./commands.js";
+import { resolveClashes } from "./dialogs.js";
+import * as E from "./edits.js";
+import { FILES_ICONS } from "./files-icons.js";
+import { searching, store } from "./files-state.js";
+import { dropsOn } from "./gesture.js";
+import { askName, mountRename } from "./rename.js";
+import { build, orderOf } from "./tree.js";
+
+const api = createApi();
+
+/** Days the trash keeps an item when the answer does not say (config library.trashDays). */
+const TRASH_DAYS = 30;
+
+/** @typedef {import("../core/api.js").Reply<any>} Reply */
+/**
+ * @typedef {{edit: (w: Wire) => Wire, after: number | null}} Edit a write's change, kept over the server's answer until a
+ *   read sent after the write finished has it (`after`: how many reads had been sent when it finished; null while it is in flight)
+ * @typedef {{id: number, ids: readonly string[], run: () => Promise<unknown>}} Step one change Undo can take back, with the
+ *   trash items it would bring back or touch
+ */
+
+/** The last answer the server gave, the edits drawn over it, and what was drawn. */
+let base = /** @type {Wire | null} */ (null);
+/** @type {Edit[]} */
+let edits = [];
+let shown = /** @type {Wire | null} */ (null);
+/** The steps Cmd+Z and a toast's Undo take back, the latest last. @type {Step[]} */
+let undos = [];
+let stepSeq = 0;
+/** The ids a write is sending now: a second write on the same ids is ignored. @type {Set<string>} */
+const busy = new Set();
+/** What Copy holds: the ids Paste copies. @type {string[]} */
+let clip = [];
+
+/** @param {State} s */
+const daysOf = (s) => Number(/** @type {any} */ (s.answer)?.limits?.trashDays) || TRASH_DAYS;
+/** @param {string | null} id */
+const nameOf = (id) => (id === null ? F.rootName : (store.get().tree?.byId.get(id)?.name ?? ""));
+/** The ids a command acts on: the one it was pointed at, else the selection. @param {string | undefined} arg */
+const targets = (arg) => (arg ? [arg] : [...store.get().sel]);
+/** Where a new item goes: the folder in view, the top from any other view. @param {State} s */
+const destOf = (s) => (s.view === "files" && !searching(s) ? s.folder : null);
+
+/** @param {string} url @param {unknown} body */
+const post = (url, body) => api.call("POST", url, { body, headers: { "Idempotency-Key": crypto.randomUUID() } });
+
+/** The selection let go, as a write that takes it begins. */
+const release = () => store.set({ sel: new Set(), multi: false, selmode: false });
+
+/**
+ * Runs `go` on the ids not already being written (none left: nothing runs), the selection let go at once.
+ * @template T @param {readonly string[]} ids @param {(ids: string[]) => Promise<T>} go @returns {Promise<T | undefined>}
+ */
+async function exclusive(ids, go) {
+  const free = ids.filter((id) => !busy.has(id));
+  if (!free.length) return undefined;
+  release();
+  for (const id of free) busy.add(id);
+  try {
+    return await go(free);
+  } finally {
+    for (const id of free) busy.delete(id);
+  }
+}
+
+/**
+ * Several requests as one answer: each in turn, the first that fails is the answer (`partial` once an earlier one had
+ * landed), and the batches' refusals are joined.
+ * @param {(() => Promise<Reply>)[]} sends @returns {Promise<Reply>}
+ */
+async function inTurn(sends) {
+  /** @type {{done: string[], refused: {id: string, code: string}[]}} */
+  const all = { done: [], refused: [] };
+  /** @type {any} */
+  let value = {};
+  for (const [i, send] of sends.entries()) {
+    const reply = await send();
+    if (!reply.ok) return i ? /** @type {Reply} */ ({ ...reply, partial: true }) : reply;
+    value = reply.value;
+    all.done.push(...(reply.value?.done ?? []));
+    all.refused.push(...(reply.value?.refused ?? []));
+  }
+  return { ok: true, status: 200, headers: new Headers(), value: { ...value, ...all } };
+}
+
+/** Draws the server's answer with the edits over it. @param {Partial<State>} [patch] */
+function paint(patch = {}) {
+  if (!base) return;
+  shown = edits.reduce((w, e) => e.edit(w), base);
+  store.set({ answer: shown, tree: build(shown, store.get().now), ...patch });
+}
+
+/** A read came in: it is the new base, and the edits it already holds go. @param {State} s */
+function arrived(s) {
+  if (s.answer === shown || !s.answer) return;
+  base = /** @type {Wire} */ (s.answer);
+  shown = base;
+  edits = edits.filter((e) => e.after === null || e.after >= s.read);
+  if (edits.length) paint();
+}
+
+/** The drawn row of an id, if any. @param {string} id */
+const rowOf = (id) =>
+  /** @type {HTMLElement | null} */ (document.querySelector(`#list .fm-row[data-id="${CSS.escape(id)}"]`));
+
+/**
+ * The list moves to `next`: rows that leave fold shut (the rows below close up), then the list redraws, rows that stayed
+ * glide from where they stood to where they sort, and new ones fade in. Reduced motion: the redraw alone.
+ * @param {State} s the state before @param {State} next
+ * @param {() => void} draw
+ */
+async function moveRows(s, next, draw) {
+  const [was, now] = [orderOf(s), orderOf(next)];
+  const gone = was.filter((id) => !now.includes(id)).flatMap((id) => rowOf(id) ?? []);
+  // An open folder's rows leave with it.
+  const kids = gone.flatMap((r) => {
+    const group = r.nextElementSibling;
+    return group instanceof HTMLElement && group.matches(".fm-kids") ? [group] : [];
+  });
+  if (gone.length) await fold([...gone, ...kids], false);
+  const at = new Map(
+    now.flatMap((id) => (was.includes(id) && rowOf(id) ? [[id, rowOf(id)?.getBoundingClientRect()]] : [])),
+  );
+  draw();
+  store.flush();
+  // The folded rows are kept by list.js for when they come back (an Undo): they come back open.
+  for (const r of [...gone, ...kids]) for (const a of r.getAnimations()) a.cancel();
+  for (const id of now) {
+    const row = rowOf(id);
+    const from = at.get(id);
+    if (!row) continue;
+    if (from) glide(row, from, row.getBoundingClientRect());
+    else if (!was.includes(id)) fade(row, false);
+  }
+}
+
+/**
+ * One write: `edit` drawn at once (with `patch` to the state), `send` sent; a refusal takes back this edit alone and says
+ * why. A batch that changed some of its items reads the library again to show where each is.
+ * @param {{edit: (w: Wire) => Wire, send: () => Promise<Reply>, patch?: Partial<State>}} o @param {Host} host
+ * @returns {Promise<{value: any, edit: Edit, refused: unknown[]} | null>} null when it was refused whole
+ */
+export async function write({ edit, send, patch = {} }, host) {
+  if (!base) return null;
+  const request = send();
+  /** @type {Edit} */
+  const mine = { edit, after: null };
+  const s = store.get();
+  const after = edits.concat(mine).reduce((w, e) => e.edit(w), base);
+  await moveRows(s, { ...s, tree: build(after, s.now), ...patch }, () => {
+    edits.push(mine);
+    paint(patch);
+  });
+  const reply = await request;
+  if (!reply.ok) {
+    edits = edits.filter((e) => e !== mine);
+    paint();
+    refuse(reply, host);
+    // Some of its requests had landed: what the library holds is for a read to say.
+    if (/** @type {{partial?: boolean}} */ (reply).partial) host.load();
+    return null;
+  }
+  mine.after = store.get().reads;
+  const refused = /** @type {unknown[]} */ (reply.value?.refused ?? []);
+  if (refused.length) toast({ title: W.someLeft(refused.length), body: W.someLeftLine, error: true });
+  host.load();
+  return { value: reply.value, edit: mine, refused };
+}
+
+/** Says why a write was refused; a library changed elsewhere is read again. @param {Reply} reply @param {Host} host */
+function refuse(reply, host) {
+  if (reply.ok) return;
+  const code = String(reply.code ?? reply.error);
+  if (reply.error === "offline") return toast({ title: W.offline, body: W.offlineLine });
+  if (code === "not_found") {
+    toast({ title: W.gone, body: W.goneLine });
+    return host.load();
+  }
+  if (code === "quota_exceeded" || code === "library_full" || code === "storage_full")
+    return toast({ title: W.noSpace, body: W.noSpaceLine, error: true });
+  toast({ title: W.notSaved, body: W.checkConnection, error: true });
+}
+
+/** @param {readonly string[]} ids the trash items the step touches @param {() => Promise<unknown>} run @returns {Step} */
+function remember(ids, run) {
+  const step = { id: ++stepSeq, ids, run };
+  undos.push(step);
+  return step;
+}
+
+/**
+ * A write that finished: its toast says so and offers Undo (which takes back this change alone; Cmd+Z takes the latest).
+ * A write some of whose items were refused says that instead, and leaves no Undo.
+ * @param {{refused: unknown[]} | null} result @param {string} title
+ * @param {{ids?: readonly string[], run: () => Promise<unknown>} | null} undo
+ */
+export function done(result, title, undo) {
+  if (!result || result.refused.length) return;
+  const step = undo && remember(undo.ids ?? [], undo.run);
+  toast({
+    title,
+    body: "",
+    ...(step
+      ? {
+          action: {
+            label: commandById("undo")?.label ?? "",
+            // A tap on a toast already going is not an Undo.
+            run: () => void (document.querySelector(".toast.out") ? null : undoStep(step.id)),
+          },
+        }
+      : {}),
+  });
+}
+
+/** Takes back one step, if it is still there. @param {number} id */
+async function undoStep(id) {
+  const step = undos.find((s) => s.id === id);
+  if (!step) return;
+  undos = undos.filter((s) => s !== step);
+  release();
+  if (await step.run()) toast({ title: W.undone, body: "", ms: 3000 });
+}
+
+/** Cmd+Z: the latest change. */
+const undoLast = () => undos.length && undoStep(/** @type {Step} */ (undos.at(-1)).id);
+
+/** What Empty Trash holds in `busy`: a second one is ignored while the first asks or sends. */
+const EMPTYING = "*empty-trash";
+
+/** Into the trash, with Undo putting each back where it was. @param {string[]} ids @param {Host} host */
+const trash = (ids, host) =>
+  exclusive(ids, async (free) => {
+    const s = store.get();
+    const before = /** @type {Wire} */ (shown);
+    const names = free.map(nameOf);
+    const days = daysOf(s);
+    const ok = await write(
+      { edit: (w) => E.trashed(w, free, s.now, days), send: () => post("/api/library/trash", E.itemsOf(before, free)) },
+      host,
+    );
+    done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host) });
+    return !!ok;
+  });
+
+/** Undo of a trash: each back as `before` held it. @param {Wire} before @param {string[]} ids @param {Host} host */
+const putBack = (before, ids, host) =>
+  write(
+    { edit: (w) => E.putBack(w, before, ids), send: () => post("/api/library/restore", E.itemsOf(before, ids)) },
+    host,
+  );
+
+/** Trash's Restore, with Undo sending them back. @param {string[]} ids @param {Host} host */
+const restore = (ids, host) =>
+  exclusive(ids, async (free) => {
+    const before = /** @type {Wire} */ (shown);
+    const names = free.map(nameOf);
+    const ok = await write(
+      { edit: (w) => E.restored(w, free), send: () => post("/api/library/restore", E.itemsOf(before, free)) },
+      host,
+    );
+    done(ok, W.restored(W.what(names)), { run: () => trash(free, host) });
+  });
+
+/**
+ * Delete Now (`ids`) or Empty Trash (`ids` "all"): asked first, never undone. The trash then empty, Trash is no place to
+ * stay (commands.js `nav`).
+ * @param {string[] | "all"} ids @param {Host} host
+ */
+const purge = (ids, host) =>
+  exclusive(ids === "all" ? [EMPTYING] : ids, async (free) => {
+    const before = /** @type {Wire} */ (shown);
+    const all = ids === "all";
+    const names = all ? [] : free.map(nameOf);
+    const answer = await choose({
+      tone: "danger",
+      mark: FILES_ICONS["triangle-alert"],
+      title: all ? W.emptyTrashTitle : W.deleteTitle(W.what(names)),
+      line: W.cantUndo,
+      buttons: [
+        { value: "cancel", label: C.act.cancel },
+        { value: "delete", label: all ? C.act.emptyTrash : C.act.deleteNow, rose: true },
+      ],
+    });
+    if (answer.value !== "delete") return;
+    const gone = all ? [...before.trash.files, ...before.trash.folders].map((r) => r.id) : free;
+    const body = all ? { all: true } : (({ files, folders }) => ({ ids: files, folders }))(E.itemsOf(before, free));
+    const ok = await write(
+      { edit: (w) => E.purged(w, all ? "all" : free), send: () => post("/api/library/trash/delete", body) },
+      host,
+    );
+    if (!ok) return;
+    // What is gone for good cannot be brought back: the steps that would are dropped.
+    undos = undos.filter((s) => !s.ids.some((id) => gone.includes(id)));
+    if (store.get().view === "trash" && !store.get().tree?.trash.length) go("files", null);
+    done(ok, all ? W.trashEmptied : W.deleted(W.what(names)), null);
+  });
+
+/**
+ * Moves (or with `copy`, copies) `ids` into `to` (null: the top). A name `to` already holds is asked about first (Replace,
+ * Keep Both, Merge); nothing moves into itself or a folder inside it. Undo moves each back under its old name, and brings
+ * back what a Replace sent to the trash; a merge has no Undo (what joined where is the server's).
+ * @param {readonly string[]} ids @param {string | null} to @param {boolean} copy @param {Host} host
+ * @returns {Promise<boolean>} whether anything moved
+ */
+export async function moveTo(ids, to, copy, host) {
+  store.set({ moving: null });
+  const moved = await exclusive(ids, async (free) => {
+    const before = /** @type {Wire} */ (shown);
+    const list = E.movable(before, free, to, copy);
+    if (!list.length) return false;
+    if (copy) return copyInto(list, to, host);
+    const where = nameOf(to);
+    const clashes = E.clashes(before, list, to);
+    const answers = clashes.length ? await resolveClashes(clashes, where) : new Map();
+    const plan = E.plan(before, list, to, answers);
+    if (!plan.groups.length) return false;
+    const s = store.get();
+    const days = daysOf(s);
+    const ok = await write(
+      {
+        edit: (w) => E.merged(E.moved(E.trashed(w, plan.replaced, s.now, days), plan.moves), plan.merged, to),
+        send: () =>
+          inTurn(
+            plan.groups.map(
+              ([onClash, group]) =>
+                () =>
+                  post("/api/library/move", { ...E.itemsOf(before, group), to, onClash }),
+            ),
+          ),
+      },
+      host,
+    );
+    const ids = [...plan.moves.map((m) => m.id), ...plan.merged];
+    const what = W.what(ids.map((id) => E.nameIn(before, id)));
+    done(
+      ok,
+      plan.merged.length === ids.length ? W.mergedInto(what, where) : W.moved(what, where),
+      plan.merged.length ? null : { ids: plan.replaced, run: () => moveBack(before, plan.moves, plan.replaced, host) },
+    );
+    return !!ok;
+  });
+  return moved ?? false;
+}
+
+/**
+ * Undo of a move: each item back to the folder `before` held it in, under the name it had (a Keep Both numbered it), and
+ * what a Replace trashed restored.
+ * @param {Wire} before @param {readonly Move[]} moves @param {readonly string[]} replaced @param {Host} host
+ */
+function moveBack(before, moves, replaced, host) {
+  const back = E.movesBack(
+    before,
+    moves.map((m) => m.id),
+  );
+  /** @type {Map<string | null, string[]>} */
+  const byFolder = new Map();
+  for (const m of back) byFolder.set(m.to, [...(byFolder.get(m.to) ?? []), m.id]);
+  const renames = back.filter((m) => moves.find((x) => x.id === m.id)?.name !== m.name);
+  return write(
+    {
+      edit: (w) => E.putBack(E.moved(w, back), before, replaced),
+      send: () =>
+        inTurn([
+          ...[...byFolder].map(
+            ([to, group]) =>
+              () =>
+                post("/api/library/move", { ...E.itemsOf(before, group), to }),
+          ),
+          ...renames.map((m) => () => renameRequest(before, m.id, m.name)),
+          ...(replaced.length ? [() => post("/api/library/restore", E.itemsOf(before, replaced))] : []),
+        ]),
+    },
+    host,
+  );
+}
+
+/**
+ * The request that names an item: a file is named by its stem (the server keeps its extension), a folder whole.
+ * @param {Wire} w @param {string} id @param {string} name
+ */
+export function renameRequest(w, id, name) {
+  const file = w.files.find((f) => f.id === id);
+  const stem =
+    file && name.toLowerCase().endsWith(`.${file.ext.toLowerCase()}`) ? name.slice(0, -file.ext.length - 1) : name;
+  return file
+    ? api.call("PATCH", `/api/library/${encodeURIComponent(id)}`, { body: { name: stem } })
+    : api.call("PATCH", `/api/library/folders/${encodeURIComponent(id)}`, { body: { name } });
+}
+
+/** Copies into `to`, each under the name a copy takes there; Undo sends the copies to the trash (Finder). @param {string[]} ids @param {string | null} to @param {Host} host */
+async function copyInto(ids, to, host) {
+  const before = /** @type {Wire} */ (shown);
+  const stand = (/** @type {string} */ id) => `${id}~copy`;
+  const ok = await write(
+    {
+      edit: (w) => E.copied(w, ids, to, stand),
+      send: () => post("/api/library/copy", { ...E.itemsOf(before, ids), to }),
+    },
+    host,
+  );
+  if (!ok) return false;
+  /** @type {string[]} */
+  const made = (ok.value?.copies ?? []).map((/** @type {{copy: string}} */ c) => c.copy);
+  // Until the read after it, the copies are drawn under their real ids, so an Undo or a rename reaches them.
+  ok.edit.edit = (w) =>
+    E.copied(
+      w,
+      ids,
+      to,
+      (id) => ok.value?.copies?.find((/** @type {{id: string}} */ c) => c.id === id)?.copy ?? stand(id),
+    );
+  paint();
+  const what = W.what(ids.map((id) => E.nameIn(before, id)));
+  done(ok, W.copiedTo(what, nameOf(to)), { run: () => trash(made, host) });
+  return true;
+}
+
+/**
+ * New Folder: made in the folder in view under a free name, selected, and its name opened for typing (rename.js). With
+ * `ids`, the folder is made beside them (their shared folder, else the one in view) and they move into it. Undo takes the
+ * items back out and the folder to the trash (Finder).
+ * @param {Host} host @param {string[]} [ids]
+ */
+export async function newFolder(host, ids = []) {
+  const s = store.get();
+  const before = /** @type {Wire} */ (shown);
+  const parents = new Set(ids.map((id) => s.tree?.byId.get(id)?.parent ?? null));
+  const to = parents.size === 1 ? /** @type {string | null} */ ([...parents][0]) : destOf(s);
+  if (s.view !== "files" || searching(s) || s.folder !== to) go("files", to);
+  const name = E.newName(before, to, ids.length ? W.withItems : W.untitled);
+  const stand = `new~${crypto.randomUUID()}`;
+  const folder = (/** @type {string} */ id) => ({ id, parentId: to, name, createdAt: s.now, updatedAt: s.now });
+  const into = (/** @type {string} */ id) => ids.map((x) => ({ id: x, to: id, name: E.nameIn(before, x) }));
+  /** @type {string | null} */
+  let made = null;
+  const ok = await write(
+    {
+      edit: (w) => E.moved(E.withFolder(w, folder(made ?? stand)), into(made ?? stand)),
+      send: async () => {
+        const reply = await post("/api/library/folders", { name, parentId: to });
+        if (!reply.ok || !ids.length) return reply;
+        made = reply.value.id;
+        const moved = await post("/api/library/move", { ...E.itemsOf(before, ids), to: made });
+        return moved.ok ? moved : /** @type {Reply} */ ({ ...moved, partial: true });
+      },
+      patch: { sel: new Set([stand]), focus: stand, multi: false, selmode: false, moving: store.get().moving },
+    },
+    host,
+  );
+  if (!ok) return null;
+  made ??= ok.value.id;
+  const id = /** @type {string} */ (made);
+  paint({ sel: new Set([id]), focus: id });
+  remember([], () =>
+    write(
+      {
+        edit: (w) => E.trashed(E.moved(w, E.movesBack(before, ids)), [id], store.get().now, daysOf(store.get())),
+        send: () =>
+          inTurn([
+            ...(ids.length ? [() => post("/api/library/move", { ...E.itemsOf(before, ids), to })] : []),
+            () => post("/api/library/trash", { folders: [id] }),
+          ]),
+      },
+      host,
+    ),
+  );
+  return id;
+}
+
+/** A typed name's refusal, worded (copy-files-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
+function refusalOf(it, typed) {
+  const problem = shown ? E.nameProblem(shown, it.id, typed) : null;
+  if (!problem) return null;
+  if (problem.code === "taken") return W.taken(problem.name);
+  if (problem.code === "reserved") return W.refusal.reserved(problem.name.split(".")[0] ?? "");
+  return W.refusal[problem.code];
+}
+
+/** Renames an item, with Undo naming it back. @param {string} id @param {string} typed @param {Host} host */
+async function rename(id, typed, host) {
+  const before = /** @type {Wire} */ (shown);
+  const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
+  const named = (/** @type {string} */ to) =>
+    write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
+  done(await named(name), W.renamedTo(name), { run: () => named(old) });
+}
+
+/** The commands whose stand-ins pending.js keeps, each taking over its own id. @type {Record<string, (arg: string | undefined, host: Host) => unknown>} */
+const RUN = {
+  trash: (arg, host) => trash(targets(arg), host),
+  restore: (arg, host) => restore(targets(arg), host),
+  "delete-now": (arg, host) => purge(targets(arg), host),
+  "empty-trash": (_arg, host) => purge("all", host),
+  move: (arg) => {
+    const s = store.get();
+    store.set({ moving: { ids: targets(arg), from: destOf(s) }, sel: new Set(), multi: false, selmode: false });
+  },
+  "move-cancel": () => store.set({ moving: null }),
+  "move-here": (_arg, host) => {
+    const { moving, folder } = store.get();
+    if (moving) void moveTo(moving.ids, folder, false, host);
+  },
+  // A drop on a folder (its id, or "root"): the selection dragged there.
+  "move-to": (arg, host) => dropInto(arg, false, host),
+  "copy-to": (arg, host) => dropInto(arg, true, host),
+  copy: (arg) => {
+    clip = targets(arg);
+    const names = clip.map(nameOf);
+    void navigator.clipboard?.writeText(names.join("\n")).catch(() => {});
+    toast({ title: W.copied(W.copiedWhat(names)), body: "", ms: 2000 });
+  },
+  paste: (_arg, host) => void exclusive(clip, (free) => copyInto(free, destOf(store.get()), host)),
+  undo: () => undoLast(),
+  rename: (arg, host) => {
+    const [id] = targets(arg);
+    const it = id === undefined ? undefined : store.get().tree?.byId.get(id);
+    if (it) askName(it, refusalOf, (typed) => void rename(it.id, typed, host));
+  },
+  "new-folder": async (_arg, host) => {
+    const id = await newFolder(host);
+    if (id) commandById("rename")?.run(id, host);
+  },
+  "folder-with": async (_arg, host) => {
+    const id = await exclusive([...store.get().sel], (free) => newFolder(host, free));
+    if (id) commandById("rename")?.run(id, host);
+  },
+};
+
+/** The commands whose `when` reads what only this region holds. @type {Record<string, import("./commands.js").Command["when"]>} */
+const WHEN = {
+  paste: (s) => clip.length > 0 && s.view !== "trash",
+  undo: () => undos.length > 0,
+};
+
+/** A drop on a folder: the rows dragged land there, and the folder pulses once they have. @param {string | undefined} arg @param {boolean} copy @param {Host} host */
+async function dropInto(arg, copy, host) {
+  if (!arg) return;
+  const to = arg === "root" ? null : arg;
+  const landed = await moveTo([...store.get().sel], to, copy, host);
+  const folder = to === null || !landed || still() ? null : rowOf(to);
+  folder?.animate({ scale: [1, 1.03, 1] }, timing());
+}
+
+/** The rows a move carries: dimmed and out of reach while Move is choosing where. @param {State} s */
+function markMoving(s) {
+  const ids = s.moving?.ids ?? [];
+  const byId = s.tree?.byId ?? new Map();
+  for (const r of document.querySelectorAll("#list .fm-row")) {
+    const row = /** @type {HTMLElement} */ (r);
+    const id = row.dataset.id ?? "";
+    // A row moving, or inside a folder that is: it cannot take the drop.
+    const on = ids.length > 0 && !dropsOn(byId, ids, id);
+    const off = on || (byId.get(id)?.status ?? "ready") !== "ready";
+    row.classList.toggle("is-moving", on);
+    row.classList.toggle("is-off", off);
+  }
+}
+
+/** Wires the writes, once: each stand-in in pending.js gives way to its command here. */
+export function start() {
+  base = /** @type {Wire | null} */ (store.get().answer);
+  shown = base;
+  store.on(["answer"], arrived);
+  register(
+    Object.entries(RUN).flatMap(([id, run]) => {
+      const stub = commandById(id);
+      return stub ? [{ ...stub, run, when: WHEN[id] ?? stub.when }] : [];
+    }),
+  );
+  // While Move is choosing, a tap on a folder goes into it and a tap on anything else does nothing.
+  for (const id of ["row", "pic", "toggle", "range"]) {
+    const plain = commandById(id);
+    if (!plain) continue;
+    register([
+      {
+        ...plain,
+        run(arg, host) {
+          const { moving, tree } = store.get();
+          if (!moving) return plain.run(arg, host);
+          const item = arg ? tree?.byId.get(arg) : undefined;
+          if (item?.isFolder && !moving.ids.includes(item.id)) go("files", item.id);
+        },
+      },
+    ]);
+  }
+  store.on(["tree", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open", "moving"], markMoving);
+  markMoving(store.get());
+  mountRename(store);
+  return {};
+}

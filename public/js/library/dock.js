@@ -42,6 +42,13 @@ const BARS = {
     { id: "move", icon: "folder-input", step: 2, only: "desktop" },
     { id: "done", tone: "ink" },
   ],
+  // What is moving leads (`n`, the count), then Cancel, a folder to move into, and Move Here where it may land.
+  move: [
+    { id: "n" },
+    { id: "move-cancel" },
+    { id: "new-folder", icon: "folder-plus", step: 3 },
+    { id: "move-here", tone: "ink" },
+  ],
   trash: [
     { id: "side", icon: "panel-left", step: 0, apart: true, only: "phone" },
     { id: "select", icon: "square-check", step: 4, only: "phone" },
@@ -171,6 +178,7 @@ function roomOf(s, dock, nav) {
 
 /** Which bar the state is in front of. @param {State} s */
 function kindOf(s) {
+  if (s.moving) return "move";
   if (s.view === "trash") return s.sel.size || s.selmode ? "trash-selection" : "trash";
   return picking(s) ? "selection" : "files";
 }
@@ -182,7 +190,8 @@ function buttonsOf(s) {
     (b) =>
       (b.only === undefined || (b.only === "phone") === phone) &&
       !s.docked.has(b.id) &&
-      !(b.id === "select" && !s.loading && orderOf(s).length === 0),
+      !(b.id === "select" && !s.loading && orderOf(s).length === 0) &&
+      !(b.id === "move-here" && !commandById(b.id)?.when(s, undefined)),
   );
 }
 
@@ -191,7 +200,18 @@ function faceOf(b, s) {
   // With every row selected, Select All becomes the way to let them go.
   const every = b.id === "select-all" && orderOf(s).length > 0 && orderOf(s).every((id) => s.sel.has(id));
   const command = commandById(every ? "clear-selection" : b.id);
-  const name = b.id === "side" ? (sideShown(s) ? F.hideSidebar : F.showSidebar) : (command?.label ?? "");
+  const moving = s.moving?.ids ?? [];
+  const name =
+    b.id === "side"
+      ? sideShown(s)
+        ? F.hideSidebar
+        : F.showSidebar
+      : b.id === "n"
+        ? C.moving(
+            moving.length,
+            moving.some((id) => s.tree?.byId.get(id)?.isFolder),
+          )
+        : (command?.label ?? "");
   return {
     ...b,
     act: command?.id ?? b.id,
@@ -204,6 +224,7 @@ function faceOf(b, s) {
 
 /** @param {ReturnType<typeof faceOf>} f */
 function buttonEl(f) {
+  if (f.id === "n") return el("span", { class: "fm-n" }, [f.name]);
   const classes = [
     "framed",
     f.tone === "ink" && "fm-ink",
@@ -410,6 +431,7 @@ export function mountDock(state) {
       "sideHidden",
       "paneOn",
       "docked",
+      "moving",
     ],
     (s) => paint(s),
   );

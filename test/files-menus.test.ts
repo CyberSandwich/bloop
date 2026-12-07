@@ -46,9 +46,12 @@ describe("the shortcuts list", () => {
 
   it("does not let a menu-only command answer a key", () => {
     store.set({ ...initialState(), sel: new Set(["a"]) });
-    const f2 = { key: "F2", code: "F2", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
-    expect(commandFor(f2 as KeyboardEvent, store.get(), false)).toBeUndefined();
-    expect(() => perform("rename", undefined, { load() {}, ready: Promise.resolve() })).not.toThrow();
+    register([
+      { id: "row-only", label: "Row Only", keys: [{ key: "F9" }], when: (_s, arg) => arg !== undefined, run() {} },
+    ]);
+    const f9 = { key: "F9", code: "F9", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+    expect(commandFor(f9 as KeyboardEvent, store.get(), false)).toBeUndefined();
+    expect(() => perform("row-only", undefined, { load() {}, ready: Promise.resolve() })).not.toThrow();
   });
 });
 

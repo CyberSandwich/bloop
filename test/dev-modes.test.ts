@@ -20,6 +20,8 @@ describe("the Mode menu's entries", () => {
       ...["List", "Folders Open", "Recents", "Deep Folder", "Search", "Empty", "Loading", "-"],
       ...["One Selected", "Several Ticked", "Phone Select Mode", "-"],
       ...["Large View", "Large Portrait", "Large Text", "Wide Pane", "Long List", "-"],
+      ...["Move Mode", "Undo Toast", "Inline Rename", "Rename Refused", "Name Clash", "Name Clash, Several"],
+      ...["Folder Clash, Merge", "Folder Clash, Replace", "-"],
       ...["Item Menu", "Keyboard Shortcuts", "-"],
       ...["Previous Mode", "Next Mode", "Reset Saved Layout"],
     ]);
@@ -32,7 +34,7 @@ describe("the Mode menu's entries", () => {
     const went: string[] = [];
     for (const it of entries({ id: "", go: (id) => went.push(id), reset: () => {} }) as Entry[])
       if (it !== "-" && !/^(Previous|Next) Mode$|^Reset /.test(it.label)) it.run();
-    expect(went).toHaveLength(17);
+    expect(went).toHaveLength(25);
     const gone = went.filter((id) => {
       const state = STATES.find((s: { id: string }) => s.id === id) as { missing?: boolean } | undefined;
       return !state || state.missing;

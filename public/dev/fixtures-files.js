@@ -4,6 +4,7 @@
 //
 // What the library holds that the route cannot say yet is left out: links, a type the format table does not take (Keynote,
 // zip), a file's own text and media addresses, its information rows.
+import * as E from "../js/library/edits.js";
 import { FORMATS } from "../js/shared/formats.js";
 import { DAY_MS, GIB, HOUR_MS, KIB } from "../js/shared/units.js";
 import { HANG, ok } from "./stubs.js";
@@ -141,6 +142,66 @@ const emptyTree = () => ({
   quota: { used: 0, reserved: 0, limit: 5 * GIB },
   prefs: {},
 });
+// The mockup's clash modes: Archive already holds the Quarterly Review (clash-many), and a second "2025" at the top that
+// brings a file Archive's lacks (clash-folder) or nothing new (clash-folder-same).
+/** @type {[string, string, string | null, number, number, Record<string, any>][]} */
+const SECOND_2025 = [["x2", "2025", null, 4800, 0, { folder: true }]];
+const clashManyTree = () =>
+  tree([...SEED, ["x1", SEED.find(([id]) => id === "p2")?.[1] ?? "", "ar", 29, 10035, { pages: 4 }]]);
+const clashFolderTree = () =>
+  tree([...SEED, ...SECOND_2025, ["x3", "New Lecture.pptx", "x2", 7200, 6250, { pages: 2 }]]);
+const clashFolderSameTree = () => tree([...SEED, ...SECOND_2025]);
+
+/**
+ * The write routes over the answer a state's tree route gives, so a write and the read after it agree: each change is the
+ * one the page draws while it waits (library/edits.js), the server's own naming aside.
+ * @param {{wire: any}} live the state's answer, changed in place @param {string[]} ids every item a rename may reach
+ */
+function writeRoutes(live, ids) {
+  const all = (/** @type {{files?: string[], folders?: string[]}} */ b) => [...(b.files ?? []), ...(b.folders ?? [])];
+  /** @param {(w: any, b: any) => any} change @param {(b: any) => object} [answer] */
+  const route = (change, answer) => (/** @type {any} */ b) => {
+    live.wire = change(live.wire, b);
+    return ok(answer?.(b) ?? { done: all(b), refused: [] });
+  };
+  let made = 0;
+  /** @param {string} id */
+  const rename = (id) =>
+    route(
+      (w, b) => E.renamed(w, id, { name: E.fullName(w, id, b.name) }),
+      () => ({}),
+    );
+  return {
+    "POST /api/library/trash": route((w, b) => E.trashed(w, all(b), NOW, 30)),
+    "POST /api/library/restore": route((w, b) => E.restored(w, all(b))),
+    "POST /api/library/trash/delete": route(
+      (w, b) => E.purged(w, b.all ? "all" : [...b.ids, ...b.folders]),
+      () => ({ due: 1 }),
+    ),
+    "POST /api/library/move": route((w, b) => {
+      const answer = { keep_both: "keep", replace: "replace", merge: "merge" }[
+        /** @type {string} */ (b.onClash ?? "keep_both")
+      ];
+      const plan = E.plan(w, all(b), b.to, new Map(all(b).map((id) => [id, answer ?? "keep"])));
+      return E.merged(E.moved(E.trashed(w, plan.replaced, NOW, 30), plan.moves), plan.merged, b.to);
+    }),
+    "POST /api/library/copy": route(
+      (w, b) => E.copied(w, all(b), b.to, (/** @type {string} */ id) => `${id}c`),
+      (b) => ({ done: all(b), refused: [], copies: all(b).map((id) => ({ id, copy: `${id}c` })) }),
+    ),
+    "POST /api/library/folders": (/** @type {any} */ b) => {
+      const id = `nf${++made}`;
+      live.wire = E.withFolder(live.wire, { id, parentId: b.parentId, name: b.name, createdAt: NOW, updatedAt: NOW });
+      return ok({ id });
+    },
+    ...Object.fromEntries(
+      ids.flatMap((id) => [
+        [`PATCH /api/library/${id}`, rename(id)],
+        [`PATCH /api/library/folders/${id}`, rename(id)],
+      ]),
+    ),
+  };
+}
 
 /**
  * `POST /api/library/<id>/preview`, the link a file's bytes are read through: a deck's pages are the three-page pack
@@ -155,6 +216,12 @@ const mint = (id, name) => {
       : `/dev/fixtures/media/${id}.${name.split(".").pop()}`;
   return [`POST /api/library/${id}/preview`, () => ok({ base, exp: Date.now() + 5 * 60_000 })];
 };
+/** Every item a state's library may hold, and the folders New Folder makes (nf1 on), so a rename reaches each. */
+const ITEM_IDS = [
+  ...[...SEED, ...TRASHED, ...DEEPER].map(([id]) => id),
+  ...["deep5", "x1", "x2", "x3", "t3"],
+  ...[1, 2, 3].map((n) => `nf${n}`),
+];
 const MINTS = Object.fromEntries(
   [...SEED, ...TRASHED, ["deep5", "Old Lecture.pptx"]].map(([id, name]) => mint(id, name)),
 );
@@ -217,6 +284,11 @@ const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click
 const PRESENT = '.fm-large [data-act="present"]';
 /** The large view of an item, asked once the dock is in: a tap on a row sooner reaches no command. @param {string} id */
 const large = (id) => ({ act: "large", arg: id });
+/** Rows ticked by their pictures. @param {string[]} ids */
+const tick = (...ids) => ids.map((id) => ({ click: `[data-id="${id}"] ${PIC}` }));
+const MOVE_TO_ARCHIVE = { act: "move-to", arg: "ar" };
+/** The name field in its row, or the phone's dialog. */
+const NAME_FIELD = "input.fm-rename, .fm-dialog .fm-field";
 
 /** The modes the port draws, with what each answers and does: another tree, a read that never finishes, the taps that reach it. */
 const PORTED =
@@ -245,12 +317,22 @@ const PORTED =
     // The header's menu opens where a right-click a little under a heading would.
     "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
     "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },
-    // Moving "Lecture 5" into Archive, which holds one of that name: the move asks (its owner, S5, calls the same question).
-    dialog: {
+    // Moves into Archive, as a drop of the selection there does: each name Archive already holds asks first.
+    dialog: { steps: [{ click: ROW_P1 }, MOVE_TO_ARCHIVE] },
+    "clash-many": { tree: clashManyTree, steps: [...tick("p1", "p2"), MOVE_TO_ARCHIVE] },
+    "clash-folder": { tree: clashFolderTree, steps: [{ click: '[data-id="x2"]' }, MOVE_TO_ARCHIVE] },
+    "clash-folder-same": { tree: clashFolderSameTree, steps: [{ click: '[data-id="x2"]' }, MOVE_TO_ARCHIVE] },
+    // Two pictures ticked, Move, then into Archive: the move bar waits there with Move Here.
+    move: { steps: [...tick("i1", "i2"), { act: "move" }, { click: '[data-id="ar"]' }] },
+    undo: { steps: [{ act: "trash", arg: "d3" }] },
+    rename: { steps: [{ click: ROW_P1 }, { act: "rename", arg: "p1" }] },
+    // A Windows device name, saved: the field (or the phone's dialog) stays, ringed, with the reason in a toast.
+    "rename-refused": {
       steps: [
-        {
-          clash: [[{ key: "p1", name: "Lecture 5 - Trade and Tariffs.pptx", folder: false, merge: false }], "Archive"],
-        },
+        { click: ROW_P1 },
+        { act: "rename", arg: "p1" },
+        { type: [NAME_FIELD, "CON.pptx"] },
+        { key: [NAME_FIELD, "Enter"] },
       ],
     },
     "recents-selected": { steps: [GO_RECENTS, { click: ROW_P1 }] },
@@ -271,6 +353,9 @@ const PORTED =
 /** @type {(id: string, title: string, mode: string, size: [number, number] | null, content: string | null) => object} */
 const state = (id, title, mode, size, content) => {
   const ported = PORTED[id];
+  const make = ported?.tree ?? tree;
+  /** What the tree route answers: made on the first read, then changed by each write. @type {{wire: any}} */
+  const live = { wire: null };
   return {
     id: `fm-${id}`,
     group: "File manager",
@@ -284,9 +369,14 @@ const state = (id, title, mode, size, content) => {
     ...(ported ? {} : { missing: true }),
     api: {
       ...MINTS,
+      ...writeRoutes(live, ITEM_IDS),
       // The account's saved preferences take every change, so a drag of a column or a pin stays where it was dropped.
       "PUT /api/me/prefs": () => ok({}),
-      "GET /api/library/tree": () => (ported?.hang ? HANG : ok((ported?.tree ?? tree)(), { ETag: '"gallery-tree"' })),
+      "GET /api/library/tree": () => {
+        if (ported?.hang) return HANG;
+        live.wire ??= make();
+        return ok(live.wire, { ETag: '"gallery-tree"' });
+      },
     },
     frames: () => [],
     steps: ported?.steps ?? [],
