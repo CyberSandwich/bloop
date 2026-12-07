@@ -122,11 +122,11 @@ export function mount(c, onView) {
               ]),
               ready: undefined,
             });
-      // Another item cross-fades over the last (core/crossfade.js); not loaded, the page swaps at once.
+      // Another item cross-fades over the last (core/motion.js); not loaded, the page swaps at once.
       const tally = `${at.page} / ${pages.length}`;
       slide
         .then(({ pic, ready }) =>
-          import("./crossfade.js").then(
+          import("./motion.js").then(
             // The decoded page can change the preview's height: place again once it lands.
             (m) =>
               m

@@ -101,6 +101,7 @@ function show({ label, items, at, opener, titled = false, download = false, clos
     items: items.filter((it) => it !== foot),
     done: C.act.done,
     titled,
+    closed,
     ...(foot && foot !== "-" ? { foot } : {}),
   });
 }

@@ -1,0 +1,74 @@
+/* What moves in /files (core/motion.js): its clocks, and the tints that travel. Loaded with each region that moves
+   something (the chrome, search, the pane and what opens from it), never with the first paint. */
+:root {
+  /* the tint under the pointer */
+  --robin-hover: color-mix(in srgb, var(--robin) 12%, var(--surface));
+  /* a hover's fade, a picture's fade-in and a tint's glide from row to row, a bar's fade-out, a morph and a glide */
+  --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
+  --dur-fm-hover: 120ms;
+  --dur-fm-move: 180ms;
+  --dur-glide: 280ms;
+}
+
+/* hover: one tint per list slides from row to row under the pointer (core/motion.js hover), in place of each row's own
+   wash; a menu is already positioned, so its box is not made relative */
+.fm-glide-box {
+  isolation: isolate;
+}
+.fm-glide-box:not(.menu) {
+  position: relative;
+}
+.fm-glide {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  border-radius: var(--r-inner);
+  background: var(--robin-hover);
+  opacity: 0;
+  pointer-events: none;
+}
+/* the hovered row's ⋯ rides on the tint, centered as the tint's height glides; the row's own is unseen under it but still
+   takes the click, and shows itself when pointed at, or on a selected or focused row */
+.fm-glide > .fm-more {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  margin: 0;
+  visibility: visible;
+}
+.fm-glide-box .fm-row:hover:not(.is-sel, :focus-within) .fm-more:not(:hover) {
+  opacity: 0;
+}
+/* the tint replaces a row's own wash; a selected or current row keeps its tint, except while its tint is still travelling
+   to it (is-arriving): the clicked row is under the pointer, and would show it there early */
+.fm-glide-box > .menu-item:hover,
+.fm-glide-box > .fm-nav:hover,
+.fm-glide-box .fm-row:hover {
+  background-color: transparent;
+}
+.fm-glide-box > .fm-nav[aria-current]:not(.is-arriving):hover,
+.fm-glide-box .fm-row.is-sel:not(.is-arriving):hover {
+  background-color: var(--sel);
+}
+/* a selection's tint in flight, under the rows; the row it travels to holds its own back until it lands */
+.fm-cur-glide {
+  position: absolute;
+  z-index: -1;
+  border-radius: var(--r-inner);
+  pointer-events: none;
+}
+:is(.fm-nav[aria-current], .fm-row.is-sel).is-arriving {
+  background: none;
+  box-shadow: none;
+}
+.fm-row.is-sel.is-arriving .fm-more {
+  visibility: hidden;
+}
+/* a row the search dropped fades out where it stood, over the card */
+.fm-row.is-leaving {
+  position: absolute;
+  z-index: -1;
+  margin: 0;
+  pointer-events: none;
+}

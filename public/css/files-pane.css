@@ -20,9 +20,6 @@
   /* the pane's folder count (35% of the box's short side) and an unknown file's extension on its big tile */
   --fs-count-big: 14cqmin;
   --fs-ext-big: 22px;
-  /* motion: the picture's fade-in and the Play button's hover */
-  --dur-fm-hover: 120ms;
-  --dur-fm-move: 180ms;
 }
 
 /* the right column: the pane and a failed file's card stack in one sticky column; the card sits right under the pane,

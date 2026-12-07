@@ -237,6 +237,12 @@ function labelOf(s) {
   return (s.folder ? s.tree?.byId.get(s.folder)?.name : null) ?? F.rootName;
 }
 
+/** What a lazy region puts round a redraw so the rows move (core/motion.js): each takes the draw and runs it, as it does until one is in. */
+export const move = {
+  rows: (/** @type {State} */ _s, /** @type {() => void} */ draw) => draw(),
+  pick: (/** @type {() => void} */ draw) => draw(),
+};
+
 /**
  * Paints the list into #list: the header on its own subscription (it changes with the view, the sort and the toggles,
  * and its toggles change in place), the rows on the data keys alone, and the selection over the rows on its own.
@@ -364,11 +370,10 @@ export function mountList(store) {
     ["error", "view", "found", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn"],
     paintHead,
   );
-  store.on(
-    ["tree", "loading", "error", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open"],
-    paintRows,
+  store.on(["tree", "loading", "error", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open"], (s) =>
+    move.rows(s, () => paintRows(s)),
   );
-  store.on(["sel", "focus", "multi", "selmode"], paintSelection);
+  store.on(["sel", "focus", "multi", "selmode"], (s) => move.pick(() => paintSelection(s)));
   // The store starts loading, so nothing changes to bring the header and skeleton: they are drawn now.
   paintHead(store.get());
   paintRows(store.get());

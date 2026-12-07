@@ -93,6 +93,7 @@ export default defineConfig({
             "test/files-menus.test.ts",
             "test/dev-modes.test.ts",
             "test/files-pane.test.ts",
+            "test/motion.test.ts",
             "test/files-search.test.ts",
             "test/names-rule.test.ts",
             "test/ui-primitives.test.ts",

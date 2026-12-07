@@ -8,6 +8,8 @@ import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
+import { fade, glide, timing } from "../core/motion.js";
+import { still } from "../core/still.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
@@ -40,6 +42,61 @@ function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item
     : [];
 }
 
+/** The newest swap: one that finds another took the pane over leaves it be. */
+let swaps = 0;
+
+/** Resolves once `node` has what sets its size: a picture decoded, a video's first frame; or failed, which is as settled. @param {Element} node @returns {Promise<void>} */
+const settled = (node) =>
+  new Promise((done) => {
+    if (node instanceof HTMLImageElement && node.complete) return done();
+    if (node instanceof HTMLVideoElement && node.readyState > 0) return done();
+    for (const type of ["load", "loadedmetadata", "error"]) node.addEventListener(type, () => done(), { once: true });
+  });
+
+/**
+ * One swap, whatever the kinds: the box holds its old size, the old one on top, until the new one has its picture (measured
+ * sooner it would be the empty box's, then snap); then its size glides to the new, the old fading out over the new fading
+ * in, both hung from the top left. Width and height both: a picture's box takes its width from its height (--ar), so
+ * holding the height alone would widen it.
+ * @param {HTMLElement | null} box @param {{w: number, h: number} | null} from @param {HTMLElement | null} old
+ */
+function morph(box, from, old) {
+  if (!box || still()) return;
+  const run = ++swaps;
+  const pic = box.querySelector(":scope > :is(img, video)");
+  const ghost = old && from ? ghostOf(old, box, from) : null;
+  if (from)
+    for (const [k, v] of [
+      ["width", from.w],
+      ["height", from.h],
+    ])
+      box.style.setProperty(String(k), `${v}px`);
+  void (pic ? settled(pic) : Promise.resolve()).then(() => {
+    if (run !== swaps) return;
+    for (const k of ["width", "height"]) box.style.removeProperty(k);
+    if (!from) return;
+    const [opts, to] = [timing(), { left: 0, top: 0, width: box.offsetWidth, height: box.offsetHeight }];
+    glide(box, { ...to, width: from.w, height: from.h }, to, true, opts);
+    if (!ghost) return;
+    for (const kid of box.children) if (kid !== ghost) fade(/** @type {HTMLElement} */ (kid), false, opts);
+    fade(ghost, true, opts);
+  });
+}
+
+/** The old box itself, laid over the new one at its old size. A player reloads when moved, so it gives no ghost. @param {HTMLElement} old @param {HTMLElement} box @param {{w: number, h: number}} size */
+function ghostOf(old, box, { w, h }) {
+  if (old.querySelector("iframe")) return null;
+  old.querySelector("video")?.pause();
+  old.classList.add("is-ghost");
+  for (const [k, v] of [
+    ["width", w],
+    ["height", h],
+  ])
+    old.style.setProperty(String(k), `${v}px`);
+  box.append(old);
+  return old;
+}
+
 /** @param {ReturnType<typeof createStore>} store @param {import("./commands.js").Host} host */
 export function mountPane(store, host) {
   const pane = byId("pane");
@@ -60,6 +117,8 @@ export function mountPane(store, host) {
   /** What the box was drawn from, so a change that is not the box's own leaves it be. */
   let shown = "";
   let slide = 0;
+  /** The selection the box was drawn for. */
+  let shownSel = "";
 
   /** The deck the pane pages: one selected item of several pages. */
   const pagedItem = () => {
@@ -88,9 +147,16 @@ export function mountPane(store, host) {
       slide = paged;
       return showPage(box, one, paged, false, () => draw(true));
     }
-    [shown, slide] = [key, paged];
+    // The old box as it stands (mid-glide too, so a quick second swap carries on from there); none while hidden.
+    const r = box?.getBoundingClientRect();
+    const from = r?.height ? { w: r.width, h: r.height } : null;
+    // Another item (not the same one redrawn, as an upload's progress is) fades over from the old picture.
+    const picked = [...s.sel].join();
+    const old = picked !== shownSel ? box : null;
+    [shown, slide, shownSel] = [key, paged, picked];
     pane.replaceChildren(...detail(s, { repaint: () => draw(true) }));
     fix.replaceChildren(...card(s, items));
+    morph(/** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media")), from, old);
   }
   store.on(["sel", "tree", "paneOn", "layout", "view", "slide"], () => draw());
 

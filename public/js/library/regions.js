@@ -61,12 +61,15 @@ const withSheets =
     return module;
   };
 
+/** The clocks and tints of what moves (core/motion.js): each region that moves something loads them with its own. */
+const MOTION = "/css/files-motion.css";
+
 /** @typedef {typeof table} Regions */
 const table = {
-  chrome: withSheets(() => import("./chrome.js"), "/css/files-chrome.css", "/css/files-menus.css"),
-  pane: withSheets(() => import("./pane.js"), "/css/files-pane.css"),
-  info: withSheets(() => import("./info-sheet.js"), "/css/files-pane.css"),
-  large: withSheets(() => import("./large.js"), "/css/files-pane.css", "/css/files-large.css"),
+  chrome: withSheets(() => import("./chrome.js"), MOTION, "/css/files-chrome.css", "/css/files-menus.css"),
+  pane: withSheets(() => import("./pane.js"), MOTION, "/css/files-pane.css"),
+  info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/files-pane.css"),
+  large: withSheets(() => import("./large.js"), MOTION, "/css/files-pane.css", "/css/files-large.css"),
   download: () => import("./download.js"),
   dialogs: () => import("./dialogs.js"),
   search: () => import("./search.js"),

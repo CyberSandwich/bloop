@@ -20,7 +20,7 @@ import { createPlacement } from "./viewer-place.js";
 import { createPresenter } from "./viewer-present.js";
 import { createRail } from "./viewer-rail.js";
 
-/** The cross-fade, once loaded. @type {typeof import("./core/crossfade.js") | null} */
+/** The cross-fade, once loaded. @type {typeof import("./core/motion.js") | null} */
 let fader = null;
 
 const KEYS = /** @type {Record<string, number>} */ ({
@@ -324,7 +324,7 @@ export function createViewer(deps) {
         building = null;
         seen.disconnect();
         view.classList.toggle("is-card", !(p && !live) && !img && !loading);
-        // Another item, or a photo after its loader, cross-fades over the last (core/crossfade.js); a page turn or a
+        // Another item, or a photo after its loader, cross-fades over the last (core/motion.js); a page turn or a
         // document scrolling as one column (to or from; its pages are many) swaps at once. One still fading out from an
         // earlier change leaves now.
         const last = /** @type {HTMLElement[]} */ ([...frame.children]).filter((n) => !nodes.includes(n) && !n.inert);
@@ -523,7 +523,7 @@ export function createViewer(deps) {
           }),
         );
         // Failed, an item swaps at once.
-        void import("./core/crossfade.js").then(
+        void import("./core/motion.js").then(
           (m) => (fader = m),
           () => {},
         );

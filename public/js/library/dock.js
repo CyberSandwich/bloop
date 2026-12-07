@@ -5,6 +5,7 @@
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
+import { fade, glide, timing } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
@@ -225,6 +226,93 @@ function buttonEl(f) {
   );
 }
 
+/** The scale a bar's button grows in from and fades out to. */
+const BAR_POP = 0.85;
+
+/** Where each bubble and button of the bar stands, keyed by bubble and by action, read before a repaint. @param {HTMLElement} dock */
+function barPlaces(dock) {
+  /** @type {Map<string, {el: HTMLElement, r: DOMRect, bubble?: string}>} */
+  const at = new Map();
+  for (const b of dock.querySelectorAll("[data-bubble]")) {
+    const bubble = /** @type {HTMLElement} */ (b).dataset.bubble ?? "";
+    at.set(`bubble:${bubble}`, { el: /** @type {HTMLElement} */ (b), r: b.getBoundingClientRect() });
+    for (const x of b.querySelectorAll(":scope > [data-act]"))
+      at.set(/** @type {HTMLElement} */ (x).dataset.act ?? "", {
+        el: /** @type {HTMLElement} */ (x),
+        r: x.getBoundingClientRect(),
+        bubble,
+      });
+  }
+  return at;
+}
+
+/** The old node, left where it stood over `parent` and faded out (a removed button inside its bubble, a removed bubble in the row), so nothing vanishes in a frame. @param {{el: HTMLElement, r: DOMRect}} gone @param {Element} parent */
+function fadeAway({ el: node, r }, parent) {
+  const p = parent.getBoundingClientRect();
+  node.removeAttribute("data-act");
+  node.inert = true;
+  const put = {
+    position: "absolute",
+    margin: "0",
+    "pointer-events": "none",
+    left: `${r.left - p.left}px`,
+    top: `${r.top - p.top}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
+  };
+  for (const [k, v] of Object.entries(put)) node.style.setProperty(k, v);
+  parent.append(node);
+  fade(node, true, timing("--dur-float"), BAR_POP);
+}
+
+/**
+ * The same bar gaining or losing buttons: each bubble glides to its new place and width, the buttons that stay slide with
+ * it, a new one fades and grows in, a gone one fades out where it stood (`was`, from barPlaces).
+ * @param {HTMLElement} dock @param {ReturnType<typeof barPlaces>} was
+ */
+function morphBar(dock, was) {
+  const opts = timing();
+  const seen = new Set();
+  const grow = (/** @type {HTMLElement} */ node) => fade(node, false, timing("--dur-float"), BAR_POP);
+  for (const b of dock.querySelectorAll("[data-bubble]")) {
+    const bubble = /** @type {HTMLElement} */ (b);
+    const [old, now] = [was.get(`bubble:${bubble.dataset.bubble}`), bubble.getBoundingClientRect()];
+    if (!old) {
+      grow(bubble);
+      continue;
+    }
+    seen.add(`bubble:${bubble.dataset.bubble}`);
+    // Each button's offset in the bubble, read before the bubble's own animation moves them all.
+    const kids = [...bubble.querySelectorAll(":scope > [data-act]")].map(
+      (x) => /** @type {[HTMLElement, number]} */ ([x, x.getBoundingClientRect().left - now.left]),
+    );
+    // Clipped while it resizes, so a button arriving at its new place never shows outside a bubble still narrow.
+    const run = glide(bubble, old.r, now, true, opts);
+    if (run) {
+      bubble.style.setProperty("overflow", "clip");
+      run.finished.then(
+        () => bubble.style.removeProperty("overflow"),
+        () => {},
+      );
+    }
+    for (const [x, offset] of kids) {
+      const o = was.get(x.dataset.act ?? "");
+      if (!o || o.bubble !== bubble.dataset.bubble) {
+        grow(x);
+        continue;
+      }
+      seen.add(x.dataset.act ?? "");
+      glide(x, { ...now, left: o.r.left - old.r.left }, { ...now, left: offset }, false, opts);
+    }
+  }
+  // After the bubbles' animations start, so a parent's rect is where it stands on the first frame.
+  for (const [key, o] of was) {
+    const home =
+      o.bubble === undefined ? dock.querySelector(".fm-bars") : dock.querySelector(`[data-bubble="${o.bubble}"]`);
+    if (!seen.has(key) && home) fadeAway(o, home);
+  }
+}
+
 /**
  * Mounts the dock into #dock and keeps `--dock-h` (the room the list keeps below it) and `--toast-lift` (where a toast
  * stands over it) true to its height.
@@ -238,14 +326,21 @@ export function mountDock(state) {
   const buttons = createKeyed();
   /** How many folders the strip last folded, for which place: a repaint of the same place starts from there. */
   let folded = { count: 0, place: "" };
+  /** Which bar was drawn and its buttons, so a change of buttons within one bar is told from another bar. */
+  let [barKind, barIds] = ["", ""];
   dock.hidden = false;
 
   /** @param {State} s */
   function paintBars(s) {
     const kind = kindOf(s);
+    const shown = buttonsOf(s);
+    const ids = shown.map((b) => b.id).join();
+    // The same bar gaining or losing buttons moves (Select once the rows load); another bar replaces it whole.
+    const was = barKind === kind && barIds !== ids ? barPlaces(dock) : null;
+    [barKind, barIds] = [kind, ids];
     /** @type {Map<string, Element[]>} */
     const groups = new Map();
-    for (const b of buttonsOf(s)) {
+    for (const b of shown) {
       const face = faceOf(b, s);
       const key = b.apart ? b.id : "main";
       groups.set(key, [...(groups.get(key) ?? []), buttons.get(`${kind}:${b.id}`, face, () => buttonEl(face))]);
@@ -260,6 +355,7 @@ export function mountDock(state) {
     bubbles.apply(bars, nodes);
     buttons.done();
     bubbles.done();
+    if (was) morphBar(dock, was);
   }
 
   /** The strip folds only for room: while a name would truncate, the oldest folder after All Files joins "…"; All Files and the current folder never fold. @param {State} s @param {boolean} fresh the room changed, so the fold is worked out again from none */

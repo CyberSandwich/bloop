@@ -5,6 +5,7 @@
 import { commandById } from "./commands.js";
 import { mountDock } from "./dock.js";
 import "./keys.js";
+import { mountListMotion } from "./list-motion.js";
 import { mountMenus } from "./menus.js";
 import { need, warm } from "./regions.js";
 import "./pick.js";
@@ -19,6 +20,7 @@ export function mountChrome(state, host) {
   mountDock(state);
   mountStorage(state);
   mountStuck(state);
+  mountListMotion(state);
   mountMenus(host);
   watchPane(state, host);
   warmOnIntent(state);

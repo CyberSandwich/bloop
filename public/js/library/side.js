@@ -6,6 +6,7 @@
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
+import { fold, tint, tintAt, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { createStore as deviceStore } from "../core/store.js";
 import { byId, el } from "../core/ui.js";
@@ -72,6 +73,55 @@ const liveItem = (s, id) => {
 /** The item a pin command is about: the one it was pointed at, else the one selected. @param {State} s @param {string | undefined} arg */
 const pinTarget = (s, arg) => arg ?? (s.sel.size === 1 ? [...s.sel][0] : undefined);
 
+/** The places a section's heading folds: the rows after it. @param {string} key @returns {HTMLElement[]} */
+function sectionRows(key) {
+  /** @type {HTMLElement[]} */
+  const rows = [];
+  const head = byId("side").querySelector(`[data-act="sec"][data-arg="${key}"]`);
+  for (let n = head?.nextElementSibling; n instanceof HTMLElement && n.matches(".fm-nav"); n = n.nextElementSibling)
+    rows.push(n);
+  return rows;
+}
+
+let folding = false;
+/**
+ * A heading folds its rows away, or opens them, and the sidebar (as wide as its widest label) glides to the width that
+ * leaves: the rows go first, then the state changes and the sidebar redraws.
+ * @param {string} key
+ */
+async function toggleSection(key) {
+  if (folding) return;
+  const [side, shut] = [byId("side"), store.get().shut];
+  const [opening, from] = [shut.has(key), side.offsetWidth];
+  const chevron = side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`);
+  /** @type {Animation | null} */
+  let width = null;
+  if (!opening) {
+    folding = true;
+    const rows = sectionRows(key);
+    // The width once folded, measured with the rows out of layout for this one synchronous read.
+    for (const r of rows) r.style.display = "none";
+    const to = side.offsetWidth;
+    for (const r of rows) r.style.removeProperty("display");
+    width = widen(side, from, to);
+    await fold(rows, false, chevron);
+    folding = false;
+  }
+  const next = new Set(shut);
+  if (!next.delete(key)) next.add(key);
+  device.set(SHUT_KEY, JSON.stringify([...next]));
+  store.set({ shut: next });
+  store.flush();
+  width?.cancel();
+  if (!opening) return;
+  width = widen(side, from, side.offsetWidth);
+  width?.finished.then(
+    () => width?.cancel(),
+    () => {},
+  );
+  void fold(sectionRows(key), true, side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`));
+}
+
 register([
   {
     // A heading folds its rows away, as in Finder; the fold is kept on this device.
@@ -79,12 +129,7 @@ register([
     label: C.pinned,
     keys: [],
     when: () => true,
-    run(arg) {
-      const next = new Set(store.get().shut);
-      if (arg && !next.delete(arg)) next.add(arg);
-      device.set(SHUT_KEY, JSON.stringify([...next]));
-      store.set({ shut: next });
-    },
+    run: (arg) => (arg ? toggleSection(arg) : undefined),
   },
   {
     id: "pin",
@@ -379,10 +424,14 @@ export function mountSide(state) {
 
   /** @param {State} s */
   function paint(s) {
+    const current = () => /** @type {HTMLElement | null} */ (places.querySelector(".fm-nav[aria-current]"));
+    // Changing place, the current place's tint travels to its new row.
+    const [held, was] = [current(), side.hidden ? null : tintAt(places, current())];
     side.hidden = !sideShown(s);
     const nodes = placesOf(s);
     keyed.apply(places, [field, ...nodes]);
     keyed.done();
+    if (was && !side.hidden && current() !== held) tint(current(), was, places);
     if (sideFloating(s)) app.append(scrim);
     else scrim.remove();
     fitAdd();

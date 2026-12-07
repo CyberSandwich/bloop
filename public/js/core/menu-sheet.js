@@ -12,9 +12,10 @@ import { el } from "./ui.js";
  * @param {string} o.done the foot bar's Done label
  * @param {boolean} [o.titled] shows `label` as a card above the items (a menu about one thing)
  * @param {import("./menu.js").MenuItem} [o.foot] an item that sits by Done instead of in the list
+ * @param {() => void} [o.closed] runs once the sheet has closed, however it closed
  * @returns {{close: () => void}}
  */
-export function openSheetMenu({ label, items: list, done, titled = false, foot }) {
+export function openSheetMenu({ label, items: list, done, titled = false, foot, closed }) {
   const { nodes, buttons, items } = menuNodes(list);
   const menu = el("div", { class: "sheet-menu", role: "menu", "aria-label": label }, nodes);
   const card = el("div", { class: "sheet-card glass" }, [
@@ -35,6 +36,7 @@ export function openSheetMenu({ label, items: list, done, titled = false, foot }
     });
   extra?.addEventListener("click", () => foot?.run());
   menuKeys(menu, buttons, () => dialog.close());
+  if (closed) dialog.addEventListener("close", closed, { once: true });
   openModal(dialog);
   return { close: () => dialog.close() };
 }
