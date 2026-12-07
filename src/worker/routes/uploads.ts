@@ -170,7 +170,9 @@ const list = withConfig(async (request, env, config) => {
   const tooMany = await limited(env, "RL_LIBRARY", request, config, userId);
   if (tooMany) return tooMany;
   return json({
-    uploads: await store.listOpen(dbOf(env.DB), userId, Date.now()),
+    uploads: await store.listOpen(dbOf(env.DB), userId, Date.now(), {
+      folderId: new URL(request.url).searchParams.get("folderId") || undefined,
+    }),
   });
 });
 

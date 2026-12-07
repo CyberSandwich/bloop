@@ -108,8 +108,8 @@ function makeWorld(o: { mode?: "direct" | "proxy"; partBytes?: number; done?: nu
       return json(200, { n: Number(part[1]), confirmed: done.size, total: 0 });
     }
     if (method === "POST" && path === `${root}/up1/complete`) {
-      // {} or {n, etag, bytes}, and the one part that rides is the last, with every other part done.
-      const rider = Object.keys(body ?? {}).length ? Number(body.n) : 0;
+      // {} or {n, etag, bytes}, and the one part that rides is the last, with every other part done; onClash may join either.
+      const rider = body?.n ? Number(body.n) : 0;
       if (!((rider === 0 || rider === total) && done.size + (rider ? 1 : 0) === total))
         return problem(400, "invalid_body");
       return json(200, { state: "ready", file: { id: "f1", status: "ready" } });
@@ -281,6 +281,18 @@ describe("the upload engine", () => {
       "saved",
       [3],
     ]);
+  });
+
+  it.each([
+    ["a file the person chose to Replace says so on complete", true, "replace"],
+    ["any other file does not", false, undefined],
+  ])("%s", async (_, replace, sent) => {
+    const world = makeWorld();
+    const file = new File([new Uint8Array(10)], "a.pptx");
+    world.start().add([file], undefined, replace ? new Set([file]) : undefined);
+    await world.flush();
+    const [complete] = world.calls.filter((c) => c.path.endsWith("/complete"));
+    expect([complete?.body?.onClash, fileOf(world).state]).toEqual([sent, "saved"]);
   });
 
   it("UP-09 complete answering parts missing makes the engine forget the rider and send the gaps", async () => {

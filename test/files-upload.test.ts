@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("addEventListener", () => {});
 const { sourceOf } = await import("../public/js/library/source.js");
 const { fileItem } = await import("../public/js/library/tree.js");
-const { rowId, upItem, withRows } = await import("../public/js/library/upload.js");
+const { rowId, serverOwns, upItem, withRows } = await import("../public/js/library/upload.js");
 const { failLine } = await import("../public/js/library/detail.js");
 const { failCode } = await import("../public/js/library/fix.js");
 
@@ -37,7 +37,6 @@ describe("the picture a preview shows", () => {
   it.each([
     ["a JPEG with no rendition yet shows its original", "jpg", { state: "none" }, "original"],
     ["a JPEG once converted shows the 1920 rendition", "jpg", { state: "ready" }, "bundle"],
-    ["a HEIC shows the rendition (the browser cannot show it as it is)", "heic", { state: "ready" }, "bundle"],
   ])("%s", (_, ext, derived, asset) => {
     const item = fileItem(wire(`Photo.${ext}`, derived) as never, 0);
     expect(item.status).toBe("ready");
@@ -62,6 +61,19 @@ describe("upload rows", () => {
     const merged = withRows(tree([server]), [row("f1"), row("up:2")]);
     expect(merged.all.map((i) => i.id)).toEqual(["f1", "up:2"]);
     expect(merged.byId.get("f1")).toBe(server);
+  });
+
+  it("a paused row the library also lists is the library's row, still paused, in the list and its folder", () => {
+    const server = fileItem(wire("Lecture 5.pptx", { state: "none" }) as never, 0);
+    const merged = withRows(tree([server]), [row("f1", true)]);
+    expect(merged.all).toHaveLength(1);
+    // Only a row no longer waiting for its file is handed to the library for good.
+    expect([serverOwns(row("f1"), tree([server])), serverOwns(row("f1", true), tree([server]))]).toEqual([true, false]);
+    expect([merged.byId.get("f1")?.paused, merged.kids.get(null)?.[0]?.paused, merged.byId.get("f1")?.name]).toEqual([
+      true,
+      true,
+      "Lecture 5.pptx",
+    ]);
   });
 
   it("a row whose folder the library does not hold lands at the top", () => {

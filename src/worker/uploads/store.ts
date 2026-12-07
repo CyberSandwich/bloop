@@ -157,15 +157,24 @@ export interface OpenListing {
   createdAt: number;
 }
 
-/** A user's open, unexpired library uploads, newest first, at most `limit`: the one listing the library page and the engine read. */
-export async function listOpen(db: Db, userId: string, now: number, limit = 20): Promise<OpenListing[]> {
+/**
+ * A user's open, unexpired library uploads, newest first, at most `limit`: the one listing the library page and the
+ * engine read. `folderId`: only those added to that folder.
+ */
+export async function listOpen(
+  db: Db,
+  userId: string,
+  now: number,
+  { limit = 20, folderId }: { limit?: number; folderId?: string | undefined } = {},
+): Promise<OpenListing[]> {
   const { results } = await db
     .prepare(
       `SELECT id, file_id AS fileId, name, bytes, parts, created_at AS createdAt,
          (SELECT count(*) FROM upload_part p WHERE p.upload_id = upload.id) AS done
-       FROM upload WHERE user_id = ?1 AND ${live(2)} ORDER BY created_at DESC LIMIT ?3`,
+       FROM upload WHERE user_id = ?1 AND ${live(2)} AND (?4 IS NULL OR folder_id = ?4)
+       ORDER BY created_at DESC LIMIT ?3`,
     )
-    .bind(userId, now, limit)
+    .bind(userId, now, limit, folderId ?? null)
     .all<OpenListing>();
   return results;
 }

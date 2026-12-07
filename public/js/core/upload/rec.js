@@ -31,6 +31,7 @@ import { etaLeft } from "./eta.js";
  * @property {State} state
  * @property {string} key the Idempotency-Key: one per intent, kept across its retries
  * @property {boolean} [keepBoth] Keep Both was chosen: the create says a duplicate is wanted
+ * @property {"replace"} [onClash] Replace was chosen over a file of the same name: complete says so, and the old file goes to the trash
  * @property {string} [fp]
  * @property {string} [folder] the library folder the file is added to; none: the root
  * @property {string} [uploadId]

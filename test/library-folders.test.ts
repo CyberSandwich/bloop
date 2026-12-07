@@ -248,6 +248,27 @@ describe("library folders", () => {
     expect([names(page.folders), names(page.files)]).toEqual([folderNames, fileNames]);
   });
 
+  it("LIB-02 the list of open uploads narrows to a folder, and the owner's others never show", async () => {
+    const [m, other] = [await member(), await member()];
+    const target = await folder(m, "Inbox");
+    const open = async (who: Who, name: string, folderId?: string) => {
+      const body = { name, bytes: 5, fingerprint: await hex(name + who.id), ...(folderId ? { folderId } : {}) };
+      expect((await call(who, "/api/uploads", body)).status).toBe(201);
+    };
+    await open(m, "In.pptx", target);
+    await open(m, "Top.pptx");
+    await open(other, "Theirs.pptx");
+    const names = async (query: string) =>
+      (await call<{ uploads: { name: string }[] }>(m, `/api/uploads${query}`, undefined)).body.uploads
+        .map((u) => u.name)
+        .sort();
+    expect([await names(""), await names(`?folderId=${target}`), await names("?folderId=nope")]).toEqual([
+      ["In.pptx", "Top.pptx"],
+      ["In.pptx"],
+      [],
+    ]);
+  });
+
   it("LIB-02 a file uploaded in a folder settles into it, and into the root once that folder is in the trash", async () => {
     const m = await member();
     const target = await folder(m, "Inbox");

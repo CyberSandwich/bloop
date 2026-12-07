@@ -7,6 +7,7 @@
 /** @import {Item, Tree} from "./tree.js" */
 
 import { createApi } from "../core/api.js";
+import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { V } from "../core/copy-files-pane.js";
 import { crossfade, fade, glide, timing } from "../core/motion.js";
@@ -18,6 +19,7 @@ import { createUploader } from "../core/upload.js";
 import { FORMATS } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
 import { register } from "./commands.js";
+import { resolveClashes } from "./dialogs.js";
 import { store } from "./files-state.js";
 import { move } from "./list.js";
 import { paintUp } from "./media.js";
@@ -71,16 +73,28 @@ export function upItem({ id, name, bytes, parent, at, paused }) {
  * @param {Tree} tree @param {Item[]} rows @returns {Tree}
  */
 export function withRows(tree, rows) {
+  // A paused row the library also lists (its file row exists while the upload is open) is the library's row, marked paused.
+  /** @type {Map<string, Item>} */
+  const marked = new Map();
+  for (const r of rows) {
+    const held = tree.byId.get(r.id);
+    if (r.paused && held) marked.set(r.id, { ...held, paused: r.paused, label: r.label });
+  }
   const added = rows
     .filter((r) => !tree.byId.has(r.id))
     .map((r) => (r.parent === null || tree.byId.get(r.parent)?.isFolder ? r : { ...r, parent: null }));
-  if (added.length === 0) return tree;
-  const kids = new Map(tree.kids);
+  if (added.length === 0 && marked.size === 0) return tree;
+  const mark = (/** @type {Item[]} */ list) => list.map((i) => marked.get(i.id) ?? i);
+  const kids = new Map([...tree.kids].map(([parent, list]) => [parent, mark(list)]));
   for (const r of added) kids.set(r.parent, [...(kids.get(r.parent) ?? []), r]);
   const byId = new Map(tree.byId);
+  for (const [id, item] of marked) byId.set(id, item);
   for (const r of added) byId.set(r.id, r);
-  return { ...tree, all: [...tree.all, ...added], kids, byId };
+  return { ...tree, all: [...mark(tree.all), ...added], kids, byId };
 }
+
+/** Whether the library's row has taken `row`'s place for good: it lists the id, and the page is not still waiting for the file. @param {Item} row @param {Tree} tree */
+export const serverOwns = (row, tree) => tree.byId.has(row.id) && !row.paused;
 
 /** The row's id: the server's file id once the create answered, else the engine's own. @param {FileSnap} f */
 export const rowId = (f) => f.fileId ?? `up:${f.id}`;
@@ -117,7 +131,7 @@ export function start({ engine, post = makeFolder } = {}) {
   /** The rows on their way, in the library's tree; a row the library lists (the server's, same id) is the server's for good. */
   function put() {
     if (!base) return;
-    for (const r of rows) if (base.byId.has(r.id)) listed.add(r.id);
+    for (const r of rows) if (serverOwns(r, base)) listed.add(r.id);
     rows = rows.filter((r) => !listed.has(r.id));
     mine = withRows(base, rows);
     store.set({ tree: mine });
@@ -224,6 +238,26 @@ export function start({ engine, post = makeFolder } = {}) {
   }
 
   /**
+   * Asks, as a move does, about each file whose name `parent` already holds: Replace (the old file goes to the trash),
+   * Keep Both (the server numbers it) or Cancel (the file is not added).
+   * @param {File[]} group @param {string | null} parent
+   * @returns {Promise<{files: File[], replacing: Set<File>}>}
+   */
+  async function askClashes(group, parent) {
+    const held = new Set(
+      (store.get().tree?.kids.get(parent) ?? []).filter((i) => !i.isFolder).map((i) => i.name.toLowerCase()),
+    );
+    const meets = group.flatMap((file, key) =>
+      held.has(file.name.toLowerCase()) ? [{ key: String(key), name: file.name, folder: false, merge: false }] : [],
+    );
+    if (!meets.length) return { files: group, replacing: new Set() };
+    const where = parent === null ? F.rootName : (store.get().tree?.byId.get(parent)?.name ?? "");
+    const answers = await resolveClashes(meets, where);
+    const files = group.filter((_, key) => answers.get(String(key)) !== "cancel");
+    return { files, replacing: new Set(group.filter((_, key) => answers.get(String(key)) === "replace")) };
+  }
+
+  /**
    * Adds what was dropped, pasted or picked into `to` (null: the top), folders walked and made first.
    * @param {Iterable<File>} sources @param {string | null} to
    */
@@ -255,8 +289,9 @@ export function start({ engine, post = makeFolder } = {}) {
         if (!made.has(at)) made.set(at, (await post(name, parent)) ?? parent);
         parent = made.get(at) ?? parent;
       }
+      const { files, replacing } = await askClashes(group, parent);
       const now = Date.now();
-      for (const id of up.add(group, parent ?? undefined)) {
+      for (const id of up.add(files, parent ?? undefined, replacing)) {
         added.set(id, { parent, at: now });
         ids.push(`up:${id}`);
       }

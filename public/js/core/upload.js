@@ -120,7 +120,10 @@ export function createUploader({ onChange, deps, guest = null }) {
     const began = d.now();
     const lost = r.lost;
     for (let again = 0; ; again++) {
-      const body = r.rider ? { n: r.rider.n, etag: r.rider.etag, bytes: r.rider.bytes } : {};
+      const body = {
+        ...(r.rider ? { n: r.rider.n, etag: r.rider.etag, bytes: r.rider.bytes } : {}),
+        ...(r.onClash ? { onClash: r.onClash } : {}),
+      };
       const res = await ask(r, () => call("POST", `${wire.base(r)}/complete`, body, {}, COMPLETE_MS));
       if (res.status === 400) {
         // The server does not hold the parts the page counted: forget the rider and let the gaps be sent.
@@ -299,9 +302,11 @@ export function createUploader({ onChange, deps, guest = null }) {
      * Queues files, one upload at a time in the order given; a pick while a batch runs joins it.
      * @param {{name: string, size: number, slice: (s: number, e: number) => Blob}[]} files
      * @param {string} [folder] the library folder they are added to
+     * @param {ReadonlySet<object>} [replacing] the files the person chose to Replace over a file of the same name (the
+     *   page asked, with the library's clash dialog; a file it skipped is not passed)
      * @returns {number[]} their ids
      */
-    add(files, folder) {
+    add(files, folder, replacing) {
       // A batch that has ended is replaced by the new one; paused rows stay.
       if (records.every(ended)) {
         records = records.filter((r) => r.state === "paused" || r.state === "unsettled" || r.state === "duplicate");
@@ -309,7 +314,14 @@ export function createUploader({ onChange, deps, guest = null }) {
         shown = 0;
       }
       const made = files.map((file) =>
-        record({ file, name: file.name, size: file.size, state: "queued", ...(folder ? { folder } : {}) }),
+        record({
+          file,
+          name: file.name,
+          size: file.size,
+          state: "queued",
+          ...(folder ? { folder } : {}),
+          ...(replacing?.has(file) ? { onClash: /** @type {const} */ ("replace") } : {}),
+        }),
       );
       records.push(...made);
       emit();
@@ -377,7 +389,15 @@ export function createUploader({ onChange, deps, guest = null }) {
     retry(id) {
       const r = find(id);
       if (r?.state !== "refused" || !r.file || NOT_AGAIN.has(r.error ?? "")) return;
-      records[records.indexOf(r)] = record({ id: r.id, file: r.file, name: r.name, size: r.size, state: "queued" });
+      records[records.indexOf(r)] = record({
+        id: r.id,
+        file: r.file,
+        name: r.name,
+        size: r.size,
+        state: "queued",
+        ...(r.folder ? { folder: r.folder } : {}),
+        ...(r.onClash ? { onClash: r.onClash } : {}),
+      });
       emit();
       void drain();
     },
