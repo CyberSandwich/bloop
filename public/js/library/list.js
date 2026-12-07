@@ -374,7 +374,7 @@ export function mountList(store) {
     paintHead,
   );
   store.on(["tree", "loading", "error", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open"], (s) =>
-    move.rows(s, () => paintRows(s)),
+    move.rows(s, () => paintRows(store.get())),
   );
   store.on(["sel", "focus", "multi", "selmode"], (s) => move.pick(() => paintSelection(s)));
   // The store starts loading, so nothing changes to bring the header and skeleton: they are drawn now.

@@ -8,7 +8,7 @@ import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
-import { fade, glide, timing } from "../core/motion.js";
+import { fade, glide, slide as slideOut, timing } from "../core/motion.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
@@ -144,7 +144,8 @@ export function mountPane(store, host) {
   function draw(force = false) {
     const s = store.get();
     const hide = !s.paneOn || s.sel.size === 0 || s.layout === "phone";
-    right.hidden = divide.hidden = hide;
+    divide.hidden = hide;
+    slideOut(right, hide, 1);
     if (hide) return;
     const items = [...s.sel].flatMap((id) => s.tree?.byId.get(id) ?? []);
     dropDecks("pane", s.sel);

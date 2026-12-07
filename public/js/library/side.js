@@ -6,7 +6,7 @@
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
-import { fold, slide, tint, tintAt, widen } from "../core/motion.js";
+import { fade, fold, slide, timing, tint, tintAt, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
@@ -427,6 +427,20 @@ export function mountSide(state) {
     if (was.size !== held.size || [...held].some((a) => !was.has(a))) state.set({ docked: held });
   }
 
+  /** The scrim over the page fades in with a floating sidebar and out with it: the one on show leaves as a copy, so a reopening takes the scrim itself. @param {boolean} on */
+  function dim(on) {
+    if (on === scrim.isConnected) return;
+    const opts = timing("--dur-float", "--ease-out");
+    if (on) {
+      app.append(scrim);
+      return fade(scrim, false, opts);
+    }
+    const gone = /** @type {HTMLElement} */ (scrim.cloneNode());
+    gone.inert = true;
+    scrim.replaceWith(gone);
+    fade(gone, true, opts);
+  }
+
   /** @param {State} s */
   function paint(s) {
     const current = () => /** @type {HTMLElement | null} */ (places.querySelector(".fm-nav[aria-current]"));
@@ -437,8 +451,7 @@ export function mountSide(state) {
     keyed.apply(places, [field, ...nodes]);
     keyed.done();
     if (was && sideShown(s) && current() !== held) tint(current(), was, places);
-    if (sideFloating(s)) app.append(scrim);
-    else scrim.remove();
+    dim(sideFloating(s));
     fitAdd();
   }
 
