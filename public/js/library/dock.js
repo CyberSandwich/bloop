@@ -1,0 +1,341 @@
+// The dock: the path strip over the one glass bar. A bar is a list of command ids, each button read from the commands
+// table (its label, its key, whether it applies), so the buttons, the menus and the keyboard never disagree. The strip
+// folds its oldest folders into "…" for room, and the dock tells the page how much room to keep below the list.
+/** @import {State} from "./files-state.js" */
+/** @import {Command} from "./commands.js" */
+
+import { F } from "../core/copy-files.js";
+import { C } from "../core/copy-files-chrome.js";
+import { fit } from "../core/placement.js";
+import { byId, el } from "../core/ui.js";
+import { keyLabel } from "./chords.js";
+import { CHROME_ICONS } from "./chrome-icons.js";
+import { commandById, go, register, select } from "./commands.js";
+import { picking, sideShown, store } from "./files-state.js";
+import { GLYPHS, glyphsOf } from "./glyph.js";
+import { createKeyed } from "./keyed.js";
+import { insetPx, room, tokenPx } from "./room.js";
+import { orderOf } from "./tree.js";
+
+const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
+
+/**
+ * @typedef {{id: string, icon?: string, step?: number, apart?: boolean, tone?: "ink" | "rose", only?: "phone" | "desktop"}} Button
+ *   `step`: the fit step (1 to 4) from which it shows its glyph in place of its label, 0 always; `apart`: its own bubble;
+ *   `only`: where it shows (the phone has no column header or hover to hold what a desktop's buttons do)
+ */
+/** The bars: the list's view and what adds to it, the selection's, Trash's and a ticked Trash's. @type {Record<string, Button[]>} */
+const BARS = {
+  files: [
+    { id: "side", icon: "panel-left", step: 0, apart: true, only: "phone" },
+    { id: "bar-more", icon: "ellipsis", step: 0, only: "phone" },
+    { id: "select", icon: "square-check", step: 4, only: "phone" },
+    { id: "new-folder", icon: "folder-plus", step: 3, only: "desktop" },
+    { id: "add-link", icon: "link", step: 2, only: "desktop" },
+    { id: "upload", icon: "upload", step: 4, tone: "ink" },
+  ],
+  selection: [
+    { id: "trash", icon: "trash-2", step: 1, apart: true, tone: "rose", only: "desktop" },
+    { id: "sel-more", icon: "ellipsis", step: 0, only: "phone" },
+    { id: "select-all", icon: "square-check", step: 4 },
+    { id: "move", icon: "folder-input", step: 2, only: "desktop" },
+    { id: "done", tone: "ink" },
+  ],
+  trash: [
+    { id: "side", icon: "panel-left", step: 0, apart: true, only: "phone" },
+    { id: "select", icon: "square-check", step: 4, only: "phone" },
+    { id: "empty-trash", tone: "rose" },
+  ],
+  "trash-selection": [
+    { id: "restore", apart: true, only: "desktop" },
+    { id: "sel-more", icon: "ellipsis", step: 0, only: "phone" },
+    { id: "select-all", icon: "square-check", step: 4 },
+    { id: "delete-now", tone: "rose", only: "desktop" },
+    { id: "done", tone: "ink", only: "phone" },
+  ],
+};
+
+/** A command a bar names whose work another region registers later: the button shows and applies, and does nothing yet. @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
+const later = (id, label, when = () => true, keys = []) => ({ id, label, keys, when, run() {} });
+const hasSel = (/** @type {State} */ s) => s.sel.size > 0;
+register(
+  [
+    later("new-folder", C.act.newFolder, undefined, [{ key: "n", shift: true }]),
+    later("add-link", C.act.addLink),
+    later("upload", C.act.upload),
+    later("bar-more", C.act.more),
+    later("sel-more", C.act.more, hasSel),
+    later("select", F.cmd.select, (s) => !s.loading && orderOf(s).length > 0),
+    later("trash", C.act.trash, hasSel),
+    later("move", C.act.move, hasSel),
+    later("done", C.act.done),
+    later("restore", C.act.restore, hasSel),
+    later("delete-now", C.act.deleteNow, hasSel),
+    later("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
+  ].filter((c) => !commandById(c.id)),
+);
+
+register([
+  {
+    // The strip's last part, an item shown away from its folder: opens the folder with the item selected.
+    id: "reveal",
+    label: C.showInFolder,
+    keys: [],
+    when: (s, arg) => arg !== undefined && s.tree?.byId.has(arg) === true,
+    run(arg) {
+      const item = arg === undefined ? undefined : store.get().tree?.byId.get(arg);
+      if (!item) return;
+      go("files", item.parent);
+      select([item.id]);
+    },
+  },
+]);
+
+/** The item whose home the strip shows, away from a folder's own list: the one selected item of Recents or a type (Finder); a trashed item has none. @param {State} s */
+const locating = (s) =>
+  s.view === "files" || s.view === "trash" || s.sel.size !== 1 ? null : (s.tree?.byId.get([...s.sel][0] ?? "") ?? null);
+
+/** The folders from the top to `folder`, the top as null. @param {State} s @param {string | null} folder @returns {(string | null)[]} */
+function folderIds(s, folder) {
+  /** @type {(string | null)[]} */
+  const ids = [];
+  for (let id = folder; id; id = s.tree?.byId.get(id)?.parent ?? null) ids.unshift(id);
+  return [null, ...ids];
+}
+
+const pathIds = (/** @type {State} */ s) => folderIds(s, locating(s)?.parent ?? s.folder);
+const nameOf = (/** @type {State} */ s, /** @type {string | null} */ id) =>
+  id === null ? F.rootName : (s.tree?.byId.get(id)?.name ?? "");
+/** Whether there is a place to show: a folder below the top, or an item away from its folder. @param {State} s */
+const showsPath = (s) => locating(s) !== null || (s.view === "files" && s.folder !== null);
+
+/** The strip, `fold` of the folders after All Files behind "…", the oldest first. @param {State} s @param {number} fold */
+function pathNav(s, fold) {
+  const it = locating(s);
+  const ids = pathIds(s);
+  const folded = ids.slice(1, 1 + fold);
+  const parts = folded.length ? [ids[0], "…", ...ids.slice(1 + fold)] : ids;
+  const kids = parts.flatMap((id, i) => {
+    const last = i === parts.length - 1;
+    const part =
+      id === "…"
+        ? el(
+            "button",
+            {
+              type: "button",
+              "data-act": "fold",
+              "data-ids": folded.join(","),
+              "aria-label": C.nMoreFolders(folded.length),
+              title: C.nMoreFolders(folded.length),
+              "aria-haspopup": "menu",
+            },
+            ["…"],
+          )
+        : el(
+            "button",
+            {
+              type: "button",
+              "data-act": "nav",
+              "data-arg": id ?? "root",
+              "data-drop": id ?? "root",
+              ...(!it && last ? { "aria-current": "location" } : {}),
+            },
+            [nameOf(s, id ?? null)],
+          );
+    return i ? [glyph("chevron-right"), part] : [part];
+  });
+  if (it)
+    kids.push(
+      glyph("chevron-right"),
+      el(
+        "button",
+        {
+          type: "button",
+          "data-act": "reveal",
+          "data-arg": it.id,
+          "aria-current": "page",
+          title: `${it.name}: ${C.showInFolder}`,
+        },
+        [it.name],
+      ),
+    );
+  return el("nav", { class: "fm-path glass", "aria-label": C.path }, kids);
+}
+
+/** @param {Element} nav */
+const cut = (nav) => [...nav.querySelectorAll("button")].some((b) => b.scrollWidth > b.clientWidth);
+
+/**
+ * How wide the strip may be: centered on the window, it keeps a gap clear of the docked sidebar and the pane wherever they
+ * reach down to its height (a short sidebar leaves the room under it free), else an inset from the window's edges. Under
+ * the pane it would cost the pane its height, so it keeps left of the pane while that leaves it a minimum.
+ * @param {State} s @param {HTMLElement} dock @param {Element} nav
+ */
+function roomOf(s, dock, nav) {
+  const [gap, margin, min] = [tokenPx(dock, "--path-gap"), tokenPx(dock, "--path-margin"), tokenPx(dock, "--path-min")];
+  const [width, top] = [room().clientWidth, nav.getBoundingClientRect().top];
+  const reaches = (/** @type {Element} */ box) => box.getBoundingClientRect().bottom > top;
+  const side = byId("side");
+  const pane = /** @type {HTMLElement | null} */ (document.querySelector(".fm-right"));
+  const from =
+    sideShown(s) && s.layout === "wide" && reaches(side) ? side.getBoundingClientRect().right + gap : margin / 2;
+  const clear =
+    pane && !pane.hidden && s.paneOn && s.sel.size > 0 && s.layout !== "phone" && reaches(pane)
+      ? 2 * (width / 2 - insetPx() - pane.offsetWidth - gap)
+      : Number.POSITIVE_INFINITY;
+  return Math.min(2 * (width / 2 - from), width - margin, clear >= min ? clear : Number.POSITIVE_INFINITY);
+}
+
+/** Which bar the state is in front of. @param {State} s */
+function kindOf(s) {
+  if (s.view === "trash") return s.sel.size || s.selmode ? "trash-selection" : "trash";
+  return picking(s) ? "selection" : "files";
+}
+
+/** The buttons the state shows: what the phone or the desktop has no use for, the add actions the sidebar holds, and Select with no rows to select are left out. @param {State} s */
+function buttonsOf(s) {
+  const phone = s.layout === "phone";
+  return (BARS[kindOf(s)] ?? []).filter(
+    (b) =>
+      (b.only === undefined || (b.only === "phone") === phone) &&
+      !s.docked.has(b.id) &&
+      !(b.id === "select" && !s.loading && orderOf(s).length === 0),
+  );
+}
+
+/** Everything a button is made from, so it is made again only when one of these changes. @param {Button} b @param {State} s */
+function faceOf(b, s) {
+  // With every row selected, Select All becomes the way to let them go.
+  const every = b.id === "select-all" && orderOf(s).length > 0 && orderOf(s).every((id) => s.sel.has(id));
+  const command = commandById(every ? "clear-selection" : b.id);
+  const name = b.id === "side" ? (sideShown(s) ? F.hideSidebar : F.showSidebar) : (command?.label ?? "");
+  return {
+    ...b,
+    act: command?.id ?? b.id,
+    name,
+    tip: C.tip(b.id === "trash" ? C.act.moveToTrash : name, keyLabel(command)),
+    off: !command?.when(s, undefined),
+    expanded: b.id === "side" ? sideShown(s) : null,
+  };
+}
+
+/** @param {ReturnType<typeof faceOf>} f */
+function buttonEl(f) {
+  const classes = [
+    "framed",
+    f.tone === "ink" && "fm-ink",
+    f.tone === "rose" && "rose",
+    f.apart && "fm-apart",
+    f.step !== undefined && `fm-s${f.step}`,
+  ];
+  return el(
+    "button",
+    {
+      type: "button",
+      class: classes.filter(Boolean).join(" "),
+      "data-act": f.act,
+      "aria-label": f.name,
+      title: f.tip,
+      ...(f.off ? { disabled: "" } : {}),
+      ...(f.expanded === null ? {} : { "aria-expanded": String(f.expanded) }),
+    },
+    [el("span", { class: "fm-lbl" }, [f.name]), ...(f.icon ? [glyph(f.icon)] : [])],
+  );
+}
+
+/**
+ * Mounts the dock into #dock and keeps `--dock-h` (the room the list keeps below it) and `--toast-lift` (where a toast
+ * stands over it) true to its height.
+ * @param {ReturnType<typeof import("./files-state.js").createStore>} state
+ */
+export function mountDock(state) {
+  const [dock, app] = [byId("dock"), byId("app")];
+  const parts = createKeyed();
+  const bars = el("div", { class: "fm-bars" });
+  const bubbles = createKeyed();
+  const buttons = createKeyed();
+  /** How many folders the strip last folded, for which place: a repaint of the same place starts from there. */
+  let folded = { count: 0, place: "" };
+  dock.hidden = false;
+
+  /** @param {State} s */
+  function paintBars(s) {
+    const kind = kindOf(s);
+    /** @type {Map<string, Element[]>} */
+    const groups = new Map();
+    for (const b of buttonsOf(s)) {
+      const face = faceOf(b, s);
+      const key = b.apart ? b.id : "main";
+      groups.set(key, [...(groups.get(key) ?? []), buttons.get(`${kind}:${b.id}`, face, () => buttonEl(face))]);
+    }
+    const nodes = [...groups].map(([key, kids]) => {
+      const bubble = bubbles.get(key, 0, () =>
+        el("div", { class: "fm-bar glass", role: "toolbar", "data-bubble": key }),
+      );
+      buttons.apply(bubble, kids);
+      return bubble;
+    });
+    bubbles.apply(bars, nodes);
+    buttons.done();
+    bubbles.done();
+  }
+
+  /** The strip folds only for room: while a name would truncate, the oldest folder after All Files joins "…"; All Files and the current folder never fold. @param {State} s @param {boolean} fresh the room changed, so the fold is worked out again from none */
+  function paintPath(s, fresh) {
+    if (!showsPath(s)) {
+      parts.apply(dock, [bars]);
+      parts.done();
+      return;
+    }
+    const place = JSON.stringify([pathIds(s), locating(s)?.id, s.view]);
+    // Showing an item, its own name stays and every folder may fold.
+    const most = pathIds(s).length - (locating(s) ? 1 : 2);
+    let fold = fresh || place !== folded.place ? 0 : folded.count;
+    for (;;) {
+      const nav = /** @type {HTMLElement} */ (parts.get("path", [place, fold], () => pathNav(s, fold)));
+      parts.apply(dock, [nav, bars]);
+      nav.style.setProperty("max-width", `${roomOf(s, dock, nav)}px`);
+      if (fold >= most || !cut(nav)) break;
+      fold++;
+    }
+    folded = { count: fold, place };
+    parts.done();
+  }
+
+  /** Keeps the page's room for the dock true to its height. */
+  function settle() {
+    const height = dock.offsetHeight;
+    app.style.setProperty("--dock-h", height ? `${height + tokenPx(dock, "--dock-pad")}px` : "var(--inset)");
+    document.body.style.setProperty("--toast-lift", `${height && height + tokenPx(dock, "--toast-gap")}px`);
+  }
+
+  /** @param {State} s @param {boolean} [fresh] */
+  function paint(s, fresh = false) {
+    paintBars(s);
+    paintPath(s, fresh);
+    settle();
+  }
+
+  state.on(
+    [
+      "tree",
+      "view",
+      "folder",
+      "group",
+      "sel",
+      "selmode",
+      "multi",
+      "loading",
+      "layout",
+      "sideOpen",
+      "sideHidden",
+      "paneOn",
+      "docked",
+    ],
+    (s) => paint(s),
+  );
+  paint(state.get());
+  // The strip's room and the dock's own height follow the window and the dock's size.
+  fit.add(room(), () => paint(state.get(), true));
+  fit.add(dock, settle);
+}

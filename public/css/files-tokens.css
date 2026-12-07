@@ -9,6 +9,11 @@
   --glass-soft-filter: blur(8px) saturate(1.8);
   --kind-tile: #f8d5b8;
   --alert: #ff3b30;
+  /* the bottom bar's glass: a light pastel orange with a short blur, clearer than base.css's, so the rows behind read
+     through and its white buttons read as buttons; -solid stays for reduced transparency */
+  --bar-glass: rgba(249, 222, 199, 0.4);
+  --bar-glass-solid: rgba(249, 222, 199, 0.92);
+  --sh-glass: var(--glass-edge), var(--sh-pill);
   --sh-glass-nav: var(--glass-edge), var(--sh-nav);
   /* a row's 40 px tile: --sh-nav's hairline with a lift scaled to the tile */
   --sh-tile: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.08);
@@ -28,9 +33,25 @@
   --icon-box: 24px;
   --indent: 28px;
   --indent-narrow: 20px;
-  /* the room kept below the list for the dock (none yet) and the sidebar's width until its content sets it */
+  /* the room kept below the list for the dock (dock.js sets it from the dock's height), the sidebar's width (its
+     content's, hugged) and the width its place holds until that content is drawn */
   --dock-h: var(--inset);
-  --side-w: 166px;
+  --side-w: max-content;
+  --side-first: 166px;
+  /* the dock: the room kept under the list past the dock's own height, a toast's gap above the dock, the path strip's gap
+     clear of the sidebar and the pane, its margin from the window's edge and the least it keeps */
+  --dock-pad: 60px;
+  --toast-gap: 8px;
+  --path-gap: 12px;
+  --path-margin: 32px;
+  --path-min: 240px;
+  /* radius: concentric with a .list's padding, the bar and its strip, the dialog */
+  --r-inner: calc(var(--r-list) - var(--list-pad));
+  --r-bar: calc(var(--r-card) + 6px);
+  --r-path: calc(var(--r-chip) + 6px);
+  --r-card-lg: calc(var(--r-card) + 8px);
+  /* the shortcuts list's column: fits its longest label and key on one line */
+  --keys-col: 300px;
   /* the folder glyph's outline in its 24-unit grid (0 draws it filled) and how far it is scaled to be as wide as a
      file's tile (its body spans 20 of the 24 units) */
   --folder-stroke: 0;
@@ -47,6 +68,7 @@
   --fs-count-folder: 16px;
   /* motion */
   --dur-pop: 220ms;
+  --dur-float: 200ms;
   --dur-ring: 400ms;
   --dur-pulse: 1600ms;
   --delay-tick: 60ms;

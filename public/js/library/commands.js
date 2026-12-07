@@ -2,13 +2,14 @@
 // and enabled in one place. A surface asks `perform(id, arg, host)`; it never holds the command's work.
 /** @import {State} from "./files-state.js" */
 import { F } from "../core/copy-files.js";
-import { picking, sideShown, store } from "./files-state.js";
+import { picking, sideFloating, sideShown, store } from "./files-state.js";
 import { orderOf } from "./tree.js";
 
 /**
  * @typedef {{key: string, mod?: boolean, shift?: boolean, alt?: boolean, only?: "mac" | "other"}} Chord
  *   `key`: KeyboardEvent.key; `mod`: Command on a Mac, Control elsewhere; `shift`, `alt`: held, else not held; `only`: the platform that has it
- * @typedef {{load: () => void}} Host what a command may ask of the page
+ * @typedef {{load: () => void, ready: Promise<unknown>}} Host what a command may ask of the page: to read the library
+ *   again, and the moment the regions that registered their commands after first paint are in
  * @typedef {{id: string, label: string, keys: readonly Chord[], when: (state: State, arg: string | undefined) => boolean,
  *   run: (arg: string | undefined, host: Host) => void}} Command
  *   `when`: whether it applies to the state in front and the row it points at; a menu or bar greys by it, and a key and a
@@ -19,7 +20,7 @@ import { orderOf } from "./tree.js";
 const targets = (arg) => (arg ? [arg] : [...store.get().sel]);
 
 /** @param {string[]} ids @param {string | null} [anchor] @param {boolean} [multi] */
-function select(ids, anchor = ids.at(-1) ?? null, multi = ids.length > 1) {
+export function select(ids, anchor = ids.at(-1) ?? null, multi = ids.length > 1) {
   store.set({ sel: new Set(ids), multi, anchor: anchor ?? store.get().anchor, focus: ids.at(-1) ?? store.get().focus });
 }
 
@@ -35,10 +36,10 @@ function addressOf(folder) {
  * Moves to a view and records it, so Back returns to the one before.
  * @param {State["view"]} view @param {string | null} folder @param {string | null} [group]
  */
-function go(view, folder, group = null) {
+export function go(view, folder, group = null) {
   const to = { view, folder, group };
   history.pushState(to, "", addressOf(folder));
-  store.set({ ...to, sel: new Set(), anchor: null, focus: null, multi: false });
+  store.set({ ...to, sel: new Set(), anchor: null, focus: null, multi: false, sideOpen: false });
   scrollTo({ top: 0 });
 }
 
@@ -94,7 +95,7 @@ register([
     id: "clear-selection",
     label: F.cmd.clearSelection,
     keys: [{ key: "Escape" }],
-    when: (s) => s.sel.size > 0,
+    when: (s) => s.sel.size > 0 && !sideFloating(s),
     run: () => select([]),
   },
   {
@@ -113,7 +114,10 @@ register([
   {
     id: "side",
     label: F.cmd.side,
-    keys: [],
+    keys: [
+      { key: "s", mod: true, alt: true, only: "mac" },
+      { key: "b", mod: true, only: "other" },
+    ],
     when: () => true,
     run() {
       const s = store.get();
@@ -121,11 +125,34 @@ register([
     },
   },
   {
+    id: "side-close",
+    label: F.hideSidebar,
+    keys: [{ key: "Escape" }],
+    when: sideFloating,
+    run: () => store.set({ sideOpen: false }),
+  },
+  {
     id: "pane",
     label: F.cmd.pane,
-    keys: [],
+    keys: [{ key: "p", alt: true }],
     when: () => true,
     run: () => store.set({ paneOn: !store.get().paneOn }),
+  },
+  {
+    // A place in the sidebar or the path: "root", "recents", "trash", "kind:<type>" or a folder's id. A Trash that was
+    // emptied is not a place: every way in lands on All Files.
+    id: "nav",
+    label: F.cmd.open,
+    keys: [],
+    when: () => true,
+    run(arg) {
+      const [place = "root", type] = (arg ?? "root").split(":");
+      const { tree } = store.get();
+      if (place === "kind") go("kind", null, type ?? null);
+      else if (place === "recents") go("recents", null);
+      else if (place === "trash") tree?.trash.length ? go("trash", null) : go("files", null);
+      else go("files", place === "root" ? null : place);
+    },
   },
   {
     id: "sort",
@@ -141,9 +168,15 @@ register([
   { id: "reload", label: F.cmd.reload, keys: [], when: (s) => s.error !== null, run: (_arg, host) => host.load() },
 ]);
 
+/** Alt rewrites a letter on a Mac (Alt+P types "π"), so an Alt chord names the physical key. @param {KeyboardEvent} e @param {Chord} chord */
+const keyed = (e, chord) =>
+  chord.alt && /^[a-z]$/i.test(chord.key)
+    ? e.code === `Key${chord.key.toUpperCase()}`
+    : e.key.toLowerCase() === chord.key.toLowerCase();
+
 /** @param {KeyboardEvent} e @param {boolean} mac @param {Chord} chord */
 const pressed = (e, mac, chord) =>
-  e.key.toLowerCase() === chord.key.toLowerCase() &&
+  keyed(e, chord) &&
   (mac ? e.metaKey : e.ctrlKey) === !!chord.mod &&
   !(mac ? e.ctrlKey : e.metaKey) &&
   e.altKey === !!chord.alt &&
@@ -153,6 +186,9 @@ const pressed = (e, mac, chord) =>
 /** The command a key press is, when it applies to the state in front. @param {KeyboardEvent} e @param {State} s @param {boolean} mac */
 export const commandFor = (e, s, mac) =>
   [...table.values()].find((c) => c.when(s, undefined) && c.keys.some((chord) => pressed(e, mac, chord)));
+
+/** A command by id, for the surfaces that name it (a bar's button, a menu's row). @param {string} id */
+export const commandById = (id) => table.get(id);
 
 /** Runs a command by id when it applies; an id no region has registered, or one that does not apply, does nothing. @param {string} id @param {string | undefined} arg @param {Host} host */
 export function perform(id, arg, host) {

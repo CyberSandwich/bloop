@@ -6,7 +6,7 @@ const PINS_MAX = 100;
 const ID_MAX = 64;
 
 /** The sidebar's types (`formats.group`, and "links"), in the order a new account lists them: what bloop is for first. */
-const TYPES = ["presentations", "links", "images", "videos", "documents", "spreadsheets", "other"];
+export const TYPES = ["presentations", "links", "images", "videos", "documents", "spreadsheets", "other"];
 
 const COLUMNS = ["mod", "size", "kind", "created", "presented", "slides"];
 const SORTS = {

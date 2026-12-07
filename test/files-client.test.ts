@@ -2,6 +2,7 @@
 // the shared labels it reads. No page, no network. Project `node`.
 import { describe, expect, it, vi } from "vitest";
 import { layoutFor } from "../public/js/core/placement.js";
+import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
 import { createStore, initialState, store as page } from "../public/js/library/files-state.js";
 import { group, palette } from "../public/js/library/kinds.js";
@@ -303,7 +304,7 @@ describe("the order of the rows in front", () => {
 });
 
 describe("the command table", () => {
-  const host = { load: vi.fn() };
+  const host = { load: vi.fn(), ready: Promise.resolve() };
   const key = (k: string, held: Partial<KeyboardEvent> = {}) =>
     ({ key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...held }) as KeyboardEvent;
 
@@ -330,12 +331,13 @@ describe("the command table", () => {
     ["Ctrl+Shift+Z elsewhere", false, key("z", { ctrlKey: true, shiftKey: true }), "t-chord"],
     ["Cmd+Z without Shift", true, key("z", { metaKey: true }), undefined],
     ["Cmd+Shift+Alt+Z", true, key("Z", { metaKey: true, shiftKey: true, altKey: true }), undefined],
-    ["Alt+P on a Mac", true, key("p", { altKey: true }), "t-alt"],
-    ["P alone", true, key("p"), undefined],
+    ["Alt+Q on a Mac, which types an oe", true, key("œ", { altKey: true, code: "KeyQ" }), "t-alt"],
+    ["Alt on another key", true, key("œ", { altKey: true, code: "KeyO" }), undefined],
+    ["Q alone", true, key("q"), undefined],
   ])("%s", (_, mac, event, id) => {
     register([
       { id: "t-chord", label: "", keys: [{ key: "z", mod: true, shift: true }], when: () => true, run: () => {} },
-      { id: "t-alt", label: "", keys: [{ key: "p", alt: true }], when: () => true, run: () => {} },
+      { id: "t-alt", label: "", keys: [{ key: "q", alt: true }], when: () => true, run: () => {} },
     ]);
     expect(commandFor(event, initialState(), mac)?.id).toBe(id);
   });
@@ -354,5 +356,19 @@ describe("the command table", () => {
     page.set({ tree, view: "files", folder: null, sel: new Set() });
     perform("open", "d", host);
     expect([...page.get().sel]).toEqual(["d"]);
+  });
+});
+
+describe("how a chord reads in a tooltip", () => {
+  it.each([
+    ["the sidebar on a Mac", { key: "s", mod: true, alt: true }, true, "⌥⌘S"],
+    ["the sidebar elsewhere", { key: "b", mod: true }, false, "Ctrl+B"],
+    ["New Folder on a Mac", { key: "n", shift: true }, true, "⇧N"],
+    ["New Folder elsewhere", { key: "n", shift: true }, false, "Shift+N"],
+    ["Trash on a Mac", { key: "Backspace", mod: true }, true, "⌘⌫"],
+    ["Escape", { key: "Escape" }, false, "Esc"],
+    ["Go Up elsewhere", { key: "ArrowUp", alt: true }, false, "Alt+↑"],
+  ])("%s", (_, chord, mac, label) => {
+    expect(chordLabel(chord, mac)).toBe(label);
   });
 });

@@ -1,0 +1,69 @@
+// The top bar's storage meter: what the account has used, or while files upload how far they are, or in Trash what Trash
+// holds. The nodes are made once and set in place; the bar reads the quota the library answered (the share counts
+// what an upload has reserved, so a failed upload never moves it backward).
+/** @import {State} from "./files-state.js" */
+import { C } from "../core/copy-files-chrome.js";
+import { quotaShare } from "../core/copy-library.js";
+import { byId, el } from "../core/ui.js";
+import { GIB, shortNumber, sizeLabel } from "../shared/units.js";
+
+/** From this share of the quota the bar warns. */
+const NEAR_FULL = 0.7;
+
+/** @param {ReturnType<typeof import("./files-state.js").createStore>} state */
+export function mountStorage(state) {
+  const box = byId("store");
+  const pct = el("span", { class: "fm-q-pct" });
+  const lead = document.createTextNode("");
+  const full = el("span", { class: "fm-q-full" }, [pct]);
+  full.prepend(lead);
+  const left = el("span", { class: "fm-q-left" });
+  const used = el("span", { class: "fm-used" });
+  const meter = el("span", { class: "fm-meter", role: "progressbar" }, [used]);
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", C.storage.label);
+  box.replaceChildren(el("span", { class: "fm-quota" }, [full, left]), meter);
+
+  /** @param {string} text @param {string} extra @param {string} short @param {number} share @param {boolean} busy */
+  function show(text, extra, short, share, busy) {
+    lead.data = text;
+    pct.textContent = extra;
+    left.textContent = short;
+    meter.setAttribute("aria-label", busy ? C.storage.progress : C.storage.used);
+    meter.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+    used.style.setProperty("--w", String(Math.min(1, share)));
+  }
+
+  /** @param {State} s */
+  function paint(s) {
+    const quota = s.answer?.quota;
+    if (!quota || !s.tree) return;
+    const limit = sizeLabel(quota.limit);
+    const uploading = s.tree.all.filter((i) => i.status === "uploading");
+    box.classList.remove("is-upload", "is-near");
+    if (uploading.length) {
+      const total = uploading.reduce((n, i) => n + i.bytes, 0);
+      const share = total ? uploading.reduce((n, i) => n + i.bytes * i.progress, 0) / total : 0;
+      const p = Math.round(share * 100);
+      box.classList.add("is-upload");
+      show(C.storage.uploading(uploading.length), ` (${p}%)`, C.storage.uploadingPct(p), share, true);
+    } else if (s.view === "trash") {
+      const bytes = s.answer.trash.bytes;
+      show(
+        C.storage.trashUses(sizeLabel(bytes), limit),
+        "",
+        C.storage.trashShort(sizeLabel(bytes)),
+        bytes / quota.limit,
+        false,
+      );
+    } else {
+      const share = quotaShare(quota);
+      const p = Math.round(share * 100);
+      box.classList.toggle("is-near", share >= NEAR_FULL);
+      show(C.storage.usedOf(shortNumber(quota.used / GIB), limit), ` (${p}%)`, C.storage.usedPct(p), share, false);
+    }
+  }
+
+  state.on(["answer", "tree", "view"], paint);
+  paint(state.get());
+}

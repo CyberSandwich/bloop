@@ -5,17 +5,12 @@
 /** @import {Item, Node} from "./tree.js" */
 import { F } from "../core/copy-files.js";
 import { splitName } from "../core/format.js";
-import { ICONS } from "../core/icons.js";
 import { loader } from "../core/loader.js";
-import { byId, el, icon } from "../core/ui.js";
+import { byId, el } from "../core/ui.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
-import { FILES_ICONS } from "./files-icons.js";
 import { picking, sideShown } from "./files-state.js";
+import { glyph, kindTile } from "./glyph.js";
 import { listing, orderOf } from "./tree.js";
-
-const GLYPHS = { ...ICONS, ...FILES_ICONS };
-/** The glyph each kind of file wears on its tile; a format the table has no glyph for wears the plain file. */
-const KIND_GLYPH = { deck: "presentation", document: "file-text", sheet: "table", image: "image", video: "film" };
 
 /** Folders show up to this many items on their icon; more read "99+". */
 const COUNT_MAX = 99;
@@ -26,13 +21,6 @@ const RING_SIDE = RING.box - 2 * RING.inset;
 /** The rect's path starts at the end of its top-left corner; this shifts its start to the top's middle. */
 const RING_OFF =
   -((RING_SIDE / 2 - RING.radius) / (4 * (RING_SIDE - 2 * RING.radius) + 2 * Math.PI * RING.radius)) * RING.path;
-
-/** @param {string} name @param {string} [cls] */
-function glyph(name, cls = "") {
-  const svg = icon(GLYPHS[/** @type {keyof typeof GLYPHS} */ (name)] ?? FILES_ICONS.file, /chevron|arrow/.test(name));
-  if (cls) svg.classList.add(cls);
-  return svg;
-}
 
 /** @param {string} tag @param {Record<string, string>} attrs @param {Element[]} [kids] */
 function svg(tag, attrs, kids = []) {
@@ -65,12 +53,6 @@ function ring(p) {
 /** A failed file's tile: a white warning triangle on solid red, never glass. @param {string} cls */
 const failedTile = (cls) =>
   el("span", { class: `${cls} fm-failed`, role: "img", "aria-label": F.failed }, [glyph("triangle-alert")]);
-
-/** The kind's own tile: its glyph on its palette. @param {Item} it */
-const kindTile = (it) =>
-  el("span", { class: `thumb fm-k fm-k-${it.palette}` }, [
-    glyph(KIND_GLYPH[/** @type {keyof typeof KIND_GLYPH} */ (it.glyph ?? "")] ?? "file"),
-  ]);
 
 /** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture, or its kind's tile. @param {Item} it */
 function picture(it) {

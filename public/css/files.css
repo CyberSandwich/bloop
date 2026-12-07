@@ -2,8 +2,9 @@
    What those have is never written again. Set per element by script: --depth (a row's level), --w (a column's
    width, from --w-<column> on #files), --spread. The fit steps read the app's width (@container app) and the list's own
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
-/* One selection tint, scoped to what is selected. */
-.fm-row.is-sel {
+/* One selection tint, scoped to what is selected: a row, and the sidebar's current place. */
+.fm-row.is-sel,
+.fm-nav[aria-current] {
   --sel: color-mix(in srgb, var(--robin) 24%, var(--surface));
 }
 /* An icon-only button: equal padding on both sides, or the leading-glyph padding pushes the icon off center. */
@@ -66,12 +67,16 @@
   min-width: 0;
   margin: 0;
 }
-/* The sidebar's place in the wide layout, empty until it is built: it keeps its width, so the list starts where it will. */
+/* The sidebar's place in the wide layout, empty until it is built: it keeps a width, so the list starts near where it
+   will (files-chrome.css gives it its own). */
 .fm-side {
   position: sticky;
   top: var(--inset);
   flex: none;
   width: var(--side-w);
+}
+.fm-side:empty {
+  width: var(--side-first);
 }
 .fm-main > .fm-files {
   margin-bottom: calc(var(--dock-h) - var(--inset));
@@ -572,7 +577,7 @@ button.fm-add {
 }
 /* the layout bands (core/placement.js layoutFor writes them as data-layout): the sidebar floats over the list, so its
    place is empty, in every band but wide; the phone's column is the narrowest */
-.fm-main:not([data-layout="wide"]) .fm-side {
+.fm-main:not([data-layout="wide"]) .fm-side:empty {
   display: none;
 }
 /* the top bar: Account is text only until its first step turns it into its icon; then the wordmark goes, the labels, and
@@ -622,7 +627,13 @@ button.fm-add {
     padding: 0 14px;
   }
   .fm-top .fm-store {
-    padding: 0 var(--space-3);
+    padding: 0 var(--inset);
+  }
+}
+/* last, Help gives way to the room the phone's four buttons need */
+@container app (max-width: 359.98px) {
+  #fm-help {
+    display: none;
   }
 }
 /* phone: no header or columns; a second line per row; the corner badge is the folder's only chevron (hover included) */

@@ -1,14 +1,28 @@
 // The page's events, one listener per type at the document from first paint (a key pressed before anything is focused
 // still lands): a tap or key becomes a command by its `data-act` or its chord, and the command does the work.
+import { isMac } from "./chords.js";
 import { commandFor, perform, restore } from "./commands.js";
 import { store } from "./files-state.js";
 
-const isMac = /mac|iphone|ipad/i.test(/** @type {any} */ (navigator).userAgentData?.platform ?? navigator.platform);
 /** What takes typed keys itself: a command's chord never fires from it. */
 const TYPING = "input, textarea, select, [contenteditable]";
 
+/** A letter or digit typed with no chord held: it jumps to the name that starts with it. @param {KeyboardEvent} e */
+const typed = (e) => /^\S$/u.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey;
+
 /** @param {import("./commands.js").Host} host */
 export function listen(host) {
+  let loaded = false;
+  void host.ready.then(() => {
+    loaded = true;
+  });
+  /** What a key is, when it is anything: its command, else a jump. @param {KeyboardEvent} e */
+  const press = (e) => {
+    const command = commandFor(e, store.get(), isMac);
+    if (command) perform(command.id, undefined, host);
+    else if (typed(e)) perform("jump", e.key, host);
+    return command !== undefined || typed(e);
+  };
   document.addEventListener("click", (e) => {
     const target = e.target instanceof Element ? e.target : null;
     const act = target?.closest("[data-act]");
@@ -25,10 +39,10 @@ export function listen(host) {
   });
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || (e.target instanceof Element && e.target.closest(TYPING))) return;
-    const command = commandFor(e, store.get(), isMac);
-    if (!command) return;
-    e.preventDefault();
-    perform(command.id, undefined, host);
+    // A key no command has yet may be one a region registers after first paint: it is read again once they are in.
+    if (loaded || commandFor(e, store.get(), isMac)) {
+      if (press(e)) e.preventDefault();
+    } else void host.ready.then(() => press(e));
   });
   addEventListener("popstate", (e) => restore(e.state));
 }

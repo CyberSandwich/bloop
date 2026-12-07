@@ -1,0 +1,542 @@
+/* The file manager's regions that load after the list: the sidebar, the dock with its path strip and bars, the storage
+   meter, and the shortcuts list. Loaded by library/chrome.js over files.css; tokens in files-tokens.css. The fit steps
+   read the app's width (@container app) and are written here once each: a container query cannot read a variable. */
+
+/* sidebar: on a .list surface, hugging its rows; sticky at the inset, so it rises into the top bar's place once the bar
+   scrolls away */
+.fm-side {
+  z-index: var(--z-panel);
+  display: grid;
+  gap: var(--space-2);
+  min-width: max-content;
+}
+.fm-side[hidden] {
+  display: none;
+}
+.fm-side > .list {
+  margin: 0;
+  box-shadow: var(--sh-nav);
+}
+.fm-side > .list:first-child {
+  position: relative;
+}
+.fm-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  margin-bottom: var(--space-1);
+  padding: 0 10px;
+  border-radius: var(--r-inner);
+  background: var(--paper);
+  color: var(--muted);
+}
+.fm-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--robin-deep);
+}
+/* the field asks only for its placeholder's width, so the sidebar hugs its rows */
+.fm-search input {
+  flex: 1;
+  width: 7ch;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  caret-color: var(--robin-deep);
+  text-overflow: ellipsis;
+}
+.fm-search input::-webkit-search-cancel-button {
+  display: none;
+}
+/* clear: a small grey disc with a white x, only while there is text */
+.fm-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--surface);
+  cursor: pointer;
+}
+.fm-clear .icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+.fm-search:has(input:placeholder-shown) .fm-clear {
+  display: none;
+}
+/* the clear button (18 px and its 6 px gap) comes out of the field's asked width, so showing it never widens the sidebar */
+.fm-search:has(input:not(:placeholder-shown)) input {
+  width: calc(7ch - 24px);
+}
+/* the phone's field above the list; it opens with the pull gesture and the search state, which come with the list's search */
+.fm-pull {
+  display: none;
+  height: 0;
+  overflow: hidden;
+}
+.fm-pull .fm-search {
+  background: var(--surface);
+  box-shadow: var(--sh-nav);
+}
+@container app (max-width: 719.98px) {
+  .fm-pull {
+    display: block;
+  }
+}
+/* a section heading folds its rows (Finder): the chevron at its right edge shows on hover, by key, or while shut, and
+   always where there is no hover */
+.fm-nav-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 10px 0 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.fm-sec-chev {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.5;
+  visibility: hidden;
+}
+.fm-nav-h[aria-expanded="true"] .fm-sec-chev {
+  rotate: 90deg;
+}
+.fm-side .list:hover .fm-sec-chev,
+.fm-nav-h:focus-visible .fm-sec-chev,
+.fm-nav-h[aria-expanded="false"] .fm-sec-chev {
+  visibility: visible;
+}
+@media (hover: none) {
+  .fm-sec-chev {
+    visibility: visible;
+  }
+}
+.fm-side .fm-nav-h:first-child {
+  margin-top: var(--space-1);
+}
+.fm-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: none;
+  font-size: var(--fs-15);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fm-nav[aria-current] {
+  font-weight: 600;
+  background: var(--sel);
+}
+.fm-nav-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the label's bold twin, unseen and no height, holds its width at the current place's weight, so the current place
+   turning bold never widens the sidebar */
+.fm-nav-t[data-t]::after {
+  content: attr(data-t);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+/* a pin's name never sets the sidebar's width (its own rows do): a long one truncates instead of widening it */
+.fm-nav[data-pin] {
+  min-width: 0;
+}
+.fm-nav[data-pin] .fm-nav-t {
+  flex: 1 1 0;
+  width: 0;
+  text-align: left;
+}
+/* a type's icon: the sidebar's own line glyph, no tile, in its kind's deep color; a kind with no palette stays ink */
+.fm-type {
+  display: grid;
+  flex: none;
+  color: var(--k1, var(--ink));
+}
+/* a file pin's tile centered in an icon's 24 px, so its name lines up with the folder pins' */
+.fm-pin-pic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+}
+/* 7 px in on every side of its 36 px row ((36 - 22) / 2, and the row's 6 px padding plus the 1 px centering): its corner
+   is the row's less that, concentric with the current place's tint */
+.fm-pin-pic > .thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: calc(var(--r-inner) - 7px);
+}
+.fm-pin-pic .icon {
+  width: 14px;
+  height: 14px;
+}
+.fm-edge {
+  position: absolute;
+  inset: 12px -9px 12px auto;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fm-main:not([data-layout="wide"]) .fm-edge {
+  display: none;
+}
+.fm-scrim {
+  position: fixed;
+  z-index: var(--z-nav);
+  inset: 0;
+  background: var(--scrim);
+}
+@keyframes fm-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* the unseen box as large as the window (library/room.js) */
+.fm-view {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* the storage meter: the top bar's slot fills with it; upload and Trash use the same */
+.fm-q-left {
+  display: none;
+}
+.fm-store .fm-quota {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  /* taller than .framed's line-height: 1, or the ellipsis clip cuts descenders ("Uploading") */
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fm-meter {
+  position: relative;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--g1);
+  overflow: hidden;
+}
+.fm-used {
+  position: absolute;
+  inset: 0;
+  background: var(--mint-ink);
+  transform: scaleX(var(--w, 0));
+  transform-origin: left;
+  transition: transform var(--dur-in) var(--ease-out);
+}
+.fm-store.is-near .fm-used {
+  background: var(--amber-ink);
+}
+.fm-store.is-upload .fm-used {
+  background: var(--robin-deep);
+}
+
+/* the dock: the path strip over the one glass bar (a toast rises above both, dock.js settle) */
+.fm-dock {
+  position: fixed;
+  z-index: var(--z-bar);
+  inset: auto var(--inset) calc(var(--inset) + env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.fm-dock > * {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.fm-path {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border-radius: var(--r-path);
+  box-shadow: var(--sh-glass-nav);
+  font-size: var(--fs-14);
+  white-space: nowrap;
+}
+.fm-path button {
+  min-width: 44px;
+  min-height: 44px;
+  overflow: hidden;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-chip);
+  background: none;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.fm-path [aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* a shown item's name gives way first (its tooltip is the whole name), so its folders stay readable */
+.fm-path [data-act="reveal"] {
+  flex-shrink: 1000;
+}
+.fm-path .icon {
+  width: 16px;
+  color: var(--muted);
+}
+.fm-bars,
+.fm-bar {
+  position: relative;
+}
+.fm-bars {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+/* the bar's glass is the pastel orange of --bar-glass, clearer than base.css's, so the rows behind read through */
+.fm-bar {
+  --frame-h: 48px;
+  --glass: var(--bar-glass);
+  --glass-solid: var(--bar-glass-solid);
+  --glass-filter: var(--glass-soft-filter);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+}
+.fm-bar .framed {
+  --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
+  padding: 0 var(--space-4);
+  font-size: var(--fs-16);
+}
+/* text only; a fit step that drops the label shows the icon instead */
+.fm-s0 .fm-lbl {
+  display: none;
+}
+.fm-bar .framed > .icon {
+  display: none;
+}
+.fm-bar .fm-s0 > .icon {
+  display: block;
+}
+.fm-s0.framed {
+  width: var(--frame-h);
+  padding: 0 var(--icon-pad);
+}
+/* a bar button is disabled only for want of a selection, so its icon stays still (components.css spins a disabled
+   .framed button's icon, where disabled means busy) */
+.fm-bar .framed:disabled .icon {
+  animation: none;
+}
+.fm-bar .framed:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.fm-ink.framed {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* the shortcuts list: the dialog standard's compact glass over the scrim, one menu in a single column that scrolls inside
+   the window; from the phone band up it stands at the window's right edge, as the preview pane */
+.fm-dialog {
+  container-type: inline-size;
+  width: min(100% - 2 * var(--pad), 400px);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--r-card-lg);
+  box-shadow: var(--sh-glass);
+}
+.fm-dialog[open] {
+  display: grid;
+  gap: var(--space-2);
+  animation: fm-fade var(--dur-float) var(--ease-out);
+}
+.fm-dialog::backdrop {
+  background: var(--scrim);
+}
+:root:has(dialog:modal) {
+  overflow: hidden;
+}
+.fm-btns {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+}
+.fm-dialog .fm-btns .framed {
+  --frame-h: 44px;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--r-card);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: var(--fs-15);
+}
+.fm-dialog.is-keys {
+  width: min(100% - 2 * var(--pad), var(--keys-col) + 2 * (var(--list-pad) + var(--space-2)));
+  max-height: calc(100dvh - 2 * var(--inset));
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+@media (min-width: 720px) {
+  .fm-dialog.is-keys {
+    margin: auto var(--inset) auto auto;
+  }
+}
+.fm-keys {
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--list-pad);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.fm-keys dl {
+  margin: 0;
+}
+.fm-keys dl > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border-radius: var(--r-inner);
+}
+.fm-keys :is(dt, dd) {
+  margin: 0;
+  white-space: nowrap;
+}
+.fm-keys dd {
+  margin-left: auto;
+  text-align: right;
+}
+.fm-keys hr {
+  margin: var(--space-1) 10px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+.fm-keys kbd {
+  margin-left: auto;
+  padding-left: var(--space-4);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+
+/* the fit steps: the sidebar floats over the list, the storage meter and the bar shrink to the window */
+.fm-main:not([data-layout="wide"]) .fm-side {
+  position: fixed;
+  z-index: calc(var(--z-nav) + 1);
+  left: var(--inset);
+  width: max-content;
+  max-width: calc(100cqi - 2 * var(--inset));
+  animation: fm-fade var(--dur-float) var(--ease-out);
+}
+.fm-main:not([data-layout="wide"]) .fm-side > .list {
+  max-height: calc(100dvh - 2 * var(--inset) - var(--frame-h) - var(--space-3));
+  overflow: auto;
+  box-shadow: var(--sh-pill);
+}
+.fm-main[data-layout="phone"] .fm-nav {
+  min-height: 44px;
+}
+/* top bar: the quota's percentage goes, then its sentence for its short form */
+@container app (max-width: 560px) {
+  .fm-q-pct {
+    display: none;
+  }
+}
+@container app (max-width: 460px) {
+  .fm-q-full {
+    display: none;
+  }
+  .fm-q-left {
+    display: inline;
+  }
+}
+/* bar fit steps, one button at a time where it can: all labeled; the sidebar, Sort and Trash icon-only; then Add Link and
+   Move; then New Folder; then Select, Select All and Upload (its black fill still marks it); last the bar scales down. Icon-only: width of the frame, --icon-pad both sides. */
+@container app (max-width: 639.98px) {
+  .fm-s1 .fm-lbl {
+    display: none;
+  }
+  .fm-bar .fm-s1 > .icon {
+    display: block;
+  }
+  .fm-s1.framed {
+    width: var(--frame-h);
+    padding: 0 var(--icon-pad);
+  }
+}
+@container app (max-width: 579.98px) {
+  .fm-s2 .fm-lbl {
+    display: none;
+  }
+  .fm-bar .fm-s2 > .icon {
+    display: block;
+  }
+  .fm-s2.framed {
+    width: var(--frame-h);
+    padding: 0 var(--icon-pad);
+  }
+}
+@container app (max-width: 519.98px) {
+  .fm-s3 .fm-lbl {
+    display: none;
+  }
+  .fm-bar .fm-s3 > .icon {
+    display: block;
+  }
+  .fm-s3.framed {
+    width: var(--frame-h);
+    padding: 0 var(--icon-pad);
+  }
+}
+@container app (max-width: 319.98px) {
+  .fm-s4 .fm-lbl {
+    display: none;
+  }
+  .fm-bar .fm-s4 > .icon {
+    display: block;
+  }
+  .fm-s4.framed {
+    width: var(--frame-h);
+    padding: 0 var(--icon-pad);
+  }
+}
+/* last, the buttons shrink with the window (44 px down to 36): the phone's four share what the insets and the bars' 40 px
+   of padding and gaps leave */
+@container app (max-width: 359.98px) {
+  .fm-bar {
+    --frame-h: clamp(36px, (100cqw - 2 * var(--inset) - 40px) / 4, 44px);
+    gap: var(--space-1);
+    padding: var(--space-1);
+  }
+  .fm-bar .framed {
+    padding: 0 var(--space-3);
+    font-size: var(--fs-15);
+  }
+}

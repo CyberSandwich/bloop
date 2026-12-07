@@ -21,17 +21,21 @@
         <a class="framed" id="b-home" href="/" aria-label="bloop"><img src="/favicon.svg" width="32" height="32" alt=""><span class="fm-word">bloop</span></a>
         <a class="framed" href="/admin">Admin</a>
         <div class="framed fm-store" id="store"></div>
+        <a class="framed" id="fm-help" href="/articles">Help</a>
         <a class="framed" id="fm-account" href="/account" aria-label="Account"><span class="fm-lbl">Account</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></a>
       </header>
       <div class="fm-main" id="fm-main">
         <nav class="fm-side" id="side" aria-label="Sidebar"></nav>
         <section class="fm-files" id="files" aria-label="Files">
+          <div class="fm-pull" id="pull"></div>
           <div id="list"></div>
         </section>
         <div class="fm-right" hidden><aside class="list fm-pane" id="pane" aria-label="Preview" tabindex="-1"></aside></div>
       </div>
       <div class="fm-dock" id="dock" hidden></div>
     </div>
+    <input class="sr" id="pick" type="file" tabindex="-1" aria-label="Choose Files" multiple>
+    <input class="sr" id="pick-dir" type="file" tabindex="-1" aria-label="Choose a Folder" webkitdirectory>
     <noscript><p class="nojs">The file manager needs JavaScript. Turn it on, then reload the page.</p></noscript>
   </body>
 </html>

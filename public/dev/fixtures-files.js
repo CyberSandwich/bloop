@@ -90,10 +90,10 @@ function file(id, name, folder, age, kb, x) {
 }
 
 /** The library as the tree route answers it. */
-function tree() {
-  const live = SEED.filter(([, , , , , x]) => !x?.folder).map(([id, name, folder, age, kb, x]) =>
-    file(id, name, folder, age, kb, x ?? {}),
-  );
+function tree(seed = SEED) {
+  const live = seed
+    .filter(([, , , , , x]) => !x?.folder)
+    .map(([id, name, folder, age, kb, x]) => file(id, name, folder, age, kb, x ?? {}));
   const gone = TRASHED.map(([id, name, age, kb, { left, ...x }]) => ({
     ...file(id, name, null, age, kb, x),
     trashedAt: NOW - HOUR_MS,
@@ -102,13 +102,15 @@ function tree() {
   const trashBytes = gone.reduce((n, f) => n + f.bytes, 0);
   const own = live.reduce((n, f) => n + f.bytes, 0);
   return {
-    folders: SEED.filter(([, , , , , x]) => x?.folder).map(([id, name, parent, age]) => ({
-      id,
-      parentId: parent,
-      name,
-      createdAt: NOW - (age + 4) * HOUR_MS,
-      updatedAt: NOW - age * HOUR_MS,
-    })),
+    folders: seed
+      .filter(([, , , , , x]) => x?.folder)
+      .map(([id, name, parent, age]) => ({
+        id,
+        parentId: parent,
+        name,
+        createdAt: NOW - (age + 4) * HOUR_MS,
+        updatedAt: NOW - age * HOUR_MS,
+      })),
     files: live,
     trash: { count: gone.length + TRASHED_FOLDERS.length, bytes: trashBytes, files: gone, folders: TRASHED_FOLDERS },
     quota: { used: own + trashBytes + 1.02 * GIB, reserved: 0, limit: 5 * GIB },
@@ -118,6 +120,17 @@ function tree() {
     account: { state: "active", admin: true },
   };
 }
+/** Eight levels of long names below Spring Term: the path strip folds its oldest folders until every name shows whole. */
+const DEEPER = /** @type {[string, string, string | null, number, number, Record<string, any>][]} */ (
+  [
+    ["deep0", "Week 7 - International Trade", "ar2"],
+    ["deep1", "Seminar Materials", "deep0"],
+    ["deep2", "Group Presentation Drafts", "deep1"],
+    ["deep3", "Final Versions for Submission", "deep2"],
+    ["deep4", "Speaker Notes", "deep3"],
+  ].map(([id, name, parent]) => [id, name, parent, 5000, 0, { folder: true }])
+);
+const deepestTree = () => tree([...SEED, ...DEEPER]);
 const emptyTree = () => ({
   ...tree(),
   folders: [],
@@ -178,14 +191,22 @@ const EXTRAS = [
 ];
 
 /** The modes the port draws, with what each answers and does: another tree, a read that never finishes, the taps that reach it. */
-const PORTED = /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[]}>} */ ({
-  list: {},
-  open: {
-    steps: ['[data-id="w4"]', '[data-id="w4p"]', '[data-id="ar"]'].map((row) => ({ click: `${row} [data-act="pic"]` })),
-  },
-  empty: { tree: emptyTree },
-  loading: { hang: true },
-});
+const PORTED =
+  /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[], search?: string}>} */ ({
+    list: {},
+    open: {
+      steps: ['[data-id="w4"]', '[data-id="w4p"]', '[data-id="ar"]'].map((row) => ({
+        click: `${row} [data-act="pic"]`,
+      })),
+    },
+    empty: { tree: emptyTree },
+    loading: { hang: true },
+    recents: { steps: [{ click: '#side [data-arg="recents"]' }] },
+    keys: { steps: [{ press: ["?", ".fm-row"] }] },
+    // The address names the folder (`?f=`), as a link to it does.
+    deep: { search: "f=ar2" },
+    deepest: { tree: deepestTree, search: "f=deep4" },
+  });
 
 /** @type {(id: string, title: string, mode: string, size: [number, number] | null, content: string | null) => object} */
 const state = (id, title, mode, size, content) => {
@@ -195,7 +216,7 @@ const state = (id, title, mode, size, content) => {
     group: "File manager",
     title: `File manager: ${title}`,
     surface: "files",
-    search: `mode=${mode}`,
+    search: [`mode=${mode}`, ported?.search].filter(Boolean).join("&"),
     mode,
     size,
     content,

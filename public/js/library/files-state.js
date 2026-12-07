@@ -7,7 +7,11 @@
  * @typedef {{answer: any, tree: Tree | null, loading: boolean, error: string | null, view: View["name"], folder: string | null,
  *   group: string | null, sel: ReadonlySet<string>, anchor: string | null, focus: string | null,
  *   multi: boolean, selmode: boolean, open: ReadonlySet<string>, sort: Sort, trashSort: Sort, cols: string[],
- *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number}} State
+ *   layout: string, sideOpen: boolean, sideHidden: boolean, paneOn: boolean, now: number, pins: string[], types: string[],
+ *   shut: ReadonlySet<string>, docked: ReadonlySet<string>}} State
+ *   `pins`, `types`: the sidebar's pinned ids and the order of its types, as the account saved them (an empty `types` is
+ *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
+ *   dock leaves them out
  */
 
 /** @returns {State} what a new account sees, and what a saved preference falls back to */
@@ -33,6 +37,10 @@ export const initialState = () => ({
   sideHidden: false,
   paneOn: true,
   now: 0,
+  pins: [],
+  types: [],
+  shut: new Set(),
+  docked: new Set(),
 });
 
 /** A pass that sets state again gets another, up to this many: a region that never settles is a bug, not a loop. */
@@ -90,3 +98,6 @@ export const picking = (s) => s.selmode || (s.multi && s.sel.size > 0);
 
 /** Whether the sidebar is on show: the wide layout keeps it unless it was hidden, a narrower one only while opened. @param {State} s */
 export const sideShown = (s) => (s.layout === "wide" ? !s.sideHidden : s.sideOpen);
+
+/** The sidebar floating over the list, opened: a key or a tap outside closes it before anything else. @param {State} s */
+export const sideFloating = (s) => s.layout !== "wide" && s.sideOpen;

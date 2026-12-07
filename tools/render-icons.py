@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
-public/js/library/glyphs.js, the library page's own set, and public/js/library/files-icons.js, the file manager's
-(each apart, so the room and phone pages never carry them).
+public/js/library/glyphs.js, the library page's own set, public/js/library/files-icons.js, the file manager's,
+and public/js/library/chrome-icons.js, the file manager's lazy sidebar and bars (each apart, so no page carries
+another's).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
-biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js.
+biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js
+public/js/library/chrome-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
 import json
@@ -59,6 +61,17 @@ FILES_USED = {
     'file': 'file',
     'table': 'table',
 }
+CHROME_OUT = ROOT / 'public' / 'js' / 'library' / 'chrome-icons.js'
+# What the lazy sidebar, dock and storage bar draw beyond the sets above (first paint carries only the list's).
+CHROME_USED = {
+    'clock': 'clock',
+    'trash-2': 'trash-2',
+    'search': 'search',
+    'upload': 'upload',
+    'folder-plus': 'folder-plus',
+    'square-check': 'square-check',
+    'folder-input': 'folder-input',
+}
 
 
 def parts(path):
@@ -87,6 +100,7 @@ def main():
     write(icons, OUT, 'ICONS', USED)
     write(icons, LIBRARY_OUT, 'GLYPHS', LIBRARY_USED)
     write(icons, FILES_OUT, 'FILES_ICONS', FILES_USED)
+    write(icons, CHROME_OUT, 'CHROME_ICONS', CHROME_USED)
 
 
 if __name__ == '__main__':
