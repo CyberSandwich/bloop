@@ -5,7 +5,7 @@ name: container
 
 on:
   push:
-    branches: [main]
+    branches: [main, lane/r17-l1b]
     paths:
       - "container/**"
       - "!container/digest.txt"
@@ -26,7 +26,7 @@ env:
 jobs:
   # The build runs third-party code (base images, apt, Go modules), so it runs in a job with no environment and no token.
   image:
-    if: github.repository == 'CyberSandwich/bloop' && github.ref == 'refs/heads/main'
+    if: github.repository == 'CyberSandwich/bloop'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -51,6 +51,7 @@ jobs:
 
   publish:
     needs: image
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
