@@ -1,5 +1,6 @@
 // The client's shared UI parts that hold logic: the menu's keys and placement, and the toast's life and focus return.
 // Project `node`: the toast runs against a small stand-in for the document.
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { place, placeAtPoint, step, typeahead } from "../public/js/core/menu-keys.js";
 
@@ -190,5 +191,18 @@ describe("toast", async () => {
     toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
     vi.advanceTimersByTime(8200);
     expect(page.activeElement).toBe(field);
+  });
+});
+
+describe("the modal scroll lock", () => {
+  const CSS = "public/css";
+  const RULE = /:root:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;
+
+  it("is one rule, in the sheet every page with a dialog loads", () => {
+    const found = readdirSync(CSS)
+      .filter((f) => f.endsWith(".css"))
+      .map((f) => [f, readFileSync(`${CSS}/${f}`, "utf8").match(RULE)?.length ?? 0] as const)
+      .filter(([, n]) => n > 0);
+    expect(found).toEqual([["components.css", 1]]);
   });
 });

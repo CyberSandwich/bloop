@@ -9,12 +9,6 @@
   --sheet-row-x: 24px;
   --keys-col: 300px;
 }
-/* while a modal is open (a dialog, a phone sheet) the page under it holds still: a wheel or a swipe on it never scrolls
-   the list behind */
-:root:has(dialog:modal) {
-  overflow: hidden;
-}
-
 /* A row the menu is about when the pane would have moved it (a menu on an unselected row): ringed, its ⋯ shown. */
 .fm-row.is-menu {
   outline: 2px solid var(--robin-deep);

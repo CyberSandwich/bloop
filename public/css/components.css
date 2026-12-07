@@ -146,6 +146,11 @@
 .sheet h2:focus-visible {
   outline: none;
 }
+/* While any modal is open the page under it holds still: a wheel or a swipe on it never scrolls what is behind. The
+   toast needs nothing here: core/toast.js lifts it into the dialog. */
+:root:has(dialog:modal) {
+  overflow: hidden;
+}
 @media (max-height: 360px) {
   .sheet {
     max-height: calc(100dvh - 2 * var(--inset));
