@@ -16,7 +16,8 @@ export function timing(dur = "--dur-glide", ease = "--ease-move") {
 const moved = (/** @type {number} */ a, /** @type {number} */ b) => Math.abs(a - b) >= 1;
 
 /**
- * `el` travels from `from` to `to` (rects read before and after it was placed), and with `size` grows or shrinks too.
+ * `el` travels from `from` to `to` (rects read before and after it was placed), and with `size` grows or shrinks too:
+ * width and height together, as a box with an aspect-ratio takes the one left unset from the one animated.
  * @param {HTMLElement} el @param {Place} from @param {Place} to @param {boolean} [size] @param {KeyframeAnimationOptions} [opts]
  * @returns {Animation | null} null when still, or when nothing moved
  */
@@ -25,8 +26,10 @@ export function glide(el, from, to, size = false, opts = timing()) {
   const frames = {};
   if (moved(from.left, to.left) || moved(from.top, to.top))
     frames.translate = [`${from.left - to.left}px ${from.top - to.top}px`, "0 0"];
-  if (size && moved(from.width, to.width)) frames.width = [`${from.width}px`, `${to.width}px`];
-  if (size && moved(from.height, to.height)) frames.height = [`${from.height}px`, `${to.height}px`];
+  if (size && (moved(from.width, to.width) || moved(from.height, to.height))) {
+    frames.width = [`${from.width}px`, `${to.width}px`];
+    frames.height = [`${from.height}px`, `${to.height}px`];
+  }
   return still() || !Object.keys(frames).length ? null : el.animate(frames, opts);
 }
 

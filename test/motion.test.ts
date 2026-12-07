@@ -107,10 +107,10 @@ describe("glide", () => {
     expect(el.calls[1]?.frames).toEqual({ translate: ["0px -29.5px", "0 0"] });
   });
 
-  it("grows only the sides that changed, and not at all when nothing moved", () => {
+  it("grows both sides when one changed, as an aspect-ratio box takes the other from it; not at all when nothing moved", () => {
     const el = stubEl();
-    glide(el, rect(0, 0, 100, 36), rect(0, 0, 160, 36), true);
-    expect(el.calls[0]?.frames).toEqual({ width: ["100px", "160px"] });
+    glide(el, rect(0, 0, 272, 204), rect(0, 0, 272, 153), true);
+    expect(el.calls[0]?.frames).toEqual({ width: ["272px", "272px"], height: ["204px", "153px"] });
     expect(glide(el, rect(0, 0.4), rect(0, 0), true)).toBeNull();
     expect(el.calls).toHaveLength(1);
   });

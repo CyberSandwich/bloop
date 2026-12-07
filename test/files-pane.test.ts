@@ -1,9 +1,14 @@
 // What the pane, the information sheet and the large view read of an item, the parts that hold logic: what a file shows as,
-// whether it opens large or saves, and the rows of its information. No page. Project `node`.
-import { describe, expect, it } from "vitest";
+// whether it opens large or saves, the rows of its information, and when a box's face has its size (the pane holds the old
+// face and size until then). No page: a box's face is a stub. Project `node`.
+import { describe, expect, it, vi } from "vitest";
 import { infoRows } from "../public/js/library/info.js";
 import { downloadable, sourceOf, viewable } from "../public/js/library/source.js";
 import { build, type Item } from "../public/js/library/tree.js";
+
+// core/ui.js listens on the window as it loads; the module is loaded by a built path (the test types have no DOM).
+vi.stubGlobal("addEventListener", () => {});
+const { settled } = await import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/library/media.js`);
 
 const NOW = Date.UTC(2026, 11, 2, 10, 40);
 const HOUR = 3_600_000;
@@ -120,5 +125,77 @@ describe("the information rows", () => {
   it("has no Last Presented for what is never put on a screen", () => {
     expect(rows("md").has("Last Presented")).toBe(false);
     expect(rows("pic").has("Last Presented")).toBe(false);
+  });
+});
+
+describe("when a box's face has its size", () => {
+  type Face = Record<string, unknown> & { fire: (type: string, target?: unknown) => void };
+  const face = (localName: string, over: Record<string, unknown> = {}): Face => {
+    const on: [string, (e: { target: unknown }) => void][] = [];
+    return {
+      localName,
+      matches: (s: string) => s === ".loader" && localName === "div",
+      networkState: 2,
+      addEventListener: (type: string, f: (e: { target: unknown }) => void) => on.push([type, f]),
+      fire: (type: string, target?: unknown) => {
+        for (const [t, f] of on) if (t === type) f({ target });
+      },
+      ...over,
+    };
+  };
+  const boxOf = (first: Face, ar = "") => {
+    const box = { firstElementChild: first, style: { getPropertyValue: () => ar } };
+    first.parentElement = box;
+    return box;
+  };
+  const mutated: (() => void)[] = [];
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(f: () => void) {
+        mutated.push(f);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("HTMLMediaElement", { NETWORK_NO_SOURCE: 3 });
+  const isSettled = async (p: Promise<void>) => {
+    let done = false;
+    void p.then(() => {
+      done = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    return done;
+  };
+
+  it("waits while a page's loader stands in, and settles once the page is drawn in its place", async () => {
+    const loader = face("div");
+    const box = boxOf(loader);
+    const p = settled(box);
+    expect(await isSettled(p)).toBe(false);
+    box.firstElementChild = face("canvas");
+    loader.parentElement = null;
+    for (const f of mutated) f();
+    expect(await isSettled(p)).toBe(true);
+  });
+
+  it("settles a video whose every source fails on the last source's error, which never reaches the video", async () => {
+    const [first, last] = [{}, {}];
+    const video = face("video", { lastElementChild: last });
+    const p = settled(boxOf(video));
+    video.fire("error", first);
+    expect(await isSettled(p)).toBe(false);
+    video.fire("error", last);
+    expect(await isSettled(p)).toBe(true);
+  });
+
+  it("waits for a picture's shape on the box, which a cached picture's `complete` runs ahead of", async () => {
+    const img = face("img", { complete: true });
+    const p = settled(boxOf(img));
+    expect(await isSettled(p)).toBe(false);
+    img.fire("load");
+    expect(await isSettled(p)).toBe(true);
+    expect(await isSettled(settled(boxOf(face("img"), "1.5")))).toBe(true);
   });
 });

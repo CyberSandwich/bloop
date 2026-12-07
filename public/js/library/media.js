@@ -132,6 +132,41 @@ const shape = (pic, w, h) => {
   if (w && h) pic.parentElement?.style.setProperty("--ar", String(w / h));
 };
 
+/**
+ * Resolves once the box's face has what sets its size: a page drawn where its loader stood, or a picture's or video's
+ * shape on the box (`shape` sets --ar on load, which a cached picture's `complete` runs ahead of); or failed, which is
+ * as settled. A video with sources fails on its last source, an error that never reaches the video itself.
+ * @param {HTMLElement} box @returns {Promise<void>}
+ */
+export const settled = (box) =>
+  new Promise((done) => {
+    const face = box.firstElementChild;
+    if (face?.matches(".loader")) {
+      const watch = new MutationObserver(() => {
+        if (face.parentElement === box) return;
+        watch.disconnect();
+        void settled(box).then(done);
+      });
+      return watch.observe(box, { childList: true });
+    }
+    const shaped = box.style.getPropertyValue("--ar") !== "";
+    if (face?.localName === "img" && !shaped) {
+      for (const type of ["load", "error"]) face.addEventListener(type, () => done(), { once: true });
+      return;
+    }
+    const video = /** @type {HTMLVideoElement | null} */ (face?.localName === "video" ? face : null);
+    if (video && !shaped && video.networkState !== HTMLMediaElement.NETWORK_NO_SOURCE) {
+      video.addEventListener("loadedmetadata", () => done(), { once: true });
+      video.addEventListener(
+        "error",
+        (e) => (e.target === video.lastElementChild || e.target === video) && done(),
+        true,
+      );
+      return;
+    }
+    done();
+  });
+
 /** @param {1 | -1} d @param {boolean} off @param {boolean} large */
 function flipHalf(d, off, large) {
   const label = d < 0 ? V.prevSlide : V.nextSlide;

@@ -9,13 +9,12 @@ import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
 import { fade, glide, timing } from "../core/motion.js";
-import { still } from "../core/still.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
 import { commandById, perform, register } from "./commands.js";
 import { detail, failCard } from "./detail.js";
-import { copyOf, dropDecks, shotAt, showPage } from "./media.js";
+import { copyOf, dropDecks, settled, shotAt, showPage } from "./media.js";
 import { downloadable, viewable } from "./source.js";
 
 /** A button of the card under the pane. @param {"primary" | "secondary"} kind @param {string} act @param {string} label @param {string} title */
@@ -45,25 +44,24 @@ function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item
 /** The newest swap: one that finds another took the pane over leaves it be. */
 let swaps = 0;
 
-/** Resolves once `node` has what sets its size: a picture decoded, a video's first frame; or failed, which is as settled. @param {Element} node @returns {Promise<void>} */
-const settled = (node) =>
-  new Promise((done) => {
-    if (node instanceof HTMLImageElement && node.complete) return done();
-    if (node instanceof HTMLVideoElement && node.readyState > 0) return done();
-    for (const type of ["load", "loadedmetadata", "error"]) node.addEventListener(type, () => done(), { once: true });
-  });
+/** How long the old face stays over an incoming one still being read (ms); past it the incoming loader shows. */
+const HOLD = 700;
+/** When the old face now held went over the incoming one, so a redraw that carries it on keeps the same deadline. */
+let heldAt = 0;
 
 /**
  * One swap, whatever the kinds: the box holds its old size, the old one on top, until the new one has its picture (measured
- * sooner it would be the empty box's, then snap); then its size glides to the new, the old fading out over the new fading
- * in, both hung from the top left. Width and height both: a picture's box takes its width from its height (--ar), so
- * holding the height alone would widen it.
+ * sooner it would be the empty box's or the loader's, then snap); then its size glides to the new, the old fading out over
+ * the new fading in, both hung from the top left. An incoming face slower than HOLD lets the old one fade at HOLD, the size
+ * still held until the picture comes. Width and height both: a picture's box takes its width from its height (--ar), so
+ * holding the height alone would widen it. `old` is the old box, or the old face a redraw carries on from. Reduced motion
+ * holds the same way and hands over in one frame (motion.js leaves the end state).
  * @param {HTMLElement | null} box @param {{w: number, h: number} | null} from @param {HTMLElement | null} old
  */
 function morph(box, from, old) {
-  if (!box || still()) return;
+  if (!box) return;
   const run = ++swaps;
-  const pic = box.querySelector(":scope > :is(img, video)");
+  if (old && !old.classList.contains("is-ghost")) heldAt = performance.now();
   const ghost = old && from ? ghostOf(old, box, from) : null;
   if (from)
     for (const [k, v] of [
@@ -71,15 +69,24 @@ function morph(box, from, old) {
       ["height", from.h],
     ])
       box.style.setProperty(String(k), `${v}px`);
-  void (pic ? settled(pic) : Promise.resolve()).then(() => {
+  const opts = timing();
+  let shown = !ghost;
+  const show = () => {
+    if (run !== swaps || shown || !ghost) return;
+    shown = true;
+    for (const kid of box.children) if (kid !== ghost) fade(/** @type {HTMLElement} */ (kid), false, opts);
+    fade(ghost, true, opts);
+  };
+  if (ghost) setTimeout(show, Math.max(0, heldAt + HOLD - performance.now()));
+  // A loader with no old face over it (the same item redrawn, as an upload's bar is) is what the box shows for now.
+  const waits = ghost || !box.firstElementChild?.matches(".loader");
+  void (waits ? settled(box) : Promise.resolve()).then(() => {
     if (run !== swaps) return;
     for (const k of ["width", "height"]) box.style.removeProperty(k);
     if (!from) return;
-    const [opts, to] = [timing(), { left: 0, top: 0, width: box.offsetWidth, height: box.offsetHeight }];
+    const to = { left: 0, top: 0, width: box.offsetWidth, height: box.offsetHeight };
     glide(box, { ...to, width: from.w, height: from.h }, to, true, opts);
-    if (!ghost) return;
-    for (const kid of box.children) if (kid !== ghost) fade(/** @type {HTMLElement} */ (kid), false, opts);
-    fade(ghost, true, opts);
+    show();
   });
 }
 
@@ -143,16 +150,18 @@ export function mountPane(store, host) {
     ]);
     if (!force && key === shown && paged === slide) return;
     const box = /** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media"));
-    if (items.length === 1 && one && key === shown && box?.querySelector(".fm-flip")) {
+    if (items.length === 1 && one && key === shown && box?.querySelector(":scope > .fm-flip")) {
       slide = paged;
       return showPage(box, one, paged, false, () => draw(true));
     }
     // The old box as it stands (mid-glide too, so a quick second swap carries on from there); none while hidden.
     const r = box?.getBoundingClientRect();
     const from = r?.height ? { w: r.width, h: r.height } : null;
-    // Another item (not the same one redrawn, as an upload's progress is) fades over from the old picture.
+    // Another item (not the same one redrawn, as an upload's progress is) fades over from the old picture; a redraw while
+    // the old picture is still over it (a page's link come in) carries it on.
     const picked = [...s.sel].join();
-    const old = picked !== shownSel ? box : null;
+    const old =
+      picked !== shownSel ? box : /** @type {HTMLElement | null} */ (box?.querySelector(":scope > .is-ghost") ?? null);
     [shown, slide, shownSel] = [key, paged, picked];
     pane.replaceChildren(...detail(s, { repaint: () => draw(true) }));
     fix.replaceChildren(...card(s, items));
