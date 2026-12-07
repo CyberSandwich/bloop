@@ -102,6 +102,7 @@ export default defineConfig({
             "test/names-rule.test.ts",
             "test/link-fetch.test.ts",
             "test/ui-primitives.test.ts",
+            "test/pptx2html-vendor.test.ts",
           ],
         },
       },
