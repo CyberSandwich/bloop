@@ -61,7 +61,7 @@ describe("createParts", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("fetches a region once however it is asked, and starts it only on need", async () => {
-    const { createParts } = await import("../public/js/library/lazy.js");
+    const { createParts } = await import("../public/js/library/regions.js");
     const { need, warm } = createParts({ sort: region("sort") });
     warm("sort");
     warm("sort");
@@ -74,7 +74,7 @@ describe("createParts", () => {
   });
 
   it("forgives a failed warm: the next need fetches again and starts", async () => {
-    const { createParts } = await import("../public/js/library/lazy.js");
+    const { createParts } = await import("../public/js/library/regions.js");
     const { need, warm } = createParts({ trash: region("trash", 1) });
     warm("trash");
     await vi.waitFor(() => expect(fetches.trash).toBe(1));
@@ -85,7 +85,7 @@ describe("createParts", () => {
 
   it("answers null for a failed need, says so once, and tries again on the next", async () => {
     const say = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { createParts } = await import("../public/js/library/lazy.js");
+    const { createParts } = await import("../public/js/library/regions.js");
     const { need } = createParts({ more: region("more", 1) });
     expect(await need("more")).toBeNull();
     expect(say).toHaveBeenCalledTimes(1);
