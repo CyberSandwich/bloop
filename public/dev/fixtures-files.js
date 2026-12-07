@@ -13,6 +13,7 @@ import { HANG, ok } from "./stubs.js";
 /** The moment every file manager state runs at (stage.js pins the clock to it): the ages below are before it. */
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const PORTRAIT = "/dev/fixtures/portrait.jpg";
+const IPHONE = { camera: "Apple iPhone 15 Pro", lens: "Main Camera, 6.8 mm f/1.78" };
 
 // [id, name, folder, age in hours, size in KB, extra]; a folder has no size
 /** @type {[string, string, string | null, number, number, Record<string, any>?][]} */
@@ -45,12 +46,26 @@ const SEED = [
   ["d1", "Handout.pdf", null, 72, 258, { pages: 9 }],
   ["d2", "Essay Draft.docx", null, 120, 46],
   ["d3", "Budget 2027.xlsx", null, 144, 71],
-  ["i1", "Portrait.jpg", null, 168, 232, { thumb: PORTRAIT }],
-  ["i2", "Horizontal.jpg", null, 168, 232, { thumb: PORTRAIT }],
-  ["i3", "Vertical.jpg", null, 168, 222, { thumb: PORTRAIT }],
-  ["v1", "Clip Landscape.mp4", null, 216, 3170],
-  ["v2", "Clip Portrait.mp4", null, 216, 2760],
-  ["v3", "Interview.mov", null, 264, 421900],
+  [
+    "i1",
+    "Portrait.jpg",
+    null,
+    168,
+    232,
+    { thumb: PORTRAIT, info: { ...IPHONE, w: 3024, h: 4032, taken: "2026-11-24T14:41:00" } },
+  ],
+  [
+    "i2",
+    "Horizontal.jpg",
+    null,
+    168,
+    232,
+    { thumb: PORTRAIT, info: { ...IPHONE, w: 4032, h: 3024, taken: "2026-11-23T11:05:00" } },
+  ],
+  ["i3", "Vertical.jpg", null, 168, 222, { thumb: PORTRAIT, info: { camera: "Google Pixel 8", w: 3000, h: 4000 } }],
+  ["v1", "Clip Landscape.mp4", null, 216, 3170, { info: { w: 1920, h: 1080, durationMs: 12_000 } }],
+  ["v2", "Clip Portrait.mp4", null, 216, 2760, { info: { w: 1080, h: 1920, durationMs: 9000 } }],
+  ["v3", "Interview.mov", null, 264, 421900, { info: { w: 3840, h: 2160, durationMs: 1_120_000 } }],
 ];
 // Trash: `left` is the days until it goes, for the rows that went in themselves; a trashed folder is its row alone.
 /** @type {[string, string, number, number, Record<string, any>][]} */
@@ -92,6 +107,7 @@ function file(id, name, folder, age, kb, x) {
             ? "none"
             : "ready",
       ...(x.pages ? { pages: x.pages } : {}),
+      ...(x.info ? { info: x.info } : {}),
       ...(x.converting ? { done, total } : {}),
     },
     ...(thumb ? { thumb } : {}),

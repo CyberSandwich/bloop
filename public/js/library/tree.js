@@ -1,6 +1,7 @@
 // The library as the file manager lists it: the whole-library answer (GET /api/library/tree) built once into items and
 // their children by folder, then listed by view. Pure: no DOM, no clock but the `now` the caller passes.
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
+/** @import {Info} from "../../../src/worker/convert/contract.ts" */
 import { F } from "../core/copy-files.js";
 import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
@@ -12,7 +13,8 @@ export const RECENTS_MAX = 14;
 /**
  * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
  *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
- *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, thumb: string | null,
+ *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, info: Info | null,
+ *   thumb: string | null,
  *   count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean}} Item
  *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
  *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.
@@ -57,6 +59,7 @@ export function fileItem(f, now) {
     openedAt: f.openedAt ?? 0,
     shownAt: f.lastPresentedAt ?? 0,
     pages: f.derived.pages ?? 0,
+    info: f.derived.info ?? null,
     thumb: f.thumb ?? null,
     count: 0,
     days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
@@ -84,6 +87,7 @@ const folderItem = (f, parent) => ({
   openedAt: 0,
   shownAt: 0,
   pages: 0,
+  info: null,
   thumb: null,
   count: 0,
   days: 0,

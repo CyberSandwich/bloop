@@ -47,8 +47,17 @@ const tree = build(
       wire("bare", "Unconverted.pptx", { kind: "deck" }),
       wire("md", "Plan.md", { folderId: "wk" }),
       wire("pic", "Photo.jpg", { kind: "image" }),
-      wire("film", "Clip.mp4", { kind: "video" }),
-      wire("heic", "Phone.heic", { kind: "image" }),
+      wire("film", "Clip.mp4", {
+        kind: "video",
+        derived: { state: "ready", info: { w: 1920, h: 1080, durationMs: 72_000 } },
+      }),
+      wire("heic", "Phone.heic", {
+        kind: "image",
+        derived: {
+          state: "ready",
+          info: { w: 3024, h: 4032, taken: "2026-11-24T14:41:05", camera: "Apple iPhone 15 Pro", lens: "Back Camera" },
+        },
+      }),
       wire("webm", "Interview.webm", { kind: "video" }),
       wire("bad", "Broken.pptx", { kind: "deck", derived: { state: "failed" } }),
       wire("up", "Going.pdf", { status: "checking" }),
@@ -116,6 +125,34 @@ describe("the information rows", () => {
     expect(rows("deck").get("Slides")).toBe("3");
     expect(rows("deck").has("Pages")).toBe(false);
     expect(rows("bare").has("Slides")).toBe(false);
+  });
+
+  it("tells a picture's size, moment taken, camera and lens, the moment as the camera wrote it", () => {
+    const r = rows("heic");
+    expect(r.get("Dimensions")).toBe("3024 x 4032 (12 MP)");
+    expect(r.get("Date Taken")).toBe("Nov 24, 2026 at 2:41 PM");
+    expect(r.get("Camera")).toBe("Apple iPhone 15 Pro");
+    expect(r.get("Lens")).toBe("Back Camera");
+    expect([...r.keys()].slice(0, 5)).toEqual(["Kind", "Dimensions", "Date Taken", "Camera", "Lens"]);
+  });
+
+  it("tells a video's length and size, without megapixels, and a file nothing was read from has neither", () => {
+    expect(rows("film").get("Duration")).toBe("1:12");
+    expect(rows("film").get("Dimensions")).toBe("1920 x 1080");
+    for (const label of ["Duration", "Dimensions", "Date Taken", "Camera", "Lens"])
+      expect(rows("pic").has(label)).toBe(false);
+  });
+
+  it("leaves out a moment that is not one", () => {
+    const odd = build(
+      {
+        folders: [],
+        files: [wire("x", "A.jpg", { derived: { state: "ready", info: { taken: "not a date" } } })],
+        trash: { files: [], folders: [] },
+      } as never,
+      NOW,
+    );
+    expect(new Map(infoRows(odd, odd.byId.get("x") as Item, NOW)).has("Date Taken")).toBe(false);
   });
 
   it("says Never for a deck or document not yet presented", () => {

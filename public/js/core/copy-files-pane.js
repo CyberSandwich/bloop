@@ -86,5 +86,18 @@ export const V = {
   share: "Share",
   textFailed: "Couldn't Show This File. It Still Downloads.",
   /** The information rows' names. */
-  row: { items: "Items", contents: "Contents", where: "Where", pages: "Pages" },
+  row: {
+    items: "Items",
+    contents: "Contents",
+    where: "Where",
+    pages: "Pages",
+    dims: "Dimensions",
+    taken: "Date Taken",
+    camera: "Camera",
+    lens: "Lens",
+    duration: "Duration",
+    size: (/** @type {number} */ w, /** @type {number} */ h) => `${w} x ${h}`,
+    mp: (/** @type {number} */ n) => `${n} MP`,
+    at: (/** @type {string} */ date, /** @type {string} */ clock) => `${date} at ${clock}`,
+  },
 };
