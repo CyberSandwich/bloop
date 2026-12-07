@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
-and public/js/library/glyphs.js, the library page's own set (apart, so the room and phone pages never carry it).
+public/js/library/glyphs.js, the library page's own set, and public/js/library/files-icons.js, the file manager's
+(each apart, so the room and phone pages never carry them).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
-biome format public/js/core/icons.js public/js/library/glyphs.js.
+biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
 import json
@@ -45,6 +46,19 @@ LIBRARY_USED = {
     'folder-plus': 'folder-plus',
     'folder-input': 'folder-input',
 }
+FILES_OUT = ROOT / 'public' / 'js' / 'library' / 'files-icons.js'
+# Only glyphs the file manager draws that neither USED nor the old library's set (which it never imports) holds.
+FILES_USED = {
+    'folder': 'folder',
+    'triangle-alert': 'triangle-alert',
+    'arrow-up': 'arrow-up',
+    'arrow-down': 'arrow-down',
+    'chevron-right': 'chevron-right',
+    'panel-left': 'panel-left',
+    'panel-right': 'panel-right',
+    'file': 'file',
+    'table': 'table',
+}
 
 
 def parts(path):
@@ -72,6 +86,7 @@ def main():
     icons = Path(sys.argv[1])
     write(icons, OUT, 'ICONS', USED)
     write(icons, LIBRARY_OUT, 'GLYPHS', LIBRARY_USED)
+    write(icons, FILES_OUT, 'FILES_ICONS', FILES_USED)
 
 
 if __name__ == '__main__':

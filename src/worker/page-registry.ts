@@ -37,3 +37,5 @@ export const VARIANTS: readonly Variant[] = Object.freeze([
 export const AUTH_SHELLS: readonly string[] = Object.freeze(["/signin", "/invite"]);
 /** Need a session: in preview a signed-out request, or one the lockout refuses, gets the 404 any unknown path gets. */
 export const MEMBER_PAGES: readonly string[] = Object.freeze(["/library", "/account", "/admin"]);
+/** Shown to an admin in every launch mode, the unknown path's 404 to anyone else: the file manager while it is built beside /library. */
+export const ADMIN_ONLY_PAGES: readonly string[] = Object.freeze(["/files"]);

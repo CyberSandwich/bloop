@@ -1,0 +1,220 @@
+// The library as the file manager lists it: the whole-library answer (GET /api/library/tree) built once into items and
+// their children by folder, then listed by view. Pure: no DOM, no clock but the `now` the caller passes.
+/** @import {WireRow} from "../../../src/worker/library/response.ts" */
+import { F } from "../core/copy-files.js";
+import { FORMATS, isFormat } from "../shared/formats.js";
+import { DAY_MS } from "../shared/units.js";
+import { group, palette } from "./kinds.js";
+
+/** Recents lists this many files, the ones used last first. */
+export const RECENTS_MAX = 14;
+
+/**
+ * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
+ *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
+ *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, thumb: string | null,
+ *   count: number, days: number}} Item
+ *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
+ * @typedef {{item: Item, kids: Node[] | null}} Node an item and, when it is an open folder, its rows
+ * @typedef {{all: Item[], kids: Map<string | null, Item[]>, trash: Item[], byId: Map<string, Item>}} Tree
+ * @typedef {{key: string, dir: 1 | -1}} Sort
+ * @typedef {{name: "files" | "trash" | "recents" | "kind", folder: string | null, group: string | null}} View
+ */
+
+const names = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
+
+/** @param {number} purgeAfter @param {number} now */
+const daysLeft = (purgeAfter, now) => Math.max(1, Math.ceil((purgeAfter - now) / DAY_MS));
+
+/** @param {WireRow} f @returns {Item["status"]} */
+function statusOf(f) {
+  if (f.status === "checking") return "uploading";
+  if (f.derived.state === "failed" || f.disabled) return "failed";
+  return f.derived.state === "preparing" ? "converting" : "ready";
+}
+
+/** @param {WireRow} f @param {number} now @returns {Item} */
+function fileItem(f, now) {
+  const ext = f.ext.toLowerCase();
+  const { done = 0, total = 0 } = f.derived;
+  return {
+    id: f.id,
+    name: f.name,
+    parent: f.folderId ?? null,
+    isFolder: false,
+    ext,
+    glyph: f.kind,
+    group: group(ext),
+    palette: palette(ext),
+    label: isFormat(ext) ? FORMATS[ext].label : F.file,
+    bytes: f.bytes,
+    status: statusOf(f),
+    progress: total ? done / total : 0,
+    mod: f.updatedAt,
+    created: 0,
+    openedAt: f.openedAt ?? 0,
+    shownAt: f.lastPresentedAt ?? 0,
+    pages: f.derived.pages ?? 0,
+    thumb: f.thumb ?? null,
+    count: 0,
+    days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
+  };
+}
+
+/** @param {{id: string, name: string}} f @param {string | null} parent @returns {Item} */
+const folderItem = (f, parent) => ({
+  id: f.id,
+  name: f.name,
+  parent,
+  isFolder: true,
+  ext: "",
+  glyph: null,
+  group: "folders",
+  palette: "folder",
+  label: F.folder,
+  bytes: 0,
+  status: "ready",
+  progress: 0,
+  mod: 0,
+  created: 0,
+  openedAt: 0,
+  shownAt: 0,
+  pages: 0,
+  thumb: null,
+  count: 0,
+  days: 0,
+});
+
+/**
+ * @param {{folders: {id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number}[],
+ *   files: WireRow[], trash: {files: WireRow[], folders: {id: string, name: string, items: number, purgeAfter?: number}[]}}} wire
+ * @param {number} now
+ * @returns {Tree}
+ */
+export function build(wire, now) {
+  const folders = wire.folders.map((f) => ({
+    ...folderItem(f, f.parentId),
+    created: f.createdAt,
+    mod: f.updatedAt,
+  }));
+  const files = wire.files.filter((f) => f.status !== "refused").map((f) => fileItem(f, now));
+  /** @type {Map<string | null, Item[]>} */
+  const kids = new Map();
+  for (const item of [...folders, ...files]) kids.set(item.parent, [...(kids.get(item.parent) ?? []), item]);
+  /** @param {Item} folder @returns {number} */
+  const bytesIn = (folder) => (kids.get(folder.id) ?? []).reduce((n, k) => n + (k.isFolder ? bytesIn(k) : k.bytes), 0);
+  for (const folder of folders) {
+    folder.count = kids.get(folder.id)?.length ?? 0;
+    folder.bytes = bytesIn(folder);
+  }
+  // A trashed folder is its row alone: what it held is not listed, only how many.
+  const trash = [
+    ...wire.trash.folders.map((f) => ({
+      ...folderItem(f, null),
+      count: f.items,
+      days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
+    })),
+    ...wire.trash.files.map((f) => fileItem(f, now)),
+  ];
+  const all = [...folders, ...files];
+  return { all, kids, trash, byId: new Map([...all, ...trash].map((i) => [i.id, i])) };
+}
+
+/** When the user last did anything with a file: what Recents orders by. @param {Item} item */
+export const usedAt = (item) => Math.max(item.mod, item.openedAt, item.shownAt);
+
+/** @type {Record<string, (item: Item) => string | number>} */
+const SORT_VALUE = {
+  name: (i) => i.name,
+  size: (i) => i.bytes,
+  kind: (i) => i.label,
+  slides: (i) => i.pages,
+  days: (i) => i.days,
+  presented: (i) => i.shownAt,
+  mod: (i) => i.mod,
+  created: (i) => i.created,
+};
+
+/** @param {Item[]} list @param {Sort} sort */
+const sorted = (list, { key, dir }) =>
+  [...list].sort((a, b) => {
+    const [x, y] = [SORT_VALUE[key]?.(a) ?? 0, SORT_VALUE[key]?.(b) ?? 0];
+    const order = typeof x === "string" && typeof y === "string" ? names.compare(x, y) : Number(x) - Number(y);
+    return (order || names.compare(a.name, b.name)) * dir;
+  });
+
+/**
+ * Folders on top, then files, each in the column sort; `mixed` (Trash, read by when each goes) sorts them together.
+ * @param {Item[]} list @param {Sort} sort @param {boolean} [mixed]
+ */
+const listed = (list, sort, mixed = false) =>
+  mixed
+    ? sorted(list, sort)
+    : [
+        ...sorted(
+          list.filter((i) => i.isFolder),
+          sort,
+        ),
+        ...sorted(
+          list.filter((i) => !i.isFolder),
+          sort,
+        ),
+      ];
+
+/**
+ * The rows of a view as a tree: an open folder holds its own rows.
+ * @param {Tree} tree @param {View} view @param {{sort: Sort, trashSort: Sort, open: ReadonlySet<string>}} how
+ * @returns {Node[]}
+ */
+export function listing(tree, view, { sort, trashSort, open }) {
+  /** @param {Item} item @returns {Node} */
+  const node = (item) => ({
+    item,
+    kids: item.isFolder && open.has(item.id) ? listed(tree.kids.get(item.id) ?? [], sort).map(node) : null,
+  });
+  if (view.name === "trash") return listed(tree.trash, trashSort, true).map((item) => ({ item, kids: null }));
+  const files = tree.all.filter((i) => !i.isFolder);
+  if (view.name === "recents") {
+    const used = [...files].sort((a, b) => usedAt(b) - usedAt(a) || names.compare(a.name, b.name));
+    return used.slice(0, RECENTS_MAX).map((item) => ({ item, kids: null }));
+  }
+  if (view.name === "kind")
+    return listed(
+      files.filter((i) => i.group === view.group),
+      sort,
+    ).map(node);
+  return listed(tree.kids.get(view.folder) ?? [], sort).map(node);
+}
+
+/** Every id in the rows, an open folder's own after it: the order the keys and a range walk. @param {Node[]} nodes @returns {string[]} */
+const idsOf = (nodes) => nodes.flatMap((n) => [n.item.id, ...(n.kids ? idsOf(n.kids) : [])]);
+
+/** @typedef {Pick<import("./files-state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open">} Reading */
+const READ = /** @type {const} */ (["tree", "view", "folder", "group", "sort", "trashSort", "open"]);
+/** @type {{reading: Reading, ids: string[]} | null} */
+let last = null;
+
+/**
+ * The ids of the rows in front, in the order the keys and a range walk. Derived, never stored: the same list (the same
+ * array) comes back while what it is made from is the same, so a region may read it as often as it likes.
+ * @param {Reading} s @returns {string[]}
+ */
+export function orderOf(s) {
+  if (!s.tree) return [];
+  const seen = last?.reading;
+  if (last && seen && READ.every((k) => Object.is(seen[k], s[k]))) return last.ids;
+  const ids = idsOf(listing(s.tree, { name: s.view, folder: s.folder, group: s.group }, s));
+  last = {
+    reading: {
+      tree: s.tree,
+      view: s.view,
+      folder: s.folder,
+      group: s.group,
+      sort: s.sort,
+      trashSort: s.trashSort,
+      open: s.open,
+    },
+    ids,
+  };
+  return ids;
+}

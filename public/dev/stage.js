@@ -12,6 +12,8 @@ if (state) {
   for (const [key, value] of new URLSearchParams(state.search)) query.set(key, value);
   history.replaceState(null, "", `${location.pathname}?${query}`);
   const address = location.pathname + location.search;
+  // A state that fixes its own moment (the file manager's ages are before it) runs at it, whatever `?now=` pinned.
+  if (state.clock) Date.now = () => state.clock;
   installStubs(window, state);
   // The phone takes its code out of the address as it boots; once every module has run, the address is put back, so a
   // reload shows the same state.

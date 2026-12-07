@@ -13,6 +13,12 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["public/js/**/*.js", "src/shared/*.ts", "test/viewer-client.test.ts", "test/client-data.test.ts"],
+  "include": [
+    "public/js/**/*.js",
+    "src/shared/*.ts",
+    "test/viewer-client.test.ts",
+    "test/client-data.test.ts",
+    "test/files-client.test.ts"
+  ],
   "exclude": ["public/js/vendor"]
 }

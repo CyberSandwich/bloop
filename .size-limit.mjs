@@ -2,7 +2,7 @@
 // from the built page so the file list never goes stale. Each limit is the size measured at adoption plus 25%
 // (landing 11682 B, screen 36797 B, phone 28239 B, sign-in 17720 B, invite 17075 B, admin 17102 B, account 21030 B, report 16600 B, library 27167 B).`npm run size`
 // reports them all; only a size over its limit
-// fails. Lazy modules are not budgeted: they load on intent.
+// fails. /files, admin-only, is the measured 26839 B plus 10%. Lazy modules are not budgeted: they load on intent.
 import { readFileSync } from "node:fs";
 
 /** @param {string} page the built page, under dist/ */
@@ -23,4 +23,5 @@ export default [
   { name: "account (/account)", path: firstLoad("account.html"), limit: "26288 B", gzip: true },
   { name: "report (/report)", path: firstLoad("report.html"), limit: "20750 B", gzip: true },
   { name: "library (/library)", path: firstLoad("library.html"), limit: "33959 B", gzip: true },
+  { name: "files (/files)", path: firstLoad("files.html"), limit: "29522 B", gzip: true },
 ];

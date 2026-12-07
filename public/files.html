@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="light">
+    <title>bloop: Files</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/files-tokens.css">
+    <link rel="stylesheet" href="/css/files.css">
+    <script type="module" src="/js/files.js"></script>
+  </head>
+  <body class="fm-body">
+    <a class="skip" href="#list">Skip to Files</a>
+    <div class="fm-app" id="app">
+      <header class="bar fm-top">
+        <a class="framed" id="b-home" href="/" aria-label="bloop"><img src="/favicon.svg" width="32" height="32" alt=""><span class="fm-word">bloop</span></a>
+        <a class="framed" href="/admin">Admin</a>
+        <div class="framed fm-store" id="store"></div>
+        <a class="framed" id="fm-account" href="/account" aria-label="Account"><span class="fm-lbl">Account</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></a>
+      </header>
+      <div class="fm-main" id="fm-main">
+        <nav class="fm-side" id="side" aria-label="Sidebar"></nav>
+        <section class="fm-files" id="files" aria-label="Files">
+          <div id="list"></div>
+        </section>
+        <div class="fm-right" hidden><aside class="list fm-pane" id="pane" aria-label="Preview" tabindex="-1"></aside></div>
+      </div>
+      <div class="fm-dock" id="dock" hidden></div>
+    </div>
+    <noscript><p class="nojs">The file manager needs JavaScript. Turn it on, then reload the page.</p></noscript>
+  </body>
+</html>

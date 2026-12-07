@@ -30,7 +30,11 @@
       "linter": { "rules": { "style": { "noHexColors": "off" } } }
     },
     {
-      "includes": ["public/css/**", "!public/css/base.css"],
+      "includes": ["public/css/files-tokens.css"],
+      "linter": { "rules": { "style": { "noHexColors": "off" } } }
+    },
+    {
+      "includes": ["public/css/**", "!public/css/base.css", "!public/css/files-tokens.css"],
       "plugins": [
         "./tools/grit/css-raw-color.grit",
         "./tools/grit/css-raw-radius.grit",

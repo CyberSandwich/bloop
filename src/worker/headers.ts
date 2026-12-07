@@ -186,6 +186,7 @@ export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: bool
   "/s": { policy: "screen", file: true, r2: false },
   "/a": { policy: "app", file: false, r2: true },
   "/library": { policy: "library", file: true, r2: true },
+  "/files": { policy: "library", file: true, r2: true },
 };
 
 /** The full CSP of a dynamic page, or null for any other path. */
