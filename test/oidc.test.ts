@@ -74,8 +74,10 @@ const post = <T = { code?: string }>(path: string, body: unknown, o: Record<stri
   api<T>(path, { body, vars: SETTINGS, ip: freshIp(), ...o });
 
 /** The authorize redirect and the sealed cookie that holds its state. `link` starts it from a session. */
-async function start(provider: Provider, link?: { sid: string }) {
-  const path = link ? `/api/me/connections/${provider}/start` : `/auth/${provider}/start?next=/account`;
+async function start(provider: Provider, link?: { sid: string }, next = "/account") {
+  const path = link
+    ? `/api/me/connections/${provider}/start`
+    : `/auth/${provider}/start?next=${encodeURIComponent(next)}`;
   const res = await call(request(path, link ? { body: {}, ...cookie(link.sid) } : {}), SETTINGS);
   const body = res.headers.has("Location") ? {} : ((await res.clone().json()) as { url?: string; code?: string });
   const where = res.headers.get("Location") ?? body.url ?? "http://none.test/";
@@ -145,6 +147,18 @@ it.each(answers)("AUTH-26 the provider's answer is checked: %s", async (_n, clai
   expect([q.prompt, q.redirect_uri]).toEqual(["select_account", "http://localhost:8787/auth/google/callback"]);
   const done = await finish("google", began, { email: m.email, ...claims }, over);
   expect([done.location, Boolean(done.jar[SID])]).toEqual(ok ? ["/account", true] : ["/signin#oidc=failed", false]);
+});
+
+const FOLDER = "Ab3_-Zz9Ab3_-Zz9Ab3_-Z";
+it.each([
+  [`/library?f=${FOLDER}`, `/library?f=${FOLDER}`],
+  [`/library?f=${FOLDER}&next=//evil.example`, "/library"],
+  [`/library?f=${FOLDER}A`, "/library"],
+  ["//evil.example", "/library"],
+])("AUTH-22 the OIDC start's next %j returns to %s", async (next, expected) => {
+  const m = await linkedMember();
+  const done = await finish("google", await start("google", undefined, next), { email: m.email });
+  expect([done.location, Boolean(done.jar[SID])]).toEqual([expected, true]);
 });
 
 it.each([
