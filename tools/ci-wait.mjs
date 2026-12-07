@@ -4,8 +4,11 @@
 // on the machine). Exit 0 when every run succeeded or was skipped, 1 on a failure (failed jobs and steps are named;
 // read the log with the GitHub MCP get_job_logs), 2 when no run appeared in 6 minutes (a docs-only push is filtered out by ci.yml's paths).
 // A run cancelled because a newer push to main superseded it is not red: the wait moves to main's newest push.
+// Also 1 when the sha is not on origin/main (its push lost a race).
 // In the sandbox Node needs NODE_USE_ENV_PROXY=1.
-import { fail, git, repoSlug } from "./lib.mjs";
+
+import { onOriginMain } from "./landed.mjs";
+import { fail, git, ROOT, repoSlug } from "./lib.mjs";
 
 if (process.argv.includes("--help")) {
   console.log(`Landing a change:
@@ -28,6 +31,8 @@ if (sha.length < 40) {
   if (!full.ok) fail(full.err);
   sha = full.out;
 }
+// A push that lost a race never starts a run: fail now instead of waiting out the 6-minute no-run timeout.
+if (!onOriginMain(sha, ROOT)) fail(`${sha} is not on origin/main; rebase, re-gate and push again`);
 const API = `https://api.github.com/repos/${repoSlug()}/actions`;
 const POLL_MS = 120_000;
 const NO_RUN_MS = 360_000;
