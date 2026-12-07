@@ -7,8 +7,8 @@
 // transition}; error. `step` is the groups completed with the one in flight counted, the unit core/steps.js speaks.
 
 // The vendored unit's names as L3 serves them (`/x/`, hashed).
-const CONVERTER = "/x/pptx2html-658e2ab6.js";
-const PLAYER = "/x/pptx2html-658e2ab6.player.js";
+const CONVERTER = "/x/pptx2html-2223bf7d.js";
+const PLAYER = "/x/pptx2html-2223bf7d.player.js";
 
 /** How often a settling player is read, ms. */
 const WATCH_MS = 50;

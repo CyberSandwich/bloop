@@ -93,7 +93,7 @@ try {
 
   const vendor = `${ROOT}public/js/vendor/`;
   const old = readdirSync(vendor).find((name) => name.startsWith("pptx2html-"));
-  const dir = `${vendor}${old ?? "pptx2html-658e2ab6"}`;
+  const dir = `${vendor}${old ?? "pptx2html-2223bf7d"}`;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir);
   writeFileSync(`${dir}/pptx2html.js`, converter.outputFiles?.[0]?.text ?? "");

@@ -76,4 +76,55 @@ export const PATCHES = [
     find: String.raw`const safe = /^(https?:|mailto:|ftp:|tel:|file:)/i.test(l.url) ? l.url : '#';`,
     replace: `const hrefClean = String(l.url).replace(${URL_NOISE}, ''); const safe = /^(https?:|mailto:)/i.test(hrefClean) ? hrefClean : '#';`,
   },
+  {
+    // The output buffer started at the entry's declared size and then doubled without limit, so an entry whose
+    // directory lies about its size inflated until memory ran out. Output past `cap` now throws, and the buffer never
+    // grows past it. Without a cap argument it is the declared size, or 512 MiB with none (the host's unpacked limit,
+    // MAX_UNPACKED in core/animated.js).
+    finding: "inflate output has no cap (patch review, zip bomb)",
+    file: "src/util/inflate.js",
+    find: String.raw`export function inflateRaw(input, sizeHint = 0) {`,
+    replace: String.raw`export function inflateRaw(input, sizeHint = 0, cap = sizeHint > 0 ? sizeHint : 536870912) {`,
+  },
+  {
+    finding: "inflate buffer growth past the cap (patch review)",
+    file: "src/util/inflate.js",
+    find: `if (op + extra <= out.length) return;
+    let ns = out.length * 2;
+    while (ns < op + extra) ns *= 2;`,
+    replace: `if (op + extra <= out.length) return;
+    if (op + extra > cap) throw new Error('inflate: output is larger than its declared size');
+    const ns = Math.min(Math.max(out.length * 2, op + extra), cap);`,
+  },
+  {
+    // The entry's declared size bounds its output, and the entries read from one archive share 512 MiB (summed only
+    // once an entry inflated, so a corrupt entry read again does not drain the budget). A recovered streamed entry
+    // (flag 8) has no size in its local header: the remaining budget bounds it, and its real output is what is summed.
+    finding: "unpacked total has no cap (patch review, zip bomb)",
+    file: "src/util/zip.js",
+    find: String.raw`else if (e.method === 8) out = inflateRaw(raw, e.usize);`,
+    replace: String.raw`else if (e.method === 8) {
+      const left = 536870912 - (this.inflated || 0);
+      const declared = e.flags & 8 ? 0 : Math.max(e.usize, 1);
+      if (declared > left) throw new Error('ZIP: unpacked size is over the limit');
+      out = inflateRaw(raw, declared, declared > 0 ? declared : left);
+      this.inflated = (this.inflated || 0) + (declared || out.length);
+    }`,
+  },
+  {
+    // Each strip or tile was inflated with no size, up to 512 MiB apiece and with no limit on how many strips the
+    // header lists. A strip now holds at most its own size, and more strips than the image needs, or an image of more
+    // than 32M pixels, is refused.
+    finding: "tiff strips inflate without a cap (patch review)",
+    file: "src/util/tiff.js",
+    find: String.raw`data = inflateRaw(raw.subarray(2));`,
+    replace: String.raw`data = inflateRaw(raw.subarray(2), Math.max(chunkBytes, 1));`,
+  },
+  {
+    finding: "tiff size and strip count are unbounded (patch review)",
+    file: "src/util/tiff.js",
+    find: String.raw`const across = tiled ? Math.ceil(W / tw) : 1;`,
+    replace: String.raw`const across = tiled ? Math.ceil(W / tw) : 1;
+  if (W * H > 33554432 || offsets.length > (tiled ? across * Math.ceil(H / th) : Math.ceil(H / th))) return null;`,
+  },
 ];

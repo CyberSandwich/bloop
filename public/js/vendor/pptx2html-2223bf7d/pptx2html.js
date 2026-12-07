@@ -56,7 +56,7 @@ function fixedTables() {
   }
   return [FIXED_LIT, FIXED_DIST];
 }
-function inflateRaw(input, sizeHint = 0) {
+function inflateRaw(input, sizeHint = 0, cap = sizeHint > 0 ? sizeHint : 536870912) {
   let out = new Uint8Array(sizeHint > 0 ? sizeHint : Math.max(1024, input.length * 4));
   let op = 0;
   let pos = 0;
@@ -79,8 +79,8 @@ function inflateRaw(input, sizeHint = 0) {
   }
   function ensure(extra) {
     if (op + extra <= out.length) return;
-    let ns = out.length * 2;
-    while (ns < op + extra) ns *= 2;
+    if (op + extra > cap) throw new Error("inflate: output is larger than its declared size");
+    const ns = Math.min(Math.max(out.length * 2, op + extra), cap);
     const n = new Uint8Array(ns);
     n.set(out.subarray(0, op));
     out = n;
@@ -392,8 +392,13 @@ var ZipArchive = class {
     const raw = this.data.subarray(start, start + e.csize);
     let out;
     if (e.method === 0) out = raw;
-    else if (e.method === 8) out = inflateRaw(raw, e.usize);
-    else throw new Error("Unsupported ZIP compression method " + e.method + " for " + e.name);
+    else if (e.method === 8) {
+      const left = 536870912 - (this.inflated || 0);
+      const declared = e.flags & 8 ? 0 : Math.max(e.usize, 1);
+      if (declared > left) throw new Error("ZIP: unpacked size is over the limit");
+      out = inflateRaw(raw, declared, declared > 0 ? declared : left);
+      this.inflated = (this.inflated || 0) + (declared || out.length);
+    } else throw new Error("Unsupported ZIP compression method " + e.method + " for " + e.name);
     e.data = out;
     return out;
   }
@@ -8823,6 +8828,7 @@ function decodeTiff(b) {
   const rowBytes = Math.ceil(tw * spp * bits / 8);
   const chunkBytes = rowBytes * th;
   const across = tiled ? Math.ceil(W / tw) : 1;
+  if (W * H > 33554432 || offsets.length > (tiled ? across * Math.ceil(H / th) : Math.ceil(H / th))) return null;
   const samples = new Uint16Array(W * H * spp);
   const maxv = (1 << bits) - 1;
   for (let c = 0; c < offsets.length; c++) {
@@ -8833,7 +8839,7 @@ function decodeTiff(b) {
     else if (comp === 32773) data = packBits(raw, chunkBytes);
     else {
       try {
-        data = inflateRaw(raw.subarray(2));
+        data = inflateRaw(raw.subarray(2), Math.max(chunkBytes, 1));
       } catch (e) {
         return null;
       }
