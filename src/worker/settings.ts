@@ -15,6 +15,8 @@ const STALE_MS = 300_000;
 export const RESTRICTIVE: Settings = {
   launch_mode: "preview",
   preview_lockout: "1",
+  // off, owner (admins only) or on: whether a deck plays animated (animated.ts).
+  animated_view: "off",
 };
 
 async function readAll(db: Db): Promise<Settings> {

@@ -42,7 +42,7 @@ const entryOf = (s: Servable): FileEntry | null =>
     : null;
 
 /** The row's own size and the bucket's disagree only when the object is gone or half written; neither is served. */
-function resolvedOf(env: LibrarySourceEnv, s: Servable, type: FileType): Resolved {
+export function resolvedOf(env: LibrarySourceEnv, s: Servable, type: FileType): Resolved {
   return {
     name: s.name,
     type,

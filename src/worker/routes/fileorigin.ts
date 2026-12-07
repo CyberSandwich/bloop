@@ -6,9 +6,13 @@
 // preview's `original` is the file itself for every type, as a download (the page's Download, and the inline tier's
 // picture, film or text); its `bundle` is the rendition, pages or a picture or film made from the file.
 // Every answer runs the one serving predicate, so a trashed, foreign, unready or signed-out file is a bad token's 404.
+// `/x/player` and `/x/<file>` are the animated view's public code (a sandboxed player document and its scripts); a deck
+// plays only when `/b/<token>/deck` answers (animated.ts).
+
+import { deckAsset, PLAYER_UNIT } from "../animated.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
-import { withPolicy } from "../headers.ts";
+import { withPlayerSources, withPolicy } from "../headers.ts";
 import { fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { assetOf, storedBundle } from "../library/bundle.ts";
@@ -41,8 +45,49 @@ async function serveBundle(request: Request, env: Env, config: Config, match: UR
   const [fileId = "", version = ""] = used.file.ref.split(":");
   const pinned = { publicId: used.phoneSession, now: Date.now() };
   const stored = await storedBundle(env, used.userId, fileId, Number(version), pinned);
-  const asset = stored && assetOf(env, stored, match.pathname.groups.rel ?? "");
+  const rel = match.pathname.groups.rel ?? "";
+  // `deck` is no stored name: the animated predicate decides whether it exists, and with which bytes (animated.ts).
+  const asset =
+    stored && (rel === "deck" ? await deckAsset(env, config, used.userId, stored) : assetOf(env, stored, rel));
   return asset ? forApp(await serveAsset(request, asset), config) : gone();
+}
+
+/** What `/x/<name>` serves: the vendored unit's two scripts (a hashed folder, so immutable) and the frame's own script. */
+const IMMUTABLE = "public, max-age=31536000, immutable";
+const PLAYER_FILES = new Map([
+  [`${PLAYER_UNIT}.js`, { path: `/js/vendor/${PLAYER_UNIT}/pptx2html.js`, cache: IMMUTABLE }],
+  [`${PLAYER_UNIT}.player.js`, { path: `/js/vendor/${PLAYER_UNIT}/player.js`, cache: IMMUTABLE }],
+  ["frame.js", { path: "/js/player/frame.js", cache: "no-cache" }],
+]);
+
+/**
+ * A static file of the animated view's player, on the file origin only (ANIM-01): the asset layer's own answer, passed
+ * on as it is (`Content-Encoding` and validators included), or null. The static `/js/*` answer carries CORP
+ * same-origin, which an opaque-origin frame cannot load, so these go through the Worker.
+ */
+async function playerFile(request: Request, env: Env, config: Config, path: string): Promise<Response | null> {
+  if (new URL(request.url).origin !== config.library.fileOrigin) return null;
+  const headers = new Headers(request.headers);
+  headers.delete("Range");
+  const found = await env.ASSETS.fetch(new Request(new URL(path, request.url), { method: request.method, headers }));
+  return found.status === 200 || found.status === 304 ? new Response(found.body, found) : null;
+}
+
+const unknown = () => withPolicy(fail("not_found"), "api");
+
+async function servePlayerPage(request: Request, env: Env, config: Config): Promise<Response> {
+  const page = await playerFile(request, env, config, "/x/player");
+  return page
+    ? withPlayerSources(page, { ancestor: config.origin, scripts: `${config.library.fileOrigin}/x/` })
+    : unknown();
+}
+
+async function servePlayerAsset(request: Request, env: Env, config: Config, name: string): Promise<Response> {
+  const file = PLAYER_FILES.get(name);
+  const out = file && (await playerFile(request, env, config, file.path));
+  if (!file || !out) return unknown();
+  out.headers.set("Cache-Control", file.cache);
+  return withPolicy(out, "file-player-asset");
 }
 
 /** RFC 6266: an ASCII fallback and the UTF-8 name, so a navigation to the original saves it under its own name. */
@@ -126,6 +171,15 @@ export const fileOriginRoutes: readonly Route[] = [
       new URL(request.url).origin === config.library.fileOrigin
         ? noContent({ "Access-Control-Allow-Origin": config.origin, Vary: "Origin" })
         : withPolicy(fail("not_found"), "api"),
+    ),
+  ),
+  route(["GET", "HEAD"], "/x/player", "file-player", withConfig(servePlayerPage)),
+  route(["GET", "HEAD"], "/x/:file", "file-player-asset", (request, env, match, ctx) =>
+    withConfig((req, e, config) => servePlayerAsset(req, e, config, match.pathname.groups.file ?? ""))(
+      request,
+      env,
+      match,
+      ctx,
     ),
   ),
   route(["GET", "HEAD"], "/b/:token/:rel*", "api", (request, env, match, ctx) =>

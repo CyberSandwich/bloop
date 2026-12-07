@@ -1,8 +1,8 @@
 import { withHeaders } from "./headers.ts";
 import { fail, redirect } from "./http.ts";
 
-/** What the file-origin host serves itself: the probe, and the originals (`/f/`), bundles (`/b/`) and previews (`/p/`) under a secret token. */
-const FILE_ORIGIN_PATHS = /^\/(?:fo\/ping$|[fbp]\/)/;
+/** What the file-origin host serves itself: the probe, the originals (`/f/`), bundles (`/b/`) and previews (`/p/`) under a secret token, and the animated view's player (`/x/`, public code). */
+const FILE_ORIGIN_PATHS = /^\/(?:fo\/ping$|[fbpx]\/)/;
 
 /** Paths whose URL is itself a secret (view links, file tokens): their redirect is never stored. */
 const SECRET_PATHS = /^\/(f|b|p|fo)\//;

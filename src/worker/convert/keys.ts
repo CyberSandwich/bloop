@@ -83,6 +83,6 @@ export function outputKey(prefix: string, rel: string): string {
 
 const notesKey = (prefix: string): string => `${prefix}/n/notes.json`;
 
-/** Every key the bundle may serve for a published version: its stored names, minus the phone-only notes. */
+/** Every key the bundle may serve for a published version: its stored names, minus the phone-only notes and the animated deck, which only the predicate in animated.ts serves. */
 export const bundleAllowlist = (outputs: { files: readonly { path: string }[] }): string[] =>
-  outputs.files.map((f) => f.path).filter((p) => p !== "notes.json");
+  outputs.files.map((f) => f.path).filter((p) => p !== "notes.json" && p !== "deck.pptx");

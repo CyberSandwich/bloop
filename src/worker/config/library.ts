@@ -1,6 +1,10 @@
 // The library, uploads, conversion and the file origin (ADRs 0013, 0016, 0017, 0018, 0019).
 import { z } from "zod";
+import { MIB } from "../../../public/js/shared/units.js";
 import { int, MAX_ORIGIN_CHARS, optional } from "./core.ts";
+
+/** The largest deck the animated view serves (a screen's browser holds the whole file); a bigger one stays on images. */
+export const ANIMATED_MAX_BYTES = 100 * MIB;
 
 export const libraryVars = {
   FILE_ORIGIN: optional(

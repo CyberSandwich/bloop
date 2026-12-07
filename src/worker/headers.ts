@@ -19,7 +19,9 @@ export type Policy =
   | "file-pdf"
   | "file-image"
   | "file-bundle"
-  | "file-original";
+  | "file-original"
+  | "file-player"
+  | "file-player-asset";
 
 const PERMISSION_FEATURES = [
   "accelerometer",
@@ -122,6 +124,14 @@ export const CSP: Readonly<Record<Policy, string>> = {
   "file-bundle": "default-src 'none'; sandbox; frame-ancestors 'none'",
   // A preview's original, read by the same pages or saved by Download: sandboxed the same way.
   "file-original": "default-src 'none'; sandbox; frame-ancestors 'none'",
+  // The animated view's document, framed by /s alone (ANIM-01): scripts of its own host only, styles inline (the converter
+  // writes its CSS at run time), pictures, fonts and media from the deck as data: or blob:, and no network, no nested
+  // frame, no plugin. `sandbox` gives it an opaque origin and no popup, navigation or form right. `frame-ancestors`
+  // is completed at serve time with PUBLIC_ORIGIN (`headersFor`); without it, no one may frame it.
+  "file-player":
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts; frame-ancestors 'none'",
+  // The player's scripts: public code, never a document.
+  "file-player-asset": API_CSP,
 };
 
 const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
@@ -151,13 +161,38 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   },
   // The handler sets `Content-Disposition: attachment` with the file's own name, which no fixed policy can hold.
   "file-original": { "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "cross-origin" },
+  // Public code: the same for everyone, and the frame loads it from an opaque origin, which needs CORS `*` (no
+  // credentials are involved) and CORP cross-origin. The handler sets Cache-Control per file.
+  "file-player-asset": { "Cross-Origin-Resource-Policy": "cross-origin", "Access-Control-Allow-Origin": "*" },
+  // Revalidated: it names the frame script, which changes with a release.
+  "file-player": { "Cache-Control": "no-cache" },
 };
 
-export function headersFor(policy: Policy): Record<string, string> {
+/** What a `file-player` document's policy is completed with at serve time: who may frame it, and where its scripts live. */
+export interface PlayerSources {
+  /** PUBLIC_ORIGIN, the one origin that may frame it. */
+  ancestor: string;
+  /** `<FILE_ORIGIN>/x/`: its scripts, and no other path of the file host. */
+  scripts: string;
+}
+
+/** The player is the one response the app's own page frames, so it alone carries no X-Frame-Options. */
+export function headersFor(policy: Policy, player?: PlayerSources): Record<string, string> {
+  const base = { ...BASE_HEADERS };
+  let csp = CSP[policy];
+  if (policy === "file-player") {
+    delete base["X-Frame-Options"];
+    // Without sources it stays fail-closed: framed by no one, scripts of its host's own origin.
+    if (player) {
+      csp = csp
+        .replace("frame-ancestors 'none'", `frame-ancestors ${player.ancestor}`)
+        .replace("script-src 'self'", `script-src ${player.scripts}`);
+    }
+  }
   return {
-    ...BASE_HEADERS,
+    ...base,
     "Permissions-Policy": permissionsPolicy(PAGE_OF[policy]),
-    "Content-Security-Policy": CSP[policy],
+    "Content-Security-Policy": csp,
     ...EXTRA[policy],
   };
 }
@@ -182,12 +217,14 @@ export interface PageSources {
 }
 
 /** Pages whose policy is completed at serve time: the policy, and which of the two sources each takes. */
-export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: boolean; r2: boolean }>> = {
-  "/s": { policy: "screen", file: true, r2: false },
-  "/a": { policy: "app", file: false, r2: true },
-  "/library": { policy: "library", file: true, r2: true },
-  "/files": { policy: "library", file: true, r2: true },
-};
+export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: boolean; r2: boolean; frame?: boolean }>> =
+  {
+    // `frame`: the page frames the animated player from the file origin (ANIM-01), and no other page frames anything.
+    "/s": { policy: "screen", file: true, r2: false, frame: true },
+    "/a": { policy: "app", file: false, r2: true },
+    "/library": { policy: "library", file: true, r2: true },
+    "/files": { policy: "library", file: true, r2: true },
+  };
 
 /** The full CSP of a dynamic page, or null for any other path. */
 export function pageCsp(page: string, sources: PageSources): string | null {
@@ -199,10 +236,18 @@ export function pageCsp(page: string, sources: PageSources): string | null {
   if (file.length > 0) {
     for (const directive of ["img-src", "media-src"]) csp = withSources(csp, directive, file);
   }
+  if (spec.frame && file.length > 0) csp = withSources(csp, "frame-src", file);
   return withSources(csp, "connect-src", [...file, ...r2]);
 }
 
 const chosen = new WeakMap<Response, Policy>();
+const playerOf = new WeakMap<Response, PlayerSources>();
+
+/** A `file-player` answer completed with its serve-time sources (`headersFor`). */
+export function withPlayerSources(response: Response, sources: PlayerSources): Response {
+  playerOf.set(response, sources);
+  return withPolicy(response, "file-player");
+}
 
 /** Lets a handler pick the policy for one response, where the route's own policy does not fit (/f/ files). */
 export function withPolicy(response: Response, policy: Policy): Response {
@@ -216,6 +261,8 @@ export const policyOf = (response: Response, fallback: Policy): Policy => chosen
 /** Returns a copy of `response` with the policy applied; the policy wins over anything already set. */
 export function withHeaders(response: Response, policy: Policy): Response {
   const out = new Response(response.body, response);
-  for (const [name, value] of Object.entries(headersFor(policy))) out.headers.set(name, value);
+  // The static layer's own base headers ride on the asset: the one that forbids framing must go too.
+  if (policy === "file-player") out.headers.delete("X-Frame-Options");
+  for (const [name, value] of Object.entries(headersFor(policy, playerOf.get(response)))) out.headers.set(name, value);
   return out;
 }

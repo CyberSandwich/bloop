@@ -36,7 +36,7 @@ import { uploadRoutes } from "./routes/uploads.ts";
 import { SpendGuard } from "./spend/guard.ts";
 
 /** Paths the routes own; everything else is a page. wrangler.jsonc `run_worker_first` sends every path to the Worker except the static trees, so the host check sees every page. */
-const DYNAMIC = /^\/(api|f|b|p|auth|yt)\/|^\/fo\/ping$/;
+const DYNAMIC = /^\/(api|f|b|p|x|auth|yt)\/|^\/fo\/ping$/;
 
 /** The secret-token paths a file is served on: whatever throws there is the "cannot serve it now" answer. */
 const FILE_PATHS = /^\/[fbp]\//;

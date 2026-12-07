@@ -6,7 +6,7 @@ import { bundleAllowlist, outputKey, prefixOf } from "../convert/keys.ts";
 import { type Outputs, outputsSchema, readRun } from "../convert/results.ts";
 import type { Asset } from "../seams/open-path/bundle.ts";
 import { bucketOf } from "./bucket.ts";
-import { libDbOf, type Pinned, servable } from "./store.ts";
+import { libDbOf, type Pinned, type Servable, servable } from "./store.ts";
 
 /** The bindings a read needs: the routes pass their Env, the library source its own. */
 type Stores = { DB: unknown; LIBRARY: unknown };
@@ -15,6 +15,10 @@ type Stores = { DB: unknown; LIBRARY: unknown };
 export interface Stored {
   prefix: string;
   outputs: Outputs;
+  /** The servable row, for what the animated predicate reads (type, size, owner's original). */
+  row: Servable;
+  /** The conversion found motion (`derived.has_motion`). */
+  motion: boolean;
 }
 
 /** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
@@ -31,14 +35,19 @@ export async function storedBundle(
   // `ready720` is a video whose 720p and thumbnail are stored: playable, and final when no full encode follows.
   if (!run || (run.status !== "done" && run.status !== "ready720") || run.outputs === null) return null;
   const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
-  return outputs.success ? { prefix: prefixOf(row.r2Key), outputs: outputs.data } : null;
+  return outputs.success
+    ? { prefix: prefixOf(row.r2Key), outputs: outputs.data, row, motion: run.has_motion === 1 }
+    : null;
 }
 
-/** The asset `rel` of a stored bundle, or null when the item has no such asset: the allowlist is the stored set minus the notes. */
+/** The asset `rel` of a stored bundle, or null when the item has no such asset: the allowlist is the stored set minus the notes and the deck. */
 export function assetOf(env: Stores, stored: Stored, rel: string): Asset | null {
-  const size = bundleAllowlist(stored.outputs).includes(rel)
-    ? stored.outputs.files.find((f) => f.path === rel)?.size
-    : undefined;
+  return bundleAllowlist(stored.outputs).includes(rel) ? storedAsset(env, stored, rel) : null;
+}
+
+/** A stored name the item holds, allowlisted or not: for the one reader that applies its own rule (animated.ts). */
+export function storedAsset(env: Stores, stored: Stored, rel: string): Asset | null {
+  const size = stored.outputs.files.find((f) => f.path === rel)?.size;
   if (size === undefined) return null;
   const [bucket, key] = [bucketOf(env.LIBRARY), outputKey(stored.prefix, rel)];
   return {

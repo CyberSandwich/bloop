@@ -112,7 +112,7 @@ export default defineConfig({
       worker("graph", ["test/{auth,oidc}.test.ts"], GRAPH_VARS),
       worker(
         "sockets",
-        ["test/{flow,pairing-abuse}.test.ts"],
+        ["test/{flow,pairing-abuse,animated-serve}.test.ts"],
         { LINK_BINDING_DEFAULT: "enforce", FILE_ORIGIN: "https://files.example.test" },
         { isolate: false, maxWorkers: 1, fileParallelism: false, sequence: { groupOrder: 1 } },
       ),
