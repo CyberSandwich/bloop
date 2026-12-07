@@ -9,7 +9,7 @@ import { dbOf } from "../src/worker/auth/db.ts";
 import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { bundleAllowlist, outputKey } from "../src/worker/convert/keys.ts";
-import { checkManifest, parsePath, storedPaths } from "../src/worker/convert/outputs.ts";
+import { checkManifest, parsePath, pieceGuard, storedPaths } from "../src/worker/convert/outputs.ts";
 import { realPort } from "../src/worker/convert/port.ts";
 import { PROFILES } from "../src/worker/convert/profile.ts";
 import { readRun } from "../src/worker/convert/results.ts";
@@ -697,6 +697,36 @@ describe("the converter", () => {
     ] as const)
       expect(checkManifest(bad as typeof manifest, ctx(profile)), reason).toMatchObject({ ok: false, reason });
     expect(["s/0/1920.webp", "../x", "S/1/1920.webp", "m/0.mp4 "].map(parsePath)).toEqual([null, null, null, null]);
+  });
+
+  // CONV-04 the converter's doc.pdf is served inline: it passes the upload scanner at ingest, however it is chunked.
+  it("CONV-04 doc.pdf with active content is refused at ingest, a clean one passes", async () => {
+    const objStm = deflateSync(enc.encode("<< /S /JavaScript >>"));
+    const hidden = concat([
+      enc.encode(
+        `%PDF-1.5\n5 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ${objStm.length} >>\nstream\n`,
+      ),
+      objStm,
+      enc.encode("\nendstream\nendobj\n%%EOF\n"),
+    ]);
+    const through = async (bytes: Uint8Array, chunk: number) => {
+      const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+      const source = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let at = 0; at < bytes.length; at += chunk) c.enqueue(bytes.slice(at, at + chunk));
+          c.close();
+        },
+      });
+      return new Response(source.pipeThrough(pieceGuard("doc.pdf", { size: bytes.length, sha256 }))).arrayBuffer();
+    };
+    const clean = pdfBody("1 0 obj << /Type /Catalog >> endobj");
+    for (const chunk of [3, 1000]) {
+      expect((await through(clean, chunk)).byteLength).toBe(clean.length);
+      await expect(through(pdfBody("1 0 obj << /S /J#61vaScript >> endobj"), chunk)).rejects.toBeDefined();
+      await expect(through(hidden, chunk)).rejects.toBeDefined();
+    }
   });
 
   it("CONV-10 bundle keys sit under d/, notes only under n/, and every other name is refused", async () => {

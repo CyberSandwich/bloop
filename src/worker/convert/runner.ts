@@ -17,7 +17,15 @@ import {
 } from "../do/converter-schema.ts";
 import type { Spend } from "../spend/client.ts";
 import { isRetryable, MAX_ATTEMPTS } from "./codes.ts";
-import { CHUNK_BYTES, CONTAINER_ERRORS, isDocument, KIND_BY_EXT, type StartBody, statusSchema } from "./contract.ts";
+import {
+  CHUNK_BYTES,
+  CONTAINER_ERRORS,
+  isDocument,
+  isExt,
+  KIND_BY_EXT,
+  type StartBody,
+  statusSchema,
+} from "./contract.ts";
 import { ContainerFault, Courier, FILE_CALL_MS } from "./courier.ts";
 import { type Located, locate, type OwnerKind, outputKey } from "./keys.ts";
 import type { EndState, Notifier } from "./notify.ts";
@@ -411,8 +419,9 @@ export class JobRunner {
     if (!row || row.run_id !== j.runId || row.status !== "queued") return { cancelled: true };
     const loc = await this.located(j);
     if (!loc) return { cancelled: true };
+    // The one place an extension from a row is checked: every later `kindOf` of this job's ext is a known key.
+    if (!isExt(loc.ext)) return { fail: "unsupported" };
     const kind = kindOf(loc.ext);
-    if (!kind) return { fail: "unsupported" };
     const refused = await this.gateRefusal(j, kind);
     if (refused) return { skip: refused };
     if (deadlineSeconds(kind, loc.ext, loc.bytes, PROFILES[j.profile]) > this.d.leaseMaxSeconds)

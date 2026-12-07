@@ -667,6 +667,9 @@ describe("the library", () => {
     const head = (h: string) => first.headers.get(h);
     expect([first.status, head("content-type"), head("cache-control")]).toEqual([200, "application/zip", "no-store"]);
     expect(head("etag")).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(head("content-disposition")).toMatch(
+      /^attachment; filename="bloop-export-\d{4}-\d\d-\d\d\.zip"; filename\*=UTF-8''bloop-export-\d{4}-\d\d-\d\d\.zip$/,
+    );
     const a = new Uint8Array(await first.arrayBuffer());
     expect([...a.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
     // The end-of-central-directory record closes the archive and counts its four entries.

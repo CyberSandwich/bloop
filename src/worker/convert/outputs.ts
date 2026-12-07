@@ -2,6 +2,7 @@
 // because a declared size or hash is a claim and never a measure. No Workers types: node-testable.
 import { toHex } from "../ids.ts";
 import { concat, latin1, majorBrand, readCapped } from "../seams/guest-drop/bytes.ts";
+import { scanPdfChunks } from "../seams/guest-drop/pdf-scan.ts";
 import {
   isDocument,
   KIND_BY_EXT,
@@ -203,8 +204,46 @@ export function checkMeta(bytes: Uint8Array, ctx: { kind: Kind }) {
 
 const HEAD_BYTES = 64 * 1024;
 const TAIL_BYTES = 1024;
-const PDF_BANNED = ["/JavaScript", "/Launch", "/EmbeddedFile"];
-const PDF_CARRY = Math.max(...PDF_BANNED.map((s) => s.length)) - 1;
+
+/**
+ * The upload scanner (`scanPdfChunks`, which decodes escaped names and reads object streams) run over a stream as it
+ * passes: `feed` hands it a chunk and resolves once it has taken it, `verdict` ends the input and throws when it refuses.
+ */
+function pdfScan(path: string) {
+  const waiting: ((c: Uint8Array | null) => void)[] = [];
+  const queue: (Uint8Array | null)[] = [];
+  let taken: (() => void) | null = null;
+  const next = async (): Promise<Uint8Array | null> => {
+    const chunk =
+      queue.length > 0 ? (queue.shift() ?? null) : await new Promise<Uint8Array | null>((r) => waiting.push(r));
+    taken?.();
+    taken = null;
+    return chunk;
+  };
+  const push = (chunk: Uint8Array | null) => {
+    const w = waiting.shift();
+    if (w) w(chunk);
+    else queue.push(chunk);
+  };
+  const scan = scanPdfChunks(next).then(
+    (r) => r.ok,
+    () => false,
+  );
+  return {
+    feed: (chunk: Uint8Array) => {
+      const done = new Promise<void>((resolve) => {
+        taken = resolve;
+      });
+      push(chunk);
+      // A scan that ended early (it never throws today) would leave `taken` unsignalled and hang the put.
+      return Promise.race([done, scan.then(() => undefined)]);
+    },
+    verdict: async () => {
+      push(null);
+      if (!(await scan)) throw new OutputError(path, "pdf_active_content");
+    },
+  };
+}
 const MP4_BRANDS = ["isom", "iso2", "mp41", "mp42", "avc1"];
 
 const u32le = (b: Uint8Array, at: number): number =>
@@ -341,12 +380,11 @@ export function pieceGuard(
   hasher: () => Hasher = sha256Hasher,
 ): TransformStream<Uint8Array, Uint8Array> {
   const check = checkFor(path, ctx);
-  const isPdf = path === "doc.pdf";
+  const pdf = path === "doc.pdf" ? pdfScan(path) : null;
   const hash = hasher();
   let count = 0;
   let head: Uint8Array = new Uint8Array(0);
   let tail: Uint8Array = new Uint8Array(0);
-  let carry = "";
   // An OutputError is reported before it errors the stream: a put that reads the stream rejects with whatever the
   // platform makes of it, so the caller learns "the file was bad" from `report`, not from the rejection's type.
   const reported = async (step: () => Promise<void>): Promise<void> => {
@@ -364,11 +402,7 @@ export function pieceGuard(
         if (count > declared.size) throw new OutputError(path, "longer_than_declared");
         if (head.length < HEAD_BYTES) head = concat(head, chunk.subarray(0, HEAD_BYTES - head.length));
         tail = chunk.length >= TAIL_BYTES ? chunk.slice(-TAIL_BYTES) : concat(tail, chunk).slice(-TAIL_BYTES);
-        if (isPdf) {
-          const text = carry + latin1.decode(chunk);
-          for (const word of PDF_BANNED) if (text.includes(word)) throw new OutputError(path, "pdf_active_content");
-          carry = text.slice(-PDF_CARRY);
-        }
+        await pdf?.feed(chunk);
         await hash.write(chunk);
         controller.enqueue(chunk);
       }),
@@ -377,6 +411,7 @@ export function pieceGuard(
         if (count !== declared.size) throw new OutputError(path, "shorter_than_declared");
         if ((await hash.hex()) !== declared.sha256) throw new OutputError(path, "sha256");
         check(head, tail, count);
+        await pdf?.verdict();
       }),
   });
 }

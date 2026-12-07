@@ -28,6 +28,8 @@ import { parseRange } from "../seams/open-path/range.ts";
 import { auditFor } from "../stores.ts";
 import { userLibraryStub } from "../stubs.ts";
 import { limited, withConfig } from "./common.ts";
+
+import { attachment } from "./fileorigin.ts";
 import type { LibraryDeps } from "./library-front.ts";
 
 declare const FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
@@ -38,10 +40,6 @@ const AUDIT_PAGE = 200;
 const AUDIT_PAGES_MAX = 50;
 const ETAG_LEASE_PREFIX = "export-etag:";
 const KEY_PREFIX = "export-k:";
-
-/** `Content-Disposition` with the plain name in `filename` and the same in `filename*`. */
-const attachment = (name: string): string =>
-  `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
 /** The day's cap on starts is G's exact `take("export", 1, uid)`; until it lands, `take` allows. */
 export interface ExportDeps extends LibraryDeps {
