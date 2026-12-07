@@ -8,7 +8,17 @@ import type { ContainerPort } from "./port.ts";
 import type { Profile } from "./profile.ts";
 import { buildStubOutputs, stubWebp } from "./stub-outputs.ts";
 
-const STUB_MODES = ["timeout", "bomb", "bad_webp", "extra_file", "slow", "crash_once", "pages60", "pages301"] as const;
+const STUB_MODES = [
+  "timeout",
+  "bomb",
+  "bad_webp",
+  "active_pdf",
+  "extra_file",
+  "slow",
+  "crash_once",
+  "pages60",
+  "pages301",
+] as const;
 type Mode = (typeof STUB_MODES)[number] | null;
 
 interface JobState {
@@ -57,6 +67,12 @@ export function stubPort(storage: Pick<Store, "get" | "put">, now: () => number 
       out.files.set(`s/2/${w}.webp`, bad);
       const entry = out.manifest.files.find((f) => f.path === `s/2/${w}.webp`);
       if (entry) Object.assign(entry, { size: bad.length, sha256: await sha256Hex(bad) });
+    }
+    if (s.mode === "active_pdf") {
+      const pdf = enc.encode("%PDF-1.7\n1 0 obj\n<< /S /J#61vaScript >>\nendobj\n%%EOF\n");
+      out.files.set("doc.pdf", pdf);
+      const entry = out.manifest.files.find((f) => f.path === "doc.pdf");
+      if (entry) Object.assign(entry, { size: pdf.length, sha256: await sha256Hex(pdf) });
     }
     if (s.mode === "extra_file") {
       const bytes = enc.encode("<script>1</script>");

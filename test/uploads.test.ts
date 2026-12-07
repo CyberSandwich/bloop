@@ -729,6 +729,31 @@ describe("the converter", () => {
     }
   });
 
+  // The guard refuses in its flush, after every byte is written; a local R2 keeps the object of a put that then rejected.
+  // The run drops the group's keys, so the PDF is not in the bundle and the slides still publish.
+  it("CONV-04 a doc.pdf with active content is dropped from the run, the slides still publish", async () => {
+    const m = await member();
+    const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
+    const key = `u/${m.id}/${fileId}/v1/orig`;
+    await env.LIBRARY.put(key, "BLOOP-STUB:active_pdf".padEnd(1000));
+    await d1(
+      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'a.pptx', 'pptx', 1000, ?, 1, ?, 'ready', 0, 0, 0)",
+      ...[fileId, m.id, "a".repeat(64), key],
+    );
+    const target = { kind: "library", userId: m.id } as const;
+    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
+    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
+    const conv = converterStub(env, fileId, 1);
+    const done = async () => {
+      await runDurableObjectAlarm(conv);
+      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done" });
+    };
+    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
+    const stored = (await env.LIBRARY.list({ prefix: `u/${m.id}/${fileId}/v1/d/` })).objects.map((o) => o.key);
+    expect(stored.some((k) => k.endsWith("/d/slides.json"))).toBe(true);
+    expect(stored.some((k) => k.endsWith("/d/doc.pdf"))).toBe(false);
+  });
+
   it("CONV-10 bundle keys sit under d/, notes only under n/, and every other name is refused", async () => {
     const prefix = "u/u1/f1/v1";
     expect(outputKey(prefix, "slides.json")).toBe("u/u1/f1/v1/d/slides.json");
