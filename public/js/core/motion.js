@@ -62,14 +62,19 @@ export function fly(el, dx, dy) {
 
 /**
  * The rows of a folded section close (`open` false: each row's height runs to 0, which carries the rows below with it) or
- * open again; `chevron` turns with them. Resolves when they are done; the caller then changes what is drawn.
+ * open again; `chevron` turns with them. `done` resolves when they are over; a closing fold holds its end (the rows are
+ * still drawn until the caller changes what is), so the caller calls `cancel` once the state is set, or the held fill
+ * outlives the rows and hides them when they return.
  * @param {HTMLElement[]} rows @param {boolean} open @param {Element | null} [chevron]
+ * @returns {{done: Promise<unknown>, cancel: () => void}}
  */
 export function fold(rows, open, chevron) {
-  if (still()) return Promise.resolve();
+  if (still()) return { done: Promise.resolve(), cancel() {} };
   const opts = { ...timing("--dur-pop"), direction: open ? "normal" : "reverse", fill: open ? "none" : "forwards" };
-  chevron?.animate({ rotate: ["0deg", "90deg"] }, /** @type {KeyframeAnimationOptions} */ (opts));
-  return Promise.all(
+  const runs = /** @type {Animation[]} */ ([]);
+  if (chevron)
+    runs.push(chevron.animate({ rotate: ["0deg", "90deg"] }, /** @type {KeyframeAnimationOptions} */ (opts)));
+  const done = Promise.all(
     rows.map((row) => {
       const h = `${row.offsetHeight}px`;
       const gap = getComputedStyle(/** @type {Element} */ (row.parentElement)).rowGap;
@@ -78,12 +83,17 @@ export function fold(rows, open, chevron) {
         { height: ["0px", h], minHeight: ["0px", h], marginTop: [`-${gap}`, "0px"], opacity: [0, 1] },
         /** @type {KeyframeAnimationOptions} */ (opts),
       );
-      return a.finished.then(
-        () => row.style.removeProperty("overflow"),
-        () => {},
-      );
+      runs.push(a);
+      const clear = () => row.style.removeProperty("overflow");
+      return a.finished.then(clear, clear);
     }),
   );
+  return {
+    done,
+    cancel: () => {
+      for (const a of runs) a.cancel();
+    },
+  };
 }
 
 /**

@@ -106,6 +106,7 @@ export default defineConfig({
             "test/builds.test.ts",
             "test/files-search.test.ts",
             "test/files-gestures.test.ts",
+            "test/files-fold.test.ts",
             "test/names-rule.test.ts",
             "test/link-fetch.test.ts",
             "test/ui-primitives.test.ts",

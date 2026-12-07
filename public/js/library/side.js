@@ -87,6 +87,8 @@ async function toggleSection(key) {
   const chevron = side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`);
   /** @type {Animation | null} */
   let width = null;
+  /** @type {ReturnType<typeof fold> | null} */
+  let closing = null;
   if (!opening) {
     folding = true;
     const rows = sectionRows(key);
@@ -95,7 +97,8 @@ async function toggleSection(key) {
     const to = side.offsetWidth;
     for (const r of rows) r.style.removeProperty("display");
     width = widen(side, from, to);
-    await fold(rows, false, chevron);
+    closing = fold(rows, false, chevron);
+    await closing.done;
     folding = false;
   }
   const next = new Set(shut);
@@ -104,6 +107,8 @@ async function toggleSection(key) {
   store.set({ shut: next });
   store.flush();
   width?.cancel();
+  // The closed rows are kept by their keyed cache: a fill still held would hide them again on reopen.
+  closing?.cancel();
   if (!opening) return;
   width = widen(side, from, side.offsetWidth);
   width?.finished.then(
