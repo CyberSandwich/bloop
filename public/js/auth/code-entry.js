@@ -5,7 +5,7 @@ import { COPY } from "../core/copy-auth.js";
 import { openModal } from "../core/modal.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
 import { failed } from "./notify.js";
-import { clock, codeFailure, digitsOf, grouped, isTransport, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
+import { clipboardText, clock, codeFailure, digitsOf, grouped, isTransport, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
 
 const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
 
@@ -33,10 +33,13 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
   const again = el("button", { class: "btn text", type: "button", "data-feature": "code-resend", hidden: "" }, [
     COPY.codeNew,
   ]);
+  const paste = el("button", { class: "btn text", type: "button", "data-feature": "code-paste" }, [COPY.paste]);
+  paste.hidden = !navigator.clipboard?.readText;
   const node = el("form", { class: "code-step", novalidate: "" }, [
     field,
     error,
     el("p", { class: "small code-line" }, [wait, again]),
+    paste,
   ]);
   let tries = 0;
   let busy = false;
@@ -85,6 +88,16 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     field.value = grouped(d);
     if (d.length === LENGTH && !busy) send(d);
     else if (d.length < LENGTH) showError("");
+  });
+  // Hidden when the clipboard is missing or refused: the field still takes a pasted code.
+  paste.addEventListener("click", async () => {
+    const text = await clipboardText(navigator.clipboard);
+    if (text === null) paste.hidden = true;
+    else {
+      field.value = text;
+      field.dispatchEvent(new Event("input"));
+    }
+    field.focus();
   });
   node.addEventListener("submit", (e) => e.preventDefault());
   again.addEventListener("click", async () => {

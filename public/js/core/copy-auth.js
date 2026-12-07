@@ -18,6 +18,7 @@ export const COPY = {
   codeExpired: "That code expired. Ask for a new one.",
   codeTries: "Too many tries. Ask for a new code.",
   codeWait: (/** @type {string} */ time) => `New code in ${time}.`,
+  paste: "Paste",
   codeNew: "Email Me a New Code",
   emailInvalid: "Enter a valid email address.",
   offline: OFFLINE_LINE,

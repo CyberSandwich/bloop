@@ -227,6 +227,28 @@ describe("a refused sign-in request", async () => {
   });
 });
 
+describe("the code step's Paste", async () => {
+  const { clipboardText, digitsOf } = await import("../public/js/auth/rules.js");
+
+  it("reads the clipboard's text, which the field then reduces to its digits", async () => {
+    const text = await clipboardText({ readText: async () => "Your code: 123 456" });
+    expect(text).toBe("Your code: 123 456");
+    expect(digitsOf(text ?? "")).toBe("123456");
+  });
+
+  it("is null where the clipboard is missing, has no reader or refuses, so the button hides", async () => {
+    expect(await clipboardText(undefined)).toBeNull();
+    expect(await clipboardText({})).toBeNull();
+    expect(
+      await clipboardText({
+        readText: async () => {
+          throw new Error("NotAllowedError");
+        },
+      }),
+    ).toBeNull();
+  });
+});
+
 describe("the modal scroll lock", () => {
   const CSS = "public/css";
   const RULE = /:root:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;

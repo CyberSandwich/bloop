@@ -36,6 +36,18 @@ export function codeFailure({ tries, expiresAt, now }) {
   return tries >= TRIES ? COPY.codeTries : COPY.codeWrong;
 }
 
+/**
+ * The clipboard's text, or null when the browser refuses or has none to give; asked only from a tap.
+ * @param {{readText?: () => Promise<string>} | undefined} clipboard
+ */
+export async function clipboardText(clipboard) {
+  try {
+    return (await clipboard?.readText?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const TRANSPORT = new Set(["offline", "rate_limited", "service_down"]);
 /** Whether a refusal is the network, the limit or the service rather than the answer to what was typed. @param {string} error */
 export const isTransport = (error) => TRANSPORT.has(error);
