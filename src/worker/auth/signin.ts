@@ -12,7 +12,10 @@ import { deviceLabel, type SessionOptions } from "./sessions.ts";
 
 /** Where a sign-in may send the browser; anything else goes to the library. */
 const NEXT_PATHS: ReadonlySet<string> = new Set(["/library", "/account", "/admin", "/a"]);
-export const safeNext = (next: string | undefined): string => (next && NEXT_PATHS.has(next) ? next : "/library");
+/** A library folder's address, `/library?f=<id>`: an id is `newRef`'s 22 base64url characters, and nothing follows. */
+const LIBRARY_FOLDER = /^\/library\?f=[A-Za-z0-9_-]{22}$/;
+export const safeNext = (next: string | undefined): string =>
+  next && (NEXT_PATHS.has(next) || LIBRARY_FOLDER.test(next)) ? next : "/library";
 
 export type SignInWho = { kind: "member"; userId: string; epoch: number } | { kind: "bootstrap" };
 

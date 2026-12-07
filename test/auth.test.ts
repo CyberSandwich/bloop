@@ -827,6 +827,8 @@ describe("sign-in by code", () => {
     ["/admin", "/admin"],
     ["https://evil.example/x", "/library"],
     ["//evil.example", "/library"],
+    ["/library?f=Ab3_-Zz9Ab3_-Zz9Ab3_-Z", "/library?f=Ab3_-Zz9Ab3_-Zz9Ab3_-Z"],
+    ["/library?f=Ab3_-Zz9Ab3_-Zz9Ab3_-Z&next=//evil.example", "/library"],
     [undefined, "/library"],
   ])("AUTH-08 rotate: a code sign-in replaces the presented session, and next=%s goes to %s", async (next, to) => {
     const m = await member();

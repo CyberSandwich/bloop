@@ -7,6 +7,7 @@ import { create, get } from "../public/js/core/webauthn.js";
 import { linkFileName, slugBase } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
+import { safeNext } from "../src/worker/auth/signin.ts";
 import { configFor } from "../src/worker/config.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
@@ -717,6 +718,33 @@ describe("the sign-in pages' client rules", () => {
     [undefined, "/library"],
   ])("AUTH-22 a sign-in's next %j lands on %s, never off this site", (next, expected) => {
     expect(landing(next)).toBe(expected);
+  });
+
+  const FOLDER = "Ab3_-Zz9Ab3_-Zz9Ab3_-Z";
+  it.each([
+    [`/library?f=${FOLDER}`, `/library?f=${FOLDER}`],
+    ["/library", "/library"],
+    ["/account", "/account"],
+    ["/library?f=", "/library"],
+    [`/library?f=${FOLDER}A`, "/library"],
+    [`/library?f=${FOLDER.slice(1)}`, "/library"],
+    [`/library?f=${"a".repeat(200)}`, "/library"],
+    [`/library?f=${FOLDER}&next=//evil.example`, "/library"],
+    [`/library?f=${FOLDER}&x=1`, "/library"],
+    [`/library?f=${FOLDER}#//evil.example`, "/library"],
+    [`/library?f=${FOLDER}\n`, "/library"],
+    [`/library?f=${FOLDER.slice(0, 20)}%2F%2F`, "/library"],
+    ["/library?f=%2F%2Fevil.example", "/library"],
+    ["/library?f=//evil.example/aaaaaa", "/library"],
+    [`/library?f=${FOLDER.slice(0, 21)}.`, "/library"],
+    [`//library?f=${FOLDER}`, "/library"],
+    [`/library/?f=${FOLDER}`, "/library"],
+    [`/library?F=${FOLDER}`, "/library"],
+    [`/files?f=${FOLDER}`, "/library"],
+    [`/\\evil.example?f=${FOLDER}`, "/library"],
+    ["//evil.example", "/library"],
+  ])("AUTH-22 the server's allow-list: next %j becomes %s", (next, expected) => {
+    expect(safeNext(next)).toBe(expected);
   });
 
   it("SITE-02 the Turnstile policy passes its one script URL and refuses every other, in the page and in the browser's own policy", () => {
