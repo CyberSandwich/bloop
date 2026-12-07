@@ -186,6 +186,26 @@ describe("library folders", () => {
     expect(await parentOf(b)).toBeNull();
   });
 
+  // The purge claims a row some minutes before it is due: a restore inside that margin would race the delete.
+  it.each([
+    ["a file", "files", "library_file"],
+    ["a folder", "folders", "library_folder"],
+  ] as const)("LIB-12 %s due in under 5 minutes cannot be restored, one due in 6 can", async (_name, key, table) => {
+    const m = await member();
+    const make = async (name: string) => {
+      const id = key === "files" ? (await libraryFile(m.id)).id : await folder(m, name);
+      await call(m, "/api/library/trash", { [key]: [id] });
+      return id;
+    };
+    const [near, far] = [await make("Near"), await make("Far")];
+    await d1(`UPDATE ${table} SET purge_after = ? WHERE id = ?`, Date.now() + 240_000, near);
+    await d1(`UPDATE ${table} SET purge_after = ? WHERE id = ?`, Date.now() + 360_000, far);
+    expect(await status(m, "/api/library/restore", { [key]: [near] })).toBe(404);
+    expect((await row(`SELECT trashed_at FROM ${table} WHERE id = ?`, near))?.trashed_at).not.toBeNull();
+    expect((await call(m, "/api/library/restore", { [key]: [far] })).body.done).toEqual([far]);
+    expect((await row(`SELECT trashed_at FROM ${table} WHERE id = ?`, far))?.trashed_at).toBeNull();
+  });
+
   it("LIB-08 Delete Now on a trashed folder purges its files, then the folders; nothing live is touched", async () => {
     const m = await member();
     const [a, b] = (await chain(m, "A", "B")) as [string, string];
