@@ -14,6 +14,19 @@ const ENTER_CODE = { id: "code", label: "Enter the Code", kind: /** @type {const
 const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @type {const} */ ("text") };
 
 /**
+ * The preview's count pill and its accessible name for page `page` of `total`. A deck whose screen reported builds
+ * (`steps` above 0) adds the build; without builds the pill is the page count alone.
+ * @param {{noun: string, page: number, total: number, step: number, steps: number}} n `step` of `steps` builds shown
+ */
+export function countLabel({ noun, page, total, step, steps }) {
+  if (!steps) return { pill: `${page} / ${total}`, name: `${noun} ${page} of ${total}` };
+  return {
+    pill: `${page} of ${total} · Build ${step} of ${steps}`,
+    name: `${noun} ${page} of ${total}, build ${step} of ${steps}`,
+  };
+}
+
+/**
  * An added file's second line until it is ready (design-surfaces.md, Phone: Add a File): what the phone does to it
  * first, then the share sent (rounded as the loader's aria-valuenow, but never 100 before the server answers); a
  * failed or refused one says why. A ready file keeps the type and size line.

@@ -11,16 +11,29 @@ function current(/** @type {PhoneView} */ view) {
   return view.shown ?? (first ? { item: first.id, page: 1, present: false } : null);
 }
 
-/** `at` for a command on the same page: the count is the screen's, never sent back. */
-const samePage = (/** @type {Shown} */ at) => {
+/** What goes on the wire: `steps` is the screen's count, never sent back (PAIR-13). */
+const wire = (/** @type {Shown} */ at) => {
   const { steps: _, ...rest } = at;
   return rest;
 };
 /** `at` for a command to another page or item: it opens at its start, with no build state. */
 const newPage = (/** @type {Shown} */ at) => {
-  const { step: _, ...rest } = samePage(at);
+  const { step: _, steps: __, ...rest } = at;
   return rest;
 };
+
+/** The builds shown and the page's total, END resolved; `steps` is 0 until the screen has reported this page's. */
+export function buildsOf(/** @type {Shown} */ at) {
+  const steps = at.steps ?? 0;
+  return { steps, step: at.step === -1 ? steps : Math.min(at.step ?? 0, steps) };
+}
+
+/** The build a Next (1) or Prev (-1) lands on, or null when it turns the page (no builds known, or none that way). */
+export function buildTo(/** @type {Shown} */ at, /** @type {number} */ dir) {
+  const { steps, step } = buildsOf(at);
+  const to = step + dir;
+  return steps && to >= 0 && to <= steps ? to : null;
+}
 
 /** Pages, a photo or a video; a link or a guest's deck is a card. */
 export const canPresent = (/** @type {Item} */ item, /** @type {PhoneView} */ view) =>
@@ -28,10 +41,12 @@ export const canPresent = (/** @type {Item} */ item, /** @type {PhoneView} */ vi
 
 /**
  * The command a tap makes, or null if it changes nothing. A new item starts at page 1, playing with sound (TUNE: a
- * screen that holds sound reports blocked again), presenting on if it can. Sound from blocked asks for sound.
+ * screen that holds sound reports blocked again), presenting on if it can. Sound from blocked asks for sound. `step`
+ * (Next, Prev) walks the builds, then turns the page (Prev opens the earlier page at its last build); `slide` turns
+ * the page at its start. The result keeps `steps` while the command is out, so a second tap still walks builds.
  * @param {PhoneView} view
  * @param {Shown} at
- * @param {{item: string} | {step: number} | {present: true} | {play: true} | {sound: true}} tap
+ * @param {{item: string} | {step: number} | {slide: number} | {present: true} | {play: true} | {sound: true}} tap
  * @returns {Shown | null}
  */
 function command(view, at, tap) {
@@ -43,12 +58,17 @@ function command(view, at, tap) {
   }
   const item = view.items.find((x) => x.id === at.item);
   if (!item) return null;
-  if ("play" in tap) return { ...samePage(at), play: !tuneOf(at).play };
-  if ("sound" in tap) return { ...samePage(at), sound: tuneOf(at).sound === "on" ? "off" : "on" };
-  if ("present" in tap) return canPresent(item, view) ? { ...samePage(at), present: !at.present } : null;
+  if ("play" in tap) return { ...at, play: !tuneOf(at).play };
+  if ("sound" in tap) return { ...at, sound: tuneOf(at).sound === "on" ? "off" : "on" };
+  if ("present" in tap) return canPresent(item, view) ? { ...at, present: !at.present } : null;
   const pages = pagesOf(item, view);
-  const page = pages ? stepPage(at.page - 1, tap.step, pages.length) + 1 : at.page;
-  return page === at.page ? null : { ...newPage(at), page };
+  if (!pages) return null;
+  const dir = "step" in tap ? tap.step : tap.slide;
+  const to = "step" in tap ? buildTo(at, dir) : null;
+  if (to !== null) return { ...at, step: to };
+  const page = stepPage(at.page - 1, dir, pages.length) + 1;
+  if (page === at.page) return null;
+  return { ...newPage(at), page, ...("step" in tap && dir < 0 ? { step: -1 } : {}) };
 }
 
 /**
@@ -82,7 +102,7 @@ export function createRemote(io) {
       pending += 1;
       io.paint();
       last = nextSeq(Math.max(last, view.seq), io.now?.());
-      const res = await io.post({ ...next, seq: last });
+      const res = await io.post({ ...wire(next), seq: last });
       pending -= 1;
       // A stale seq answers with the current view; an equal `v` is the state held.
       if (res.ok && res.value.v > (io.view()?.v ?? -1)) return io.adopt(res.value);

@@ -4,10 +4,11 @@
 
 import { tuneOf } from "../shared/session.js";
 import { createApi } from "./api.js";
+import { countLabel } from "./copy-phone.js";
 import { pagesOf } from "./demo.js";
 import { isVideo, itemName } from "./format.js";
 import { refused, styled } from "./lazy.js";
-import { canPresent, createRemote } from "./remote.js";
+import { buildsOf, buildTo, canPresent, createRemote } from "./remote.js";
 import { swipe } from "./swipe.js";
 import { el, setText } from "./ui.js";
 
@@ -98,10 +99,19 @@ export function mount(c, onView) {
     const video = isVideo(item);
     // Only a paged item has a preview: a photo, video or link row already shows what the screen does.
     const key = `${at.item}:${at.page}`;
-    if (pages && key !== drawn) {
+    const label = pages
+      ? countLabel({
+          noun: item.kind === "file" && item.type === "pdf" ? "Page" : "Slide",
+          page: at.page,
+          total: pages.length,
+          ...buildsOf(at),
+        })
+      : null;
+    if (pages && label) preview.setAttribute("aria-label", `${itemName(item)}, ${label.name}`);
+    // A build turn keeps the picture: only the pill changes.
+    if (label && key === drawn) setText(count, label.pill);
+    if (pages && label && key !== drawn) {
       drawn = key;
-      const kind = item.kind === "file" && item.type === "pdf" ? "Page" : "Slide";
-      preview.setAttribute("aria-label", `${itemName(item)}, ${kind} ${at.page} of ${pages.length}`);
       // The demo's page is a picture, so the browser fetches the format it picks; a live deck's is drawn from what the
       // pairing reads (core/live-pages.js: the credential is a header, which an <img> cannot send).
       const p = pages[at.page - 1];
@@ -123,7 +133,7 @@ export function mount(c, onView) {
               ready: undefined,
             });
       // Another item cross-fades over the last (core/motion.js); not loaded, the page swaps at once.
-      const tally = `${at.page} / ${pages.length}`;
+      const tally = label.pill;
       slide
         .then(({ pic, ready }) =>
           import("./motion.js").then(
@@ -165,8 +175,9 @@ export function mount(c, onView) {
       b.children[1]?.toggleAttribute("hidden", on);
     }
     back.hidden = ahead.hidden = video;
-    back.disabled = !pages || at.page === 1;
-    ahead.disabled = !pages || at.page === pages.length;
+    const { step, steps } = buildsOf(at);
+    back.disabled = !pages || (at.page === 1 && step === 0);
+    ahead.disabled = !pages || (at.page === pages.length && step === steps);
     present.disabled = !canPresent(item, v);
     setText(present, at.present ? "Stop" : "Present");
     present.classList.toggle("primary", at.present);
@@ -183,8 +194,14 @@ export function mount(c, onView) {
     if (b === present) remote.tap({ present: true });
     else if (b === play) remote.tap({ play: true });
     else if (b === sound) remote.tap({ sound: true });
-    else slide.go(Number(b.getAttribute("data-step")));
+    else turn(Number(b.getAttribute("data-step")));
   });
+  /** Next (1) or Prev (-1): a build changes the pill only; a page slides, Prev landing on its last build. */
+  function turn(/** @type {number} */ dir) {
+    const from = remote.at();
+    if (from && buildTo(from, dir) !== null) remote.tap({ step: dir });
+    else slide.go(dir, () => remote.tap({ step: dir }));
+  }
   // A drag follows the finger; a tap on a half and the buttons step the same way. touch-action: pan-y (remote.css)
   // leaves vertical drags to the page.
   const slide = swipe(preview, {
@@ -200,11 +217,11 @@ export function mount(c, onView) {
       ]);
     },
     can: (dir) => !!shown && shown.page + dir >= 1 && shown.page + dir <= shown.pages.length,
-    step: (dir) => remote.tap({ step: dir }),
+    step: (dir) => remote.tap({ slide: dir }),
   });
   preview.addEventListener("click", (e) => {
     const box = preview.getBoundingClientRect();
-    slide.go(e.clientX < box.left + box.width / 2 ? -1 : 1);
+    turn(e.clientX < box.left + box.width / 2 ? -1 : 1);
   });
 
   return (next) => {
