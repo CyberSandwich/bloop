@@ -42,6 +42,10 @@
   padding: 0 14px 0 10px;
   border-radius: var(--r-inner);
 }
+.fm-menu .menu-item:focus-visible {
+  outline: none;
+  background: var(--wash);
+}
 :is(.fm-menu, .sheet-menu, .fm-rows) kbd {
   margin-left: auto;
   padding-left: 16px;
