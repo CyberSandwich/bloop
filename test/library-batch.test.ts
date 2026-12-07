@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { COPY_MAX } from "../src/worker/library/copy.ts";
+import { replaceFile, trashFolder } from "../src/worker/library/folders.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { settleLibrary } from "../src/worker/uploads/quota.ts";
 import { api, cookie, d1, hex, member } from "./harness.ts";
@@ -373,6 +374,26 @@ describe("a name the destination holds", () => {
     const answer = await call(m, "/api/library/move", { folders: [top], to: inner, onClash: "merge" });
     expect(answer.body.refused).toEqual([{ id: top, code: "bad_request" }]);
     expect((await one("SELECT parent_id FROM library_folder WHERE id = ?", top))?.parent_id).toBeNull();
+  });
+
+  it("a holder that left the folder between the read and the batch is not trashed by the Replace", async () => {
+    const m = await member();
+    const [home, elsewhere] = [await folder(m, "Home"), await folder(m, "Elsewhere")];
+    const [heldFile, newFile] = [
+      await ready(m, { name: "Deck.pptx", folder_id: home }),
+      await ready(m, { name: "Deck.pptx", folder_id: home }),
+    ];
+    const [heldDir, newDir] = [await folder(m, "Notes", home), await folder(m, "Notes 2", home)];
+    // The holders move away after they were read.
+    await d1("UPDATE library_file SET folder_id = ? WHERE id = ?", elsewhere, heldFile.id);
+    await d1("UPDATE library_folder SET parent_id = ? WHERE id = ?", elsewhere, heldDir);
+    const db = dbOf(env.DB);
+    await db.batch([
+      replaceFile(db, m.id, heldFile.id, newFile.id, home, Date.now(), Date.now() + DAY),
+      ...trashFolder(db, m.id, heldDir, Date.now(), Date.now() + DAY, { id: newDir, parent: home }),
+    ]);
+    expect((await file(heldFile.id, "trashed_at"))?.trashed_at).toBeNull();
+    expect((await one("SELECT trashed_at FROM library_folder WHERE id = ?", heldDir))?.trashed_at).toBeNull();
   });
 
   it("an upload settled under Replace takes the name and sends the holder to the trash", async () => {

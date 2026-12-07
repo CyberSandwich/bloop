@@ -198,8 +198,13 @@ function refuse(reply, host) {
   toast({ title: W.notSaved, body: W.checkConnection, error: true });
 }
 
-/** @param {readonly string[]} ids the items the step acts on @param {() => Promise<unknown>} run @returns {Step} */
+/**
+ * A later change to an item ends the Undo of an earlier one (as a purge does), so an old Undo never undoes what was done
+ * on purpose after it.
+ * @param {readonly string[]} ids the items the step acts on @param {() => Promise<unknown>} run @returns {Step}
+ */
 function remember(ids, run) {
+  undos = undos.filter((s) => !s.ids.some((id) => ids.includes(id)));
   const step = { id: ++stepSeq, ids, run };
   undos.push(step);
   return step;
@@ -236,8 +241,10 @@ async function undoStep(id) {
   if (!step) return;
   const ran = await exclusive(step.ids, async (free) => {
     if (free.length < step.ids.length) return false;
-    undos = undos.filter((s) => s !== step);
-    return step.run();
+    const ok = await step.run();
+    // An Undo that did nothing keeps its step for the next tap.
+    if (ok) undos = undos.filter((s) => s !== step);
+    return ok;
   });
   if (ran) toast({ title: W.undone, body: "", ms: 3000 });
 }

@@ -302,6 +302,41 @@ describe("the write path", () => {
     await tick();
   });
 
+  it("an Undo the server refused keeps its step for the next tap", async () => {
+    const sent = network();
+    perform("trash", "notes", host);
+    await tick();
+    sent[0]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+    const undo = toast.mock.calls.at(-1)?.[0].action;
+    undo.run();
+    await tick();
+    sent[1]?.answer(400, { code: "bad_request" });
+    await tick();
+    undo.run();
+    await tick();
+    sent[2]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/restore"]);
+  });
+
+  it("a later change to an item ends the Undo of an earlier one", async () => {
+    const sent = network();
+    perform("trash", "notes", host);
+    await tick();
+    sent[0]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+    const trashed = toast.mock.calls.find(([t]: [{ title: string }]) => t.title.includes("Notes"))?.[0];
+    store.set({ view: "trash" });
+    perform("restore", "notes", host);
+    await tick();
+    sent[1]?.answer(200, { done: ["notes"], refused: [] });
+    await tick();
+    trashed.action.run();
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore"]);
+  });
+
   it.each([
     ["Empty Trash", "empty-trash", undefined, { all: true }],
     ["Delete Now", "delete-now", "gone", { ids: ["gone"], folders: [] }],

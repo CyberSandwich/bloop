@@ -275,7 +275,7 @@ async function isInside(db: Db, userId: string, folder: string, to: string): Pro
   return row !== null;
 }
 
-/** Trashes a replaced file, only if the file that replaced it landed in the folder. */
+/** Trashes a replaced file, only if it is still in the folder and the file that replaced it landed there. */
 export const replaceFile = (
   db: Db,
   userId: string,
@@ -287,16 +287,16 @@ export const replaceFile = (
 ) =>
   db
     .prepare(
-      `UPDATE library_file SET trashed_at = ?3, purge_after = ?4 WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL
+      `UPDATE library_file SET trashed_at = ?3, purge_after = ?4 WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND folder_id IS ?6
          AND EXISTS (SELECT 1 FROM library_file m WHERE m.user_id = ?1 AND m.id = ?5 AND m.folder_id IS ?6 AND m.trashed_at IS NULL)`,
     )
     .bind(userId, id, now, due, by, to);
 
 /**
  * A folder and everything in it into the trash. `by` holds it back unless that folder (a replacement) landed under
- * `parent`; null: no condition.
+ * `parent` and this folder is still under it; null: no condition.
  */
-function trashFolder(
+export function trashFolder(
   db: Db,
   userId: string,
   id: string,
@@ -304,7 +304,8 @@ function trashFolder(
   due: number,
   by: { id: string; parent: string | null } | null = null,
 ): Statement[] {
-  const landed = `(?5 IS NULL OR EXISTS (SELECT 1 FROM library_folder m WHERE m.user_id = ?1 AND m.id = ?5 AND m.parent_id IS ?6 AND m.trashed_at IS NULL))`;
+  const landed = `(?5 IS NULL OR EXISTS (SELECT 1 FROM library_folder m WHERE m.user_id = ?1 AND m.id = ?5 AND m.parent_id IS ?6 AND m.trashed_at IS NULL)
+    AND EXISTS (SELECT 1 FROM library_folder h WHERE h.user_id = ?1 AND h.id = ?2 AND h.parent_id IS ?6 AND h.trashed_at IS NULL))`;
   const binds = [userId, id, now, due, by?.id ?? null, by?.parent ?? null];
   return [
     db
