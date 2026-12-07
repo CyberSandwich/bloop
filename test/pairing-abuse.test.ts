@@ -389,6 +389,61 @@ describe("what a credential allows", () => {
     phone.close();
   });
 
+  it("PAIR-13 builds: the phone sets `step`, only the screen reports `steps`, a phone turn on the same page keeps the screen's count, and both views carry them", async () => {
+    const { scr, pid } = await approvePolled(DEMO_IDS);
+    const slot = DECK.slot;
+    const phone = (extra: object, page = 2, seq = ++clock) =>
+      api<View>("/api/control", { body: { ...cmd(slot, page, false, seq), ...extra }, auth: pid });
+    const screen = (extra: object, page = 2) =>
+      api<View>("/api/screen/shown", { body: { ...cmd(slot, page), ...extra }, auth: scr.sid });
+
+    expect((await phone({ step: 1 })).body.shown).toEqual({ ...shown(slot, 2), step: 1 });
+    expect((await screen({ step: 1, steps: 3 })).body.shown).toEqual({ ...shown(slot, 2), step: 1, steps: 3 });
+    expect((await api<View>("/api/pair/state", { auth: pid })).body.shown).toEqual({
+      ...shown(slot, 2),
+      step: 1,
+      steps: 3,
+    });
+    // The phone's next build carries no count; the same page keeps the screen's, another page has none yet.
+    expect((await phone({ step: 2 })).body.shown).toEqual({ ...shown(slot, 2), step: 2, steps: 3 });
+    expect((await phone({ step: -1 })).body.shown).toEqual({ ...shown(slot, 2), step: -1, steps: 3 });
+    expect((await phone({ step: 0 }, 3)).body.shown).toEqual({ ...shown(slot, 3), step: 0 });
+    // `step` absent reads 0: an old phone's command equals a new one's, so it pushes nothing.
+    const socket = await phoneSocket(pid);
+    await socket.stateWhere((s) => s.shown?.page === 3);
+    const seen = socket.frames.length;
+    expect((await phone({}, 3)).body.shown).toEqual({ ...shown(slot, 3), step: 0 });
+    expect(socket.frames.length).toBe(seen);
+    socket.close();
+
+    // A command that arrives late, with a step, changes nothing.
+    clock += 10;
+    const seq = clock;
+    expect((await phone({ step: 1 }, 2, seq)).body.shown).toEqual({ ...shown(slot, 2), step: 1 });
+    expect((await phone({ step: 2 }, 2, seq - 1)).body.shown).toEqual({ ...shown(slot, 2), step: 1 });
+    // A phone that echoes its view's `steps` is ignored: the screen's count stands, and another page has none.
+    expect((await screen({ step: 1, steps: 3 })).body.shown).toEqual({ ...shown(slot, 2), step: 1, steps: 3 });
+    expect((await phone({ step: 2, steps: 9 })).body.shown).toEqual({ ...shown(slot, 2), step: 2, steps: 3 });
+    expect((await phone({ step: 0, steps: 3 }, 4)).body.shown).toEqual({ ...shown(slot, 4), step: 0 });
+  });
+
+  it("PAIR-13 `step` is -1 to 99 and `steps` 0 to 99, whole numbers, from either sender", async () => {
+    const { scr, pid } = await approvePolled(DEMO_IDS);
+    const slot = DECK.slot;
+    const phone = (extra: object) => api("/api/control", { body: { ...cmd(slot, 2), ...extra }, auth: pid });
+    const screen = (extra: object) => api("/api/screen/shown", { body: { ...cmd(slot, 2), ...extra }, auth: scr.sid });
+    for (const step of [-2, 100, 1.5, "1", null])
+      expect(codeOf(await phone({ step })), String(step)).toBe("bad_request");
+    for (const step of [-1, 99]) expect((await phone({ step })).status, String(step)).toBe(200);
+    // A phone's `steps` is dropped, but a malformed one is still refused.
+    for (const steps of [-1, 100, 1.5, "2"]) expect(codeOf(await phone({ steps })), String(steps)).toBe("bad_request");
+    expect((await phone({ steps: 7 })).status).toBe(200);
+    for (const bad of [{ step: -2 }, { step: 100 }, { steps: -1 }, { steps: 100 }, { steps: 1.5 }, { steps: "2" }]) {
+      expect(codeOf(await screen(bad)), JSON.stringify(bad)).toBe("bad_request");
+    }
+    expect((await screen({ step: 99, steps: 99 })).status).toBe(200);
+  });
+
   it("PAIR-14 a wrong pick cancels the claim, answers match_wrong, and the old pid is pairing_invalid", async () => {
     const scr = await screen("live");
     const sock = await screenSocket(scr.sid);

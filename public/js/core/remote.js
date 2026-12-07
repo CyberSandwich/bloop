@@ -11,6 +11,17 @@ function current(/** @type {PhoneView} */ view) {
   return view.shown ?? (first ? { item: first.id, page: 1, present: false } : null);
 }
 
+/** `at` for a command on the same page: the count is the screen's, never sent back. */
+const samePage = (/** @type {Shown} */ at) => {
+  const { steps: _, ...rest } = at;
+  return rest;
+};
+/** `at` for a command to another page or item: it opens at its start, with no build state. */
+const newPage = (/** @type {Shown} */ at) => {
+  const { step: _, ...rest } = samePage(at);
+  return rest;
+};
+
 /** Pages, a photo or a video; a link or a guest's deck is a card. */
 export const canPresent = (/** @type {Item} */ item, /** @type {PhoneView} */ view) =>
   !!pagesOf(item, view) || onStage(item);
@@ -27,17 +38,17 @@ function command(view, at, tap) {
   if ("item" in tap) {
     const item = view.items.find((x) => x.id === tap.item);
     if (item?.kind !== "file") return null;
-    const next = { ...at, item: item.id, page: 1, present: at.present && canPresent(item, view), ...TUNE };
+    const next = { ...newPage(at), item: item.id, page: 1, present: at.present && canPresent(item, view), ...TUNE };
     return item.id === at.item && at.page === 1 && next.present === at.present ? null : next;
   }
   const item = view.items.find((x) => x.id === at.item);
   if (!item) return null;
-  if ("play" in tap) return { ...at, play: !tuneOf(at).play };
-  if ("sound" in tap) return { ...at, sound: tuneOf(at).sound === "on" ? "off" : "on" };
-  if ("present" in tap) return canPresent(item, view) ? { ...at, present: !at.present } : null;
+  if ("play" in tap) return { ...samePage(at), play: !tuneOf(at).play };
+  if ("sound" in tap) return { ...samePage(at), sound: tuneOf(at).sound === "on" ? "off" : "on" };
+  if ("present" in tap) return canPresent(item, view) ? { ...samePage(at), present: !at.present } : null;
   const pages = pagesOf(item, view);
   const page = pages ? stepPage(at.page - 1, tap.step, pages.length) + 1 : at.page;
-  return page === at.page ? null : { ...at, page };
+  return page === at.page ? null : { ...newPage(at), page };
 }
 
 /**

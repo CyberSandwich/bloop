@@ -25,7 +25,7 @@ import type { Kv } from "./ledger.ts";
 
 export const SCHEMA_KEY = "schemaVersion";
 /** Version 1 had no key: a session held one `file`, and a link record had no `item`. */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 type Session = NonNullable<Machine["session"]>;
 type V1Session = Omit<Session, "items" | "minted"> & { file: FileRef; mints: number };
@@ -155,6 +155,15 @@ export const STEPS: Record<number, Step> = {
     const held: unknown = p.staged;
     if (Array.isArray(held) && held.every(validStaged)) return;
     kv.put("machine", { ...m, pairing: { ...p, staged: Array.isArray(held) ? held.filter(validStaged) : [] } });
+  },
+  // 10 to 11: `shown` may carry `step` and `steps`. One that does not pass the shape check again (a step or count out
+  // of bounds, a stray key) becomes null; the screen's next report restores it.
+  11: (kv) => {
+    const m = kv.get<Machine>("machine");
+    const s = m?.session;
+    if (!m || !s?.shown || !isItemList(s.items)) return;
+    if (validShown(s.shown, s.items, { mode: m.mode, kind: m.pairing?.kind ?? null })) return;
+    kv.put("machine", { ...m, session: { ...s, shown: null } });
   },
 };
 

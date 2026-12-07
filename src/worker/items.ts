@@ -166,6 +166,8 @@ const pageCount = (file: FileItemRef, view: { mode: Mode; kind: Kind | null }): 
 
 /** A bound, not a page count: `shownFault` checks the item's real pages. */
 const MAX_PAGE = 1000;
+/** A bound on builds per slide, for `step` and `steps` alike. */
+const MAX_STEP = 99;
 
 /** `Shown`'s one shape check: the remote's body extends it, and the schema step repairs stored data with it. */
 export const shownSchema = z
@@ -176,6 +178,8 @@ export const shownSchema = z
     play: z.boolean().optional(),
     sound: z.enum(["on", "off", "blocked"]).optional(),
     via: z.enum(["viewer", "app"]).optional(),
+    step: z.number().int().min(-1).max(MAX_STEP).optional(),
+    steps: z.number().int().min(0).max(MAX_STEP).optional(),
   })
   .strict();
 
@@ -202,13 +206,15 @@ export function shownFault(
     : "bad_request";
 }
 
-/** Absent play state fields read as their defaults, so an old sender's command equals a new one's. */
+/** Absent play state fields and an absent `step` read as their defaults, so an old sender's command equals a new one's. */
 export const sameShown = (a: Shown | null, b: Shown): boolean =>
   a !== null &&
   a.item === b.item &&
   a.page === b.page &&
   a.present === b.present &&
   a.via === b.via &&
+  (a.step ?? 0) === (b.step ?? 0) &&
+  a.steps === b.steps &&
   tuneOf(a).play === tuneOf(b).play &&
   tuneOf(a).sound === tuneOf(b).sound;
 

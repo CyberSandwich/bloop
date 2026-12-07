@@ -88,6 +88,7 @@ export default defineConfig({
             "test/dev-vars.test.ts",
             "test/framed.test.ts",
             "test/viewer-client.test.ts",
+            "test/remote-command.test.ts",
             "test/client-data.test.ts",
             "test/files-client.test.ts",
             "test/files-lazy.test.ts",

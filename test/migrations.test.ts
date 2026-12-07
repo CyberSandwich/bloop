@@ -137,7 +137,7 @@ describe("D1 migrations", () => {
   });
 });
 
-describe("Screen schema 10", () => {
+describe("Screen schema 11", () => {
   const LINK = {
     tokenHash: "h",
     purpose: "protocol",
@@ -170,11 +170,11 @@ describe("Screen schema 10", () => {
     },
   });
 
-  /** A live open session in the version 10 shape: nothing for steps 8 to 10 to do. */
+  /** A live open session in the version 11 shape: nothing for steps 8 to 11 to do. */
   const ITEM_10 = { ...ITEM_7, source: "library", ref: "Fq7Zr2Kd9Lm4Np6Tx8Vb1W:3", name: "Talk.pptx", show: "deck" };
   const current = (): Rec => ({
     meta: { mode: "live", linkOrigin: "file" },
-    schemaVersion: 10,
+    schemaVersion: 11,
     links: [LINK],
     machine: {
       state: "open",
@@ -259,6 +259,48 @@ describe("Screen schema 10", () => {
     expect(r.again).toEqual([]);
   });
 
+  const SHOWN = { item: "i1", page: 2, present: false };
+  // [the stored `shown`, what step 11 leaves there]
+  it.each<[unknown, unknown]>([
+    [null, null],
+    [SHOWN, SHOWN],
+    [
+      { ...SHOWN, step: -1, steps: 0 },
+      { ...SHOWN, step: -1, steps: 0 },
+    ],
+    [
+      { ...SHOWN, step: 99, steps: 99 },
+      { ...SHOWN, step: 99, steps: 99 },
+    ],
+    [{ ...SHOWN, step: 100 }, null],
+    [{ ...SHOWN, step: -2 }, null],
+    [{ ...SHOWN, steps: 100 }, null],
+    [{ ...SHOWN, steps: -1 }, null],
+    [{ ...SHOWN, step: 1.5 }, null],
+    [{ ...SHOWN, step: "1" }, null],
+    [{ ...SHOWN, extra: 1 }, null],
+    [{ ...SHOWN, page: 10 }, null],
+  ])("step 11 alone leaves a stored `shown` %j as %j, and a second run writes nothing", async (shown, want) => {
+    const entries = current();
+    at(entries, ...S).shown = shown;
+    const r = await inScreen((_sql, kv) => {
+      for (const [k, v] of Object.entries(entries)) kv.put(k, v);
+      const run = () => {
+        const writes: string[] = [];
+        const counting = {
+          get: (k: string) => kv.get(k),
+          put: (k: string, v: unknown) => (writes.push(k), kv.put(k, v)),
+        };
+        STEPS[11]?.(counting as never, T0);
+        return writes;
+      };
+      return { first: run(), again: run(), after: Object.fromEntries(kv.list()) };
+    });
+    expect(at(r.after, ...S).shown).toEqual(want);
+    expect(r.first.length).toBe(want === null && shown !== null ? 1 : 0);
+    expect(r.again).toEqual([]);
+  });
+
   it.each([8, 9])("a stored code at version %i loses `consumed`, and a second run writes nothing", async (version) => {
     const code = { value: "123456", issuedAt: T0, expiresAt: T0 + 90_000 };
     const entries: Rec = { ...current(), schemaVersion: version };
@@ -268,7 +310,7 @@ describe("Screen schema 10", () => {
     });
     const r = await wake(entries);
     expect(r.machine.codes).toEqual({ current: code, previous: { ...code, value: "654321" } });
-    expect(r.after.schemaVersion).toBe(10);
+    expect(r.after.schemaVersion).toBe(11);
     expect(r.again).toEqual([]);
   });
 
@@ -288,7 +330,7 @@ describe("Screen schema 10", () => {
 
   it.each([7, 8])("a version 7 shape stored at %i is upgraded and repaired", async (version) => {
     const r = await wake(v7(version), T0);
-    expect(r.after.schemaVersion).toBe(10);
+    expect(r.after.schemaVersion).toBe(11);
     expect(r.machine.pairing).toMatchObject({ confirmed: true, choices: null, phoneSession: null, staged: [] });
     expect(r.machine.upload).toBeNull();
     expect(at(r.machine, "session", "items")).toMatchObject({ show: "deck", derived: null });

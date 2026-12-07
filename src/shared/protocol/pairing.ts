@@ -75,6 +75,10 @@ export interface Shown {
   sound?: Sound | undefined;
   /** Live decks only: who asked for the launch. `app` runs today's launch ladder for the item (plan P1). */
   via?: "viewer" | "app" | undefined;
+  /** An animated deck's builds shown on this page: 0-based, absent reads 0, -1 is END (the screen resolves it). */
+  step?: number | undefined;
+  /** How many builds this page has: the screen's report only, so a phone command carrying it is refused. */
+  steps?: number | undefined;
 }
 /** A library upload in progress, as the screen shows it (wave 2 fills it). */
 interface UploadView {

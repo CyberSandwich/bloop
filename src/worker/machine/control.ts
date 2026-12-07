@@ -1,7 +1,7 @@
 // An approved session: what the screen shows, its length, the launch and first fetch, and its end.
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import { MINUTE_MS, secToMs } from "../../../public/js/shared/units.js";
-import type { EndReason, ItemKind } from "../../shared/protocol.ts";
+import type { EndReason, ItemKind, Shown } from "../../shared/protocol.ts";
 import { type ItemRef, sameShown, shownFault, showOf } from "../items.ts";
 import type { Effect, EventOf, Machine, MachineConfig, StartCause, Step } from "../machine.ts";
 import { close, endSession, fail, ok, PRE_APPROVAL, SECOND, type Session, unconfirmed, withStart } from "./step.ts";
@@ -38,11 +38,17 @@ export function control(m: Machine, ev: EventOf<"control">): Step {
   const withSeq = { ...m.session, seq: { ...seq, [ev.from]: ev.seq } };
   // The screen's report is a sign the session started; the phone's command is not, since the screen may be dark.
   const { session, effects } = ev.from === "screen" ? withStart(withSeq, ev.now) : { session: withSeq, effects: [] };
+  // `steps` is the screen's to report: a phone's is dropped (a phone that echoes its view still works), and on the
+  // page already shown the screen's count stays, so the next tap walks builds before the screen's next report.
+  const was = m.session.shown;
+  const { steps: _echoed, ...bare } = ev.shown;
+  const keep = was?.item === ev.shown.item && was.page === ev.shown.page ? was.steps : undefined;
+  const shown: Shown = ev.from === "phone" ? { ...bare, ...(keep === undefined ? {} : { steps: keep }) } : ev.shown;
   // Absolute: the same `shown` again is stored for its seq and pushes nothing.
-  if (sameShown(m.session.shown, ev.shown)) return ok({ ...m, session }, effects);
+  if (sameShown(was, shown)) return ok({ ...m, session }, effects);
   const firstShownAt = session.firstShownAt ?? ev.now;
   const phoneV = ev.from === "phone" ? { phoneV: m.v + 1 } : {};
-  return ok({ ...m, session: { ...session, shown: ev.shown, firstShownAt, ...phoneV } }, [
+  return ok({ ...m, session: { ...session, shown, firstShownAt, ...phoneV } }, [
     ...effects,
     { fx: "push", to: "both" },
   ]);
