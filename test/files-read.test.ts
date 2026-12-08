@@ -1,4 +1,4 @@
-// The first read of /files' library: asked for at once, again when the network comes back, and a signed-out answer goes to
+// The first read of the library's library: asked for at once, again when the network comes back, and a signed-out answer goes to
 // sign-in instead of a Try Again stub. No page: a stub api and global. Project `node`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore, initialState } from "../public/js/library/files-state.js";
@@ -41,9 +41,9 @@ describe("the library read", () => {
     expect(store.get().tree).not.toBeNull();
   });
 
-  it("sends a signed-out answer to sign-in, back to /files", async () => {
+  it("sends a signed-out answer to sign-in, back to /library", async () => {
     const { store } = mount({ ok: false, error: "unauthorized", status: 401 });
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/signin?next=/files"));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/signin?next=/library"));
     expect(store.get().error).toBeNull();
   });
 

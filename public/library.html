@@ -6,78 +6,36 @@
     <meta name="robots" content="noindex">
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light">
-    <title>bloop: Library</title>
+    <title>bloop: Files</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/files-tokens.css">
     <link rel="stylesheet" href="/css/library.css">
     <script type="module" src="/js/library.js"></script>
   </head>
-  <body class="page-library is-loading">
-    <a class="skip" href="#title">Skip to Content</a>
-    <header class="bar">
-      <a class="framed" id="b-home" href="/"><img src="/favicon.svg" width="32" height="32" alt="">bloop</a>
-      <a class="framed" id="b-account" href="/account" data-feature="nav-account">Account</a>
-      <a class="framed" id="b-admin" href="/admin" data-feature="nav-admin" hidden>Admin</a>
-    </header>
-    <main id="main" class="lib">
-      <noscript><p class="nojs">Your library needs JavaScript. Turn it on, then reload the page.</p></noscript>
-      <div class="lib-head">
-        <button class="btn text lib-back" id="back" type="button" hidden><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>Back</button>
-        <div class="lib-titles">
-          <h1 class="title" id="title" tabindex="-1">Library</h1>
-          <nav class="lib-crumbs" id="crumbs" aria-label="Path"></nav>
-          <button class="btn text" id="path" type="button" aria-haspopup="menu" data-feature="folder-path" hidden>Path</button>
-          <button class="btn text lib-danger" id="empty-trash" type="button" hidden>Empty Trash</button>
-        </div>
-        <p class="lib-quota" id="quota"></p>
-        <!-- [html-validate-disable-next prefer-native-element: two parts, used and reserved, which a progress element cannot draw] -->
-        <div class="lib-bar" id="bar" role="progressbar" aria-label="Storage used"><span class="lib-used" id="bar-used"></span><span class="lib-reserved" id="bar-reserved"></span></div>
-        <p class="lib-note" id="note" role="status"></p>
+  <body class="fm-body">
+    <a class="skip" href="#list">Skip to Files</a>
+    <div class="fm-app" id="app">
+      <header class="bar fm-top">
+        <a class="framed" id="b-home" href="/" aria-label="bloop"><img src="/favicon.svg" width="32" height="32" alt=""><span class="fm-word">bloop</span></a>
+        <a class="framed" href="/admin">Admin</a>
+        <div class="framed fm-store" id="store"></div>
+        <a class="framed" id="fm-help" href="/articles">Help</a>
+        <a class="framed" id="fm-account" href="/account" aria-label="Account"><span class="fm-lbl">Account</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></a>
+      </header>
+      <div class="fm-main" id="fm-main">
+        <nav class="fm-side" id="side" aria-label="Sidebar"></nav>
+        <section class="fm-files" id="files" aria-label="Files">
+          <div class="fm-pull" id="pull"></div>
+          <div id="list"></div>
+        </section>
+        <div class="fm-right" hidden><aside class="list fm-pane" id="pane" aria-label="Preview" tabindex="-1"></aside></div>
       </div>
-      <div class="lib-card" id="card" hidden>
-        <h2 id="card-title" tabindex="-1">Your Library Didn't Load</h2>
-        <p id="card-line"></p>
-        <button class="btn primary" id="card-action" type="button"></button>
-      </div>
-      <section class="lib-empty" id="empty" aria-labelledby="empty-title" hidden>
-        <span class="lib-tile glass"><svg class="icon" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></span>
-        <h2 id="empty-title">Add Your First File</h2>
-        <p id="empty-line">Decks, PDFs, documents, spreadsheets, photos and videos. Files stay yours: stored in the EU, deleted when you say.</p>
-      </section>
-      <section class="lib-up" id="up" aria-labelledby="up-title">
-        <div class="lib-group">
-          <h2 id="up-title">Up Next</h2>
-          <button class="btn text" id="clear" type="button">Clear</button>
-        </div>
-        <ol class="list lib-list" id="up-list"></ol>
-        <p class="lib-first" id="first"></p>
-        <button class="btn primary lib-present" id="present-card" type="button" aria-haspopup="dialog">Present</button>
-      </section>
-      <section class="lib-files" id="files" aria-labelledby="files-title">
-        <div class="lib-group">
-          <h2 id="files-title">All Files</h2>
-          <button class="btn text" id="sort" type="button" aria-haspopup="menu"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>Sort</button>
-        </div>
-        <div class="lib-tools">
-          <button class="btn text" id="new-folder" type="button" data-feature="folder-new"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>New Folder</button>
-          <button class="btn text" id="add-folder" type="button" data-feature="folder-upload" hidden>Upload Folder</button>
-          <button class="btn text" id="filter-open" type="button" data-feature="folder-filter">Filter</button>
-          <button class="btn text" id="select" type="button" data-feature="folder-select">Select</button>
-        </div>
-        <ul class="list lib-list row-cols" id="file-list"><li class="skel"></li><li class="skel"></li><li class="skel"></li><li class="skel"></li></ul>
-        <button class="btn text lib-trash-link" id="trash-link" type="button" hidden></button>
-      </section>
-      <section class="lib-trash" id="trash-view" aria-labelledby="title" hidden></section>
-      <div class="panel glass" id="panel">
-        <button class="btn secondary" id="sample" type="button" hidden>Add the Sample Deck</button>
-        <button class="btn secondary" id="add" type="button">Add Files</button>
-        <button class="btn primary" id="present" type="button" aria-haspopup="dialog" disabled>Present</button>
-      </div>
-      <p class="sr" id="polite" role="status"></p>
-      <input class="sr" id="pick-dir" type="file" tabindex="-1" aria-label="Choose a Folder" multiple webkitdirectory>
-      <input class="sr" id="pick" type="file" tabindex="-1" aria-label="Choose Files" multiple accept=".pptx,.ppsx,.ppt,.pps,.odp,.pdf,.docx,.doc,.odt,.rtf,.txt,.md,.xlsx,.xls,.ods,.csv,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,.mp4,.mov,.m4v,.webm">
-    </main>
-    <div class="drop-hint" id="drop-hint" aria-hidden="true" hidden>Drop Files to Add Them</div>
+      <div class="fm-dock" id="dock" hidden></div>
+    </div>
+    <input class="sr" id="pick" type="file" tabindex="-1" aria-label="Choose Files" multiple>
+    <input class="sr" id="pick-dir" type="file" tabindex="-1" aria-label="Choose a Folder" webkitdirectory>
+    <noscript><p class="nojs">The file manager needs JavaScript. Turn it on, then reload the page.</p></noscript>
   </body>
 </html>

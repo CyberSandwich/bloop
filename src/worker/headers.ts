@@ -8,7 +8,6 @@ export type Policy =
   | "app"
   | "screen"
   | "library"
-  | "files"
   | "auth"
   | "report"
   | "worker"
@@ -54,11 +53,11 @@ const PAGE_FEATURES = {
   screen: new Set(["fullscreen", "screen-wake-lock"]),
   wake: new Set(["screen-wake-lock"]),
   auth: new Set(["publickey-credentials-create", "publickey-credentials-get"]),
-  files: new Set(["screen-wake-lock", "fullscreen"]),
+  library: new Set(["screen-wake-lock", "fullscreen"]),
 };
 type PermissionPage = keyof typeof PAGE_FEATURES;
 
-/** The origins /files lets its player frames go fullscreen in (the origins of PLAYER_FRAMES); autoplay stays off, a play is a click. */
+/** The origins /library lets its player frames go fullscreen in (the origins of PLAYER_FRAMES); autoplay stays off, a play is a click. */
 const PLAYER_ORIGINS = [
   "https://www.youtube-nocookie.com",
   "https://player.vimeo.com",
@@ -70,7 +69,7 @@ function permissionsPolicy(page: PermissionPage = "none"): string {
   const grant = (f: string) =>
     !PAGE_FEATURES[page].has(f)
       ? "()"
-      : page === "files" && f === "fullscreen"
+      : page === "library" && f === "fullscreen"
         ? `(self ${PLAYER_ORIGINS.map((o) => `"${o}"`).join(" ")})`
         : "(self)";
   return PERMISSION_FEATURES.map((f) => `${f}=${grant(f)}`).join(", ");
@@ -80,8 +79,7 @@ function permissionsPolicy(page: PermissionPage = "none"): string {
 const PAGE_OF: Readonly<Partial<Record<Policy, PermissionPage>>> = {
   screen: "screen",
   app: "wake",
-  library: "wake",
-  files: "files",
+  library: "library",
   auth: "auth",
 };
 
@@ -117,12 +115,10 @@ export const CSP: Readonly<Record<Policy, string>> = {
   // The screen page plays a guest video from its own origin and runs the viewers' workers; the file origin is added
   // at serve time (`pageCsp`).
   screen: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
-  // The library page is the app policy plus what the screen page has, so previews play; the file origin and the R2
-  // endpoint are added at serve time.
-  library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
-  // The file manager is the library policy plus the frames a video link plays in (public/js/shared/links.js playerOf):
-  // each player's own address, no wildcard, and no other page frames them.
-  files: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; frame-src ${PLAYER_FRAMES}; ${PAGE_TAIL}`,
+  // The file manager is the app policy plus what the screen page has, so previews play, plus the frames a video link
+  // plays in (public/js/shared/links.js playerOf): each player's own address, no wildcard, and no other page frames
+  // them. The file origin and the R2 endpoint are added at serve time.
+  library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; frame-src ${PLAYER_FRAMES}; ${PAGE_TAIL}`,
   // Sign-in, invite, account and admin: the app policy plus the Turnstile widget; /report is the same
   // policy without the passkey permissions.
   auth: TURNSTILE_CSP,
@@ -163,7 +159,6 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   app: {},
   screen: {},
   library: {},
-  files: {},
   auth: {},
   report: {},
   worker: {},
@@ -248,7 +243,6 @@ export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: bool
     "/s": { policy: "screen", file: true, r2: false, frame: true },
     "/a": { policy: "app", file: false, r2: true },
     "/library": { policy: "library", file: true, r2: true },
-    "/files": { policy: "files", file: true, r2: true },
   };
 
 /** The full CSP of a dynamic page, or null for any other path. */

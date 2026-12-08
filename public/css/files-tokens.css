@@ -1,4 +1,4 @@
-/* The file manager's own tokens (/files only): the second token owner after base.css's :root, for one surface. Raw
+/* The file manager's own tokens (/library only): the second token owner after base.css's :root, for one surface. Raw
    colors live here and in base.css and nowhere else; a color another page uses moves to base.css when that page first
    uses it. Set per element by script, not here: --depth, --w, --spread. */
 :root {

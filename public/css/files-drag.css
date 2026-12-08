@@ -1,4 +1,4 @@
-/* What a drag draws in /files (pointer.js, dnd.js): the marquee, the column in hand, the row's ghost and the rows
+/* What a drag draws in /library (pointer.js, dnd.js): the marquee, the column in hand, the row's ghost and the rows
    gathering into it, and the marks of where a drop lands. Loaded with the first of them, never with first paint. */
 :root {
   --robin-wash: color-mix(in srgb, var(--robin) 18%, transparent);

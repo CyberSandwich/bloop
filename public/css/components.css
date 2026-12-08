@@ -339,29 +339,6 @@ li.has-tools {
 .row-col {
   display: none;
 }
-/* A desk compares files: in a .row-cols list kind and size are columns beside the name, line 2 under it. */
-@media (min-width: 1024px) {
-  .row-cols .row-text {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 10em 5em;
-    column-gap: var(--space-3);
-  }
-  /* Placed outright: an auto-placed name would drop under the cells that already took row 1. */
-  .row-cols .row-name {
-    grid-area: 1 / 1;
-  }
-  .row-cols .row-text .small {
-    grid-area: 2 / 1;
-  }
-  .row-cols .row-col {
-    display: block;
-    grid-row: 1 / span 2;
-    align-self: center;
-    color: var(--muted);
-    font-size: var(--fs-13);
-    line-height: 1.45;
-  }
-}
 .row-text {
   display: flex;
   flex-flow: column;
@@ -834,51 +811,6 @@ li.has-tools {
 
 /* ---- Shared owners. Each concern has one rule here; the older class beside it is a surface still to move onto the new one. ---- */
 
-/* The beside-row tick and More (core/rows.js tickBox, moreButton): a 44 target, the tick drawing its own 22 ring. */
-:is(.tick-box, .row-more) {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: none;
-  cursor: pointer;
-}
-.row-more:active {
-  background: var(--wash);
-}
-.tick-box input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-label.tick-box::before {
-  content: "";
-  position: absolute;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 2px var(--g2);
-}
-.tick-box .icon {
-  visibility: hidden;
-}
-.tick-box:has(:checked)::before {
-  box-shadow: none;
-}
-.tick-box:has(:checked) .icon {
-  visibility: visible;
-}
-.tick-box:has(:focus-visible) {
-  outline: 2px solid var(--ink);
-}
-
 /* The one close button (core/modal.js closeButton): a round 44 target, on a sheet, a pill or a card. */
 .close {
   flex: none;
@@ -899,7 +831,7 @@ label.tick-box::before {
 }
 
 /* The sheet's one bubble, inside .sheet: padded, radius a button's plus its padding, rising in as a toast does. */
-:is(.sheet-bubble, .up-list) {
+.sheet-bubble {
   padding: var(--space-2);
   border-radius: var(--r-panel);
   animation: toast-in var(--dur-in) var(--ease-out) backwards;

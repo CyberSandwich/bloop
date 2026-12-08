@@ -1,4 +1,4 @@
-/* The file manager's menus, sheets and dialogs (/files only), loaded after first paint with the sidebar and bars. The
+/* The file manager's menus, sheets and dialogs (/library only), loaded after first paint with the sidebar and bars. The
    menu is components.css's .menu (core/menu.js) in the file manager's shape; its phone form is a .sheet (core/menu-sheet.js);
    the dialog is core/choose.js's. Lengths here are the ones the menus and dialogs alone use. */
 :root {

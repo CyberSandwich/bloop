@@ -1,4 +1,4 @@
-// Every string the file manager (/files) shows. Another surface's words stay in its own copy file.
+// Every string the file manager (/library) shows. Another surface's words stay in its own copy file.
 
 export const F = {
   rootName: "All Files",

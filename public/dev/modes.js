@@ -1,6 +1,6 @@
-// The gallery's Mode menu (dev only, under DEV_LOCAL): on a /files state the header's Help link is a Mode button whose
+// The gallery's Mode menu (dev only, under DEV_LOCAL): on a library state the header's Help link is a Mode button whose
 // popout is the row menu itself (core/menu.js, or its sheet on the phone), listing the states a walk switches between.
-// stage.js loads this only for a files state; no product module imports it.
+// stage.js loads this only for a library state; no product module imports it.
 /** @import {MenuItem} from "../js/core/menu.js" */
 import { C } from "../js/core/copy-files-chrome.js";
 import { ICONS } from "../js/core/icons.js";
@@ -9,7 +9,7 @@ import { FILES_ICONS } from "../js/library/files-icons.js";
 import { store } from "../js/library/files-state.js";
 import { MENU_ICONS } from "../js/library/menu-icons.js";
 
-/** The entries, section by section: a state is [id, label]; `fm-` is left off the id. */
+/** The entries, section by section: a state is [id, label]; `l-` is left off the id. */
 const SECTIONS = /** @type {const} */ ([
   [
     ["list", "List"],
@@ -61,7 +61,7 @@ export const chordOf = (e) =>
     (name) => e.code === CHORDS[name].code && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey,
   );
 
-const ORDER = SECTIONS.flat().map(([id]) => `fm-${id}`);
+const ORDER = SECTIONS.flat().map(([id]) => `l-${id}`);
 
 /** The mode `dir` away, wrapping at either end; from a state outside the list, its first or last. @param {string} id @param {1 | -1} dir */
 export const modeBeside = (id, dir) => {
@@ -99,8 +99,8 @@ export function entries({ id, go, reset, phone = false }) {
         /** @type {MenuItem} */ ({
           label,
           icon: ICONS.check,
-          checked: `fm-${mode}` === id,
-          run: () => go(`fm-${mode}`),
+          checked: `l-${mode}` === id,
+          run: () => go(`l-${mode}`),
         }),
     ),
   );

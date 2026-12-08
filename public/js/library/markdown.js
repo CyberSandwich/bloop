@@ -1,6 +1,6 @@
 // A Markdown file as a page, built as DOM nodes and never as an HTML string: bloop's pages require Trusted Types, so the
 // file's own raw HTML shows as the text it is. `marked` only splits the Markdown into tokens; it loads with the first
-// Markdown file shown (library/lazy.js), never with the page.
+// Markdown file shown (library/regions.js), never with the page.
 import { el } from "../core/ui.js";
 import { Lexer } from "../vendor/marked-e37717a7/marked.js";
 

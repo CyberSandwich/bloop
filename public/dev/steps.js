@@ -38,7 +38,7 @@ export async function walk(steps) {
       input.files = carried(step.pick).files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    // A drop or paste is taken once the list has loaded (on /files, once the regions that take it are in).
+    // A drop or paste is taken once the list has loaded (on /library, once the regions that take it are in).
     if (step.drag || step.paste) await appears("#file-list .lib-item, #side [data-act]");
     if (step.drag)
       document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: carried(step.drag) }));

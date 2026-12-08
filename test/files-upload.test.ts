@@ -1,4 +1,4 @@
-// /files' upload rows and the picture a preview shows: rows are keyed by file id (so the server's row replaces the local
+// the library's upload rows and the picture a preview shows: rows are keyed by file id (so the server's row replaces the local
 // one without a swap), a file the page lost is a paused row, a picture shows its rendition once made while Download stays
 // the original. Project `node`.
 import { describe, expect, it, vi } from "vitest";

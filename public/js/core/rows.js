@@ -28,25 +28,6 @@ export const splitAt = (items) => {
 /** The check a ticked row shows, inside the row (components.css `.tick`). */
 export const tickMark = () => el("span", { class: "tick" }, [icon(ICONS.check)]);
 
-/**
- * The tick beside a row, never inside its button: a 44 target over a ring that fills with a check once ticked.
- * @param {string} name the accessible name @param {boolean} checked @param {Record<string, string>} [attrs] on the input
- */
-export const tickBox = (name, checked, attrs = {}) =>
-  el("label", { class: "tick-box" }, [
-    el("input", { type: "checkbox", "aria-label": name, ...(checked ? { checked: "" } : {}), ...attrs }),
-    icon(ICONS.check),
-  ]);
-
-/**
- * The More button beside a row: it opens that row's menu (core/menu.js).
- * @param {string} name the accessible name @param {Record<string, string>} [attrs]
- */
-export const moreButton = (name, attrs = {}) =>
-  el("button", { class: "row-more", type: "button", "aria-haspopup": "menu", "aria-label": name, ...attrs }, [
-    icon(ICONS.ellipsis),
-  ]);
-
 /** A 40 px tile holding the type glyph. @param {import("../types.js").IconPart[]} parts */
 export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
 
@@ -55,7 +36,7 @@ export const tile = (parts) => el("span", { class: "thumb" }, [icon(parts)]);
  * @param {import("../types.js").IconPart[]} parts the glyph @param {string | null} src a same-origin picture
  * @param {boolean} [fit] a page shown whole (contained) rather than a photo filling the tile (cover)
  */
-export function thumb(parts, src, fit = false) {
+function thumb(parts, src, fit = false) {
   if (!src) return tile(parts);
   const pic = el("img", { class: `thumb${fit ? " fit" : ""}`, src, alt: "" });
   pic.addEventListener("error", () => pic.replaceWith(tile(parts)), { once: true });
@@ -69,7 +50,7 @@ export function thumb(parts, src, fit = false) {
  * @param {Node | null} pic none on a row of text alone @param {[string, string]} name @param {Node | null} line @param {string[]} [cols]
  * @returns {Node[]}
  */
-export const rowBody = (pic, [head, tail], line, cols = []) => [
+const rowBody = (pic, [head, tail], line, cols = []) => [
   ...(pic ? [pic] : []),
   el("span", { class: "row-text" }, [
     el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),

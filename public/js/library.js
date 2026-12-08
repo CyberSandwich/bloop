@@ -1,17 +1,33 @@
-// /library: the list, Up Next, quota and the panel paint from the last answer kept in sessionStorage, then the fetch
-// replaces it in place. The page is library/: state.js holds what it knows, row-view.js draws it, writes.js changes it,
-// nav.js reads and opens it, add.js adds files, events.js listens; the rest loads by intent (library/lazy.js).
-// First load: its pointerdown records a tap's opener (Safari focuses no button) before any sheet's module loads.
-import "./core/modal.js";
-import { listen } from "./library/events.js";
-import { load, watch } from "./library/nav.js";
-import { initView, render } from "./library/row-view.js";
-import { hooks, init, state } from "./library/state.js";
+// /library, the file manager: the page's boot. The first paint is the list of
+// the folder in the address, from one read of the whole library (GET /api/library/tree); every other region loads by intent.
+import { createApi } from "./core/api.js";
+import { fit, layoutFor } from "./core/placement.js";
+import { byId } from "./core/ui.js";
+import { spreadColumns } from "./library/columns.js";
+import { listen } from "./library/dispatch.js";
+import { store } from "./library/files-state.js";
+import { mountList } from "./library/list.js";
+import { mountRead } from "./library/read.js";
 
-init();
-initView();
-hooks.load = load;
-hooks.watch = watch;
-listen();
-if (state.list) render();
-void load();
+const api = createApi();
+
+const [main, files] = [byId("fm-main"), byId("files")];
+mountList(store);
+// The library is asked for before the regions are fetched, so the rows wait on nothing but the network.
+const load = mountRead(api, store);
+// The sidebar, dock, storage meter and keys come after the list; a key pressed before they are in waits for them.
+/** @type {import("./library/commands.js").Host} */
+const host = { load: () => void load(), ready: Promise.resolve() };
+// The table of lazy regions loads after first paint; chrome is fetched with it, so it never waits on the table.
+import("./library/chrome.js").catch(() => {});
+host.ready = import("./library/regions.js")
+  .then(async (regions) => (await regions.need("chrome"))?.mountChrome(store, host))
+  .catch(console.error);
+listen(host);
+// The only writer of the layout band: the page's CSS reads it as data-layout, the store's regions as `layout`.
+fit.add(main, (width) => {
+  const layout = layoutFor(width);
+  main.dataset.layout = layout;
+  store.set({ layout });
+});
+fit.add(files, () => spreadColumns(files));

@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { ERRORS } from "../public/js/shared/errors.js";
 import { CONFIG_VARS } from "../src/worker/config.ts";
 import { CSP, DYNAMIC_PAGES } from "../src/worker/headers.ts";
-import { ADMIN_ONLY_PAGES, AUTH_SHELLS, MEMBER_PAGES, VARIANTS } from "../src/worker/page-registry.ts";
+import { AUTH_SHELLS, MEMBER_PAGES, VARIANTS } from "../src/worker/page-registry.ts";
 import { ROOT } from "./lib.mjs";
 import { wranglerConfig } from "./wrangler-config.mjs";
 
@@ -30,7 +30,6 @@ const routes = [
   ...VARIANTS.map((v) => `${v.path} variant:${v.kind}${v.to ? ` -> ${v.to}` : ""}`),
   ...AUTH_SHELLS.map((p) => `${p} auth shell`),
   ...MEMBER_PAGES.map((p) => `${p} member page`),
-  ...ADMIN_ONLY_PAGES.map((p) => `${p} admin-only page`),
   ...Object.entries(DYNAMIC_PAGES).map(
     ([p, s]) => `${p} csp:${s.policy}${s.file ? " +file origin" : ""}${s.r2 ? " +r2" : ""}`,
   ),

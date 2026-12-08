@@ -1,10 +1,8 @@
 // What /library does with files before the upload engine: the folder walk, what is refused and told as a group, and the
 // quota checked before any byte moves (public/js/library/preflight.js). Project `node`: preflight has no DOM.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileProblem, kindOf, PHONE_EXTS } from "../public/js/core/drop.js";
-import { groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
+import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
 import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
 
@@ -128,9 +126,7 @@ it("UP-15 what is not added is told once: one file keeps its own toast, several 
 });
 
 it("the picker accepts exactly every format the validators know", () => {
-  const html = readFileSync(join(import.meta.dirname, "..", "public", "library.html"), "utf8");
-  const accept = /id="pick"[^>]*accept="([^"]+)"/.exec(html)?.[1]?.split(",") ?? [];
-  expect(accept.sort()).toEqual(
+  expect(ACCEPT.split(",").sort()).toEqual(
     Object.keys(FORMATS)
       .map((t) => `.${t}`)
       .sort(),

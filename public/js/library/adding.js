@@ -1,4 +1,4 @@
-// Adding files to /files: Upload and Add Files open the pickers, a paste of files and a drop from the computer (dnd.js
+// Adding files to /library: Upload and Add Files open the pickers, a paste of files and a drop from the computer (dnd.js
 // hands its walked files to `intake.take`) go the same way. A picker opens in the tap itself (Safari refuses one a lazy
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
 /** @import {Host} from "./commands.js" */

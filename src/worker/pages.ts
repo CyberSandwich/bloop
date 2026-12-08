@@ -11,12 +11,11 @@ import { fail, redirect, setHeaders } from "./http.ts";
 import { SECRET_SHAPE } from "./ids.ts";
 import { launchState } from "./mode.ts";
 import { pillRequest, rewriteBody, withAccountPill } from "./nav-pill.ts";
-import { ADMIN_ONLY_PAGES, AUTH_SHELLS, MEMBER_PAGES, VARIANTS, type Variant } from "./page-registry.ts";
+import { AUTH_SHELLS, MEMBER_PAGES, VARIANTS, type Variant } from "./page-registry.ts";
 import { type Limiter, spendLimit } from "./rate-limit.ts";
 
 const SHELLS: ReadonlySet<string> = new Set(AUTH_SHELLS);
 const MEMBERS: ReadonlySet<string> = new Set(MEMBER_PAGES);
-const ADMIN_ONLY: ReadonlySet<string> = new Set(ADMIN_ONLY_PAGES);
 
 const PROTO_NAME = /^[a-z0-9-]+$/;
 const DEV_TREES = /^\/(dev|proto)(\/|\.html$|$)/i;
@@ -255,7 +254,6 @@ async function servePath(
   }
   const shell = SHELLS.has(key);
   const member = MEMBERS.has(key);
-  if (ADMIN_ONLY.has(key)) return adminOnlyPage(request, env, path, dev);
   if (!variant && !shell && !member) return asset(env, request, path);
   // /admin acts on the owner's word, so it never trusts a cached mode (ADR 0026).
   const state = await launchState(env, { fresh: key === "/admin" });
@@ -279,16 +277,6 @@ async function servePath(
       ? redirect(variant.to ?? "/", 301, { "Cache-Control": "no-cache" })
       : await openFile(env, request, variant, url.search);
   return viewing ? noindex(privateCopy(answer)) : answer;
-}
-
-/** A page only an admin sees, in preview and in open alike; every other visitor gets the unknown path's 404. */
-async function adminOnlyPage(request: Request, env: PageEnv, path: string, dev: boolean): Promise<Response> {
-  // A gallery state shows the shell with no session; its API calls are stubbed, and the real ones still need auth.
-  if (dev && stateName(request)) return noindex(privateCopy(await asset(env, request, path)));
-  const config = configFor(env);
-  return config.ok && (await memberVisible(request, env, config.config, true))
-    ? noindex(privateCopy(await asset(env, request, path)))
-    : missing(env, request, await notFound(env, request));
 }
 
 /** A variant's open file. A redirect from the asset layer would leak the build path, so it is a fault, never passed on. */

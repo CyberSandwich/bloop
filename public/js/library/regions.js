@@ -1,7 +1,6 @@
-// The one table of /files' lazy regions: each is its module and the sheets it draws with, fetched whole, so a region holds no
+// The one table of the library's lazy regions: each is its module and the sheets it draws with, fetched whole, so a region holds no
 // lazy hop of its own (its static imports are its own). `need` loads and starts one on its first use; `warm` only fetches it
-// on the signals that come before. First paint imports none of them, nor this table (files.js loads it). lazy.js is
-// /library's, with the same idea; it is deleted at S7.
+// on the signals that come before. First paint imports none of them, nor this table (library.js loads it).
 
 /** A module that exports `start` is wired once and answers what it returns; any other answers itself.
  * @template {() => Promise<any>} L @typedef {Awaited<ReturnType<L>> extends {start: (...a: any[]) => infer R} ? R : Awaited<ReturnType<L>>} StartedOf */

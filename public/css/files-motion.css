@@ -1,4 +1,4 @@
-/* What moves in /files (core/motion.js): its clocks, and the tints that travel. Loaded with each region that moves
+/* What moves in /library (core/motion.js): its clocks, and the tints that travel. Loaded with each region that moves
    something (the chrome, search, the pane and what opens from it), never with the first paint. */
 :root {
   /* the tint under the pointer */

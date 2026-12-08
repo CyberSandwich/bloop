@@ -625,31 +625,17 @@ describe("MODE-01 gate", () => {
   });
 
   it.each(["preview", "open"] as const)(
-    "MODE-01 gate: in %s /files is the unknown 404 to a stranger, a stale cookie and a member, and /library's policy to an admin, privately",
+    "MODE-01 gate: in %s the old /files address is the unknown 404 to everyone, an admin included",
     async (mode) => {
       await setLaunchMode(mode);
-      const unknown = await page("/no-such-page");
       const [plain, owner] = [(await member()).sid, await byEmail("admin@example.test")];
-      for (const form of ["/files", "/files/", "/files.html", "/FILES", "/files/index.html"]) {
-        for (const sid of [undefined, "A".repeat(43), plain]) {
+      for (const sid of [undefined, "A".repeat(43), plain, owner]) {
+        const unknown = await page("/no-such-page", sid);
+        for (const form of ["/files", "/files/", "/files.html", "/FILES", "/files/index.html"]) {
           const res = await page(form, sid);
           expect([res.status, res.body], form).toEqual([404, unknown.body]);
         }
       }
-      // A browser navigation gets the unknown path's page too (in open, its own 404 page).
-      const html = { headers: { Accept: "text/html" } };
-      const unknownPage = await page("/no-such-page", undefined, html);
-      for (const sid of [undefined, "A".repeat(43), plain]) {
-        const res = await page("/files", sid, html);
-        expect([res.status, res.body], String(sid)).toEqual([404, unknownPage.body]);
-      }
-      const [seen, library] = [await page("/files", owner), await page("/library", owner)];
-      expect([seen.status, seen.headers.get("Cache-Control")]).toEqual([200, "private, no-store"]);
-      // Its own policy is the library's with the player frames (test/files-frames.test.ts says which).
-      const noFrames = (csp: string | null) => csp?.replace(/ frame-src [^;]*;/, "");
-      expect(noFrames(seen.headers.get("Content-Security-Policy"))).toBe(
-        library.headers.get("Content-Security-Policy"),
-      );
     },
   );
 });

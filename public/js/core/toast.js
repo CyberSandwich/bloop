@@ -35,9 +35,6 @@ export function liftToast() {
   node.showPopover();
 }
 
-/** Whether a toast is on screen. */
-export const toastShowing = () => !!node?.isConnected;
-
 /** @param {string} text @param {boolean} error */
 function announce(text, error) {
   live ??= Object.assign(g.document.createElement("div"), { className: "toast-live", role: "status" });

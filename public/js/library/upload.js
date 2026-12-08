@@ -1,4 +1,4 @@
-// /files' uploads: the engine /library drives (core/upload.js) bound to the store. A file is a row from the moment it is
+// The library's uploads: the engine the page drives (core/upload.js) bound to the store. A file is a row from the moment it is
 // added, under the id the server's own row will have (the create's fileId) once that is known, so the row the list reads
 // back takes its place without a swap. A file this page no longer holds (the page was reloaded) is a paused row until it
 // is chosen again. Bytes move in `sent` (row id to fraction), so a percent never rebuilds the tree or a row.

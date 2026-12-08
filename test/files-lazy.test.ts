@@ -1,4 +1,4 @@
-// The file manager's table of lazy regions (library/lazy.js): no region is in /files' first load, and need and warm
+// The file manager's table of lazy regions (library/regions.js): no region is in the library's first load, and need and warm
 // memoize, start only on need, and forgive a failed fetch. No page. Project `node`.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -8,7 +8,7 @@ const JS = resolve(import.meta.dirname, "../public/js");
 const LIBRARY = `${JS}/library`;
 
 /** Each region's module, as the table names it. */
-const tables = ["lazy.js", "regions.js"].map((f) => `${LIBRARY}/${f}`);
+const tables = [`${LIBRARY}/regions.js`];
 const regions = tables.flatMap((table) =>
   [...readFileSync(table, "utf8").matchAll(/import\("(\.\/[^"]+)"\)/g)].map((m) => resolve(LIBRARY, m[1] ?? "")),
 );
@@ -27,21 +27,21 @@ function staticGraph(entry: string): Set<string> {
   return seen;
 }
 
-describe("the first load of /files", () => {
+describe("the first load of /library", () => {
   it("lists every region of the table", () => {
-    expect(regions.length).toBeGreaterThan(20);
+    expect(regions.length).toBeGreaterThan(10);
     expect(regions).toContain(`${LIBRARY}/chrome.js`);
-    expect(regions).toContain(`${LIBRARY}/select.js`);
+    expect(regions).toContain(`${LIBRARY}/pane.js`);
   });
 
   it("reaches no region, nor the table, by a static import", () => {
-    const graph = staticGraph(`${JS}/files.js`);
+    const graph = staticGraph(`${JS}/library.js`);
     expect(graph.size).toBeGreaterThan(10);
     expect([...graph].filter((f) => regions.includes(f) || tables.includes(f))).toEqual([]);
   });
 
   it("asks for the library before it fetches the first region", () => {
-    const boot = readFileSync(`${JS}/files.js`, "utf8");
+    const boot = readFileSync(`${JS}/library.js`, "utf8");
     expect(boot.indexOf("mountRead(")).toBeGreaterThan(0);
     expect(boot.indexOf("mountRead(")).toBeLessThan(boot.indexOf('import("./library/'));
   });
@@ -116,7 +116,7 @@ describe("a region whose file a deploy removed", () => {
   });
 });
 
-describe("the /files regions", () => {
+describe("the /library regions", () => {
   it("draw with their sheets, and a module with no start answers itself", async () => {
     styled.mockClear();
     const { need, warm } = await import("../public/js/library/regions.js");

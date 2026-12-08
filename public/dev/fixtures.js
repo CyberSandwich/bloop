@@ -5,10 +5,8 @@ import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { addStates } from "./fixtures-add.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { FILES_STATES } from "./fixtures-files.js";
-import { folderStates } from "./fixtures-folders.js";
 import { liveStates } from "./fixtures-live.js";
 import { REPORT_STATES } from "./fixtures-report.js";
-import { uploadStates } from "./fixtures-upload.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
 
 const MIN = 60_000;
@@ -218,106 +216,6 @@ const claim = (id, title, reply) => ({
   },
   frames: () => [],
 });
-
-// ---- The library (/library) -----------------------------------------------------------------------------------------
-const GB = 1024 * MB;
-const row = (
-  /** @type {string} */ id,
-  /** @type {string} */ name,
-  /** @type {string} */ ext,
-  /** @type {number} */ bytes,
-  o = {},
-) => ({
-  id,
-  name,
-  ext,
-  bytes,
-  status: "ready",
-  updatedAt: now() - 3 * 60 * MIN,
-  selected: false,
-  disabled: false,
-  derived: { state: "none" },
-  ...o,
-});
-const FILES = [
-  row("f1", "Quarterly Review.pptx", "pptx", 18 * MB, {
-    selected: true,
-    kind: "deck",
-    derived: { state: "ready", pages: 24 },
-  }),
-  row("f2", "Board Update with a Very Long Name That Has To Wrap.pptx", "pptx", 42 * MB, {
-    selected: true,
-    kind: "deck",
-    derived: { state: "ready", pages: 61, fontsMissing: ["Gotham"] },
-  }),
-  row("f3", "Site Photo.jpg", "jpg", 3 * MB, {
-    kind: "image",
-    updatedAt: now() - 3 * 24 * 60 * MIN,
-  }),
-  row("f4", "Product Demo.mp4", "mp4", 120 * MB, {
-    kind: "video",
-    updatedAt: now() - 9 * 24 * 60 * MIN,
-  }),
-  row("f5", "Handout.pdf", "pdf", 1 * MB, {
-    kind: "document",
-    updatedAt: now() - 20 * 24 * 60 * MIN,
-  }),
-];
-const list = (/** @type {object} */ o = {}) => ({
-  view: "files",
-  sort: "updated",
-  files: FILES,
-  next: null,
-  uploads: [],
-  upNext: ["f1", "f2"],
-  quota: { used: 230 * MB, reserved: 230 * MB, limit: 5 * GB },
-  trash: { count: 0, bytes: 0 },
-  limits: { upNext: 10, folderDepth: 8, trashDays: 30, maxFileBytes: 500 * MB },
-  switches: { uploads: "on", previews: "on", export: "on" },
-  account: { state: "active" },
-  ...o,
-});
-
-/** @param {string} id @param {string} title @param {any} reply @param {object[]} [steps] */
-const library = (id, title, reply, steps = []) => ({
-  id,
-  group: "Library",
-  title,
-  surface: "library",
-  search: "",
-  api: { "GET /api/library": () => reply },
-  frames: () => [],
-  steps,
-});
-const listed = (/** @type {object} */ o) => ok(list(o), { ETag: '"gallery"' });
-/**
- * The preview sheet of one file, opened: its preview link is `base`, a dev/fixtures path (a phone opens on the tap,
- * a desk on the double-click that follows).
- * @param {string} id @param {string} title @param {ReturnType<typeof row>} file @param {string} base
- */
-const preview = (id, title, file, base) => ({
-  ...library(id, title, listed({ files: [file], upNext: [] }), [
-    { click: `[data-key='all:${file.id}:open']` },
-    { dblclick: `[data-key='all:${file.id}:open']` },
-  ]),
-  api: {
-    "GET /api/library": () => listed({ files: [file], upNext: [] }),
-    [`POST /api/library/${file.id}/preview`]: () => ok({ base, exp: Date.now() + 5 * 60_000 }),
-  },
-});
-/** Three pages in one pack, read by range as a rendition's are. */
-const BUNDLE = "/dev/fixtures/bundle";
-/**
- * A text file's preview, its original being dev/fixtures/text/<stem>.<ext>.
- * @param {string} id @param {string} title @param {string} stem @param {"txt" | "csv" | "md"} ext @param {number} bytes
- */
-const textPreview = (id, title, stem, ext, bytes) =>
-  preview(
-    id,
-    title,
-    row(id, `${stem}.${ext}`, ext, bytes, { kind: ext === "csv" ? "sheet" : "document" }),
-    `/dev/fixtures/text/${encodeURIComponent(stem)}.${ext}`,
-  );
 
 /** @type {ReturnType<typeof screen>[]} */
 export const STATES = [
@@ -567,80 +465,6 @@ export const STATES = [
   claim("p-error", "Something went wrong", refuse("upstream_failed", 502)),
   claim("p-service-down", "Can't reach bloop", refuse("internal", 503)),
 
-  // Library
-  library("l-loading", "Loading", HANG),
-  library(
-    "l-empty",
-    "Empty: Add a File, Try a Sample",
-    listed({
-      files: [],
-      upNext: [],
-      quota: { used: 0, reserved: 0, limit: 5 * GB },
-    }),
-  ),
-  library("l-rows", "Rows and Up Next", listed({})),
-  library("l-rows-admin", "Rows, an admin's bar", listed({ account: { state: "active", admin: true } })),
-  library("l-rows-trash", "Rows, with a Trash link", listed({ trash: { count: 3, bytes: 12 * MB } })),
-  library("l-near-full", "Near the quota", listed({ quota: { used: 4.7 * GB, reserved: 4.7 * GB, limit: 5 * GB } })),
-  library(
-    "l-preparing",
-    "Preparing and failed rows",
-    listed({
-      files: [
-        row("p1", "Preparing Deck.pptx", "pptx", 30 * MB, {
-          derived: { state: "preparing", done: 6, total: 20 },
-        }),
-        row("p2", "Broken Deck.pptx", "pptx", 2 * MB, {
-          derived: { state: "failed" },
-          refusal: "unreadable",
-        }),
-        row("p3", "Switched Off.pdf", "pdf", 1 * MB, { disabled: true }),
-        ...FILES.slice(2),
-      ],
-      upNext: [],
-    }),
-  ),
-  library(
-    "l-uploading",
-    "Upload in progress",
-    listed({
-      uploads: [
-        {
-          uploadId: "u1",
-          fileId: "up1",
-          name: "Incoming Deck.pptx",
-          bytes: 80 * MB,
-          createdAt: now() - 20_000,
-        },
-      ],
-    }),
-  ),
-  library("l-menu", "A row's menu open", listed({}), [{ click: "[data-key='all:f3:more']" }]),
-  preview(
-    "l-preview-pages",
-    "Preview of a three-page deck",
-    row("f1", "Quarterly Review.pptx", "pptx", 18 * MB, { kind: "deck", derived: { state: "ready", pages: 3 } }),
-    BUNDLE,
-  ),
-  preview(
-    "l-preview-doc",
-    "Preview of a converted document, by its pages",
-    row("d1", "Field Report.docx", "docx", 2 * MB, { kind: "document", derived: { state: "ready", pages: 3 } }),
-    BUNDLE,
-  ),
-  preview(
-    "l-preview-preparing",
-    "Preview of a document still converting: Preparing, no tick",
-    row("d2", "Draft Contract.docx", "docx", 1 * MB, { kind: "document", derived: { state: "none" } }),
-    BUNDLE,
-  ),
-  // The row says 400 KB, so the start-only note shows.
-  textPreview("l-preview-text", "Preview of a text file, only its start", "Speaker Notes", "txt", 400 * 1024),
-  textPreview("l-preview-csv", "Preview of a csv, its first 500 rows", "Schedule", "csv", 19 * 1024),
-  textPreview("l-preview-md", "Preview of a Markdown file, as plain text", "Workshop Plan", "md", 1024),
-  library("l-failed", "Couldn't load", OFFLINE),
-  ...uploadStates({ library, listed }),
-  ...folderStates({ library, listed, row }),
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
   ...REPORT_STATES,

@@ -1,7 +1,7 @@
 // The one owner of movement (design.md section 8): a thing that travels from where it was, fades, folds, or takes a tint
 // with it. Web Animations only; no frame callback and no timer ever resets a style. Reduced motion (still.js) makes
 // every call here a no-op that leaves the end state, so a caller never branches on it. Loaded by what moves: the
-// viewer's and the phone's item swaps, and /files' regions, never /files' first paint.
+// viewer's and the phone's item swaps, and the library's regions, never the library's first paint.
 
 import { still } from "./still.js";
 

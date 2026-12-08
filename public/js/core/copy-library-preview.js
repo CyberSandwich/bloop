@@ -1,25 +1,4 @@
-// The library preview sheet's strings: their own file, so they load with the sheet and not with the page.
-
-import { FORMATS, isFormat } from "../shared/formats.js";
-
-/**
- * The preview's font warning (design-surfaces.md "Library"): one, two or three names, else the count.
- * @param {string[]} names
- */
-export function fontSentence(names) {
-  const tail = "so a close match is used. PowerPoint on the room PC may have";
-  if (names.length === 1) return `${names[0]} isn't on bloop's slides, ${tail} it.`;
-  const who =
-    names.length > 3 ? `${names.length} fonts` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${who} aren't on bloop's slides, ${tail} them.`;
-}
-
-/** "24 slides", "1 page". @param {string} ext @param {number} n */
-export const pagesWord = (ext, n) => {
-  const key = ext.toLowerCase();
-  const unit = isFormat(key) && FORMATS[key].glyph === "deck" ? "slide" : "page";
-  return `${n} ${unit}${n === 1 ? "" : "s"}`;
-};
+// The text preview's strings: their own file, so they load with the preview and not with the page.
 
 /** Under a csv table cut at its cap: "Showing the first 500 rows. Download it to see them all." @param {number} n */
 export const rowsCut = (n) => `Showing the first ${n} rows. Download it to see them all.`;

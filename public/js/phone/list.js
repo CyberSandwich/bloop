@@ -18,8 +18,6 @@ import { api, c, look } from "./page.js";
 export function createList({ render, fail }, drop) {
   const fileList = byId("file-list");
   let listing = false;
-  /** The listed entries in the owner's Up Next, in its order: ticked when the list opens. */
-  let upNext = /** @type {string[]} */ ([]);
   /** The staged ids this page has met, so one the owner unticked is never ticked again. */
   const met = new Set();
 
@@ -31,26 +29,15 @@ export function createList({ render, fail }, drop) {
     c.selected.filter((id) => c.view?.staged.some((r) => r.id === id && !r.ready)).length +
     c.adds.filter((a) => !a.fileId && (a.state === "preparing" || a.state === "uploading")).length;
 
-  /** The entries a live list shows: Up Next first in its order, then the rest as the source listed them. */
-  function liveRows(/** @type {Entry[]} */ all) {
-    const files = all.filter((e) => e.kind === "file");
-    return upNext.length
-      ? [
-          ...files.filter((e) => upNext.includes(e.id)).sort((a, b) => upNext.indexOf(a.id) - upNext.indexOf(b.id)),
-          ...files.filter((e) => !upNext.includes(e.id)),
-        ]
-      : orderItems(files);
-  }
-
-  /** Demo: any items; live: one file (radios), or, with an Up Next, those files (ticks), as a live screen shows them. */
+  /** Demo: any items, ticked (checkboxes); live: the source's files, none ticked, one chosen at a time (radios). */
   function buildRows(
     /** @type {Entry[]} */ all,
     /** @type {boolean} */ add,
     /** @type {import("../types.js").AddRec[]} */ adds,
   ) {
     const demo = c.info?.mode === "demo";
-    const many = demo || upNext.length > 0;
-    const entries = /** @type {Entry[]} */ (demo ? orderItems(all) : liveRows(all));
+    const many = demo;
+    const entries = /** @type {Entry[]} */ (orderItems(demo ? all : all.filter((e) => e.kind === "file")));
     fileList.replaceChildren(
       ...entries.map((entry) => {
         const input = el("input", {
@@ -136,21 +123,12 @@ export function createList({ render, fail }, drop) {
     const res = await loadFiles(api, /** @type {string} */ (c.pid));
     listing = false;
     if (!res.ok) return fail(res.error, listFiles);
-    upNext = c.info?.mode === "live" ? await upNextOf(res.files) : [];
     c.files = res.files;
-    // The demo ticks every item; a live list ticks its Up Next, else its first file.
-    const first = c.info?.mode === "demo" ? res.files : res.files.slice(0, 1);
-    c.selected = [...(upNext.length ? upNext : first.map((e) => e.id)), ...c.selected.filter(isStaged)];
+    // The demo ticks every item; a live list ticks none.
+    c.selected = [...(c.info?.mode === "demo" ? res.files.map((e) => e.id) : []), ...c.selected.filter(isStaged)];
     render();
     c.account = c.info?.mode === "live" && (await signedInToOneDrive());
     render();
-  }
-
-  /** The listed entries that are the library's Up Next, in its order; none where it cannot be read. @param {Entry[]} files */
-  async function upNextOf(files) {
-    const res = await api.get("/api/library");
-    const ids = res.ok && Array.isArray(res.value?.upNext) ? res.value.upNext : [];
-    return ids.flatMap((/** @type {string} */ id) => files.filter((e) => e.id.split(":")[0] === id).map((e) => e.id));
   }
 
   /** Only the Graph source has an account to disconnect; the mock and demo sources answer `source: mock`. */

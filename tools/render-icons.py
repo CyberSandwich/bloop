@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
-public/js/library/glyphs.js, the library page's own set, public/js/library/files-icons.js, the file manager's,
-public/js/library/chrome-icons.js, the file manager's lazy sidebar and bars, and public/js/library/menu-icons.js, its
+public/js/library/files-icons.js, the library page's own set,
+public/js/library/chrome-icons.js, its lazy sidebar and bars, and public/js/library/menu-icons.js, its
 lazy menus, and public/js/library/pane-icons.js, its lazy pane and large view (each apart, so no page carries another's).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
-biome format public/js/core/icons.js public/js/library/glyphs.js public/js/library/files-icons.js
+biome format public/js/core/icons.js public/js/library/files-icons.js
 public/js/library/chrome-icons.js public/js/library/menu-icons.js public/js/library/pane-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
@@ -31,25 +31,8 @@ USED = {
     'chevron-up': 'chevron-up',
     'ellipsis': 'ellipsis',
 }
-LIBRARY_OUT = ROOT / 'public' / 'js' / 'library' / 'glyphs.js'
-# Only glyphs USED lacks: the library draws those from icons.js.
-LIBRARY_USED = {
-    'file-spreadsheet': 'file-spreadsheet',
-    'triangle-alert': 'triangle-alert',
-    'pencil': 'pencil',
-    'download': 'download',
-    'trash-2': 'trash-2',
-    'arrow-up': 'arrow-up',
-    'arrow-down': 'arrow-down',
-    'grip-vertical': 'grip-vertical',
-    'monitor': 'monitor',
-    'rotate-ccw': 'rotate-ccw',
-    'folder': 'folder',
-    'folder-plus': 'folder-plus',
-    'folder-input': 'folder-input',
-}
 FILES_OUT = ROOT / 'public' / 'js' / 'library' / 'files-icons.js'
-# Only glyphs the file manager draws that neither USED nor the old library's set (which it never imports) holds.
+# Only glyphs the library page draws that USED does not hold.
 FILES_USED = {
     'folder': 'folder',
     'triangle-alert': 'triangle-alert',
@@ -124,7 +107,6 @@ def write(icons, out, const, used):
 def main():
     icons = Path(sys.argv[1])
     write(icons, OUT, 'ICONS', USED)
-    write(icons, LIBRARY_OUT, 'GLYPHS', LIBRARY_USED)
     write(icons, FILES_OUT, 'FILES_ICONS', FILES_USED)
     write(icons, CHROME_OUT, 'CHROME_ICONS', CHROME_USED)
     write(icons, MENU_OUT, 'MENU_ICONS', MENU_USED)

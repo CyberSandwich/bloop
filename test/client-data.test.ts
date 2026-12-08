@@ -5,7 +5,6 @@ import { createApi } from "../public/js/core/api.js";
 import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
 import { linkAddress } from "../public/js/library/columns.js";
-import { glyphOf, kindWord, pagedTile, type Row } from "../public/js/library/model.js";
 import { clockLabel } from "../public/js/shared/date.js";
 import { cleanLink, playerOf } from "../public/js/shared/links.js";
 import { isPrefs } from "../public/js/shared/prefs.js";
@@ -144,31 +143,6 @@ describe("what a refused file says", () => {
       error: true,
     });
     vi.unstubAllGlobals();
-  });
-});
-
-describe("a row's kind, read from the format table", () => {
-  it.each([
-    ["pptx", "PowerPoint", "deck"],
-    ["docx", "Word document", "document"],
-    ["csv", "CSV spreadsheet", "sheet"],
-    ["PNG", "PNG image", "image"],
-    ["webm", "WebM video", "video"],
-    ["nope", "File", "document"],
-  ])("%s is %s with the %s glyph", (ext, word, glyph) => {
-    expect([kindWord(ext), glyphOf({ ext } as Row)]).toEqual([word, glyph]);
-  });
-
-  it.each([
-    ["pptx", true],
-    ["pdf", true],
-    ["docx", true],
-    ["txt", false],
-    ["md", false],
-    ["xlsx", false],
-    ["jpg", false],
-  ])("%s tile is contained: %s", (ext, paged) => {
-    expect(pagedTile(ext)).toBe(paged);
   });
 });
 

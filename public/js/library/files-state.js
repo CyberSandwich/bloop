@@ -1,6 +1,6 @@
 // The file manager's one store: what the library holds, which view is open, what is selected and which layout band the
 // page's CSS drew. A region subscribes to the keys it reads and paints when one of them changes; nothing else holds
-// page state. (library/state.js is the old client's, until /files replaces /library.)
+// page state.
 /** @import {Sort, Tree, View} from "./tree.js" */
 
 /**

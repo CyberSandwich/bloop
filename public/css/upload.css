@@ -118,7 +118,7 @@
   flex: none;
   align-items: center;
 }
-:is(.up-pill, .up-item) .close {
+.up-pill .close {
   margin: -2px;
 }
 /* The press fills the pill, so the pill's radius is its own. */
@@ -128,22 +128,4 @@
   background: none;
   color: var(--ink);
   cursor: pointer;
-}
-
-/* The batch's sheet (components.css .sheet): the shared bubble, one row per file. */
-.up-list {
-  display: grid;
-  gap: var(--space-1);
-  max-height: 60dvh;
-  margin: 0;
-  overflow: auto;
-  list-style: none;
-}
-.up-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--row);
-  padding: 6px 6px 6px var(--space-3);
-  border-radius: var(--r-menu);
 }

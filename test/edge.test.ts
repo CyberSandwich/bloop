@@ -414,13 +414,13 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     "SITE-10 %s: a member page's shell with ?state= answers %s in preview, with no session",
     async (_n, vars, ip, want) => {
       await setLaunchMode("preview");
-      const shell = await api("/library?state=l-rows", { vars, ...(ip ? { ip } : {}) });
+      const shell = await api("/library?state=l-list", { vars, ...(ip ? { ip } : {}) });
       expect(shell.status).toBe(want);
       if (want === 200) {
         expect(shell.body).toContain(STAGE);
         expect(shell.headers.get("Cache-Control")).toBe("private, no-cache");
         // The shell only: the API still wants a session.
-        expect((await api("/api/library?state=l-rows", { vars })).status).toBe(401);
+        expect((await api("/api/library?state=l-list", { vars })).status).toBe(401);
       }
       // Without a state nothing opens.
       expect((await api("/library", { vars })).status).toBe(404);

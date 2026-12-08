@@ -93,7 +93,7 @@ describe("the player on the file origin", () => {
     expect(await policy("/s")).toBe(
       `default-src 'none'; frame-src ${HOST}; script-src 'self'; style-src 'self'; img-src 'self' ${HOST}; font-src 'self'; media-src 'self' ${HOST}; connect-src 'self' ${HOST}; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests`,
     );
-    for (const path of ["/", "/a", "/library", "/files"]) {
+    for (const path of ["/", "/a", "/library"]) {
       expect(await policy(path), path).not.toContain("frame-src https://files");
     }
   });

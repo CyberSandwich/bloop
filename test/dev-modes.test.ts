@@ -9,7 +9,7 @@ import { initialState } from "../public/js/library/files-state.js";
 import "../public/js/library/keys.js";
 
 type Entry = { label: string; key?: string; checked?: boolean; run: () => void } | "-";
-const list = (id = "fm-list", extra = {}) => entries({ id, go: () => {}, reset: () => {}, ...extra }) as Entry[];
+const list = (id = "l-list", extra = {}) => entries({ id, go: () => {}, reset: () => {}, ...extra }) as Entry[];
 const labels = (items: Entry[]) => items.map((it) => (it === "-" ? "-" : it.label));
 const key = (name: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ code: name, key: "", altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, ...extra }) as KeyboardEvent;
@@ -28,7 +28,7 @@ describe("the Mode menu's entries", () => {
   });
 
   it("only names states the gallery has, each drawn by the port", async () => {
-    vi.stubGlobal("location", { href: "http://x.test/files" });
+    vi.stubGlobal("location", { href: "http://x.test/library" });
     const { STATES } = await import("../public/dev/fixtures.js");
     vi.unstubAllGlobals();
     const went: string[] = [];
@@ -44,16 +44,14 @@ describe("the Mode menu's entries", () => {
 
   it("marks the current state and no other", () => {
     const marked = (id: string) => list(id).flatMap((it) => (it !== "-" && it.checked ? [it.label] : []));
-    expect(marked("fm-list")).toEqual(["List"]);
-    expect(marked("fm-large-text")).toEqual(["Large Text"]);
-    expect(marked("fm-unknown")).toEqual([]);
+    expect(marked("l-list")).toEqual(["List"]);
+    expect(marked("l-large-text")).toEqual(["Large Text"]);
+    expect(marked("l-unknown")).toEqual([]);
   });
 
   it("shows the chords at the right of the tools, and none on the phone", () => {
     const keyed = (phone: boolean) =>
-      Object.fromEntries(
-        list("fm-list", { phone }).flatMap((it) => (it !== "-" && it.key ? [[it.label, it.key]] : [])),
-      );
+      Object.fromEntries(list("l-list", { phone }).flatMap((it) => (it !== "-" && it.key ? [[it.label, it.key]] : [])));
     expect(Object.keys(keyed(false))).toEqual(["Previous Mode", "Next Mode"]);
     expect(keyed(false)["Next Mode"]).toMatch(/\]$/);
     expect(keyed(true)).toEqual({});
@@ -62,10 +60,10 @@ describe("the Mode menu's entries", () => {
   it("an entry switches to its state, and Reset runs the reset", () => {
     const went: string[] = [];
     const reset = vi.fn();
-    const items = entries({ id: "fm-list", go: (id) => went.push(id), reset }) as Entry[];
+    const items = entries({ id: "l-list", go: (id) => went.push(id), reset }) as Entry[];
     for (const label of ["Recents", "Phone Select Mode", "Previous Mode", "Next Mode", "Reset Saved Layout"])
       (items.find((it) => it !== "-" && it.label === label) as Exclude<Entry, "-">).run();
-    expect(went).toEqual(["fm-recents", "fm-select", "fm-keys", "fm-open"]);
+    expect(went).toEqual(["l-recents", "l-select", "l-keys", "l-open"]);
     expect(reset).toHaveBeenCalledOnce();
   });
 });
@@ -91,19 +89,19 @@ describe("the chords", () => {
   });
 
   it("step through the modes and wrap at either end", () => {
-    expect(modeBeside("fm-list", 1)).toBe("fm-open");
-    expect(modeBeside("fm-list", -1)).toBe("fm-keys");
-    expect(modeBeside("fm-keys", 1)).toBe("fm-list");
-    expect(modeBeside("fm-nowhere", 1)).toBe("fm-list");
-    expect(modeBeside("fm-nowhere", -1)).toBe("fm-keys");
+    expect(modeBeside("l-list", 1)).toBe("l-open");
+    expect(modeBeside("l-list", -1)).toBe("l-keys");
+    expect(modeBeside("l-keys", 1)).toBe("l-list");
+    expect(modeBeside("l-nowhere", 1)).toBe("l-list");
+    expect(modeBeside("l-nowhere", -1)).toBe("l-keys");
   });
 });
 
 describe("switching", () => {
   it("keeps the other query and drops what the current state's own address put there", () => {
-    const href = "http://x.test/files?state=fm-deep&mode=deep&f=ar2&now=1&motion=reduce";
-    expect(addressOf(href, "fm-list", "mode=deep&f=ar2")).toBe("/files?state=fm-list&now=1&motion=reduce");
-    expect(addressOf("http://x.test/files?state=fm-list", "fm-open")).toBe("/files?state=fm-open");
+    const href = "http://x.test/library?state=l-deep&mode=deep&f=ar2&now=1&motion=reduce";
+    expect(addressOf(href, "l-list", "mode=deep&f=ar2")).toBe("/library?state=l-list&now=1&motion=reduce");
+    expect(addressOf("http://x.test/library?state=l-list", "l-open")).toBe("/library?state=l-open");
   });
 
   it("clears the saved layout keys and nothing else", () => {
@@ -133,33 +131,33 @@ describe("the page", () => {
       createElement: () => ({ setAttribute() {}, addEventListener() {} }),
       addEventListener: (_: string, fn: (e: unknown) => void) => keydown.push(fn),
     };
-    globals.location = { href: "http://x.test/files?state=fm-list&mode=list", assign };
+    globals.location = { href: "http://x.test/library?state=l-list&mode=list", assign };
     return { help, keydown, assign };
   }
 
   it("swaps Help for the Mode button, and the chords switch state", async () => {
     const { help, keydown, assign } = page();
-    await mount({ id: "fm-list", search: "mode=list" });
+    await mount({ id: "l-list", search: "mode=list" });
     const [button] = help.replaceWith.mock.calls[0] as [{ textContent: string; id: string }];
     expect([button.textContent, button.id]).toEqual(["Mode", "fm-help"]);
     keydown[0]?.({ ...key("BracketRight"), preventDefault() {} });
-    expect(assign).toHaveBeenCalledWith("/files?state=fm-open");
+    expect(assign).toHaveBeenCalledWith("/library?state=l-open");
     keydown[0]?.({ ...key("BracketLeft"), preventDefault() {} });
-    expect(assign).toHaveBeenLastCalledWith("/files?state=fm-keys");
+    expect(assign).toHaveBeenLastCalledWith("/library?state=l-keys");
   });
 
   it("leaves a page with no Help link alone", async () => {
     const { keydown } = page();
     (globals.document as { getElementById: () => null }).getElementById = () => null;
-    await mount({ id: "fm-list" });
+    await mount({ id: "l-list" });
     expect(keydown).toEqual([]);
   });
 });
 
 describe("what the page loads", () => {
-  it("stage.js loads the menu only for a files state, and no product file names dev code", () => {
+  it("stage.js loads the menu only for a library state, and no product file names dev code", () => {
     expect(readFileSync("public/dev/stage.js", "utf8")).toMatch(
-      /if \(state\.surface === "files"\) import\("\.\/modes\.js"\)/,
+      /if \(state\.surface === "library"\) import\("\.\/modes\.js"\)/,
     );
     const found: string[] = [];
     const walk = (dir: string) => {
@@ -171,7 +169,7 @@ describe("what the page loads", () => {
     };
     walk("public/js");
     expect(found).toEqual([]);
-    expect(readFileSync("public/files.html", "utf8")).toContain(
+    expect(readFileSync("public/library.html", "utf8")).toContain(
       '<a class="framed" id="fm-help" href="/articles">Help</a>',
     );
   });

@@ -1,4 +1,4 @@
-// The read of the whole library (GET /api/library/tree) that /files' first paint waits on: started before any region is
+// The read of the whole library (GET /api/library/tree) that the library's first paint waits on: started before any region is
 // fetched, repeated when the network comes back, and a signed-out answer goes to sign-in.
 
 import { initialState } from "./files-state.js";
@@ -30,7 +30,7 @@ export function mountRead(api, store) {
     // An answer older than the one shown (reads can overtake each other) is dropped, its error too.
     if (mine < store.get().read) return;
     if (!reply.ok) {
-      if (reply.status === 401) return g.location.assign("/signin?next=/files");
+      if (reply.status === 401) return g.location.assign("/signin?next=/library");
       return store.set({ loading: false, error: reply.error });
     }
     const now = Date.now();

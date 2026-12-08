@@ -8,7 +8,6 @@ const PATH = {
   s: "/s",
   a: "/a",
   library: "/library",
-  files: "/files",
   signin: "/signin",
   invite: "/invite",
   admin: "/admin",

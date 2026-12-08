@@ -1,11 +1,11 @@
 // The file manager's gallery states (dev only): the mockup's library as `GET /api/library/tree` answers it (src/worker/
-// routes/library.ts `tree`), and one `fm-<mode>` state per mockup mode plus the parity extras. A state with no port yet is
+// routes/library.ts `tree`), and one `l-<mode>` state per mockup mode plus the parity extras. A state with no port yet is
 // `missing`: states.js shows a placeholder for it, so a parity run lists what is left; porting a mode lists it in PORTED.
 //
-// What the library holds that the route cannot say yet is left out: a type the format table does not take (Keynote,
-// zip), a file's own text and media addresses, its information rows.
+// Keynote and zip are here though no upload takes them: the sidebar's Other type needs files of a type the format table
+// does not hold. A file's own text and media addresses are left out.
 import * as E from "../js/library/edits.js";
-import { FORMATS } from "../js/shared/formats.js";
+import { FORMATS, isFormat } from "../js/shared/formats.js";
 import { DAY_MS, GIB, HOUR_MS, KIB } from "../js/shared/units.js";
 import { routes as uploadRoutes } from "./fixtures-upload.js";
 import { HANG, ok } from "./stubs.js";
@@ -51,6 +51,7 @@ const SEED = [
   ],
   ["p3", "Guest Talk.pptx", null, 0.2, 8400, { converting: [3, 10] }],
   ["p4", "Seminar 3.pptx", null, 48, 2450, { failed: true }],
+  ["o2", "Notes.key", null, 192, 5630],
   ["d1", "Handout.pdf", null, 72, 258, { pages: 9 }],
   ["d2", "Essay Draft.docx", null, 120, 46],
   ["d3", "Budget 2027.xlsx", null, 144, 71],
@@ -98,6 +99,7 @@ const SEED = [
     421900,
     { info: { w: 3840, h: 2160, durationMs: 1_120_000, codec: "HEVC", fps: 25, audio: "AAC, stereo, 48 kHz" } },
   ],
+  ["o1", "dataset.zip", null, 480, 90100],
 ];
 // Trash: `left` is the days until it goes, for the rows that went in themselves; a trashed folder is its row alone.
 /** @type {[string, string, number, number, Record<string, any>][]} */
@@ -149,13 +151,14 @@ const link = (id, name, url, age, x) => ({
  */
 function file(id, name, folder, age, kb, x) {
   const ext = /** @type {keyof typeof FORMATS} */ (name.split(".").pop());
+  const format = isFormat(ext) ? FORMATS[ext] : null;
   const [done, total] = x.converting ?? [];
   const thumb = x.thumb ?? (x.pages ? PORTRAIT : null);
   return {
     id,
     name,
     ext,
-    kind: FORMATS[ext].glyph,
+    kind: format?.glyph ?? "document",
     bytes: kb * KIB,
     status: "ready",
     updatedAt: NOW - age * HOUR_MS,
@@ -170,7 +173,7 @@ function file(id, name, folder, age, kb, x) {
         ? "failed"
         : x.converting
           ? "preparing"
-          : FORMATS[ext].present === "native" && FORMATS[ext].kind === "image"
+          : !format || (format.present === "native" && format.kind === "image")
             ? "none"
             : "ready",
       ...(x.pages ? { pages: x.pages } : {}),
@@ -489,10 +492,10 @@ const state = (id, title, mode, size, content) => {
   /** What the tree route answers: made on the first read, then changed by each write. @type {{wire: any}} */
   const live = { wire: null };
   return {
-    id: `fm-${id}`,
-    group: "File manager",
-    title: `File manager: ${title}`,
-    surface: "files",
+    id: `l-${id}`,
+    group: "Library",
+    title: `Library: ${title}`,
+    surface: "library",
     search: [`mode=${mode}`, ported?.search].filter(Boolean).join("&"),
     mode,
     size,
