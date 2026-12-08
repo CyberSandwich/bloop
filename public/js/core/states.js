@@ -74,8 +74,12 @@ export function retryStep(c) {
  */
 export const firstFile = (items) => /** @type {FileItem | undefined} */ (items.find((i) => i.kind === "file")) ?? null;
 
-/** A photo or a video: a file with no pages. @param {Item | null} item */
-export const onStage = (item) => item?.kind === "file" && item.type !== "pptx" && item.type !== "pdf";
+/**
+ * A photo or a video: a file with no pages. Never a deck of any type, converting or not: its pages come from its
+ * bundle, and a photo's link ask (viewer.js `image`) would mark it refused. @param {Item | null} item
+ */
+export const onStage = (item) =>
+  item?.kind === "file" && item.show !== "deck" && item.type !== "pptx" && item.type !== "pdf";
 
 /** What the screen's own viewer shows of an approved file (a PDF still goes the open way). @type {readonly string[]} */
 const VIEWED = ["deck", "image", "video"];

@@ -4,7 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { phoneCopy } from "../public/js/core/copy-phone.js";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
-import { adopt, converting, liveViewable, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
+import {
+  adopt,
+  converting,
+  liveViewable,
+  onStage,
+  phoneKey,
+  remoteable,
+  screenKey,
+} from "../public/js/core/states.js";
 import { decide, swipe } from "../public/js/core/swipe.js";
 
 const deck = (derived: object | null, show = "deck") =>
@@ -116,6 +124,12 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
     expect(remoteable(view([deck(null, "image")]))).toBe(false);
     expect(liveViewable(view([deck(null, "image")]))).toBe(true);
     expect([deck(null), deck(done), deck(null, "image")].map(converting)).toEqual([true, false, false]);
+  });
+
+  // Break: a converting Word file drawn as a photo asked for a link, was marked refused, and its pages never drew.
+  it("a Word file is a deck on stage, never a photo; a photo and a video are", () => {
+    const file = (type: string, show: string) => ({ ...(deck(null, show) as object), type }) as never;
+    expect([file("docx", "deck"), file("jpg", "image"), file("mp4", "video")].map(onStage)).toEqual([false, true, true]);
   });
 });
 
