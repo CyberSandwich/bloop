@@ -47,7 +47,6 @@
   --path-min: 240px;
   /* radius: concentric with a .list's padding, the bar and its strip, the dialog */
   --r-inner: calc(var(--r-list) - var(--list-pad));
-  --r-bar: calc(var(--r-card) + 6px);
   --r-path: calc(var(--r-chip) + 6px);
   /* the folder glyph's outline in its 24-unit grid (0 draws it filled) and how far it is scaled to be as wide as a
      file's tile (its body spans 20 of the 24 units) */

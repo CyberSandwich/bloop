@@ -1,5 +1,7 @@
 // The landing (design.md section 6). No scroll listener; style writes are custom properties only.
 
+import { ms, token } from "./core/still.js";
+
 const nav = document.querySelector(".nav");
 const sentinel = document.getElementById("sentinel");
 if (nav && sentinel)
@@ -112,7 +114,7 @@ if (!CSS.supports("interpolate-size", "allow-keywords")) {
       details.open = true;
       details.animate(
         { height: [`${from}px`, `${to}px`] },
-        { duration: 380, easing: "cubic-bezier(.22,1,.36,1)" },
+        { duration: ms("--dur-enter"), easing: token("--ease-out") },
       ).onfinish = () => {
         details.open = opening;
       };

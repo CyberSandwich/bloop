@@ -58,12 +58,12 @@ html:has(.page-site) {
 .nav-logo,
 .nav-pill {
   height: var(--nav-h);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-bar);
   box-shadow: var(--glass-edge), var(--sh-nav);
   pointer-events: auto;
   transition:
-    background-color 240ms var(--ease-out),
-    box-shadow 240ms var(--ease-out);
+    background-color var(--dur-in) var(--ease-out),
+    box-shadow var(--dur-in) var(--ease-out);
 }
 .nav-logo {
   padding: 0 20px 0 12px;
@@ -109,7 +109,7 @@ html:has(.page-site) {
   align-items: center;
   min-height: 44px;
   padding: 0 16px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   color: var(--ink-2);
   font-size: var(--fs-15);
   text-decoration: none;
@@ -173,12 +173,12 @@ html:has(.page-site) {
     margin: 0;
     padding: 8px;
     border: 0;
-    border-radius: var(--r-nav);
+    border-radius: var(--r-menu);
     box-shadow: var(--glass-edge), var(--sh-pill);
     transform-origin: 100% 0;
     transition:
-      opacity 180ms var(--ease-out),
-      transform 180ms var(--ease-out);
+      opacity var(--dur-out) var(--ease-out),
+      transform var(--dur-out) var(--ease-out);
   }
   @starting-style {
     .nav-links:popover-open {
@@ -215,7 +215,7 @@ html:has(.page-site) {
       inset: calc(var(--nav-h) + 10px) 0 auto;
       overflow-x: auto;
       padding: 6px;
-      border-radius: var(--r-pill);
+      border-radius: var(--r-bar);
       background: var(--glass-solid);
       box-shadow: var(--glass-edge), var(--sh-nav);
     }
@@ -310,7 +310,7 @@ html:has(.page-site) {
 }
 .btn .arrow {
   margin-right: -4px;
-  transition: transform 200ms var(--ease-out);
+  transition: transform var(--dur-out) var(--ease-out);
 }
 @media (hover: hover) {
   .btn:hover .arrow {
@@ -682,7 +682,7 @@ h3 {
   gap: 4px;
   max-width: 100%;
   padding: 6px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-bar);
   justify-self: center;
   font-size: var(--fs-15);
   font-weight: 600;
@@ -706,10 +706,10 @@ h3 {
   height: 44px;
   padding: 0 16px;
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: var(--wash);
   cursor: pointer;
-  transition: transform 150ms var(--ease-ui);
+  transition: transform var(--dur-quick) var(--ease-ui);
 }
 .frag-btn:active {
   transform: scale(0.97);
@@ -930,7 +930,7 @@ h3 {
   font-weight: 400;
   line-height: 1;
   color: var(--muted);
-  transition: rotate 300ms var(--ease-out);
+  transition: rotate var(--dur-fade) var(--ease-out);
 }
 .faq details[open] summary::after {
   rotate: 45deg;
@@ -960,9 +960,9 @@ h3 {
     overflow: clip;
     opacity: 0;
     transition:
-      block-size 380ms var(--ease-out),
-      opacity 250ms ease,
-      content-visibility 380ms allow-discrete;
+      block-size var(--dur-enter) var(--ease-out),
+      opacity var(--dur-in) ease,
+      content-visibility var(--dur-enter) allow-discrete;
   }
   .faq details[open]::details-content {
     block-size: auto;

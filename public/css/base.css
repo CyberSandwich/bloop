@@ -48,11 +48,11 @@
   --r-chip: 8px;
   --r-field: 14px;
   --r-card: 20px;
+  --r-bar: calc(var(--r-card) + 6px);
   --r-stage: 28px;
   --r-content: 24px;
   --r-pill: 9999px;
   --r-menu: 26px;
-  --r-nav: 22px;
   --r-tile: 16px;
   --r-xs: 4px;
   --r-2xs: 2px;
@@ -243,7 +243,7 @@ h1[tabindex="-1"]:focus {
   top: 8px;
   left: 8px;
   padding: var(--space-3) 20px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: var(--surface);
   box-shadow: var(--sh-pill);
   font-weight: 600;
@@ -254,7 +254,7 @@ h1[tabindex="-1"]:focus {
   transform: none;
 }
 
-/* Buttons: every one is a pill; ink is the action, white its alternative. */
+/* Buttons: every one is a rounded rectangle (--r-card, concentric in a --r-bar); ink is the action, white its alternative. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -263,7 +263,7 @@ h1[tabindex="-1"]:focus {
   min-height: 52px;
   padding: 0 var(--space-5);
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: none;
   color: var(--ink);
   font-size: 16px;

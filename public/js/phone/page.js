@@ -41,11 +41,3 @@ export const look = () => ({
 
 /** This tab is also the demo screen it claimed (the one-device round trip): its way back is that screen. */
 export const home = () => c.info?.mode === "demo" && sameScreen(store.get(SID_KEY), c.pid);
-
-/** The toast for a lazy part that did not load and needs a reload: its title, "Reload to try again." and Reload. */
-export const reloadToast = (/** @type {string} */ title) => ({
-  title,
-  body: "Reload to try again.",
-  error: true,
-  action: { label: "Reload", run: () => location.reload() },
-});

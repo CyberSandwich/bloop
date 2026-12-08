@@ -3,7 +3,7 @@
 // Pointer Events and transform only; the surface keeps its own render and is told the step once the slide has landed.
 
 // Under reduced motion a step is made at once; a drag still tracks.
-import { still } from "./still.js";
+import { ms, still, token } from "./still.js";
 
 /** Past this share of the width a release commits; a quicker flick commits from any distance. */
 const COMMIT = 0.25;
@@ -12,7 +12,6 @@ const FLICK_PX_MS = 0.5;
 const SLOP = 8;
 /** How much of a drag toward a missing page follows the finger. */
 const RESIST = 0.3;
-const MS = 260;
 /** A step not yet shown (a phone's round trip) holds the landed slide this long before it springs back. */
 const HOLD_MS = 1500;
 /** The quiet after the last wheel event that ends a trackpad swipe; its inertia tail has no gap. */
@@ -59,7 +58,6 @@ export function swipe(host, { box = host, face, ghost, can, step, signal }) {
 
   /** The slide's width, which a drag is measured against. */
   const width = () => face()?.offsetWidth || box.clientWidth;
-  const ease = () => getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
 
   /** Puts everything back where the render left it. */
   function settle() {
@@ -144,8 +142,8 @@ export function swipe(host, { box = host, face, ghost, can, step, signal }) {
       return finish();
     }
     const timing = {
-      duration: MS * (Math.abs(to - at) / w),
-      easing: ease(),
+      duration: ms("--dur-in") * (Math.abs(to - at) / w),
+      easing: token("--ease-out"),
     };
     const runs = [];
     for (const [n, from, end] of /** @type {const} */ ([

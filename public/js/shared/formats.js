@@ -270,6 +270,9 @@ export const FORMATS = Object.freeze(
 /** Own keys only, so a stored ext such as `constructor` names no format. @param {string} ext @returns {ext is Ext} */
 export const isFormat = (ext) => Object.hasOwn(FORMATS, ext);
 
+/** The glyph ("image", "video", ...) the extension's format draws with; null for an extension that names none. @param {string} ext */
+export const glyphOf = (ext) => (isFormat(ext) ? FORMATS[ext].glyph : null);
+
 /** @type {readonly Ext[]} */
 export const EXTS = /** @type {Ext[]} */ (Object.keys(FORMATS));
 

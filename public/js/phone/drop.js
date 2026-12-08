@@ -1,8 +1,10 @@
 // How a file reaches the phone page: the picker, a drop anywhere on it, and a row's own buttons. Each feeds core/add.js,
 // asked for at the first tap so it loads while the picker is open; a failed load asks again.
+
+import { didntLoad } from "../core/refusal.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
-import { c, reloadToast } from "./page.js";
+import { c } from "./page.js";
 
 /** @param {{render: () => void}} page */
 export function createDrop({ render }) {
@@ -27,7 +29,7 @@ export function createDrop({ render }) {
     const picks = Array.from(files);
     loadAdd().then(
       (add) => add.choose(picks),
-      () => toast(reloadToast("That Didn't Load")),
+      () => toast(didntLoad("That")),
     );
   }
 
@@ -52,7 +54,7 @@ export function createDrop({ render }) {
         // A staged file after a reload: this page holds no record of it.
         else void add.unstage(key);
       },
-      () => toast(reloadToast("That Didn't Load")),
+      () => toast(didntLoad("That")),
     );
   }
 

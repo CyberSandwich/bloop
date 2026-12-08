@@ -2,12 +2,9 @@
 // where it was drawn; the slide's tap zones; the Tap for Sound badge's fit; the page count's segment of the pill.
 import { halves } from "./core/demo.js";
 import { placeControls } from "./core/placement.js";
-import { still } from "./core/still.js";
+import { ms, still, token } from "./core/still.js";
 import { show } from "./core/ui.js";
 import { STAGED } from "./viewer-media.js";
-
-/** The --ease-out token, for the pill's glide. */
-const easeOut = () => getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
 
 /**
  * @param {object} parts
@@ -117,7 +114,7 @@ export function createPlacement({ view, frame, pill, pane, side, end, dots, tapS
           },
           { transform: "none", transformOrigin: "0 0" },
         ],
-        { duration: 300, easing: easeOut() },
+        { duration: ms("--dur-fade"), easing: token("--ease-out") },
       );
     if (!img) return;
     fitSound();
@@ -174,8 +171,8 @@ export function createPlacement({ view, frame, pill, pane, side, end, dots, tapS
       marginRight: `-${getComputedStyle(pill).columnGap}`,
     };
     const a = dots.animate(on ? [none, full] : [full, none], {
-      duration: 300,
-      easing: easeOut(),
+      duration: ms("--dur-fade"),
+      easing: token("--ease-out"),
     });
     if (!on) a.onfinish = () => show(dots, false);
   }

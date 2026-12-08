@@ -310,7 +310,7 @@ li.has-tools {
   height: 44px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   background: none;
   color: inherit;
   font: inherit;
@@ -630,7 +630,7 @@ li.has-tools {
 /* 64, a step over a page action's 52: read at arm's length, hit with a thumb while the eye is on the wall. */
 .choice {
   min-height: var(--choice-h);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
 }
 /* Unfloated, the fieldset draws its legend over the grid; floated, it is laid out as a grid item and shares the row.
    12 in at every width, as the line under the choices, so both sit in from the pills' rounded ends. */

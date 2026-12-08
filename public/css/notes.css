@@ -13,7 +13,7 @@
   background: var(--surface);
   box-shadow: var(--sh-frame);
   font-size: var(--fs-17);
-  animation: notes-in 240ms var(--ease-out);
+  animation: notes-in var(--dur-in) var(--ease-out);
 }
 /* The box rises and fades in where it is placed; a new note fades in over the box, which never resizes. Transform and
    opacity only, so nothing reflows and the slide above holds still. Reduced motion is base.css's global rule. */
@@ -29,7 +29,7 @@
   }
 }
 .is-swap > * {
-  animation: notes-swap 140ms var(--ease-out);
+  animation: notes-swap var(--dur-quick) var(--ease-out);
 }
 .notes-text {
   margin: 0;
@@ -44,7 +44,7 @@
 .notes-none {
   margin: 0;
   padding: var(--space-2) var(--space-4);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-card);
   box-shadow: var(--glass-edge), var(--sh-pill);
   font-weight: 600;
 }

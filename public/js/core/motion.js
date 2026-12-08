@@ -3,12 +3,11 @@
 // every call here a no-op that leaves the end state, so a caller never branches on it. Loaded by what moves: the
 // viewer's and the phone's item swaps, and the library's regions, never the library's first paint.
 
-import { still } from "./still.js";
+import { ms, still, token } from "./still.js";
 
 /** A motion's clock from the page's tokens: `dur` and `ease` name custom properties, read when the motion starts. @param {string} [dur] @param {string} [ease] */
 export function timing(dur = "--dur-glide", ease = "--ease-move") {
-  const css = getComputedStyle(document.documentElement);
-  return { duration: Number.parseFloat(css.getPropertyValue(dur)), easing: css.getPropertyValue(ease).trim() };
+  return { duration: ms(dur), easing: token(ease) };
 }
 
 /** @typedef {{left: number, top: number, width: number, height: number}} Place */

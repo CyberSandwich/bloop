@@ -1,7 +1,7 @@
 // The one pre-flight of a picked or dropped file, before a byte moves: its type (the format table), then its size. The
 // library's intake and the phone's Add a File both ask it; each adds its own caps (the quota, the session's places).
 // The server checks again, and the bytes themselves (DROP-02).
-import { FORMATS, isFormat } from "../shared/formats.js";
+import { glyphOf, isFormat } from "../shared/formats.js";
 import { EXTENSION_TYPES } from "../shared/names.js";
 import { MIB } from "../shared/units.js";
 
@@ -25,7 +25,7 @@ export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MIB));
 export function kindOf(name) {
   const ext = extOf(name);
   if (!PHONE_EXTS.has(ext)) return null;
-  const { glyph } = FORMATS[/** @type {keyof typeof FORMATS} */ (ext)];
+  const glyph = glyphOf(ext);
   return glyph === "image" ? "photo" : glyph === "video" ? "video" : "file";
 }
 

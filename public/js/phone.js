@@ -5,6 +5,7 @@
 import { addedRows, paintAdds, sigOf } from "./core/add-rows.js";
 /** @import {ErrorCode, PhoneStateKey, PhoneView} from "../../src/shared/protocol.ts" */
 import { phoneCopy } from "./core/copy-phone.js";
+import { didntLoad } from "./core/refusal.js";
 import { adopt, firstFile, phoneKey, remoteable } from "./core/states.js";
 import { toast } from "./core/toast.js";
 import { byId, focusTitle, isFramed, reloadOnRestore, setText, show } from "./core/ui.js";
@@ -13,7 +14,7 @@ import { createActions } from "./phone/actions.js";
 import { createClaim } from "./phone/claim.js";
 import { createDrop } from "./phone/drop.js";
 import { createList } from "./phone/list.js";
-import { c, drop, home, reloadToast } from "./phone/page.js";
+import { c, drop, home } from "./phone/page.js";
 import { ERRORS } from "./shared/errors.js";
 import { IN_SESSION } from "./shared/session.js";
 
@@ -41,7 +42,7 @@ let remoteAsked = false;
 let remoteLost = false;
 let reloadTapped = false;
 // One object, so a view while it shows changes nothing (core/toast.js); another toast in its place gives way to it.
-const RELOAD = { ...reloadToast("Remote Didn't Load"), tappedAway: () => (reloadTapped = true) };
+const RELOAD = { ...didntLoad("Remote"), tappedAway: () => (reloadTapped = true) };
 /** Where the remote would show, until a tap dismisses it; the next view brings it back after another toast. */
 const remoteFailed = () => remoteLost && !reloadTapped && remoteOn() && toast(RELOAD);
 
@@ -174,9 +175,7 @@ function render() {
   if (key === "pick" && !picker) {
     picker = true;
     // A module that loads but fails to draw lands here too.
-    import("./core/match.js")
-      .then((m) => m.mount(c, { picked, wrong, fail }))
-      .catch(() => toast(reloadToast("Match Didn't Load")));
+    import("./core/match.js").then((m) => m.mount(c, { picked, wrong, fail })).catch(() => toast(didntLoad("Match")));
   }
 
   // The pick's own sending state writes here too (core/match.js), so a render mid-pick leaves it.

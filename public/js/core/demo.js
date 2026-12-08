@@ -1,6 +1,6 @@
 // Pure parts of the demo screen's viewer (viewer.js) and the demo phone's rows. No DOM, so the unit tests run them in Node.
 /** @import {Item, Mode, Shown} from "../../../src/shared/protocol.ts" */
-import { FORMATS, isFormat } from "../shared/formats.js";
+import { glyphOf } from "../shared/formats.js";
 
 const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 
@@ -26,7 +26,7 @@ export function openTarget(/** @type {string} */ link, /** @type {string} */ ori
 /** A link's name ends in its type (mintLink). */
 export const isVideoLink = (/** @type {string} */ url) => {
   const ext = new URL(url).pathname.split(".").pop() ?? "";
-  return isFormat(ext) && FORMATS[ext].glyph === "video";
+  return glyphOf(ext) === "video";
 };
 
 /** How a document shows: portrait pages (taller than wide) scroll as one column; slides page one at a time. */
