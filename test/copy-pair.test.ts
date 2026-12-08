@@ -3,6 +3,7 @@
 import { expect, it } from "vitest";
 import { phoneCopy } from "../public/js/core/copy-phone.js";
 import { screenCopy } from "../public/js/core/copy-screen.js";
+import { callbackErrorPage } from "../src/worker/auth/error-page.ts";
 
 const screenFacts = { room: "Demo Room", match: "42", mine: true, inSession: false } as never;
 
@@ -29,4 +30,9 @@ it("the expired and taken lines are labels with no final period", () => {
 
 it("the way to type a code is Enter Code, not Enter the Code", () => {
   expect(phoneCopy("typed_wrong", {} as never).actions.map((a) => a.label)).toEqual(["Enter Code"]);
+});
+
+it("the Worker's sign-in failure page offers the same Enter Code", async () => {
+  const html = await callbackErrorPage("exchange").text();
+  expect(html).toContain(">Enter Code</a>");
 });

@@ -277,7 +277,7 @@ main:has(> .side:not([hidden])) #stage {
   .page-screen:not(.is-demo) .narrow {
     display: block;
   }
-  /* A phone can be the share screen: the QR, lines and code row stay, and Approve on This Phone sits under them (the
+  /* A phone can be the share screen: the QR, lines and code row stay, and Approve Here sits under them (the
      corner has no room for it beside Back at 360). */
   .is-demo #b-here {
     display: none;

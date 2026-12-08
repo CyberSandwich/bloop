@@ -45,7 +45,7 @@ const CODE: Readonly<Record<SignInError, ErrorCode>> = {
 
 export function callbackErrorPage(failure: SignInError, now = new Date()): Response {
   const { title, body, retry } = WORDS[failure];
-  const action = retry ? '<a class="btn primary" href="/code">Enter the Code</a>' : "";
+  const action = retry ? '<a class="btn primary" href="/code">Enter Code</a>' : "";
   const mail = supportMail(title, {
     Page: "/auth/callback",
     State: failure,
