@@ -14,6 +14,7 @@ import {
 import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
+import { MINUTE_MS } from "./shared/units.js";
 
 const form = byId("email-form");
 const email = /** @type {HTMLInputElement} */ (byId("email"));
@@ -84,7 +85,7 @@ async function showCode({ submit, resend, line: sentLine }) {
 let options = null;
 let optionsAt = 0;
 // Under the server's challenge lifetime (CHALLENGE_TTL_MS, 5 min, src/worker/auth/webauthn.ts): an older prefetch is refused.
-const OPTIONS_FRESH_MS = 4 * 60_000;
+const OPTIONS_FRESH_MS = 4 * MINUTE_MS;
 const webauthn = () => import("./core/webauthn.js");
 email.addEventListener("input", () => {
   check();
