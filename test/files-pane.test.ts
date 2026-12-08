@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { infoRows } from "../public/js/library/info.js";
 import { downloadable, sourceOf, viewable } from "../public/js/library/source.js";
 import { build, type Item } from "../public/js/library/tree.js";
+import { clock } from "../public/js/shared/duration.js";
 
 // core/ui.js listens on the window as it loads; the module is loaded by a built path (the test types have no DOM).
 vi.stubGlobal("addEventListener", () => {});
@@ -49,13 +50,28 @@ const tree = build(
       wire("pic", "Photo.jpg", { kind: "image" }),
       wire("film", "Clip.mp4", {
         kind: "video",
-        derived: { state: "ready", info: { w: 1920, h: 1080, durationMs: 72_000 } },
+        derived: {
+          state: "ready",
+          info: { w: 1920, h: 1080, durationMs: 72_000, codec: "H.264", fps: 29.97, audio: "AAC, stereo, 48 kHz" },
+        },
       }),
       wire("heic", "Phone.heic", {
         kind: "image",
         derived: {
           state: "ready",
-          info: { w: 3024, h: 4032, taken: "2026-11-24T14:41:05", camera: "Apple iPhone 15 Pro", lens: "Back Camera" },
+          info: {
+            w: 3024,
+            h: 4032,
+            taken: "2026-11-24T14:41:05",
+            camera: "Apple iPhone 15 Pro",
+            lens: "Back Camera",
+            fnum: 1.8,
+            shutter: "1/120",
+            iso: 64,
+            software: "iOS 18.1",
+            colorSpace: "RGB",
+            profile: "Display P3",
+          },
         },
       }),
       wire("webm", "Interview.webm", { kind: "video" }),
@@ -105,6 +121,15 @@ describe("what a file shows as", () => {
   });
 });
 
+describe("the one duration clock", () => {
+  it("pads the seconds, adds hours only when there are some, and is never negative", () => {
+    expect(clock(0)).toBe("0:00");
+    expect(clock(65)).toBe("1:05");
+    expect(clock(3723)).toBe("1:02:03");
+    expect(clock(-5)).toBe("0:00");
+  });
+});
+
 describe("the information rows", () => {
   const rows = (id: string) => new Map(infoRows(tree, get(id), NOW));
 
@@ -136,10 +161,31 @@ describe("the information rows", () => {
     expect([...r.keys()].slice(0, 5)).toEqual(["Kind", "Dimensions", "Date Taken", "Camera", "Lens"]);
   });
 
+  it("tells a picture's exposure, editor and colour in the oracle's order, a partial exposure as far as it goes", () => {
+    const r = rows("heic");
+    expect(r.get("Exposure")).toBe("f/1.8, 1/120 s, ISO 64");
+    expect(r.get("Edited With")).toBe("iOS 18.1");
+    expect(r.get("Color Space")).toBe("RGB");
+    expect(r.get("Color Profile")).toBe("Display P3");
+    expect([...r.keys()].slice(5, 9)).toEqual(["Exposure", "Edited With", "Color Space", "Color Profile"]);
+    const some = build(
+      {
+        folders: [],
+        files: [wire("x", "A.jpg", { kind: "image", derived: { state: "ready", info: { iso: 200 } } })],
+        trash: { files: [], folders: [] },
+      } as never,
+      NOW,
+    );
+    expect(new Map(infoRows(some, some.byId.get("x") as Item, NOW)).get("Exposure")).toBe("ISO 200");
+  });
+
   it("tells a video's length and size, without megapixels, and a file nothing was read from has neither", () => {
     expect(rows("film").get("Duration")).toBe("1:12");
     expect(rows("film").get("Dimensions")).toBe("1920 x 1080");
-    for (const label of ["Duration", "Dimensions", "Date Taken", "Camera", "Lens"])
+    expect(rows("film").get("Video Codec")).toBe("H.264");
+    expect(rows("film").get("Frame Rate")).toBe("29.97 fps");
+    expect(rows("film").get("Audio")).toBe("AAC, stereo, 48 kHz");
+    for (const label of ["Duration", "Dimensions", "Date Taken", "Camera", "Lens", "Exposure", "Edited With"])
       expect(rows("pic").has(label)).toBe(false);
   });
 

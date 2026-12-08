@@ -806,10 +806,33 @@ describe("the converter", () => {
     const base = { v: 1, sha256: "b".repeat(64), kind: "image", image: { w: 1920, h: 1080 } };
     const read = (over: Record<string, unknown>, kind: "image" | "video" = "image") =>
       checkMeta(new TextEncoder().encode(JSON.stringify({ ...base, kind, ...over })), { kind });
-    const good = { w: 4032, h: 3024, camera: "Apple iPhone 15 Pro", lens: "Back Camera", taken: "2026-11-24T14:41:05" };
+    const good = {
+      w: 4032,
+      h: 3024,
+      camera: "Apple iPhone 15 Pro",
+      lens: "Back Camera",
+      taken: "2026-11-24T14:41:05",
+      fnum: 1.8,
+      shutter: "1/120",
+      iso: 64,
+      software: "iOS 18.1",
+      colorSpace: "RGB",
+      profile: "sRGB",
+    };
+    const clip = { w: 1280, h: 720, durationMs: 1500, codec: "H.264", fps: 29.97, audio: "AAC, stereo, 48 kHz" };
+    const readClip = (video: Record<string, unknown>) => read({ image: undefined, video }, "video");
 
     it("takes the fixed fields and nothing else", () => {
       expect(read({ info: good }).info).toEqual(good);
+      expect(readClip(clip).video).toEqual(clip);
+    });
+
+    it.each([
+      ["a frame rate over the cap", { fps: 1001 }],
+      ["a control character in the audio", { audio: "AAC\u0007" }],
+      ["a field outside the list", { bitrate: "8 Mbit/s" }],
+    ])("refuses on a video %s", (_, extra) => {
+      expect(() => readClip({ ...clip, ...extra })).toThrow();
     });
 
     it.each([
@@ -824,6 +847,10 @@ describe("the converter", () => {
       ["a zero-width space", { ...good, camera: "a​b" }],
       ["a side over a million", { w: 1_000_001, h: 1 }],
       ["a negative length", { durationMs: -1 }],
+      ["a shutter that is not a fraction or seconds", { ...good, shutter: "fast" }],
+      ["an f-number over 100", { ...good, fnum: 101 }],
+      ["an ISO over the cap", { ...good, iso: 10_000_001 }],
+      ["a format character in a new text field", { ...good, software: "a‮b" }],
     ])("refuses %s", (_, info) => {
       expect(() => read({ info })).toThrow();
     });
@@ -862,8 +889,21 @@ describe("the converter", () => {
       h: 3024,
       camera: "Stub Camera",
       taken: "2026-01-02T03:04:05",
+      fnum: 1.8,
+      shutter: "1/120",
+      iso: 64,
+      software: "Stub Editor 1.0",
+      colorSpace: "RGB",
+      profile: "sRGB",
     });
-    expect(await stored("mp4")).toEqual({ w: 1280, h: 720, durationMs: 1500 });
+    expect(await stored("mp4")).toEqual({
+      w: 1280,
+      h: 720,
+      durationMs: 1500,
+      codec: "H.264",
+      fps: 30,
+      audio: "AAC, stereo, 48 kHz",
+    });
   });
 
   // A conversion that read the deck's click groups: the timing reaches the stored slides.json, and a ppt, pps or odp

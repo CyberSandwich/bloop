@@ -123,6 +123,13 @@ const name = z
 const text = name.min(1).refine((t) => !/\p{Cf}/u.test(t), "format character");
 /** The longest side of a picture; the container's own pixel limit (BLOOP_MAX_IMAGE_PIXELS) caps the product. */
 const MAX_SIDE = 1_000_000;
+const MAX_ISO = 10_000_000;
+/** What the first video and audio streams of the source say: the codec, the frame rate, the sound. */
+const videoFacts = {
+  codec: text.optional(),
+  fps: z.number().positive().max(1000).optional(),
+  audio: text.optional(),
+};
 /**
  * What the Information rows say about a file: the one shape the container sends, the Worker stores and the page reads.
  * Strict and fixed: a key outside it (above all a position or place) is refused, never stored.
@@ -138,6 +145,18 @@ export const infoSchema = z.strictObject({
     .optional(),
   camera: text.optional(),
   lens: text.optional(),
+  /** The aperture as the f-number (1.8 reads "f/1.8"). */
+  fnum: z.number().positive().max(100).optional(),
+  /** The exposure time as written under the bar: `1/120`, or seconds for a long one (`2`, `2.5`). */
+  shutter: z
+    .string()
+    .regex(/^(1\/[1-9]\d{0,5}|[1-9]\d{0,2}(\.\d)?)$/)
+    .optional(),
+  iso: z.number().int().positive().max(MAX_ISO).optional(),
+  software: text.optional(),
+  colorSpace: text.optional(),
+  profile: text.optional(),
+  ...videoFacts,
 });
 export type Info = z.infer<typeof infoSchema>;
 
@@ -146,13 +165,14 @@ export const metaSchema = z.strictObject({
   sha256: sha,
   kind: z.enum(KINDS),
   fontsMissing: z.array(name).max(50).optional(),
-  /** A picture's own size, camera, lens and moment taken. A video's facts are `video`. */
+  /** A picture's own size, camera, exposure and colour. A video's facts are `video`. */
   info: infoSchema.optional(),
   video: z
     .strictObject({
       w: z.number().int().positive().max(8192),
       h: z.number().int().positive().max(8192),
       durationMs: int.max(4 * HOUR_MS),
+      ...videoFacts,
     })
     .optional(),
   image: z

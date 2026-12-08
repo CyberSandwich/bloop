@@ -258,6 +258,9 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 			}
 			return []byte("4032\n"), nil
 		}
+		if after(a, "-f") == headerInterpretation {
+			return []byte("srgb\n"), nil
+		}
 		if after(a, "-f") == "orientation" {
 			if f.orientation == "" {
 				return nil, fmt.Errorf("vipsheader: no such field")

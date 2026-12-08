@@ -93,13 +93,16 @@ type metaJSON struct {
 	Video        *VideoMeta   `json:"video,omitempty"`
 	Image        *ImageMeta   `json:"image,omitempty"`
 	Info         *PictureInfo `json:"info,omitempty"`
+
+	facts VideoFacts // the source's streams, read once and copied into every VideoMeta
 }
 
-// VideoMeta describes the transcoded mp4.
+// VideoMeta describes the transcoded mp4, and what the source's streams said.
 type VideoMeta struct {
 	W          int `json:"w"`
 	H          int `json:"h"`
 	DurationMs int `json:"durationMs"`
+	VideoFacts
 }
 
 // ImageMeta describes the JPEG made from a HEIC.
@@ -590,6 +593,11 @@ func checkMeta(dir string, want expectation) error {
 	}
 	if err := checkInfo(meta.Info, meta.Kind); err != nil {
 		return err
+	}
+	if meta.Video != nil {
+		if err := checkVideoFacts(meta.Video.VideoFacts); err != nil {
+			return err
+		}
 	}
 	if len(meta.FontsMissing) > maxFontsMissing || !sort.StringsAreSorted(meta.FontsMissing) {
 		return invalid("meta.json fontsMissing has %d names or is unsorted", len(meta.FontsMissing))

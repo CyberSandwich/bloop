@@ -83,6 +83,7 @@ func (s *Server) videoJob(job jobInfo, meta *metaJSON) error {
 		if !ok || w > maxVideoDim || h > maxVideoDim || !(seconds > 0) || math.IsInf(seconds, 0) {
 			return failed(errBadMedia, fmt.Errorf("video %dx%d, %.0f s, stream %v", w, h, seconds, ok))
 		}
+		meta.facts = readVideoFacts(p)
 		// An index that cannot be read means a transcode: ffmpeg decides what the file is.
 		boxes, _ := topBoxes(orig)
 		remux := canRemux(p, demuxer, s.cfg.VideoWidth, boxes)
@@ -179,7 +180,7 @@ func (s *Server) checkVideoOutput(ctx context.Context, dst string, copied bool, 
 	if copied && out.seconds() >= seconds+copySlackSeconds-1 {
 		return failed(errOutputInvalid, fmt.Errorf("copy ran to the %d s slack: %.0f s from %.0f s", copySlackSeconds, out.seconds(), seconds))
 	}
-	meta.Video = &VideoMeta{W: ow, H: oh, DurationMs: int(out.seconds() * 1000)}
+	meta.Video = &VideoMeta{W: ow, H: oh, DurationMs: int(out.seconds() * 1000), VideoFacts: meta.facts}
 	return s.videoThumb(ctx, dst, out.seconds(), s.dir("out", "t.webp"))
 }
 
@@ -232,7 +233,7 @@ func (s *Server) encodePreview(ctx context.Context, jobID, demuxer, orig string,
 		cleanup()
 		return VideoMeta{}, failed(errOutputInvalid, fmt.Errorf("720p produced %q in %q", codec, out.Format.FormatName))
 	}
-	video := VideoMeta{W: ow, H: oh, DurationMs: int(out.seconds() * 1000)}
+	video := VideoMeta{W: ow, H: oh, DurationMs: int(out.seconds() * 1000), VideoFacts: meta.facts}
 	if err := s.videoThumb(ctx, mp4, out.seconds(), filepath.Join(root, "t.webp")); err != nil {
 		cleanup()
 		return VideoMeta{}, err

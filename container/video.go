@@ -123,6 +123,10 @@ type stream struct {
 	Height    int    `json:"height"`
 	Level     int    `json:"level"` // H.264 level times ten: 52 is 5.2
 
+	FrameRate  string `json:"avg_frame_rate"` // "30000/1001"
+	Channels   int    `json:"channels"`
+	SampleRate string `json:"sample_rate"`
+
 	SideData []sideData `json:"side_data_list"`
 }
 

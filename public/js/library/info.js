@@ -7,6 +7,7 @@ import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
 import { V } from "../core/copy-files-pane.js";
 import { dateLabel } from "../shared/date.js";
+import { clock } from "../shared/duration.js";
 import { sizeLabel } from "../shared/units.js";
 import { whenOf } from "./when.js";
 
@@ -33,14 +34,6 @@ function contentsOf(tree, it) {
     .join(", ");
 }
 
-/** A video's length, "0:12" or "1:02:03" (core/format.js countdown would pull the DOM types into the tests). @param {number} ms */
-function lengthOf(ms) {
-  const s = Math.round(ms / 1000);
-  const m = String(Math.floor(s / 60) % 60);
-  const h = Math.floor(s / 3600);
-  return `${h ? `${h}:${m.padStart(2, "0")}` : m}:${String(s % 60).padStart(2, "0")}`;
-}
-
 /** "3024 x 4032 (12 MP)": a picture's size and its megapixels; a video's has no megapixels. @param {Item} it */
 function dimsOf({ info, group }) {
   if (!info?.w || !info.h) return [];
@@ -56,6 +49,16 @@ function takenOf({ info }) {
   return row(V.row.taken, V.row.at(dateLabel(at.getTime(), { year: true }), clock));
 }
 
+/** "f/1.8, 1/120 s, ISO 64": whichever of the three the camera wrote. @param {Item} it */
+function exposureOf({ info }) {
+  const parts = [
+    info?.fnum ? V.row.aperture(info.fnum) : "",
+    info?.shutter ? V.row.shutter(info.shutter) : "",
+    info?.iso ? V.row.iso(info.iso) : "",
+  ];
+  return row(V.row.exposure, parts.filter(Boolean).join(", "));
+}
+
 /** What the file says about itself, between its kind and its file facts. @param {Item} it */
 function aboutOf(it) {
   const { info } = it;
@@ -65,10 +68,20 @@ function aboutOf(it) {
       ...takenOf(it),
       ...row(V.row.camera, info?.camera ?? ""),
       ...row(V.row.lens, info?.lens ?? ""),
+      ...exposureOf(it),
+      ...row(V.row.software, info?.software ?? ""),
+      ...row(V.row.colorSpace, info?.colorSpace ?? ""),
+      ...row(V.row.profile, info?.profile ?? ""),
     ];
   }
   if (it.group === "videos")
-    return [...row(V.row.duration, info?.durationMs ? lengthOf(info.durationMs) : ""), ...dimsOf(it)];
+    return [
+      ...row(V.row.duration, info?.durationMs ? clock(Math.round(info.durationMs / 1000)) : ""),
+      ...dimsOf(it),
+      ...row(V.row.codec, info?.codec ?? ""),
+      ...row(V.row.fps, info?.fps ? V.row.rate(info.fps) : ""),
+      ...row(V.row.audio, info?.audio ?? ""),
+    ];
   return [];
 }
 

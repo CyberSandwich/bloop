@@ -13,7 +13,15 @@ import { HANG, ok } from "./stubs.js";
 /** The moment every file manager state runs at (stage.js pins the clock to it): the ages below are before it. */
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const PORTRAIT = "/dev/fixtures/portrait.jpg";
-const IPHONE = { camera: "Apple iPhone 15 Pro", lens: "Main Camera, 6.8 mm f/1.78" };
+const IPHONE = {
+  camera: "Apple iPhone 15 Pro",
+  lens: "Main Camera, 6.8 mm f/1.78",
+  fnum: 1.8,
+  software: "iOS 18.1",
+  colorSpace: "RGB",
+  profile: "Display P3",
+};
+const CLIP = { codec: "H.264", fps: 30, audio: "AAC, stereo, 48 kHz" };
 
 // [id, name, folder, age in hours, size in KB, extra]; a folder has no size
 /** @type {[string, string, string | null, number, number, Record<string, any>?][]} */
@@ -52,7 +60,7 @@ const SEED = [
     null,
     168,
     232,
-    { thumb: PORTRAIT, info: { ...IPHONE, w: 3024, h: 4032, taken: "2026-11-24T14:41:00" } },
+    { thumb: PORTRAIT, info: { ...IPHONE, w: 3024, h: 4032, taken: "2026-11-24T14:41:00", shutter: "1/120", iso: 64 } },
   ],
   [
     "i2",
@@ -60,12 +68,36 @@ const SEED = [
     null,
     168,
     232,
-    { thumb: PORTRAIT, info: { ...IPHONE, w: 4032, h: 3024, taken: "2026-11-23T11:05:00" } },
+    { thumb: PORTRAIT, info: { ...IPHONE, w: 4032, h: 3024, taken: "2026-11-23T11:05:00", shutter: "1/500", iso: 50 } },
   ],
-  ["i3", "Vertical.jpg", null, 168, 222, { thumb: PORTRAIT, info: { camera: "Google Pixel 8", w: 3000, h: 4000 } }],
-  ["v1", "Clip Landscape.mp4", null, 216, 3170, { info: { w: 1920, h: 1080, durationMs: 12_000 } }],
-  ["v2", "Clip Portrait.mp4", null, 216, 2760, { info: { w: 1080, h: 1920, durationMs: 9000 } }],
-  ["v3", "Interview.mov", null, 264, 421900, { info: { w: 3840, h: 2160, durationMs: 1_120_000 } }],
+  [
+    "i3",
+    "Vertical.jpg",
+    null,
+    168,
+    222,
+    {
+      thumb: PORTRAIT,
+      info: {
+        camera: "Google Pixel 8",
+        w: 3000,
+        h: 4000,
+        software: "Adobe Lightroom 9.2",
+        colorSpace: "RGB",
+        profile: "sRGB IEC61966-2.1",
+      },
+    },
+  ],
+  ["v1", "Clip Landscape.mp4", null, 216, 3170, { info: { ...CLIP, w: 1920, h: 1080, durationMs: 12_000 } }],
+  ["v2", "Clip Portrait.mp4", null, 216, 2760, { info: { ...CLIP, w: 1080, h: 1920, durationMs: 9000 } }],
+  [
+    "v3",
+    "Interview.mov",
+    null,
+    264,
+    421900,
+    { info: { w: 3840, h: 2160, durationMs: 1_120_000, codec: "HEVC", fps: 25, audio: "AAC, stereo, 48 kHz" } },
+  ],
 ];
 // Trash: `left` is the days until it goes, for the rows that went in themselves; a trashed folder is its row alone.
 /** @type {[string, string, number, number, Record<string, any>][]} */
@@ -350,6 +382,8 @@ const MODES = /** @type {const} */ ([
 const EXTRAS = [
   ["wide-side", "Wide window, sidebar widened", "list", [1920, 1080], "side-wide"],
   ["wide-pane", "Wide window, pane widened", "selected", [1920, 1080], "pane-wide"],
+  ["picked-image", "One picture selected", "list", null, null],
+  ["picked-video", "One video selected", "list", null, null],
   ["recents-selected", "Recents, one selected", "recents", null, "selected"],
   ["deepest-selected", "Deepest folder, one selected", "deepest", null, "selected"],
   ["long", "A long list", "list", null, "long"],
@@ -401,6 +435,8 @@ const PORTED =
     deep: { search: "f=ar2" },
     deepest: { tree: deepestTree, search: "f=deep4" },
     selected: { steps: [{ click: ROW_P1 }] },
+    "picked-image": { steps: [{ click: '[data-id="i1"]' }] },
+    "picked-video": { steps: [{ click: '[data-id="v1"]' }] },
     ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
     multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
     // A row, then select mode (the phone's Select button, which a wide window has none of).

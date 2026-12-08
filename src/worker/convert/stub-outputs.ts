@@ -134,13 +134,25 @@ export async function buildStubOutputs(
   if (kind === "video") {
     files.set("m/0.mp4", stubMp4());
     files.set("t.webp", stubWebp(480, 270));
-    files.set("meta.json", json({ v: 1, sha256: originalSha, kind, video: { w: 1280, h: 720, durationMs: 1500 } }));
+    const video = { w: 1280, h: 720, durationMs: 1500, codec: "H.264", fps: 30, audio: "AAC, stereo, 48 kHz" };
+    files.set("meta.json", json({ v: 1, sha256: originalSha, kind, video }));
     groups = { media: { ok: true } };
   } else if (kind === "image") {
     files.set("i/1920.jpg", stubJpeg(1920, 1080));
     files.set("i/3840.jpg", stubJpeg(3840, 2160)); // the meta says 4032 wide, so the container made it
     files.set("t.webp", stubWebp(480, 270));
-    const info = { w: 4032, h: 3024, camera: "Stub Camera", taken: "2026-01-02T03:04:05" };
+    const info = {
+      w: 4032,
+      h: 3024,
+      camera: "Stub Camera",
+      taken: "2026-01-02T03:04:05",
+      fnum: 1.8,
+      shutter: "1/120",
+      iso: 64,
+      software: "Stub Editor 1.0",
+      colorSpace: "RGB",
+      profile: "sRGB",
+    };
     files.set("meta.json", json({ v: 1, sha256: originalSha, kind, image: { w: 4032, h: 3024 }, info }));
     groups = { image: { ok: true } };
   } else {
