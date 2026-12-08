@@ -183,7 +183,7 @@ export interface ScreenLauncher {
 
 /**
  * `start_over` is the back arrow, `end` the End pill and the bloop mark (end, then home), `here` the demo's
- * "Approve on This Device" pill.
+ * "Approve Here" pill.
  */
 export type ScreenControl = "start_over" | "end" | "open" | "download" | "pdf" | "here" | "waitlist";
 
