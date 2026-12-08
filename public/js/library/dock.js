@@ -401,10 +401,31 @@ export function mountDock(state) {
     parts.done();
   }
 
-  /** Keeps the page's room for the dock true to its height. */
+  /**
+   * The room the right column keeps at its foot: clear of only the dock's parts that reach under it (a bar wider than the
+   * list, never the path strip above it), so a lone Upload under the list leaves the pane the window's full height.
+   * `--dock-h`'s pad is the list's scroll room, not the pane's. Only the column's last card can meet a bar, so the column's
+   * resting left edge (a sliding pane's rect has not reached it) and that card's offset in it say where a bar overlaps.
+   * @param {number} height the dock's
+   */
+  function rightFoot(height) {
+    const col = /** @type {HTMLElement | null} */ (document.querySelector(".fm-right"));
+    if (!col || !height) return "var(--inset)";
+    const last = col.lastElementChild;
+    const foot = last?.querySelector(":scope > .glass") ?? last;
+    const left = room().clientWidth - insetPx() - col.offsetWidth;
+    const footLeft = foot ? left + foot.getBoundingClientRect().left - col.getBoundingClientRect().left : Infinity;
+    // Each part's height above the dock's foot by layout offsets: a bar rising in is still moving.
+    const under = [...dock.children].filter((c) => [...c.children].some((n) => n.getBoundingClientRect().right > footLeft));
+    const rise = Math.max(0, ...under.map((c) => height - /** @type {HTMLElement} */ (c).offsetTop));
+    return rise ? `calc(${rise}px + 2 * var(--inset) + env(safe-area-inset-bottom))` : "var(--inset)";
+  }
+
+  /** Keeps the page's room for the dock, and the pane's, true to its height. */
   function settle() {
     const height = dock.offsetHeight;
     app.style.setProperty("--dock-h", height ? `${height + tokenPx(dock, "--dock-pad")}px` : "var(--inset)");
+    app.style.setProperty("--right-foot", rightFoot(height));
     document.body.style.setProperty("--toast-lift", `${height && height + tokenPx(dock, "--toast-gap")}px`);
   }
 

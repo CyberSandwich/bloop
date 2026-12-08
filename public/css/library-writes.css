@@ -46,7 +46,7 @@
 /* the rename dialog's field: the dialog's card corners, the accent ring while typing */
 .fm-dialog .fm-field {
   width: 100%;
-  height: var(--choice-h);
+  height: var(--field-h);
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--r-card);

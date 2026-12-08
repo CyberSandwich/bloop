@@ -443,8 +443,9 @@ a.fm-media {
   width: 44%;
   height: 44%;
 }
+/* the pane's big kind tile is clear glass over its palette, not the row's tint (a site's icon keeps its own ground) */
 @supports (backdrop-filter: blur(1px)) {
-  .fm-big .glass {
+  .fm-big .thumb.fm-k:not(.fm-site) {
     background: var(--glass-clear);
     backdrop-filter: var(--glass-clear-filter);
   }

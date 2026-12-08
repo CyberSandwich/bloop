@@ -446,7 +446,7 @@ const PORTED =
     ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
     multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
     // A row, then select mode (the phone's Select button, which a wide window has none of).
-    select: { steps: [{ click: '[data-id="i1"]' }, { act: "select" }] },
+    select: { steps: [sel("i1"), { act: "select" }] },
     search: { steps: [{ type: ["#side [data-q]", "lecture"] }] },
     // The row's menu opens where a right-click 260 px along its foot would (the phone has no pointer: its long press opens it).
     menu: { steps: [sel("p1"), { contextmenu: [ROW_P1, 260, -10] }] },
@@ -480,7 +480,7 @@ const PORTED =
     "recents-selected": { steps: [GO_RECENTS, sel("p1")] },
     "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [sel("deep5")] },
     // The large view opens as Space does on a selected row (a tap on the phone, which opens it at once).
-    large: { steps: [large("p1")] },
+    large: { steps: [{ ...sel("p1"), ...large("p1") }] },
     "large-portrait": { steps: [large("i1")] },
     "large-text": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m")] },
     // Presenting by its command's button: a script's click is no user gesture, so full screen is refused and the layout alone shows.
