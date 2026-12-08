@@ -1,5 +1,5 @@
 // Every string the file manager's preview pane, information sheet and large view show: the regions that load on intent,
-// so first paint does not carry them. The list's own words are in copy-files.js, the menus' in copy-files-menus.js.
+// so first paint does not carry them. The list's own words are in copy-library.js, the menus' in copy-library-menus.js.
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

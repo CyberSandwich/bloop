@@ -1,4 +1,4 @@
-/* The file manager, /library: the shell, the top bar and the list, after base.css, components.css and files-tokens.css.
+/* The file manager, /library: the shell, the top bar and the list, after base.css, components.css and library-tokens.css.
    What those have is never written again. Set per element by script: --depth (a row's level), --w (a column's
    width, from --w-<column> on #files), --spread. The fit steps read the app's width (@container app) and the list's own
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
@@ -74,7 +74,7 @@
   margin: 0;
 }
 /* The sidebar's place in the wide layout, empty until it is built: it keeps a width, so the list starts near where it
-   will (files-chrome.css gives it its own). */
+   will (library-chrome.css gives it its own). */
 .fm-side {
   position: sticky;
   top: var(--inset);

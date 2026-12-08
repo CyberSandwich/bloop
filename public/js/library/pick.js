@@ -1,8 +1,8 @@
 // Picking several rows: select mode, Select All and Deselect All, and Done (Esc). Each is a command the bars and keys read;
 // a click, a tick or Shift and Cmd click is the list's own (commands.js), so first paint carries only those.
-import { C } from "../core/copy-files-chrome.js";
+import { C } from "../core/copy-library-chrome.js";
 import { register, select } from "./commands.js";
-import { sideFloating, store } from "./files-state.js";
+import { sideFloating, store } from "./state.js";
 import { orderOf } from "./tree.js";
 
 register([

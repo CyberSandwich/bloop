@@ -61,22 +61,22 @@ const withSheets =
   };
 
 /** The clocks and tints of what moves (core/motion.js): each region that moves something loads them with its own. */
-const MOTION = "/css/files-motion.css";
+const MOTION = "/css/library-motion.css";
 
 /** What a drag draws: the band, the resize and the column drag, the ghost, the drop marks. */
-const DRAG = "/css/files-drag.css";
+const DRAG = "/css/library-drag.css";
 
 /** @typedef {typeof table} Regions */
 const table = {
-  chrome: withSheets(() => import("./chrome.js"), MOTION, "/css/files-chrome.css", "/css/files-menus.css"),
-  pane: withSheets(() => import("./pane.js"), MOTION, "/css/files-pane.css"),
-  info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/files-pane.css"),
-  large: withSheets(() => import("./large.js"), MOTION, "/css/files-pane.css", "/css/files-large.css"),
+  chrome: withSheets(() => import("./chrome.js"), MOTION, "/css/library-chrome.css", "/css/library-menus.css"),
+  pane: withSheets(() => import("./pane.js"), MOTION, "/css/library-pane.css"),
+  info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/library-pane.css"),
+  large: withSheets(() => import("./large.js"), MOTION, "/css/library-pane.css", "/css/library-large.css"),
   pointer: withSheets(() => import("./pointer.js"), MOTION, DRAG),
   dnd: withSheets(() => import("./dnd.js"), MOTION, DRAG),
-  writes: withSheets(() => import("./files-writes.js"), MOTION, "/css/files-writes.css"),
+  writes: withSheets(() => import("./writes.js"), MOTION, "/css/library-writes.css"),
   download: () => import("./download.js"),
-  upload: withSheets(() => import("./upload.js"), MOTION, "/css/files-upload.css"),
+  upload: withSheets(() => import("./upload.js"), MOTION, "/css/library-upload.css"),
   fix: () => import("./fix.js"),
   player: () => import("./link-player.js"),
   dialogs: () => import("./dialogs.js"),

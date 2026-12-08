@@ -2,15 +2,15 @@
 // hands its walked files to `intake.take`) go the same way. A picker opens in the tap itself (Safari refuses one a lazy
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
 /** @import {Host} from "./commands.js" */
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
 import { openMenu } from "../core/menu.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
 import { register } from "./commands.js";
-import { store } from "./files-state.js";
 import { ready } from "./pending.js";
 import { ACCEPT } from "./preflight.js";
+import { store } from "./state.js";
 
 /** @type {Host} */
 let host = { load() {}, ready: Promise.resolve() };

@@ -1,7 +1,7 @@
-// The list header's cover (files-chrome.css `.is-stuck`) and a short list's hold (`.is-short`): classes on #files, set on
+// The list header's cover (library-chrome.css `.is-stuck`) and a short list's hold (`.is-short`): classes on #files, set on
 // scroll and after each draw. The cover is drawn by CSS from the class alone, so a frame of scroll before it lands shows
 // nothing wrong, and the whole thing loads after first paint (nothing scrolls before it).
-/** @import {createStore} from "./files-state.js" */
+/** @import {createStore} from "./state.js" */
 import { byId } from "../core/ui.js";
 
 /** @param {ReturnType<typeof createStore>} state */

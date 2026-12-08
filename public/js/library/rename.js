@@ -1,14 +1,14 @@
 // Naming an item: a field over the row's name where the row is drawn on a desktop, else the dialog with the field (the
 // phone, or a pin whose row this list does not show). Its stem is selected, so typing replaces it and the extension
 // stays. A refused name keeps the field open, ringed, with the reason in a toast; Enter or leaving it saves, Esc keeps the
-// old name. Part of the writes region: files-writes.js saves what this asks for.
+// old name. Part of the writes region: writes.js saves what this asks for.
 /** @import {Item} from "./tree.js" */
 import { choose } from "../core/choose.js";
-import { C } from "../core/copy-files-chrome.js";
-import { W } from "../core/copy-files-writes.js";
+import { C } from "../core/copy-library-chrome.js";
+import { W } from "../core/copy-library-writes.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
-import { store } from "./files-state.js";
+import { store } from "./state.js";
 import { isLink } from "./tree.js";
 
 /** The keys list.js repaints the rows on: the field goes back into its row after each. */
@@ -129,7 +129,7 @@ async function askInDialog(it, check, commit) {
   if (answer.value === "save" && typed && typed !== it.name) commit(typed);
 }
 
-/** Keeps an open field in its row across the list's repaints. @param {ReturnType<typeof import("./files-state.js").createStore>} state */
+/** Keeps an open field in its row across the list's repaints. @param {ReturnType<typeof import("./state.js").createStore>} state */
 export function mountRename(state) {
   state.on(REPAINTS, seat);
 }

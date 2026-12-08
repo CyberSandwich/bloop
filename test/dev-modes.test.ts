@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addressOf, CHORDS, chordOf, entries, modeBeside, mount, resetLayout } from "../public/dev/modes.js";
 import { commandFor } from "../public/js/library/commands.js";
-import { initialState } from "../public/js/library/files-state.js";
+import { initialState } from "../public/js/library/state.js";
 import "../public/js/library/keys.js";
 
 type Entry = { label: string; key?: string; checked?: boolean; run: () => void } | "-";

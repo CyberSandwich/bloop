@@ -1,13 +1,13 @@
 // The file manager's glyphs: a name in a set of icon parts drawn as an svg, and the tile a kind of file wears.
 import { ICONS } from "../core/icons.js";
 import { el, icon } from "../core/ui.js";
-import { FILES_ICONS } from "./files-icons.js";
+import { LIBRARY_ICONS } from "./icons.js";
 
 /** @import {IconPart} from "../types.js" */
 /** @import {Item} from "./tree.js" */
 
 /** What the list draws; a region with glyphs of its own adds them to this. */
-export const GLYPHS = { ...ICONS, ...FILES_ICONS };
+export const GLYPHS = { ...ICONS, ...LIBRARY_ICONS };
 
 /** The glyph each kind of file wears on its tile; a format the table has no glyph for wears the plain file. */
 const KIND_GLYPH = {
@@ -26,7 +26,7 @@ const KIND_GLYPH = {
 export const glyphsOf =
   (set) =>
   (/** @type {string} */ name, cls = "") => {
-    const svg = icon(set[name] ?? FILES_ICONS.file, /chevron|arrow/.test(name));
+    const svg = icon(set[name] ?? LIBRARY_ICONS.file, /chevron|arrow/.test(name));
     if (cls) svg.classList.add(cls);
     return svg;
   };

@@ -1,6 +1,6 @@
 // The sidebar's and the pane's widths, and whether each is shown, kept on this device: a window is a device's, not the
 // account's. Restored once the chrome is in (first paint draws the default), saved when a drag or a toggle changes them.
-/** @import {createStore} from "./files-state.js" */
+/** @import {createStore} from "./state.js" */
 import { byId } from "../core/ui.js";
 import { device } from "./device.js";
 import { SIDE_COLLAPSE, SIDE_MAX } from "./gesture.js";

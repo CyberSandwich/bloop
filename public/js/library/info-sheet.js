@@ -1,13 +1,13 @@
 // Get Info. With the pane on screen it is the pane: switched on, showing the item, with the focus. Without one (the phone, or
 // a pane switched off) it is a sheet holding what the pane would, and its Done.
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { openModal } from "../core/modal.js";
 import { byId, el } from "../core/ui.js";
 import { register } from "./commands.js";
 import { detail, doneBar } from "./detail.js";
-import { store } from "./files-state.js";
 import { downloadable } from "./source.js";
+import { store } from "./state.js";
 import { isLink } from "./tree.js";
 
 /**

@@ -5,9 +5,9 @@ import { fit, layoutFor } from "./core/placement.js";
 import { byId } from "./core/ui.js";
 import { spreadColumns } from "./library/columns.js";
 import { listen } from "./library/dispatch.js";
-import { store } from "./library/files-state.js";
 import { mountList } from "./library/list.js";
 import { mountRead } from "./library/read.js";
+import { store } from "./library/state.js";
 
 const api = createApi();
 

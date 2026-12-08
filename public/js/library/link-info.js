@@ -3,8 +3,8 @@
 // site said is read from the library's answer: only this region wants it, so a row's item does not carry it.
 /** @import {Item} from "./tree.js" */
 /** @import {WireLink} from "../shared/links.js" */
-import { F } from "../core/copy-files.js";
-import { M } from "../core/copy-files-menus.js";
+import { F } from "../core/copy-library.js";
+import { M } from "../core/copy-library-menus.js";
 import { linkAddress } from "./columns.js";
 import { whenOf } from "./when.js";
 

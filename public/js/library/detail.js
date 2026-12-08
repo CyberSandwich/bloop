@@ -1,10 +1,10 @@
 // What the preview pane and the information sheet say of the selection: its picture, its name and its Information rows;
 // for several items a stack of their pictures and their total; for a failed file its card. Both draw it the same way.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
-import { F } from "../core/copy-files.js";
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";

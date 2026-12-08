@@ -2,7 +2,7 @@
 // still lands): a tap or key becomes a command by its `data-act` or its chord, and the command does the work.
 import { isMac } from "./chords.js";
 import { commandFor, perform, restore } from "./commands.js";
-import { picking, store } from "./files-state.js";
+import { picking, store } from "./state.js";
 
 /** What takes typed keys itself: a command's chord never fires from it. */
 const TYPING = "input, textarea, select, [contenteditable]";

@@ -3,7 +3,7 @@
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
 /** @import {Info} from "../../../src/worker/convert/contract.ts" */
 /** @import {WireLink} from "../shared/links.js" */
-import { F } from "../core/copy-files.js";
+import { F } from "../core/copy-library.js";
 import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
 import { group, palette } from "./kinds.js";
@@ -234,7 +234,7 @@ export function listing(tree, view, { sort, trashSort, open, found }) {
 /** Every id in the rows, an open folder's own after it: the order the keys and a range walk. @param {Node[]} nodes @returns {string[]} */
 const idsOf = (nodes) => nodes.flatMap((n) => [n.item.id, ...(n.kids ? idsOf(n.kids) : [])]);
 
-/** @typedef {Pick<import("./files-state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open"> & {found?: readonly string[] | null | undefined}} Reading */
+/** @typedef {Pick<import("./state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open"> & {found?: readonly string[] | null | undefined}} Reading */
 const READ = /** @type {const} */ (["tree", "view", "folder", "group", "sort", "trashSort", "open", "found"]);
 /** @type {{reading: Reading, ids: string[]} | null} */
 let last = null;

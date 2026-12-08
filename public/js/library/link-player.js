@@ -1,12 +1,12 @@
 // A video link's player (lazy region "player"): the site's own player in a frame, fetched only when Play is pressed or the
 // large view opens on it, so no request goes to the site before. Also the one place a link's site is opened in a tab.
 /** @import {Item} from "./tree.js" */
-import { M } from "../core/copy-files-menus.js";
+import { M } from "../core/copy-library-menus.js";
 import { loader } from "../core/loader.js";
 import { el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { register } from "./commands.js";
-import { store } from "./files-state.js";
+import { store } from "./state.js";
 
 /** @typedef {ReturnType<typeof start>} Player */
 

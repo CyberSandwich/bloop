@@ -1,11 +1,11 @@
 // The file manager's dialogs, on core/choose.js: the shortcuts list, and the question a move asks of a name already taken.
 
 import { choose } from "../core/choose.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
-import { W } from "../core/copy-files-writes.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
+import { W } from "../core/copy-library-writes.js";
 import { cleanLink } from "../shared/links.js";
-import { FILES_ICONS } from "./files-icons.js";
+import { LIBRARY_ICONS } from "./icons.js";
 import { shortcuts } from "./keys.js";
 
 /** Add Link's question: the address, a refusal worded where it is no link. @returns {Promise<string | null>} null when canceled */
@@ -58,7 +58,7 @@ export async function resolveClashes(list, where) {
         : [replace, cancel, { value: "keep", label: M.clash.keepBtn, primary: true }];
     const answer = await choose({
       tone: "warn",
-      mark: FILES_ICONS["triangle-alert"],
+      mark: LIBRARY_ICONS["triangle-alert"],
       title: M.clash.title(c.name),
       line: c.merge ? M.clash.merge(where) : M.clash.replace(c.folder ? M.clash.folder : M.clash.file, where),
       buttons,

@@ -4,10 +4,10 @@
 // (viewer-present.js): the stage goes full screen on black, Stop Presenting near the top edge or on a tap.
 /** @import {Item} from "./tree.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { bindModal } from "../core/modal.js";
 import { crossfade, handover } from "../core/motion.js";
 import { fit, placeControls } from "../core/placement.js";
@@ -16,10 +16,10 @@ import { byId, el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { createPresenter } from "../viewer-present.js";
 import { perform, register, select } from "./commands.js";
-import { store } from "./files-state.js";
 import { download } from "./links.js";
 import { copyOf, dropDecks, mediaOf, shotAt, showPage } from "./media.js";
 import { sourceOf, viewable } from "./source.js";
+import { store } from "./state.js";
 import { isLink, orderOf } from "./tree.js";
 
 /** @param {Item} it @returns {number} the pages it turns, 0 when it is not paged */
@@ -124,7 +124,7 @@ function turnPage(it, d) {
 /**
  * The controls float as a row centered under the item; only where the item reaches down into the row's place (a tall
  * picture filling the stage) and the room beside it holds them do they stand as a column at the bottom right. A text page
- * always leaves the row its room (files-large.css), so it keeps the row.
+ * always leaves the row its room (library-large.css), so it keeps the row.
  */
 function place() {
   const { dialog, slideBox } = view();

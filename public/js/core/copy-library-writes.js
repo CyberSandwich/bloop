@@ -1,5 +1,5 @@
 // Every string the file manager's writes show: their toasts, the questions before what cannot be undone, and why a name is
-// refused. Loaded with the writes and the rename (library/files-writes.js, library/rename.js), never at first paint.
+// refused. Loaded with the writes and the rename (library/writes.js, library/rename.js), never at first paint.
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

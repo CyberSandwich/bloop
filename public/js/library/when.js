@@ -1,5 +1,5 @@
 // A moment in a list, in the caller's words.
-import { F } from "../core/copy-files.js";
+import { F } from "../core/copy-library.js";
 import { dateLabel } from "../shared/date.js";
 import { DAY_MS } from "../shared/units.js";
 

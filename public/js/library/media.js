@@ -3,10 +3,10 @@
 // the halves that turn them. What arrives later (a link, a page, the text) calls `repaint`, which draws the box again.
 /** @import {Item} from "./tree.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";

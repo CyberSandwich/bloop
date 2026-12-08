@@ -1,13 +1,13 @@
 /* The file manager's preview pane (/library only), loaded after first paint: the right column, the media box and its pages,
    the text page, the info list, the failed or Open card, and the phone sheet's forms of them. On the phone no pane is drawn
-   (pane.js slides it away), so no layout band is read here. files-large.css expects this file loaded first. */
+   (pane.js slides it away), so no layout band is read here. library-large.css expects this file loaded first. */
 :root {
   /* the pane's width, set per window by script, and the least it narrows to; the phone band's edge (core/placement.js
      BANDS) a clamp can read, as a container query cannot read a variable */
   --pane-w: 288px;
   --pane-min: 280px;
   --phone-below: 720px;
-  /* the card and the dialog: the same values as files-menus.css, so either file may load first */
+  /* the card and the dialog: the same values as library-menus.css, so either file may load first */
   --r-card-lg: calc(var(--r-card) + 8px);
   --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* inside a phone sheet (.sheet-card: --r-panel, 8 px padding), concentric with its corner */

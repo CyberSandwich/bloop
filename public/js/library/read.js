@@ -1,7 +1,7 @@
 // The read of the whole library (GET /api/library/tree) that the library's first paint waits on: started before any region is
 // fetched, repeated when the network comes back, and a signed-out answer goes to sign-in.
 
-import { initialState } from "./files-state.js";
+import { initialState } from "./state.js";
 import { build } from "./tree.js";
 
 /** The page's window; this file is type-checked without the DOM library, as the tests import it. @type {any} */
@@ -19,7 +19,7 @@ function folderOf(tree) {
 /**
  * Starts the first read and returns the function that reads again; a list already shown stays while it is read again.
  * @param {{call: (method: "GET", path: string, options: {timeout: number}) => Promise<any>}} api
- * @param {ReturnType<typeof import("./files-state.js").createStore>} store
+ * @param {ReturnType<typeof import("./state.js").createStore>} store
  */
 export function mountRead(api, store) {
   async function load() {

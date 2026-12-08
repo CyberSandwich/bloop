@@ -101,7 +101,7 @@ describe("the sizes this device keeps", () => {
 
   /** A fresh page: its store and the sizes module over this device's storage. */
   async function page() {
-    const state = await load("library/files-state");
+    const state = await load("library/state");
     const sizes = await load("library/sizes");
     return { store: state.createStore(state.initialState()), ...sizes };
   }
@@ -201,7 +201,7 @@ describe("saving the columns", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("sends the columns once a drag has them shown, and keeps them", async () => {
-    const { store } = await load("library/files-state");
+    const { store } = await load("library/state");
     const { savePrefs } = await load("library/prefs");
     store.set({ cols: ["size", "mod"] });
     await savePrefs({ cols: ["size", "mod"] }, { cols: ["mod", "size"] });
@@ -210,7 +210,7 @@ describe("saving the columns", () => {
   });
 
   it("puts the columns the drag began with back when the save is refused", async () => {
-    const { store } = await load("library/files-state");
+    const { store } = await load("library/state");
     const { savePrefs } = await load("library/prefs");
     answer = { ok: false, status: 400 };
     store.set({ cols: ["size", "mod"] });
@@ -219,7 +219,7 @@ describe("saving the columns", () => {
   });
 
   it("puts back what the page held when a change from the menu is refused", async () => {
-    const { store } = await load("library/files-state");
+    const { store } = await load("library/state");
     const { savePrefs } = await load("library/prefs");
     answer = { ok: false, status: 500 };
     store.set({ cols: ["mod", "size"] });
@@ -350,7 +350,7 @@ describe("a long press", () => {
     vi.stubGlobal("addEventListener", (type: string, fn: Listener, opts?: { signal?: AbortSignal }) =>
       listeners.push({ type, fn, signal: opts?.signal }),
     );
-    const state = await load("library/files-state");
+    const state = await load("library/state");
     state.store.set({ layout: "phone" });
     menu = (await load("library/menus")).rowMenu;
     menu.mockClear();

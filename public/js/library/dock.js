@@ -1,19 +1,19 @@
 // The dock: the path strip over the one glass bar. A bar is a list of command ids, each button read from the commands
 // table (its label, its key, whether it applies), so the buttons, the menus and the keyboard never disagree. The strip
 // folds its oldest folders into "…" for room, and the dock tells the page how much room to keep below the list.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
 import { fade, glide, timing } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register, select } from "./commands.js";
-import { picking, searching, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
+import { picking, searching, sideShown, store } from "./state.js";
 import "./pending.js";
 import { insetPx, room, tokenPx } from "./room.js";
 import { orderOf } from "./tree.js";
@@ -337,7 +337,7 @@ function morphBar(dock, was) {
 /**
  * Mounts the dock into #dock and keeps `--dock-h` (the room the list keeps below it) and `--toast-lift` (where a toast
  * stands over it) true to its height.
- * @param {ReturnType<typeof import("./files-state.js").createStore>} state
+ * @param {ReturnType<typeof import("./state.js").createStore>} state
  */
 export function mountDock(state) {
   const [dock, app] = [byId("dock"), byId("app")];

@@ -1,13 +1,13 @@
 // The preview pane: the right column beside the list, with the selection's picture, name and Information, and under it the
 // card with what can be done (Open, Download, or a failed file's Retry). It shows with a selection and goes with none, with
 // the phone's layout (its details are the information sheet), or when switched off (Alt+P).
-/** @import {createStore} from "./files-state.js" */
+/** @import {createStore} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { fade, glide, slide as slideOut, timing } from "../core/motion.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
@@ -51,7 +51,7 @@ function linkCard(it, openKey) {
 }
 
 /** The card: Open where it opens something, Download, New Folder with Selection for several. None in Trash. */
-function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item[]} */ items) {
+function card(/** @type {import("./state.js").State} */ s, /** @type {Item[]} */ items) {
   const [one] = items;
   if (!one || s.view === "trash") return [];
   if (items.length === 1 && failing(one)) return [failCard(one)];

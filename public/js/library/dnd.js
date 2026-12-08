@@ -1,19 +1,19 @@
 // Drag and drop, loaded when a press on a row, a pin or a type, or a file over the page, first asks for it (regions.js): rows
 // onto a folder, the sidebar or Trash, a pin or a type onto its new place, and files from the computer onto a folder or
 // the list. One state while a drag lasts; it ends with the drop or the drag.
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
 import { fly } from "../core/motion.js";
 import { toast } from "../core/toast.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
 import { intake } from "./adding.js";
 import { perform, select } from "./commands.js";
-import { store } from "./files-state.js";
 import { dropsOn, edgeSpeed, reorder } from "./gesture.js";
 import { walk } from "./preflight.js";
 import { savePrefs } from "./prefs.js";
 import { liveItem, typesHeld } from "./side.js";
+import { store } from "./state.js";
 
 /** The sidebar's Trash row takes drops as a trash, not a move. */
 const TRASH = "trash";

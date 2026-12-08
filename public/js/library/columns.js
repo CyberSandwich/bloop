@@ -1,7 +1,7 @@
 // The list's columns: what each shows, which a view has, and how wide each is. A column is as wide as its longest value
 // over every item (or its heading), the same in every folder, so the columns never shift between lists.
 /** @import {Item, Tree} from "./tree.js" */
-import { F } from "../core/copy-files.js";
+import { F } from "../core/copy-library.js";
 import { sizeLabel } from "../shared/units.js";
 import { isLink, usedAt } from "./tree.js";
 import { whenOf } from "./when.js";

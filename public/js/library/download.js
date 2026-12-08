@@ -3,13 +3,13 @@
 // fetch outlasts the tap's permission a toast's Share asks for a second tap, and where files cannot be shared it is a
 // plain download.
 /** @import {Item} from "./tree.js" */
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { toast } from "../core/toast.js";
 import { register } from "./commands.js";
-import { store } from "./files-state.js";
 import { download, linkOf } from "./links.js";
 import { downloadable } from "./source.js";
+import { store } from "./state.js";
 
 /** The files a command acts on: the one it points at, else the selection. @param {string | undefined} arg */
 const targets = (arg) => {

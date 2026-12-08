@@ -1,5 +1,5 @@
 // Every string the file manager's sidebar, bars, storage meter and shortcuts list show: the regions that load after the
-// list, so first paint does not carry them. The list's own words are in copy-files.js.
+// list, so first paint does not carry them. The list's own words are in copy-library.js.
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

@@ -23,11 +23,11 @@ Object.assign(globalThis, {
 const { toast } = await load("core/toast");
 const E = await load("library/edits");
 const { build, listing } = await load("library/tree");
-const { store, initialState } = await load("library/files-state");
+const { store, initialState } = await load("library/state");
 const { perform } = await load("library/commands");
 await load("library/pending");
 const { askName } = await load("library/rename");
-const writes = await load("library/files-writes");
+const writes = await load("library/writes");
 
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const DAY = 86_400_000;

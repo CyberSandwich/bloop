@@ -2,14 +2,14 @@
 // answer the server gave, sends, and on a refusal takes back its own edit alone (a later write in flight keeps its own);
 // the rows it moves fold out, glide or fade in as the list redraws. Each write that can be undone leaves an Undo toast
 // and a step for Cmd+Z. The commands are registered over pending.js's stand-ins, keeping their names, keys and `when`.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Host} from "./commands.js" */
 /** @import {Wire, Move, Clash} from "./edits.js" */
 import { createApi } from "../core/api.js";
 import { choose } from "../core/choose.js";
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { W } from "../core/copy-files-writes.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { W } from "../core/copy-library-writes.js";
 import { fade, fold, glide, timing } from "../core/motion.js";
 import { still } from "../core/still.js";
 import { toast } from "../core/toast.js";
@@ -17,10 +17,10 @@ import { cleanLink } from "../shared/links.js";
 import { commandById, go, register } from "./commands.js";
 import { askLink, resolveClashes } from "./dialogs.js";
 import * as E from "./edits.js";
-import { FILES_ICONS } from "./files-icons.js";
-import { searching, store } from "./files-state.js";
 import { dropsOn } from "./gesture.js";
+import { LIBRARY_ICONS } from "./icons.js";
 import { askName, mountRename } from "./rename.js";
+import { searching, store } from "./state.js";
 import { build, isLink, orderOf } from "./tree.js";
 
 const api = createApi();
@@ -345,7 +345,7 @@ const purge = (ids, host) =>
     const names = all ? [] : free.map(nameOf);
     const answer = await choose({
       tone: "danger",
-      mark: FILES_ICONS["triangle-alert"],
+      mark: LIBRARY_ICONS["triangle-alert"],
       title: all ? W.emptyTrashTitle : W.deleteTitle(W.what(names)),
       line: W.cantUndo,
       buttons: [
@@ -590,7 +590,7 @@ async function addLink(host) {
   done(ok, W.linkAdded(site), { ids: [made.id], run: () => trashHeld([made.id], host) });
 }
 
-/** A typed name's refusal, worded (copy-files-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
+/** A typed name's refusal, worded (copy-library-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
 function refusalOf(it, typed) {
   const problem = shown ? E.nameProblem(shown, it.id, typed) : null;
   if (!problem) return null;

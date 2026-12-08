@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { layoutFor } from "../public/js/core/placement.js";
 import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
-import { createStore, initialState, store as page } from "../public/js/library/files-state.js";
+import { createStore, initialState, store as page } from "../public/js/library/state.js";
 import "../public/js/library/keys.js";
 import { group, palette } from "../public/js/library/kinds.js";
 import "../public/js/library/pick.js";

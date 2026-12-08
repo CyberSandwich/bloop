@@ -1,16 +1,16 @@
 // The keyboard on the list: the arrows move and extend the selection, left and right open and close a folder in place,
 // a typed letter jumps to the next name that starts with it, and the shortcuts list opens. Each is a command (commands.js
 // reads the chords), so a key and a tap respect the same `when`.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Command} from "./commands.js" */
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
 import { typeahead } from "../core/menu-keys.js";
 import { chordLabel, isMac } from "./chords.js";
 import { commandById, extendTo, go, perform, register, select } from "./commands.js";
-import { store } from "./files-state.js";
 import { ready } from "./pending.js";
+import { store } from "./state.js";
 import { orderOf } from "./tree.js";
 
 /**

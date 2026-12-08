@@ -1,6 +1,6 @@
 // The regions around the list: the sidebar, the dock, the storage meter, the keyboard and the menus. None is part of first
 // paint (the list is), so they load after it (their styles are in the lazy table); each takes the one store and registers its own commands.
-/** @import {createStore} from "./files-state.js" */
+/** @import {createStore} from "./state.js" */
 /** @import {Host} from "./commands.js" */
 import "./adding.js";
 import { commandById } from "./commands.js";
@@ -81,7 +81,7 @@ function warmOnIntent(state) {
 /** The preview pane loads with the first selection, and takes the store from then on; where it shows, it is warmed once idle. @param {ReturnType<typeof createStore>} state @param {Host} host */
 function watchPane(state, host) {
   let asked = false;
-  const watch = (/** @type {import("./files-state.js").State} */ s) => {
+  const watch = (/** @type {import("./state.js").State} */ s) => {
     if (s.sel.size === 0) return;
     // Touch has no hover to warm Download on, and with the pane off nothing else asks for it before the tap.
     if (!s.paneOn) warm("download");

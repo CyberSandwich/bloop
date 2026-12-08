@@ -2,9 +2,9 @@
 // list reads from the commands table. No page. Project `node`.
 import { describe, expect, it } from "vitest";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
-import { initialState, store } from "../public/js/library/files-state.js";
 import { shortcuts } from "../public/js/library/keys.js";
 import { rowEntries } from "../public/js/library/menu-entries.js";
+import { initialState, store } from "../public/js/library/state.js";
 import "../public/js/library/pending.js";
 import "../public/js/library/pick.js";
 import type { Item } from "../public/js/library/tree.js";

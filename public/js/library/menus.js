@@ -2,13 +2,13 @@
 // phone bar's More, Sort By, the header's columns and the path's folded folders. Each item is a command from the table: its name and key are
 // the command's, it is shown when the command applies to what the menu is about (`when`), and it runs through `perform`.
 // The menu itself is core/menu.js (a popover at the pointer) or its phone form, a sheet (core/menu-sheet.js).
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Command, Host} from "./commands.js" */
 /** @import {Item} from "./tree.js" */
 /** @import {MenuItem} from "../core/menu.js" */
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { M } from "../core/copy-files-menus.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { M } from "../core/copy-library-menus.js";
 import { openMenu } from "../core/menu.js";
 import { openSheetMenu } from "../core/menu-sheet.js";
 import { playerOf } from "../shared/links.js";
@@ -16,12 +16,12 @@ import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
 import { commandById, perform, register, select } from "./commands.js";
-import { picking, store } from "./files-state.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { savePrefs } from "./prefs.js";
 import { warm } from "./regions.js";
+import { picking, store } from "./state.js";
 import { isLink } from "./tree.js";
 import "./pending.js";
 

@@ -1,9 +1,9 @@
 // Search: what the field finds and in what order. Every typed word must match something the row shows; the better the
 // matches, the higher the row. Pure but for `mountSearch`; lazy (loaded when the field is first typed in).
 /** @import {Item, Tree} from "./tree.js" */
-/** @import {createStore} from "./files-state.js" */
-import { C } from "../core/copy-files-chrome.js";
-import { SEARCH } from "../core/copy-files-search.js";
+/** @import {createStore} from "./state.js" */
+import { C } from "../core/copy-library-chrome.js";
+import { SEARCH } from "../core/copy-library-search.js";
 import { DAY_MS } from "../shared/units.js";
 import { localDayStart, whenOf } from "./when.js";
 
@@ -222,7 +222,7 @@ let mounted = false;
 export function mountSearch(store) {
   if (mounted) return;
   mounted = true;
-  /** @param {import("./files-state.js").State} s */
+  /** @param {import("./state.js").State} s */
   const sync = (s) => {
     const found = s.q && s.tree ? rank(s.tree, s.q, s.now, s.pins) : null;
     store.set({ found });

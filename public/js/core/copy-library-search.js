@@ -1,5 +1,5 @@
 // The words a person searches the file manager by, beyond a file's own name: loaded with search, after first paint.
-// The search field's and list's own labels are in copy-files.js and copy-files-chrome.js.
+// The search field's and list's own labels are in copy-library.js and copy-library-chrome.js.
 
 export const SEARCH = {
   /** When a file was changed (library/search.js): names by Date's index, seasons by month (northern), parts of the day, the relative words, holidays by key. */

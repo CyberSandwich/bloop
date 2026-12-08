@@ -121,8 +121,8 @@ describe("the /library regions", () => {
     styled.mockClear();
     const { need, warm } = await import("../public/js/library/regions.js");
     warm("large");
-    await vi.waitFor(() => expect(styled).toHaveBeenCalledWith("/css/files-large.css"));
-    expect(styled).toHaveBeenCalledWith("/css/files-pane.css");
+    await vi.waitFor(() => expect(styled).toHaveBeenCalledWith("/css/library-large.css"));
+    expect(styled).toHaveBeenCalledWith("/css/library-pane.css");
     expect(await need("large")).toEqual({ plain: true });
     expect(await need("pane")).toEqual({ plain: true });
   });

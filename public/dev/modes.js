@@ -2,12 +2,12 @@
 // popout is the row menu itself (core/menu.js, or its sheet on the phone), listing the states a walk switches between.
 // stage.js loads this only for a library state; no product module imports it.
 /** @import {MenuItem} from "../js/core/menu.js" */
-import { C } from "../js/core/copy-files-chrome.js";
+import { C } from "../js/core/copy-library-chrome.js";
 import { ICONS } from "../js/core/icons.js";
 import { chordLabel } from "../js/library/chords.js";
-import { FILES_ICONS } from "../js/library/files-icons.js";
-import { store } from "../js/library/files-state.js";
+import { LIBRARY_ICONS } from "../js/library/icons.js";
 import { MENU_ICONS } from "../js/library/menu-icons.js";
+import { store } from "../js/library/state.js";
 
 /** The entries, section by section: a state is [id, label]; `l-` is left off the id. */
 const SECTIONS = /** @type {const} */ ([
@@ -106,8 +106,8 @@ export function entries({ id, go, reset, phone = false }) {
   );
   return [
     ...modes.flatMap((section) => [...section, /** @type {const} */ ("-")]),
-    tool("Previous Mode", FILES_ICONS["arrow-up"], () => go(modeBeside(id, -1)), "prev"),
-    tool("Next Mode", FILES_ICONS["arrow-down"], () => go(modeBeside(id, 1)), "next"),
+    tool("Previous Mode", LIBRARY_ICONS["arrow-up"], () => go(modeBeside(id, -1)), "prev"),
+    tool("Next Mode", LIBRARY_ICONS["arrow-down"], () => go(modeBeside(id, 1)), "next"),
     tool("Reset Saved Layout", MENU_ICONS["rotate-ccw"], reset),
   ];
 }

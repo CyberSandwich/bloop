@@ -1,17 +1,19 @@
 // The top bar's storage meter: what the account has used, or while files upload how far they are, or in Trash what Trash
 // holds. The nodes are made once and set in place; the bar reads the quota the library answered (the share counts
 // what an upload has reserved, so a failed upload never moves it backward).
-/** @import {State} from "./files-state.js" */
-import { C } from "../core/copy-files-chrome.js";
-import { quotaShare } from "../core/copy-library.js";
+/** @import {State} from "./state.js" */
+import { C } from "../core/copy-library-chrome.js";
 import { still } from "../core/still.js";
 import { byId, el } from "../core/ui.js";
 import { GIB, shortNumber, sizeLabel } from "../shared/units.js";
 
+/** The bar's share: used plus reserved, so a failed upload never moves it backward. @param {{used: number, reserved: number, limit: number}} q */
+const quotaShare = (q) => (q.limit > 0 ? (q.used + q.reserved) / q.limit : 1);
+
 /** From this share of the quota the bar warns. */
 const NEAR_FULL = 0.7;
 
-/** @param {ReturnType<typeof import("./files-state.js").createStore>} state */
+/** @param {ReturnType<typeof import("./state.js").createStore>} state */
 export function mountStorage(state) {
   const box = byId("store");
   const pct = el("span", { class: "fm-q-pct" });

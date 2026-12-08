@@ -1,4 +1,4 @@
-/* What the file manager's writes draw (lazy, with library/files-writes.js): the name field over a row, the rows a move
+/* What the file manager's writes draw (lazy, with library/writes.js): the name field over a row, the rows a move
    carries, the count on the move bar, and the name field in the rename dialog. */
 
 /* the name field takes the name's place in its row: the accent ring while typing, rose while the name is refused */

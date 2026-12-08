@@ -1,15 +1,15 @@
 // The list region: the view's rows in one card under their header, or the skeleton while the library loads, or the one
-// Add Files row of an empty folder. It repaints when what it reads changes (files-state.js) and keeps each row it drew
+// Add Files row of an empty folder. It repaints when what it reads changes (state.js) and keeps each row it drew
 // until that row's own face changes, so a loaded picture is never made again.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Item, Node} from "./tree.js" */
-import { F } from "../core/copy-files.js";
+import { F } from "../core/copy-library.js";
 import { loader } from "../core/loader.js";
 import { byId, el } from "../core/ui.js";
 import { splitName } from "../shared/formats.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
-import { picking, searching, sideShown } from "./files-state.js";
 import { glyph, kindTile } from "./glyph.js";
+import { picking, searching, sideShown } from "./state.js";
 import { isLink, listing, orderOf } from "./tree.js";
 
 /** Folders show up to this many items on their icon; more read "99+". */
@@ -254,7 +254,7 @@ export const move = {
 /**
  * Paints the list into #list: the header on its own subscription (it changes with the view, the sort and the toggles,
  * and its toggles change in place), the rows on the data keys alone, and the selection over the rows on its own.
- * @param {ReturnType<typeof import("./files-state.js").createStore>} store
+ * @param {ReturnType<typeof import("./state.js").createStore>} store
  */
 export function mountList(store) {
   const [list, files] = [byId("list"), byId("files")];

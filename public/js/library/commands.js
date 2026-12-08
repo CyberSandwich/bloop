@@ -1,10 +1,10 @@
 // The file manager's commands, one table: what menus, bars, tooltips and the keyboard read, so a command is named, keyed
 // and enabled in one place. A surface asks `perform(id, arg, host)`; it never holds the command's work.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
-import { F } from "../core/copy-files.js";
-import { picking, searching, sideFloating, sideShown, store } from "./files-state.js";
+import { F } from "../core/copy-library.js";
 import { range } from "./range.js";
+import { picking, searching, sideFloating, sideShown, store } from "./state.js";
 import { orderOf } from "./tree.js";
 
 /**

@@ -1,5 +1,5 @@
 // Every string the file manager's menus and dialogs show: the regions that load after the list, so first paint does not
-// carry them. The list's own words are in copy-files.js, the sidebar's and bars' in copy-files-chrome.js.
+// carry them. The list's own words are in copy-library.js, the sidebar's and bars' in copy-library-chrome.js.
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

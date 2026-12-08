@@ -1,11 +1,11 @@
 // The sidebar: the search field, the places, what the account pinned, the types the library holds, and the add actions the
 // room allows (the dock holds the rest). It repaints on the keys it reads, keeps each row until its own face changes,
 // and decides which add actions it holds (`docked`), which the dock leaves out.
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
 import { fade, fold, slide, timing, tint, tintAt, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
@@ -13,12 +13,12 @@ import { TYPES } from "../shared/prefs.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { perform, register } from "./commands.js";
 import { device } from "./device.js";
-import { searching, sideFloating, sideShown, store } from "./files-state.js";
 import { GLYPHS, glyphsOf, kindTile } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
 import { savePrefs } from "./prefs.js";
 import { need, warm } from "./regions.js";
 import { insetPx, room } from "./room.js";
+import { searching, sideFloating, sideShown, store } from "./state.js";
 
 const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
 
@@ -198,7 +198,7 @@ const WHEEL_UP = -20;
 /**
  * The two search fields (the sidebar's and the phone's, pulled down above the list) hold the one query; the phone's field
  * opens with a pull gesture, `/` or Cmd K, or while it holds a query.
- * @param {ReturnType<typeof import("./files-state.js").createStore>} state
+ * @param {ReturnType<typeof import("./state.js").createStore>} state
  * @param {HTMLInputElement[]} inputs @param {HTMLElement} pull
  */
 function searchFields(state, inputs, pull) {
@@ -259,7 +259,7 @@ function searchFields(state, inputs, pull) {
 /**
  * Mounts the sidebar into #side, and the phone's second search field into #pull. The sidebar's field is built once and
  * never replaced, so what is typed in it keeps its caret.
- * @param {ReturnType<typeof import("./files-state.js").createStore>} state
+ * @param {ReturnType<typeof import("./state.js").createStore>} state
  */
 export function mountSide(state) {
   const [side, app, files, pull] = [byId("side"), byId("app"), byId("files"), byId("pull")];

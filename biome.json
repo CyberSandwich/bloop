@@ -30,11 +30,11 @@
       "linter": { "rules": { "style": { "noHexColors": "off" } } }
     },
     {
-      "includes": ["public/css/files-tokens.css"],
+      "includes": ["public/css/library-tokens.css"],
       "linter": { "rules": { "style": { "noHexColors": "off" } } }
     },
     {
-      "includes": ["public/css/**", "!public/css/base.css", "!public/css/files-tokens.css"],
+      "includes": ["public/css/**", "!public/css/base.css", "!public/css/library-tokens.css"],
       "plugins": [
         "./tools/grit/css-raw-color.grit",
         "./tools/grit/css-raw-radius.grit",

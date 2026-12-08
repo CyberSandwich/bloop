@@ -1,7 +1,7 @@
 // What moves in the list and the sidebar's places once the chrome is in: the tint under the pointer, the selection's tint
 // travelling from the row that had it to the one that takes it, and the rows of a changed search. First paint draws
 // none of it (list.js `move`).
-/** @import {createStore, State} from "./files-state.js" */
+/** @import {createStore, State} from "./state.js" */
 import { fade, fold, glide, hover, rehover, timing, tint, tintAt } from "../core/motion.js";
 import { still } from "../core/still.js";
 import { byId } from "../core/ui.js";

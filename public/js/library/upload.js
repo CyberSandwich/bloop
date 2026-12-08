@@ -7,9 +7,9 @@
 /** @import {Item, Tree} from "./tree.js" */
 
 import { createApi } from "../core/api.js";
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { V } from "../core/copy-library-pane.js";
 import { crossfade, fade, glide, timing } from "../core/motion.js";
 import { codeToast } from "../core/refusal.js";
 import { still } from "../core/still.js";
@@ -20,10 +20,10 @@ import { FORMATS } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
 import { register } from "./commands.js";
 import { resolveClashes } from "./dialogs.js";
-import { store } from "./files-state.js";
 import { move } from "./list.js";
 import { paintUp } from "./media.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "./preflight.js";
+import { store } from "./state.js";
 import { fileItem } from "./tree.js";
 
 const api = createApi();

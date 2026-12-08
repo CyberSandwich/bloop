@@ -3,9 +3,9 @@
 // camera, lens and moment taken, a video's length) is what the conversion read, never a place.
 /** @import {Item, Tree} from "./tree.js" */
 
-import { F } from "../core/copy-files.js";
-import { C } from "../core/copy-files-chrome.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
+import { V } from "../core/copy-library-pane.js";
 import { dateLabel } from "../shared/date.js";
 import { clock } from "../shared/duration.js";
 import { sizeLabel } from "../shared/units.js";

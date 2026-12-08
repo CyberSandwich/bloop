@@ -1,8 +1,8 @@
 // The first read of the library's library: asked for at once, again when the network comes back, and a signed-out answer goes to
 // sign-in instead of a Try Again stub. No page: a stub api and global. Project `node`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createStore, initialState } from "../public/js/library/files-state.js";
 import { mountRead } from "../public/js/library/read.js";
+import { createStore, initialState } from "../public/js/library/state.js";
 
 const library = { ok: true, value: { folders: [], files: [], trash: { files: [], folders: [] }, prefs: {} } };
 const assign = vi.fn();

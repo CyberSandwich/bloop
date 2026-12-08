@@ -5,11 +5,11 @@ import { glide, timing } from "../core/motion.js";
 import { byId, el } from "../core/ui.js";
 import { movable, moved, placed } from "./col-order.js";
 import { select } from "./commands.js";
-import { store } from "./files-state.js";
 import { columnAt, covered, gestureOf, paneSize, sideSize } from "./gesture.js";
 import { rowMenu } from "./menus.js";
 import { savePrefs } from "./prefs.js";
 import { keepWidth, setWidth } from "./sizes.js";
+import { store } from "./state.js";
 
 const LONG_PRESS_MS = 500;
 const PRESS_SLOP = 8;

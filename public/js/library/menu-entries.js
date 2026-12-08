@@ -1,10 +1,10 @@
 // Which commands a row's menu holds, for the items it is about: the groups the item's own actions, what it is, where its
 // copies go and Trash alone, as Finder orders them. Pure: the menu then shows each that applies (menus.js).
-/** @import {State} from "./files-state.js" */
+/** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 import { playerOf } from "../shared/links.js";
-import { picking } from "./files-state.js";
 import { viewable } from "./source.js";
+import { picking } from "./state.js";
 import { isLink } from "./tree.js";
 
 /**

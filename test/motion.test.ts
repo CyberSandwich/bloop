@@ -244,7 +244,7 @@ describe("the phone's row menu", () => {
       querySelector: (q: string) => (q.includes("[data-act") ? more : row),
     });
     vi.stubGlobal("addEventListener", () => {});
-    const { initialState, store } = await load("library/files-state");
+    const { initialState, store } = await load("library/state");
     const { build } = await load("library/tree");
     const { perform } = await load("library/commands");
     await load("library/menus");

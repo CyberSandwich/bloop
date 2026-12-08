@@ -2,15 +2,15 @@
 // Help (a mail both sides can read: what bloop said and what support needs to find the file, never the file itself).
 /** @import {Item, Tree} from "./tree.js" */
 import { createApi } from "../core/api.js";
-import { F } from "../core/copy-files.js";
-import { M } from "../core/copy-files-menus.js";
-import { V } from "../core/copy-files-pane.js";
+import { F } from "../core/copy-library.js";
+import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { toast } from "../core/toast.js";
 import { SUPPORT } from "../shared/errors.js";
 import { sizeLabel } from "../shared/units.js";
 import { register } from "./commands.js";
 import { failLine, retries } from "./detail.js";
-import { store } from "./files-state.js";
+import { store } from "./state.js";
 
 const api = createApi();
 

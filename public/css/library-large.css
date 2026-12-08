@@ -1,7 +1,7 @@
 /* The file manager's large view (/library only), loaded after first paint: the room screen's viewer without its side list
    (logo left, name centered, Close right; the item as large as fits at its own ratio, rounded as the screen's frame;
    paging zones inside it; Present, the count and Download in one glass pill under it). It enters from @starting-style and leaves by the same transition.
-   Expects files-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the controls' button shape. */
+   Expects library-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the controls' button shape. */
 :root {
   /* the floating controls (.fm-controls): a 44 px button and 8 px padding above and below */
   --controls-h: 60px;
