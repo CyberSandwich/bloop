@@ -25,7 +25,7 @@ import type { Kv } from "./ledger.ts";
 
 export const SCHEMA_KEY = "schemaVersion";
 /** Version 1 had no key: a session held one `file`, and a link record had no `item`. */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 type Session = NonNullable<Machine["session"]>;
 type V1Session = Omit<Session, "items" | "minted"> & { file: FileRef; mints: number };
@@ -37,6 +37,9 @@ type PreRemote = Omit<Session, "items" | "shown" | "seq"> & {
   shown?: unknown;
   seq?: unknown;
 };
+
+/** A link record before step 12 named its item by index (`item`), or before step 2 named none. */
+type OldLink = Omit<LinkRecord, "itemId"> & { item?: number; itemId?: string };
 
 /** One numbered step: `now` is the wake's clock, for a step that has to stamp a change. */
 type Step = (kv: Kv, now: number) => void;
@@ -50,11 +53,11 @@ export const STEPS: Record<number, Step> = {
       const { file, ...rest } = m.session;
       kv.put("machine", { ...m, session: { ...rest, items: [{ kind: "file", ...file }] } });
     }
-    const links = kv.get<(Omit<LinkRecord, "item"> & { item?: number })[]>("links");
-    if (links?.some((r) => r.item === undefined)) {
+    const links = kv.get<OldLink[]>("links");
+    if (links?.some((r) => r.item === undefined && r.itemId === undefined)) {
       kv.put(
         "links",
-        links.map((r) => ({ item: 0, ...r })),
+        links.map((r) => (r.item === undefined && r.itemId === undefined ? { item: 0, ...r } : r)),
       );
     }
   },
@@ -164,6 +167,21 @@ export const STEPS: Record<number, Step> = {
     if (!m || !s?.shown || !isItemList(s.items)) return;
     if (validShown(s.shown, s.items, { mode: m.mode, kind: m.pairing?.kind ?? null })) return;
     kv.put("machine", { ...m, session: { ...s, shown: null } });
+  },
+  // 11 to 12: a link record names its item by id, not by index. A stored index is read against the stored list; a record
+  // whose index names no file there fails closed (revoked), never another item.
+  12: (kv) => {
+    const links = kv.get<OldLink[]>("links");
+    if (!links?.some((r) => typeof r.itemId !== "string")) return;
+    const items = kv.get<Machine>("machine")?.session?.items;
+    kv.put(
+      "links",
+      links.map(({ item, ...r }) => {
+        if (typeof r.itemId === "string") return r;
+        const held = typeof item === "number" && Array.isArray(items) ? items[item] : undefined;
+        return held?.kind === "file" ? { ...r, itemId: held.id } : { ...r, itemId: "", revoked: true };
+      }),
+    );
   },
 };
 

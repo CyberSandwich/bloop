@@ -27,8 +27,8 @@ export interface MintedLink {
 export interface LinkRecord {
   tokenHash: string;
   purpose: LinkPurpose;
-  /** Index into the session's items: the file this link serves. */
-  item: number;
+  /** Id of the session item this link serves: an id, never a list index (design rule 5). */
+  itemId: string;
   mintedAt: number;
   firstFetchAt: number | null;
   fetches: number;

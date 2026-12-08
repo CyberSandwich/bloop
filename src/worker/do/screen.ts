@@ -32,7 +32,7 @@ import { convertDepsFor } from "../convert/deps.ts";
 import type { Env } from "../env.ts";
 import { phoneFrame, screenFrame } from "../frames.ts";
 import { drawCode, drawMatch, newRef, newSecret, parseCredential, randomInt, safeEqual, sha256Hex } from "../ids.ts";
-import { type FileItemRef, fileAt, type ItemDraft } from "../items.ts";
+import { type FileItemRef, fileAt, fileById, type ItemDraft } from "../items.ts";
 import {
   createMachine,
   type Event,
@@ -578,7 +578,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const { ipMatch, binding } = this.linkIp(ipHashed);
     const used = this.links.use(tokenHash, now, limits, binding);
     if (!used.ok) return this.linkRefused(used, now, via);
-    const file = session && fileAt(session.items, used.record.item);
+    const file = session && fileById(session.items, used.record.itemId);
     if (!file) return fail("link_revoked"); // ended: the file reference is gone with the session
     const shown = limits.binding !== "off" && ipMatch !== null;
     if (this.auditsFetch(used.record, shown && ipMatch === false ? ipHashed : null)) {
@@ -1056,7 +1056,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         this.links.add({
           tokenHash: link.tokenHash,
           purpose: link.purpose,
-          item,
+          itemId: file.id,
           mintedAt: now,
           firstFetchAt: null,
           fetches: 0,

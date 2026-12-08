@@ -137,11 +137,11 @@ describe("D1 migrations", () => {
   });
 });
 
-describe("Screen schema 11", () => {
+describe("Screen schema 12", () => {
   const LINK = {
     tokenHash: "h",
     purpose: "protocol",
-    item: 0,
+    itemId: "i1",
     mintedAt: 0,
     firstFetchAt: null,
     fetches: 0,
@@ -159,7 +159,7 @@ describe("Screen schema 11", () => {
   const v7 = (version: number): Rec => ({
     meta: { mode: "live" },
     schemaVersion: version,
-    links: [LINK],
+    links: [{ ...LINK, itemId: undefined, item: 0 }],
     machine: {
       state: "approved",
       mode: "live",
@@ -174,7 +174,7 @@ describe("Screen schema 11", () => {
   const ITEM_10 = { ...ITEM_7, source: "library", ref: "Fq7Zr2Kd9Lm4Np6Tx8Vb1W:3", name: "Talk.pptx", show: "deck" };
   const current = (): Rec => ({
     meta: { mode: "live", linkOrigin: "file" },
-    schemaVersion: 11,
+    schemaVersion: 12,
     links: [LINK],
     machine: {
       state: "open",
@@ -310,7 +310,7 @@ describe("Screen schema 11", () => {
     });
     const r = await wake(entries);
     expect(r.machine.codes).toEqual({ current: code, previous: { ...code, value: "654321" } });
-    expect(r.after.schemaVersion).toBe(11);
+    expect(r.after.schemaVersion).toBe(12);
     expect(r.again).toEqual([]);
   });
 
@@ -330,12 +330,23 @@ describe("Screen schema 11", () => {
 
   it.each([7, 8])("a version 7 shape stored at %i is upgraded and repaired", async (version) => {
     const r = await wake(v7(version), T0);
-    expect(r.after.schemaVersion).toBe(11);
+    expect(r.after.schemaVersion).toBe(12);
     expect(r.machine.pairing).toMatchObject({ confirmed: true, choices: null, phoneSession: null, staged: [] });
     expect(r.machine.upload).toBeNull();
     expect(at(r.machine, "session", "items")).toMatchObject({ show: "deck", derived: null });
     expect(r.machine.session).toMatchObject({ extra: {}, firstShownAt: null, startedAt: null, startBy: null });
     expect(r.after.meta).toMatchObject({ linkOrigin: "file" });
+    expect(r.after.links).toEqual([{ ...LINK, revoked: false }]);
+    expect(r.again).toEqual([]);
+  });
+
+  it.each<[string, number, string, boolean]>([
+    ["names a file", 0, "i1", false],
+    ["is out of range", 3, "", true],
+  ])("a version 11 link record whose index %s is bound by id or fails closed", async (_n, item, id, revoked) => {
+    const entries = { ...current(), schemaVersion: 11, links: [{ ...LINK, itemId: undefined, item }] };
+    const r = await wake(entries);
+    expect(r.after.links).toEqual([{ ...LINK, itemId: id, revoked }]);
     expect(r.again).toEqual([]);
   });
 
