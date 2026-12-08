@@ -99,6 +99,9 @@ function docxFile() {
   ]);
 }
 
+/** The slides pptxFile() holds (one slide part, one sldId). */
+const PPTX_SLIDES = 1;
+
 function pptxFile() {
   const { XML, REL, rels, types } = ooxml();
   const ns = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"`;
@@ -301,12 +304,24 @@ async function smoke() {
   // A file origin link: no cookie, no referrer. The body is dropped unless asked for.
   const fetchLink = async (url, keep) => {
     const res = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
-    if (!keep) await res.body?.cancel();
+    if (!keep || !res.ok) await res.body?.cancel();
     return res;
   };
   const mint = async (id, asset) => {
     const v = await send("POST", `/api/library/${id}/preview`, { asset });
     return String(v.base);
+  };
+  // The first of a source's links that answers 200: what the page, and a screen's Present, read of a file.
+  const shown = async (id, source, keep) => {
+    const base = await mint(id, source.asset);
+    const rels = source.show === "pages" ? ["slides.json"] : source.rels;
+    const seen = [];
+    for (const rel of rels) {
+      const res = await fetchLink(rel ? `${base}/${rel}` : base, keep);
+      seen.push(`${rel || "original"} ${res.status}`);
+      if (res.status === 200) return { res, rel, seen };
+    }
+    throw new Error(`${source.show}: ${seen.join(", ")}`);
   };
 
   const first = await read();
@@ -365,11 +380,17 @@ async function smoke() {
   }
 
   // 3. Converted, then thumbnail, preview and download of each.
-  const deadline = Date.now() + 180_000;
+  // A user's conversions run a few at a time and a full queue shows as "preparing", so a file waits behind those
+  // uploaded before it: its time to settle grows with its place, and the state it ends in is reported.
+  const t0 = Date.now();
+  const due = new Map([...ids.keys()].map((ext, place) => [ext, t0 + 90_000 + 60_000 * place]));
+  const settledAt = new Map();
   for (;;) {
     const a = await read();
-    const open = [...ids.values()].filter((id) => !["ready", "failed"].includes(find(a, id)?.row.derived?.state));
-    if (!open.length || Date.now() > deadline) break;
+    for (const [ext, id] of ids) {
+      if (["ready", "failed"].includes(find(a, id)?.row.derived?.state)) settledAt.set(ext, Date.now() - t0);
+    }
+    if ([...ids.keys()].every((ext) => settledAt.has(ext) || Date.now() > due.get(ext))) break;
     await sleep(3000);
   }
   const answer = await read();
@@ -377,12 +398,15 @@ async function smoke() {
   for (const [ext, id] of ids) {
     const wire = find(answer, id)?.row;
     const state = wire?.derived?.state;
+    const waited = `${Math.round((settledAt.get(ext) ?? Date.now() - t0) / 1000)}s`;
     row(
       "converted",
       ext,
       state === "ready",
-      state === "failed" ? `failed ${wire.derived.code ?? ""}` : (state ?? "gone"),
+      state === "failed" ? `failed ${wire.derived.code ?? ""} after ${waited}` : `${state ?? "gone"} after ${waited}`,
     );
+    const item = items.byId.get(id);
+    const source = item && sourceOf(item);
     await step("thumbnail", ext, async () => {
       must(wire?.thumb, "the library gave no thumbnail link");
       const res = await fetchLink(wire.thumb);
@@ -391,19 +415,33 @@ async function smoke() {
       return `${res.status} ${type}`;
     });
     await step("preview", ext, async () => {
-      const item = items.byId.get(id);
-      const source = item && sourceOf(item);
       must(source && source.show !== "none", "the page offers no preview of this file");
-      const base = await mint(id, source.asset);
-      const rels = source.show === "pages" ? ["slides.json"] : source.rels;
-      const seen = [];
-      for (const rel of rels) {
-        const res = await fetchLink(rel ? `${base}/${rel}` : base);
-        seen.push(`${rel || "original"} ${res.status}`);
-        if (res.status === 200) return `${source.show}: ${seen.at(-1)}`;
-      }
-      throw new Error(`${source.show}: ${seen.join(", ")}`);
+      return `${source.show}: ${(await shown(id, source)).seen.at(-1)}`;
     });
+    // What a screen's Present loads of a library photo or film: the rendition its view link serves (seam: file source).
+    if (["jpg", "mp4", "webm"].includes(ext)) {
+      await step("present", ext, async () => {
+        must(["image", "video"].includes(source?.show), `the page shows it as ${source?.show}`);
+        const { res, rel } = await shown(id, source, true);
+        const type = res.headers.get("Content-Type") ?? "";
+        const bytes = (await res.arrayBuffer()).byteLength;
+        const want = rel.endsWith(".jpg") ? "image/jpeg" : rel.endsWith(".mp4") ? "video/mp4" : `${source.show}/`;
+        must(type.startsWith(want) && bytes > 0, `${type}, ${bytes} bytes`);
+        return `${rel || "original"}: ${type}, ${bytes} bytes`;
+      });
+    }
+    if (ext === "pptx") {
+      await step("slides", ext, async () => {
+        must(source?.show === "pages", `the page shows it as ${source?.show}`);
+        const meta = await (await shown(id, source, true)).res.json();
+        const counts = [meta.total, meta.rendered, meta.pages?.length];
+        must(
+          counts.every((n) => n === PPTX_SLIDES),
+          `slides.json counts ${counts} for ${PPTX_SLIDES} slide`,
+        );
+        return `${PPTX_SLIDES} page`;
+      });
+    }
     await step("download", ext, async () => {
       const res = await fetchLink(await mint(id, "original"), true);
       must(res.status === 200, `status ${res.status}`);
