@@ -179,7 +179,9 @@ export const STEPS: Record<number, Step> = {
       links.map(({ item, ...r }) => {
         if (typeof r.itemId === "string") return r;
         const held = typeof item === "number" && Array.isArray(items) ? items[item] : undefined;
-        return held?.kind === "file" ? { ...r, item: -1, itemId: held.id } : { ...r, item: -1, itemId: "", revoked: true };
+        return held?.kind === "file"
+          ? { ...r, item: -1, itemId: held.id }
+          : { ...r, item: -1, itemId: "", revoked: true };
       }),
     );
   },

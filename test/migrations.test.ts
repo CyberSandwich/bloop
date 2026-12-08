@@ -318,7 +318,11 @@ describe("Screen schema 12", () => {
   it("a rollback to the version 11 build leaves a link record alone: its step 2 and fileAt see no item", async () => {
     const legacyStep2: (kv: Kv) => void = (kv) => {
       const links = kv.get<{ item?: number }[]>("links");
-      if (links?.some((r) => r.item === undefined)) kv.put("links", links.map((r) => ({ item: 0, ...r })));
+      if (links?.some((r) => r.item === undefined))
+        kv.put(
+          "links",
+          links.map((r) => ({ item: 0, ...r })),
+        );
     };
     const entries = current();
     const r = await inScreen((_sql, kv) => {
@@ -361,7 +365,13 @@ describe("Screen schema 12", () => {
     ["is absent (version 1)", undefined, "i1", false],
     ["is out of range", 3, "", true],
   ])("a version 11 link record whose index %s is bound by id or fails closed", async (_n, item, id, revoked) => {
-    const entries = { ...current(), schemaVersion: 11, links: [Object.fromEntries(Object.entries({ ...LINK, itemId: undefined, item }).filter(([, v]) => v !== undefined))] };
+    const entries = {
+      ...current(),
+      schemaVersion: 11,
+      links: [
+        Object.fromEntries(Object.entries({ ...LINK, itemId: undefined, item }).filter(([, v]) => v !== undefined)),
+      ],
+    };
     const r = await wake(entries);
     expect(r.after.links).toEqual([{ ...LINK, itemId: id, revoked }]);
     expect(r.again).toEqual([]);
