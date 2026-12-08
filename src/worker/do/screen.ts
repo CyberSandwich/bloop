@@ -1057,6 +1057,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
           tokenHash: link.tokenHash,
           purpose: link.purpose,
           itemId: file.id,
+          item: -1,
           mintedAt: now,
           firstFetchAt: null,
           fetches: 0,

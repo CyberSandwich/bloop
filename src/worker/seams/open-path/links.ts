@@ -29,6 +29,8 @@ export interface LinkRecord {
   purpose: LinkPurpose;
   /** Id of the session item this link serves: an id, never a list index (design rule 5). */
   itemId: string;
+  /** Always -1: a build from before `itemId` reads it as no item, and its schema step 2 leaves the record alone. */
+  item: number;
   mintedAt: number;
   firstFetchAt: number | null;
   fetches: number;

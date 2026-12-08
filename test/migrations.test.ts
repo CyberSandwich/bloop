@@ -142,6 +142,7 @@ describe("Screen schema 12", () => {
     tokenHash: "h",
     purpose: "protocol",
     itemId: "i1",
+    item: -1,
     mintedAt: 0,
     firstFetchAt: null,
     fetches: 0,
@@ -314,6 +315,21 @@ describe("Screen schema 12", () => {
     expect(r.again).toEqual([]);
   });
 
+  it("a rollback to the version 11 build leaves a link record alone: its step 2 and fileAt see no item", async () => {
+    const legacyStep2: (kv: Kv) => void = (kv) => {
+      const links = kv.get<{ item?: number }[]>("links");
+      if (links?.some((r) => r.item === undefined)) kv.put("links", links.map((r) => ({ item: 0, ...r })));
+    };
+    const entries = current();
+    const r = await inScreen((_sql, kv) => {
+      for (const [k, v] of Object.entries(entries)) kv.put(k, v);
+      legacyStep2(kv as never);
+      return Object.fromEntries(kv.list());
+    });
+    expect(r.links).toEqual(entries.links);
+    expect((r.links as { item: number }[])[0]?.item).toBe(-1);
+  });
+
   it("a rollback to the version 9 build leaves the staged rows whole, and the next deploy finds nothing to write", async () => {
     const { 10: _step10, ...previous } = STEPS;
     const entries = current();
@@ -340,11 +356,12 @@ describe("Screen schema 12", () => {
     expect(r.again).toEqual([]);
   });
 
-  it.each<[string, number, string, boolean]>([
+  it.each<[string, number | undefined, string, boolean]>([
     ["names a file", 0, "i1", false],
+    ["is absent (version 1)", undefined, "i1", false],
     ["is out of range", 3, "", true],
   ])("a version 11 link record whose index %s is bound by id or fails closed", async (_n, item, id, revoked) => {
-    const entries = { ...current(), schemaVersion: 11, links: [{ ...LINK, itemId: undefined, item }] };
+    const entries = { ...current(), schemaVersion: 11, links: [Object.fromEntries(Object.entries({ ...LINK, itemId: undefined, item }).filter(([, v]) => v !== undefined))] };
     const r = await wake(entries);
     expect(r.after.links).toEqual([{ ...LINK, itemId: id, revoked }]);
     expect(r.again).toEqual([]);

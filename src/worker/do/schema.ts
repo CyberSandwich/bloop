@@ -39,7 +39,7 @@ type PreRemote = Omit<Session, "items" | "shown" | "seq"> & {
 };
 
 /** A link record before step 12 named its item by index (`item`), or before step 2 named none. */
-type OldLink = Omit<LinkRecord, "itemId"> & { item?: number; itemId?: string };
+type OldLink = Omit<LinkRecord, "item" | "itemId"> & { item?: number; itemId?: string };
 
 /** One numbered step: `now` is the wake's clock, for a step that has to stamp a change. */
 type Step = (kv: Kv, now: number) => void;
@@ -169,7 +169,7 @@ export const STEPS: Record<number, Step> = {
     kv.put("machine", { ...m, session: { ...s, shown: null } });
   },
   // 11 to 12: a link record names its item by id, not by index. A stored index is read against the stored list; a record
-  // whose index names no file there fails closed (revoked), never another item.
+  // whose index names no file there fails closed (revoked), never another item. `item` stays, as -1, for a rolled-back build.
   12: (kv) => {
     const links = kv.get<OldLink[]>("links");
     if (!links?.some((r) => typeof r.itemId !== "string")) return;
@@ -179,7 +179,7 @@ export const STEPS: Record<number, Step> = {
       links.map(({ item, ...r }) => {
         if (typeof r.itemId === "string") return r;
         const held = typeof item === "number" && Array.isArray(items) ? items[item] : undefined;
-        return held?.kind === "file" ? { ...r, itemId: held.id } : { ...r, itemId: "", revoked: true };
+        return held?.kind === "file" ? { ...r, item: -1, itemId: held.id } : { ...r, item: -1, itemId: "", revoked: true };
       }),
     );
   },
