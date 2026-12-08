@@ -345,7 +345,7 @@ export function swap(box, pic, count, tally, live, ready) {
       box.replaceChildren(pic, ...(last ? [last] : []), count);
       count.textContent = tally;
       if (last) {
-        last.style.cssText = "position:absolute;inset:0";
+        last.classList.add("swap-last");
         crossfade([pic], [last]);
       }
       return true;

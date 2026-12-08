@@ -40,6 +40,11 @@ function thumb(parts, src, fit = false) {
   if (!src) return tile(parts);
   const pic = el("img", { class: `thumb${fit ? " fit" : ""}`, src, alt: "" });
   pic.addEventListener("error", () => pic.replaceWith(tile(parts)), { once: true });
+  // A picture still on its way fades in as it lands; one already decoded (a redraw) shows at once.
+  if (!pic.complete) {
+    pic.classList.add("loading");
+    pic.addEventListener("load", () => pic.classList.remove("loading"), { once: true });
+  }
   return pic;
 }
 
