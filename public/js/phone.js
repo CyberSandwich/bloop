@@ -100,6 +100,7 @@ function wordsFor(key, state, page) {
       revoking: state.retry === actions.endSession,
       holding: list.holding(),
       added: addedRows(state).length,
+      left: state.left,
     })
   );
 }

@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
-import { converting, liveViewable, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
+import { phoneCopy } from "../public/js/core/copy-phone.js";
+import { adopt, converting, liveViewable, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
 import { decide, swipe } from "../public/js/core/swipe.js";
 
 const deck = (derived: object | null, show = "deck") =>
@@ -60,7 +61,8 @@ it("PAIR-16 a thumbnail is the bundle's once the link is known, and the type til
 });
 
 describe("OPEN-08 which live files the room screen shows itself", () => {
-  const view = (items: object[], shown: object | null = null) => ({ ...live, state: "open", items, shown }) as never;
+  const view = (items: object[], shown: object | null = null, extra: object = {}) =>
+    ({ ...live, state: "open", items, shown, ...extra }) as never;
 
   it.each([
     ["a converted deck", [deck(done)], null, "demo_open"],
@@ -84,8 +86,23 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
     ["a deck the screen shows", [deck(done)], null, "open"],
     ["a deck opened in the app", [deck(done)], { via: "app" }, "open_fallback"],
   ])("a Download keeps the phone out of the fallback: %s", (_name, items, shown, key) => {
-    const v = { ...view(items, shown), openMode: "download" } as never;
+    const v = view(items, shown, { openMode: "download" });
     expect(phoneKey({ view: v, info: {}, canceled: false, error: null } as never)).toBe(key);
+  });
+
+  it.each([
+    ["nothing handed over", [], ""],
+    ["PowerPoint launched", ["protocol"], "Close PowerPoint on the room PC."],
+    ["a download minted", ["download"], "Delete the download on the room PC."],
+    [
+      "PowerPoint, then its fallback download",
+      ["protocol", "download"],
+      "Close PowerPoint on the room PC and delete any download there.",
+    ],
+  ])("Session Ended names only what the room PC was handed: %s", (_name, modes, line) => {
+    const c = { pid: null, view: null, skew: 0, left: { ppt: false, download: false } };
+    for (const openMode of modes) adopt(c, view([deck(done)], null, { openMode, now: 0 }), () => {});
+    expect(phoneCopy("ended", { room: "", file: null, left: c.left }).body).toBe(line);
   });
 
   it("only a deck has a remote live, and only a deck is converting", () => {

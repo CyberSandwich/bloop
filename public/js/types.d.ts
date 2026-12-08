@@ -57,6 +57,8 @@ export interface PhonePage extends PhoneCtx {
   fault: ErrorCode | null;
   /** A lazy module's words, over the shared table for the keys it owns (core/early.js). */
   words: Words | null;
+  /** What the room PC was handed this session: PowerPoint launched, a download minted (what Session Ended names). */
+  left: { ppt: boolean; download: boolean };
 }
 
 /** One file this phone is adding: its own progress, thumbnail and reason, beside the server's staged row of it. */
@@ -290,6 +292,8 @@ export interface PhoneFacts {
   holding?: number;
   /** Files this phone has added (a guest's page says it waits for the screen). */
   added?: number;
+  /** What the room PC was handed, for the Session Ended line. */
+  left?: { ppt: boolean; download: boolean };
 }
 
 export interface ScreenCtx {

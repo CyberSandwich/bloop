@@ -9,14 +9,17 @@ import { refusal } from "./channel.js";
 const RESULTS = ["ended", "canceled"];
 
 /**
- * The pid first: a view that is over drops the pid it was read with.
- * @param {{pid: string | null, view: PhoneView | null, skew: number}} c
+ * The pid first: a view that is over drops the pid it was read with. `left` keeps what the room PC was handed, since
+ * the ended view carries no session.
+ * @param {{pid: string | null, view: PhoneView | null, skew: number, left: {ppt: boolean, download: boolean}}} c
  * @param {PhoneView} view
  * @param {(pid: string | null) => void} drop
  */
 export function adopt(c, view, drop, pid = c.pid) {
   c.pid = pid;
   c.view = view;
+  if (view.openMode === "protocol") c.left.ppt = true;
+  if (view.openMode === "download") c.left.download = true;
   c.skew = view.now - Date.now();
   if (PAIRING_OVER.includes(view.state)) drop(pid);
 }

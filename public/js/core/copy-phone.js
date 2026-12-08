@@ -75,6 +75,16 @@ const retryActions = (/** @type {PhoneFacts} */ f) =>
 const revokeActions = (/** @type {PhoneFacts} */ f) =>
   /** @type {PhoneAction[]} */ (f.back ? [REVOKE, BACK] : [REVOKE]);
 
+/** What the room PC still holds, from what this session handed it; nothing for a file only the screen's page showed. */
+const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
+  left?.ppt && left.download
+    ? "Close PowerPoint on the room PC and delete any download there."
+    : left?.ppt
+      ? "Close PowerPoint on the room PC."
+      : left?.download
+        ? "Delete the download on the room PC."
+        : "";
+
 /**
  * Actions run in reading order side by side, the primary last (Cancel then Approve); stacked, app.css puts the
  * primary on top.
@@ -245,7 +255,7 @@ export function phoneCopy(key, f) {
           ? "The screen's link to your file has stopped working."
           : f.demo
             ? ""
-            : "Close PowerPoint on the room PC and delete any download there.",
+            : leftLine(f.left),
         actions: resultActions(f),
       };
     case "canceled":
