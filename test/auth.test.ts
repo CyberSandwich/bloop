@@ -26,6 +26,7 @@ import {
   freshIp,
   hex,
   later,
+  logs,
   member,
   problemOf,
   request,
@@ -1329,6 +1330,21 @@ describe("passkeys", () => {
     const got = [res.status, res.body.code, res.headers.getSetCookie(), await sessionsOf(m.id)];
     expect(got).toEqual([400, "passkey_invalid", [], 1]);
   });
+
+  it.each([
+    ["another local port", { origin: "http://localhost:8788" }, "origin_mismatch"],
+    ["another rpId", { rpId: "evil.example" }, "rpid_mismatch"],
+    ["no user verification", { uv: false }, "user_unverified"],
+    ["no binder cookie", { noBinder: true }, "no_binder"],
+  ] as [string, SignInOptions, string][])(
+    "AUTH-12 passkey sign-in: %s logs one refusal line with its reason",
+    async (_n, o, reason) => {
+      const { key } = await enrolled();
+      const seen = logs();
+      await signInWith(key, o);
+      expect(seen.lines.map((l) => JSON.parse(l))).toEqual([{ evt: "passkey_refused", purpose: "signin", reason }]);
+    },
+  );
 
   it("AUTH-12 passkey sign-in: a key that signs for another credential id, an unregistered key, a counter that went back, and a suspended member are refused", async () => {
     const [{ key, m }, stranger] = [await enrolled(), await softKey()];

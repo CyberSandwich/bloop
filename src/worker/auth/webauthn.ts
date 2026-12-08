@@ -33,6 +33,7 @@ export type Refusal =
   | "binder_mismatch"
   | "challenge_scope"
   | "unknown_credential"
+  | "foreign_credential"
   | "not_member"
   | "challenge_wrong"
   | "origin_mismatch"
@@ -43,19 +44,22 @@ export type Refusal =
   | "signature_invalid"
   | "malformed";
 
-/** One structured line, no ids, emails, credential ids or challenges. */
-export function logRefusal(reason: Refusal): void {
-  console.warn(JSON.stringify({ evt: "passkey_refused", reason }));
+/** One structured line of two constants: never an id, email, credential id or challenge. */
+export function logRefusal(reason: Refusal, purpose: Purpose): void {
+  console.log(JSON.stringify({ evt: "passkey_refused", purpose, reason }));
 }
 
-/** First match wins; the library reports each failure only as an Error message. */
+/**
+ * The library reports each failure only as an Error message. Anchored at the start: some messages embed a string the
+ * client chose, which must not pick the label.
+ */
 const LIBRARY_REASONS: [RegExp, Refusal][] = [
-  [/response challenge/, "challenge_wrong"],
-  [/response origin/, "origin_mismatch"],
-  [/RP ID/, "rpid_mismatch"],
-  [/not present/, "user_not_present"],
-  [/User verification/, "user_unverified"],
-  [/counter value/, "counter_regression"],
+  [/^Unexpected authentication response challenge/, "challenge_wrong"],
+  [/^Unexpected response origin/, "origin_mismatch"],
+  [/^Unexpected RP ID hash/, "rpid_mismatch"],
+  [/^User not present/, "user_not_present"],
+  [/^User verification required/, "user_unverified"],
+  [/^Response counter value/, "counter_regression"],
 ];
 
 const b64 = z.string().min(1).max(2048);
@@ -162,7 +166,7 @@ export async function consumeChallenge(
   now: number,
 ): Promise<string | null> {
   const binder = readCookie(request, BIND_COOKIE);
-  if (!binder) return refused("no_binder");
+  if (!binder) return refused("no_binder", c.purpose);
   const binderHash = await sha256Hex(binder);
   const row = await db
     .prepare(
@@ -177,13 +181,13 @@ export async function consumeChallenge(
     .prepare("SELECT binder_hash, expires_at FROM auth_challenge WHERE id = ?")
     .bind(c.id)
     .first<{ binder_hash: string; expires_at: number }>();
-  if (!why) return refused("challenge_unknown");
-  if (why.expires_at <= now) return refused("challenge_expired");
-  return refused(why.binder_hash === binderHash ? "challenge_scope" : "binder_mismatch");
+  if (!why) return refused("challenge_unknown", c.purpose);
+  if (why.expires_at <= now) return refused("challenge_expired", c.purpose);
+  return refused(why.binder_hash === binderHash ? "challenge_scope" : "binder_mismatch", c.purpose);
 }
 
-function refused(reason: Refusal): null {
-  logRefusal(reason);
+function refused(reason: Refusal, purpose: Purpose): null {
+  logRefusal(reason, purpose);
   return null;
 }
 
@@ -232,6 +236,7 @@ export async function verifyAssertion(
   challenge: string,
   credential: Credential,
   stored: StoredPasskey,
+  purpose: "signin" | "reauth",
 ): Promise<{ counter: number; backedUp: boolean } | null> {
   try {
     const result = await verifyAuthenticationResponse({
@@ -249,9 +254,9 @@ export async function verifyAssertion(
     });
     return result.verified
       ? { counter: result.authenticationInfo.newCounter, backedUp: result.authenticationInfo.credentialBackedUp }
-      : refused("signature_invalid");
+      : refused("signature_invalid", purpose);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    return refused(LIBRARY_REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? "malformed");
+    return refused(LIBRARY_REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? "malformed", purpose);
   }
 }

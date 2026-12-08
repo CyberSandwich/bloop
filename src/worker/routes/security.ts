@@ -19,6 +19,7 @@ import { emailBack, emailChangeCode, emailChanged, passkeyAdded, reauthCode } fr
 import {
   consumeChallenge,
   credentialShape,
+  logRefusal,
   registrationCeremony,
   verifyAssertion,
   verifyRegistration,
@@ -180,8 +181,10 @@ const reauthPasskey = memberRoute(
     // AUTH-12: only this member's own credential proves this member.
     const verified =
       challenge && stored?.userId === member.userId
-        ? await verifyAssertion(config, challenge, body.credential, stored)
+        ? await verifyAssertion(config, challenge, body.credential, stored, "reauth")
         : null;
+    if (challenge && !stored) logRefusal("unknown_credential", "reauth");
+    else if (stored && stored.userId !== member.userId) logRefusal("foreign_credential", "reauth");
     if (!stored || !verified) return fail("passkey_invalid");
     await usedPasskey(db, member.userId, stored.id, verified.counter, verified.backedUp, now);
     return reproved(call, `passkey:${stored.id}`);

@@ -242,8 +242,9 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
     now,
   );
   const stored = challenge ? await passkeyById(db, body.value.credential.id) : null;
-  const verified = challenge && stored ? await verifyAssertion(config, challenge, body.value.credential, stored) : null;
-  if (challenge && !stored) logRefusal("unknown_credential");
+  const verified =
+    challenge && stored ? await verifyAssertion(config, challenge, body.value.credential, stored, "signin") : null;
+  if (challenge && !stored) logRefusal("unknown_credential", "signin");
   if (!stored || !verified) return fail("passkey_invalid");
   // Eligibility is read again, fresh, as for a code: a passkey of a suspended, blocked or locked-out member signs nobody in.
   const owner = await db
@@ -254,7 +255,7 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
     ? await signInWho(env, config, pepper, owner.email_norm, await launchState(env, { fresh: true }))
     : null;
   if (who?.kind !== "member") {
-    logRefusal("not_member");
+    logRefusal("not_member", "signin");
     return fail("passkey_invalid");
   }
   await usedPasskey(db, stored.userId, stored.id, verified.counter, verified.backedUp, now);
