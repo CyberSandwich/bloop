@@ -107,7 +107,8 @@
   --side: 280px;
   --row: 56px;
   --r-list: 24px;
-  --r-panel: 34px;
+  --r-panel: calc(var(--r-card) + var(--space-2));
+  --r-surface: calc(var(--r-bar) + var(--list-pad));
   --list-pad: 8px;
   --display: clamp(44px, 5.5vw, 96px);
   --inset: 10px;

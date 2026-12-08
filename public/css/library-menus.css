@@ -90,7 +90,7 @@
 .sheet-card {
   max-height: calc(100dvh - 2 * var(--inset));
   padding: 8px;
-  border-radius: var(--r-panel);
+  border-radius: var(--r-surface);
   box-shadow: var(--sh-glass);
   overflow: auto;
   transition: translate var(--dur-in) var(--ease-out);

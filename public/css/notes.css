@@ -9,7 +9,7 @@
   height: clamp(6em, 28dvh, 14em);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: var(--r-panel);
+  border-radius: var(--r-surface);
   background: var(--surface);
   box-shadow: var(--sh-frame);
   font-size: var(--fs-17);

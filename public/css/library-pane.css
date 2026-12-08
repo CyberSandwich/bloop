@@ -10,8 +10,8 @@
   /* the card and the dialog: the same values as library-menus.css, so either file may load first */
   --r-card-lg: calc(var(--r-card) + 8px);
   --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
-  /* inside a phone sheet (.sheet-card: --r-panel, 8 px padding), concentric with its corner */
-  --r-sheet-inner: calc(var(--r-panel) - 8px);
+  /* inside a phone sheet (.sheet-card: --r-surface, 8 px padding), concentric with its corner */
+  --r-sheet-inner: calc(var(--r-surface) - 8px);
   /* progress on a black button (a running retry): its fill and sheen, light on ink */
   --on-ink-fill: color-mix(in srgb, var(--surface) 20%, transparent);
   --on-ink-sheen: color-mix(in srgb, var(--surface) 28%, transparent);
