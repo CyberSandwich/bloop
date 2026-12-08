@@ -157,8 +157,8 @@ export function createPaint({ viewer, launcher }) {
     show(buttons.open, has("open") || f.click);
     setText(buttons.open, key === "files_waiting" ? "Show" : "Open");
     const viewing = key === "demo_open";
-    // The viewer's Download is the item's; `approved` refuses a download mint until the first fetch opens the session.
-    const download = viewing ? item?.kind === "file" && v?.state !== "approved" : has("download");
+    // The viewer's Download is the item's; a click before the first fetch opens the session waits for it (screen-boot.js).
+    const download = viewing ? item?.kind === "file" : has("download");
     show(buttons.download, f.mintable && download);
     show(dom.dlNote, !f.demo && f.mintable && download);
     // Until PowerPoint has failed, Download is the way out beside the launch: secondary to Open.

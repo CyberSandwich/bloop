@@ -14,6 +14,9 @@ import { fitQr } from "./screen-qr.js";
 import { api, buttons, DEMO, dom, ending, pids, s, shownHere, store } from "./screen-state.js";
 import { ERRORS } from "./shared/errors.js";
 
+/** How long a Download click waits for the viewer's first fetch to open the session. */
+const OPEN_WAIT_MS = 5000;
+
 /**
  * @param {object} parts
  * @param {ReturnType<typeof import("./viewer.js").createViewer>} parts.viewer
@@ -28,6 +31,8 @@ export function createBoot({ viewer, launcher, residue, paint }) {
   let reporting = 0;
   /** The failure rules, loaded by the first refused boot. @type {typeof import("./core/poll.js") | null} */
   let failed = null;
+  /** Clicks waiting for the first fetch to open the session: the server refuses a download mint until then. @type {(() => void)[]} */
+  const opened = [];
 
   /** A live session takes the report of a deck only (PAIR-13): a photo's or a video's tap stays here. */
   const reportable = () => {
@@ -60,6 +65,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     }
     if (view.state === "ended" || view.state === "closed") dropMine(s.sid);
     s.view = view;
+    if (view.state !== "approved") for (const open of opened.splice(0)) open();
     s.skew = view.now - Date.now();
     if (view.state === "ended" || view.state === "closed") residue.clear();
     // The credential is the screen's own, not the session's: it comes back so a reload resumes the waiting screen.
@@ -200,6 +206,15 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     connect(booted.sid);
   }
 
+  /** Resolves once the session is open; a fetch that never comes lets the mint be refused and flag its error. */
+  const sessionOpen = () =>
+    s.view?.state === "approved"
+      ? new Promise((done) => {
+          opened.push(() => done(undefined));
+          setTimeout(done, OPEN_WAIT_MS);
+        })
+      : Promise.resolve();
+
   const fallback = (/** @type {() => Promise<Minted>} */ run) => async () => {
     if ((await run()) === "failed") flagError();
   };
@@ -232,7 +247,10 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     });
     buttons.download.addEventListener(
       "click",
-      fallback(() => launcher.download(paint.target())),
+      fallback(async () => {
+        await sessionOpen();
+        return launcher.download(paint.target());
+      }),
     );
     buttons.pdf.addEventListener("click", fallback(launcher.showPdf));
   }
