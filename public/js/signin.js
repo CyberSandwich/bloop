@@ -159,16 +159,24 @@ if (fromProvider) {
 
 // Passkey: the sheet is requested inside the tap. A canceled sheet changes nothing.
 passkey.hidden = !globalThis.PublicKeyCredential;
+// One ceremony at a time: each options call replaces the binder cookie, so a second tap voids the first sheet's challenge.
+let signingIn = false;
 passkey.addEventListener("click", async () => {
-  const asked = options ?? signInOptions();
-  options = null;
-  const [{ get }, got] = await Promise.all([webauthn(), asked]);
-  const credential = got.ok ? await get(got.value.options) : null;
-  if (!got.ok) return refused(got);
-  if (!credential) return;
-  const res = await signInPasskey(got.value.challengeId, credential, next);
-  if (res.ok) return location.assign(landing(res.value.next));
-  showError(COPY.passkeyFailed);
+  if (signingIn) return;
+  signingIn = true;
+  try {
+    const asked = options ?? signInOptions();
+    options = null;
+    const [{ get }, got] = await Promise.all([webauthn(), asked]);
+    const credential = got.ok ? await get(got.value.options) : null;
+    if (!got.ok) return refused(got);
+    if (!credential) return;
+    const res = await signInPasskey(got.value.challengeId, credential, next);
+    if (res.ok) return location.assign(landing(res.value.next));
+    showError(COPY.passkeyFailed);
+  } finally {
+    signingIn = false;
+  }
 });
 
 // A revert link (#revert=<token>) from the mail that says the email changed: ask first, then clear it from the address.
