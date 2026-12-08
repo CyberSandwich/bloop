@@ -14,6 +14,7 @@ import { addSample } from "../src/worker/library/sample.ts";
 import { fileRow } from "../src/worker/library/store.ts";
 import { purgeDepsFor } from "../src/worker/library/wiring.ts";
 import { userLibraryStub } from "../src/worker/stubs.ts";
+import { spendFor } from "../src/worker/spend/guard.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
 import { abortAllFor } from "../src/worker/uploads/pipeline.ts";
 import { api, cookie, d1, hex, member, openSocket } from "./harness.ts";
@@ -487,5 +488,23 @@ describe("a trashed folder leaves with its files", () => {
     expect(second.nextPass2).toBeNull();
     expect(await d1("SELECT id FROM library_folder WHERE id = ?", id)).toEqual([]);
     expect(await d1("SELECT id FROM library_file WHERE id = ?", f.id)).toEqual([]);
+  });
+});
+
+describe("an admin converts under its own daily cap", () => {
+  it("COST-03 an account that spent the member's 20 a day still starts when it is in ADMIN_EMAILS, and a member does not", async () => {
+    const start = async (m: Who) => {
+      await spendFor(env, () => ({})).take("convert_user", 20, m.id);
+      return startConversion(convertDepsFor(env), {
+        ownerKind: "library",
+        fileId: (await libraryFile(m.id, { ext: "pptx" })).id,
+        version: 1,
+        profile: "full",
+        scope: m.id,
+        target: { kind: "library", userId: m.id },
+      });
+    };
+    expect((await start(await member("admin@example.test")))?.state).toBe("queued");
+    expect(await start(await member())).toMatchObject({ state: "skipped", code: "daily_limit" });
   });
 });

@@ -33,8 +33,14 @@ export type StartResult =
 /** Queue caps: queued plus running rows, overall, per user and for public (guest and demo) files. */
 const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
 
-const meterFor = (req: StartRequest) =>
-  req.ownerKind === "library" ? "convert_user" : req.profile === "demo" ? "convert_demo" : "convert_guest";
+const meterFor = (req: StartRequest, admin: boolean) =>
+  req.ownerKind === "library"
+    ? admin
+      ? "convert_admin"
+      : "convert_user"
+    : req.profile === "demo"
+      ? "convert_demo"
+      : "convert_guest";
 
 export async function startConversion(deps: ConvertDeps, req: StartRequest): Promise<StartResult> {
   try {
@@ -88,7 +94,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   };
   if (!(await claim(room)))
     return (await hasRoom(deps.db, req.ownerKind, room)) ? { state: "exists" } : refuse("queue_full");
-  const taken = await deps.spend.take(meterFor(req), 1, scope);
+  const taken = await deps.spend.take(meterFor(req, !!loc.userId && (await deps.isAdmin(loc.userId))), 1, scope);
   if (!taken.ok) {
     const code = taken.reason === "cap_hit" ? "daily_limit" : "busy";
     await markSkipped(deps.db, key, code, now);

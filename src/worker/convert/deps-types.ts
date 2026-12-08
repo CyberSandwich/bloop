@@ -15,6 +15,8 @@ export interface ConvertDeps {
   spend: Spend;
   converter(fileId: string, version: number): ConverterHandle;
   gates(): Promise<{ mode: "off" | "stub" | "on"; convert: string; convertVideo: string }>;
+  /** Whether this account holds the admin role (ADMIN_EMAILS): it converts under its own daily cap. */
+  isAdmin(userId: string): Promise<boolean>;
   leaseMaxSeconds: number;
   now(): number;
   newRunId(): string;

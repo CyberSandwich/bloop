@@ -65,6 +65,11 @@ export const CAPS = {
     default: 20,
     reason: "conversions per account per day; a heavy day is 5 to 10 decks",
   },
+  convert_admin_day: {
+    var: "CAP_CONVERT_ADMIN_DAY",
+    default: 100,
+    reason: "an admin's conversions per day: testing runs about 6 a smoke pass",
+  },
   convert_guest_ip_day: {
     var: "CAP_CONVERT_GUEST_IP_DAY",
     default: 10,
@@ -326,6 +331,7 @@ const day = (cap: CapName): Limit => ({ period: "day", cap });
 export const METERS = {
   container_seconds: { global: [day("container_seconds_day")] },
   convert_user: { perScope: [day("convert_user_day")] },
+  convert_admin: { perScope: [day("convert_admin_day")] },
   convert_guest: { perScope: [day("convert_guest_ip_day")] },
   convert_demo: { global: [day("convert_demo_day")], perScope: [day("convert_demo_ip_day")] },
   conversion_done: {},
