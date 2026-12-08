@@ -268,6 +268,20 @@ describe("the write path", () => {
     store.flush();
   });
 
+  // First in the file: a write an earlier test left unanswered would keep its edit over this one's library.
+  it("a half-landed move says so in one toast, even when some of its items were refused", async () => {
+    const sent = network();
+    resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
+    toast.mockClear();
+    const moving = writes.moveTo(["talk", "notes"], "ar", false, host);
+    await tick();
+    sent[0]?.answer(200, { done: ["talk"], refused: [{ id: "x", code: "no" }], replaced: [] });
+    await tick();
+    sent[1]?.answer(503, {});
+    await moving;
+    expect(toast.mock.calls.map((c) => c[0].title)).toEqual(["1 Item Couldn't Be Changed"]);
+  });
+
   it("a refused write takes back its own edit, never one still in flight", async () => {
     const sent = network();
     perform("trash", "notes", host);
@@ -463,6 +477,53 @@ describe("the write path", () => {
     },
   );
 
+  it("New Folder's Undo ends once a read shows something new inside the folder, as Copy's and Restore's do", async () => {
+    const sent = network();
+    const making = writes.newFolder(host);
+    await tick();
+    sent[0]?.answer(200, { id: "nf" });
+    await making;
+    const read = (n: number, files: ReturnType<typeof file>[]) => {
+      const back = { ...library(), folders: [...library().folders, folder("nf", "Untitled")] };
+      back.files.push(...files);
+      store.set({ answer: back, read: reads + n });
+      store.flush();
+    };
+    read(1, []);
+    read(2, [file("later", "Later.pptx", "nf")]);
+    perform("undo", undefined, host);
+    await tick();
+    // Cmd+Z may take an older test's step: it is answered so that nothing stays held.
+    expect(sent.filter((s) => JSON.stringify(s.body).includes("nf"))).toEqual([]);
+    for (const s of sent.slice(1)) s.answer(200, { done: [], refused: [] });
+    await tick();
+  });
+
+  // The user's own write into the folder lands before the read that would have shown it, so that read could not tell it
+  // from what the folder held: the write itself ends the Undo, whether the folder is its destination or above it.
+  it.each([
+    ["the folder", "tf"],
+    ["a folder inside it", "inner"],
+  ])("a move into %s that lands before the read after a Copy ends the Copy's Undo and takes its toast", async (_what, to) => {
+    const sent = network();
+    void writes.moveTo(["ar"], "dr", true, host);
+    await tick();
+    sent[0]?.answer(200, { done: ["ar"], refused: [], copies: [{ id: "ar", copy: "tf" }] });
+    await tick();
+    const undo = toast.mock.calls.at(-1)?.[0];
+    expect(undo.action).toBeDefined();
+    // A read from before the copy's own (so the Undo stands) that already lists a folder inside the copy.
+    const w = library();
+    w.folders.push(folder("tf", "Archive 2", "dr"), folder("inner", "Inner", "tf"));
+    store.set({ answer: w, read: reads });
+    store.flush();
+    void writes.moveTo(["draft"], to, false, host);
+    await tick();
+    sent[1]?.answer(200, { done: ["draft"], refused: [] });
+    await tick();
+    expect(dismissToast).toHaveBeenCalledWith(undo);
+  });
+
   it.each([
     ["the read after it shows nothing new", [1, 2], 1],
     ["that read was overtaken, so what it held is unknown", [2], 0],
@@ -552,9 +613,10 @@ describe("the write path", () => {
       "/api/library/notes",
     ]);
   });
+
 });
 
-const link = (id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
+const link =(id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
   id,
   name,
   url,

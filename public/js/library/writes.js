@@ -180,10 +180,7 @@ function arrived(s) {
   edits = edits.filter((e) => e.after === null || e.after >= s.read);
   if (undos.some((step) => step.folders.length)) {
     const kids = childrenOf(base);
-    for (const step of undos.filter((x) => grown(x, s.read, kids))) {
-      undos = undos.filter((x) => x !== step);
-      if (step.toast) dismissToast(step.toast);
-    }
+    for (const step of undos.filter((x) => grown(x, s.read, kids))) end(step);
   }
   if (edits.length) paint();
 }
@@ -256,10 +253,13 @@ async function moveRows(s, next, draw) {
 /**
  * One write: `edit` drawn at once (with `patch` to the state), `send` sent; a refusal takes back this edit alone and says
  * why. A batch that changed some of its items reads the library again to show where each is.
- * @param {{edit: (w: Wire) => Wire, send: () => Promise<Reply>, patch?: Partial<State>}} o @param {Host} host
+ * `into`: the folders it adds to (null: the top), so that it ends the Undo of what is made whole inside them. `says`: the
+ * caller says what landed of a half-landed write itself.
+ * @param {{edit: (w: Wire) => Wire, send: () => Promise<Reply>, patch?: Partial<State>, into?: (string | null)[], says?: boolean}} o
+ * @param {Host} host
  * @returns {Promise<Written | Failed>}
  */
-export async function write({ edit, send, patch = {} }, host) {
+export async function write({ edit, send, patch = {}, into = [], says = false }, host) {
   if (!base) return { failed: "nothing" };
   const request = send();
   /** @type {Edit} */
@@ -274,9 +274,9 @@ export async function write({ edit, send, patch = {} }, host) {
   if (!reply.ok) {
     edits = edits.filter((e) => e !== mine);
     paint();
-    refuse(reply, host);
-    // Some of its requests had landed: what the library holds is for a read to say.
     const { partial, part } = /** @type {{partial?: boolean, part?: Landed}} */ (reply);
+    if (!(says && part?.done.length)) refuse(reply, host);
+    // Some of its requests had landed: what the library holds is for a read to say.
     if (partial) host.load();
     return {
       failed: partial || reply.error === "offline" || (reply.status ?? 0) >= 500 ? "transient" : "refused",
@@ -284,10 +284,29 @@ export async function write({ edit, send, patch = {} }, host) {
     };
   }
   mine.after = store.get().reads;
+  landedInto(into);
   const refused = /** @type {unknown[]} */ (reply.value?.refused ?? []);
   if (refused.length) toast({ title: W.someLeft(refused.length), body: W.someLeftLine, error: true });
   host.load();
   return { value: reply.value, edit: mine, refused };
+}
+
+/**
+ * A write landed in `into`: the Undo of what is made whole inside those folders or the ones they sit in ends. The first
+ * read after that Undo's write may already hold the item added (a read served after this landed), so `grown` could not say.
+ * @param {(string | null)[]} into
+ */
+function landedInto(into) {
+  const chain = new Set(into.flatMap((id) => (id === null ? [] : [id])));
+  for (const id of chain)
+    for (const f of shown?.folders ?? []) if (f.id === id && f.parentId) chain.add(f.parentId);
+  for (const step of undos.filter((x) => x.folders.some((f) => chain.has(f)))) end(step);
+}
+
+/** Ends a step whose Undo must not run: its toast goes with it. @param {Step} step */
+function end(step) {
+  undos = undos.filter((x) => x !== step);
+  if (step.toast) dismissToast(step.toast);
 }
 
 /** Says why a write was refused; a library changed elsewhere is read again. @param {Reply} reply @param {Host} host */
@@ -346,7 +365,7 @@ function announce(refusals, title, undo, after, left = 0) {
       ? remember(undo.ids, undo.run, { ...undo, ...(after === undefined ? {} : { after }) })
       : null;
   if (!step) drop(written);
-  if (refusing) return;
+  if (refusing && !left) return;
   const made = {
     title: left ? W.someLeft(left) : title,
     body: left ? W.someLeftLine : "",
@@ -508,6 +527,8 @@ export async function moveTo(ids, to, copy, host) {
     const ok = await write(
       {
         edit: (w) => E.merged(E.moved(E.trashed(w, plan.replaced, s.now, days), plan.moves), plan.merged, to),
+        into: [to],
+        says: true,
         send: () =>
           inTurn(
             plan.groups.map(
@@ -565,6 +586,7 @@ function moveBack(before, moves, replaced, host) {
   return write(
     {
       edit: (w) => E.putBack(E.moved(w, back), before, replaced),
+      into: [...byFolder.keys()],
       send: () =>
         inTurn([
           ...[...byFolder].map(
@@ -616,6 +638,7 @@ async function copyInto(ids, to, host) {
       {
         edit: (w) => E.copied(w, ids, to, stand),
         send: () => post("/api/library/copy", { ...pickedFrom(sources), to }),
+        into: [to],
       },
       host,
     ),
@@ -673,6 +696,7 @@ export async function newFolder(host, ids = []) {
           return moved.ok ? moved : /** @type {Reply} */ ({ ...moved, partial: true });
         },
         patch: { sel: new Set([stand]), focus: stand, multi: false, selmode: false, moving: store.get().moving },
+        into: [to],
       },
       host,
     ),
@@ -721,6 +745,7 @@ async function addLink(host) {
       {
         edit: (w) => E.withLink(w, link(stand)),
         send: () => post("/api/library/links", { url, folderId: to }),
+        into: [to],
       },
       host,
     ),
