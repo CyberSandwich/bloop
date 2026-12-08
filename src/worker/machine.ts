@@ -21,7 +21,7 @@ import type {
 import type { ItemDraft, ItemRef } from "./items.ts";
 import { control, end, fetched, launched, length, started } from "./machine/control.ts";
 import { linkOpen, linkOpened } from "./machine/link.ts";
-import { approve, derivedReady, fallback, listed, openClick } from "./machine/lists.ts";
+import { approve, derivedHeld, derivedReady, fallback, listed, openClick } from "./machine/lists.ts";
 import { cancel, claim, codeNext, match, restart, socket, timer } from "./machine/pairing.ts";
 import { stageAdd, stageReady, stageRemove } from "./machine/stage.ts";
 import { closeAtFor, fail, SECOND } from "./machine/step.ts";
@@ -43,6 +43,8 @@ export interface FileRef {
   show?: ItemKind;
   /** What conversion produced, set by `derivedReady`; absent or null until then. */
   derived?: DerivedFlags | null;
+  /** Set by `derivedHeld`: a daily cap stopped its conversion. */
+  held?: true;
 }
 
 /**
@@ -167,6 +169,7 @@ export type Event =
   | { e: "stage.ready"; now: number; id: string; type: FileType; size: number }
   | { e: "stage.remove"; now: number; id: string }
   | { e: "derivedReady"; now: number; ref: string; derived: DerivedFlags; extra: PhoneItemExtra }
+  | { e: "derivedHeld"; now: number; ref: string }
   | { e: "started"; now: number; cause: "fetch_refused" | "fo_fallback" } // a hint the Screen object saw
   | { e: "open.click"; now: number; minutes: number } // the Open button on a guest offer
   | { e: "launched"; now: number; mode: OpenMode }
@@ -280,6 +283,8 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
       return fallback(m, ev);
     case "derivedReady":
       return derivedReady(m, ev);
+    case "derivedHeld":
+      return derivedHeld(m, ev);
     case "control":
       return control(m, ev);
     case "link.open":

@@ -1,10 +1,12 @@
 // A library file that turns `ready` starts its conversion (seam: convert): after the response when there is a
 // request (`ctx`), inline in the sweep. Nothing here can fail the upload: the file is already ready.
 import { dbOf } from "../auth/db.ts";
+import { DAY_HELD } from "../convert/codes.ts";
 import { convertDepsFor } from "../convert/deps.ts";
 import { startConversion } from "../convert/start.ts";
 import type { Env } from "../env.ts";
 import { kindOf } from "../items.ts";
+import { screenStub } from "../stubs.ts";
 import type { Deps } from "./pipeline.ts";
 
 /**
@@ -18,21 +20,29 @@ export async function convertGuestDecks(
   a: { ids: readonly string[]; screenRef: string; scope: string },
 ): Promise<void> {
   const { results } = await dbOf(env.DB)
-    .prepare("SELECT id, type FROM guest_item WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))")
+    .prepare(
+      "SELECT id, type, r2_key FROM guest_item WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))",
+    )
     .bind(JSON.stringify(a.ids))
-    .all<{ id: string; type: string }>();
+    .all<{ id: string; type: string; r2_key: string }>();
   // A file the page shows as a deck holds its place as "Preparing" (`converting`), so exactly those start: a Word file
   // as much as a PowerPoint.
-  for (const { id } of results.filter((r) => kindOf(r.type) === "deck")) {
-    const start = (async () =>
-      startConversion(convertDepsFor(env), {
+  for (const { id, r2_key } of results.filter((r) => kindOf(r.type) === "deck")) {
+    const start = (async () => {
+      const r = await startConversion(convertDepsFor(env), {
         ownerKind: "guest",
         fileId: id,
         version: 1,
         profile: "full",
         scope: a.scope,
         target: { kind: "guest", screenRef: a.screenRef },
-      }))().catch((e) => console.error(JSON.stringify({ evt: "convert_start_error", error: String(e) })));
+      });
+      // Only a finish reaches the screen and the sweep never restarts a guest's file (its scope, the screen's IP, is not in
+      // D1), so a skip a cap caused is told here, or the session waits on "Preparing" for good.
+      if (r.state === "skipped" && (DAY_HELD as readonly string[]).includes(r.code)) {
+        await screenStub(env, a.screenRef).derivedHeld(r2_key);
+      }
+    })().catch((e) => console.error(JSON.stringify({ evt: "convert_start_error", error: String(e) })));
     ctx.waitUntil(start);
   }
 }

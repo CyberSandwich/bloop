@@ -99,8 +99,8 @@ export function liveViewable(v) {
 export const remoteable = (v) =>
   v?.mode === "demo" || (v?.kind === "owner" && liveViewable(v) && firstFile(v.items)?.show === "deck");
 
-/** A deck whose conversion has not finished: its flags arrive with `derivedReady`. @param {Item | null} item */
-export const converting = (item) => item?.kind === "file" && item.show === "deck" && !item.derived;
+/** A deck whose conversion has not finished: its flags arrive with `derivedReady`; a held one never will. @param {Item | null} item */
+export const converting = (item) => item?.kind === "file" && item.show === "deck" && !item.derived && !item.held;
 
 /** A deck shown as a PDF is the fallback; a file that is a PDF is just opened as one. */
 const pdfKey = (/** @type {ScreenView | PhoneView} */ v) =>

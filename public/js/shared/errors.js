@@ -71,4 +71,6 @@ export const OFFLINE_LINE = "Check your connection, then try again.";
 export const SESSION_ENDED = "Session Ended";
 /** A 200 that is not bloop's: the network is the problem, and who can fix it is named. */
 export const BLOCKED = "This Network Blocks bloop";
+/** A file a daily cap kept from converting, on every page that says so (the library pane, the screen, the phone). */
+export const HELD = "Can't be prepared today";
 export const TYPED_WRONG = "Check the code on the screen.";

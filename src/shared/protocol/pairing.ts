@@ -36,6 +36,8 @@ export interface FileItem {
   show?: ItemKind | undefined;
   /** What conversion produced; null for a demo, Graph or unconverted guest file. */
   derived?: DerivedFlags | null | undefined;
+  /** A daily cap stopped its conversion: it stays the original for this session. */
+  held?: true | undefined;
 }
 /** What an item is shown as. */
 export const ITEM_KINDS = ["deck", "pdf", "doc", "sheet", "text", "image", "video"] as const;

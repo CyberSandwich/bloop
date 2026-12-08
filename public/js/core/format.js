@@ -2,6 +2,7 @@
 /** @import {Item} from "../../../src/shared/protocol.ts" */
 
 import { clock } from "../shared/duration.js";
+import { HELD } from "../shared/errors.js";
 import { FORMATS } from "../shared/formats.js";
 import { MINUTE_MS, sizeLabel } from "../shared/units.js";
 import { ICONS } from "./icons.js";
@@ -60,7 +61,7 @@ export function itemLine(item, date = null) {
   const parts =
     item.kind === "link"
       ? ["Link", hostOf(item.url)]
-      : [FORMATS[item.type].label, item.size === null ? "" : sizeLabel(item.size), date ?? ""];
+      : [FORMATS[item.type].label, item.size === null ? "" : sizeLabel(item.size), date ?? "", item.held ? HELD : ""];
   return parts.filter(Boolean).join(" · ");
 }
 

@@ -1,5 +1,6 @@
 // Every string the file manager's preview pane, information sheet and large view show: the regions that load on intent,
 // so first paint does not carry them. The list's own words are in copy-library.js, the menus' in copy-library-menus.js.
+import { HELD } from "../shared/errors.js";
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -44,8 +45,8 @@ export const V = {
   }),
   /** A conversion held to the next UTC day heals itself, so it has no Retry; busy has no line. */
   heldWhy: /** @type {Record<string, string>} */ ({
-    daily_limit: "Prepares by itself after the daily limit resets",
-    daily_budget: "Prepares by itself after the daily limit resets",
+    daily_limit: HELD,
+    daily_budget: HELD,
   }),
   stillDownloads:
     "Only presenting it on the web is affected. The file itself is fine: download it here, or on any screen you present to.",

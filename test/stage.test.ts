@@ -130,6 +130,31 @@ describe("Add a File", () => {
     );
   });
 
+  // Break: a deck a daily cap stopped is never told to the screen, which reads "Preparing" for the whole session.
+  it("CONV a guest deck the daily cap stopped is held on the screen, not left preparing", async () => {
+    const { pid, sock, scr } = await live("guest");
+    const scope = await runInDurableObject(
+      screenObject(scr.ref),
+      (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
+    );
+    const spend = convertDepsFor(env).spend;
+    for (let i = 0; i < 10; i++) await spend.take("convert_guest", 1, scope);
+    const deck = await withConvertOn(async () => {
+      const staged = await stage(pid, "d.pptx", validDeck());
+      sock.send({ t: "open.click" });
+      await sock.waitFor((f) => f.t === "open");
+      await vi.waitFor(async () =>
+        expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
+      );
+      return staged;
+    });
+    await vi.waitFor(async () => {
+      const items = (await api<{ items: { held?: true }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
+      expect(items[0]?.held).toBe(true);
+    });
+    expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
+  });
+
   // Break: the notifier skips a guest target, or sends the screen a ref other than the item's stored key, or does not
   // check the row is done and the item is live.
   it("CONV DROP-18 a guest deck's finish reaches only its own screen as ready, and a deleted item, an unfinished run or another screen's job changes nothing", async () => {
