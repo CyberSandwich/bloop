@@ -7,6 +7,7 @@ Both are real screenshots of the room screen, never headless captures, whose fon
 Chrome on a Retina Mac at 1440 CSS px wide, at least 2000 px wide; PHONE from an iPhone, at least 900 px wide. A width
 above its source's is refused, never upscaled.
 Needs ImageMagick, avifenc and cwebp. Metadata stripped; the qualities, the widths and why: design.md, Hero stage.
+Each hashed image is one `_headers` rule (tools/static-headers.mjs, 100 at most, test/build-prefix.test.ts keeps 20 spare).
 HASH is the first 8 hex digits of the file's sha256: /img is cached for days, so a changed picture needs a new name.
 Old files of each stem and width are deleted and the references in public/index.html are rewritten; run
 `node tools/build-pages-cli.mjs` and the golden update after.

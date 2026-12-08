@@ -43,9 +43,9 @@ const lines = (headers, detach = []) => [
 /**
  * The `_headers` text for the static assets: one block per rule, each page detaching what it replaces.
  * @param {string | undefined} build the folder `/v/<build>/` that holds this version's page scripts and sheets
- * @param {string[]} [rels] the built files, by path under dist/
+ * @param {string[]} rels the built files, by path under dist/
  */
-export function staticHeadersFile(build, rels = []) {
+export function staticHeadersFile(build, rels) {
   const units = [...immutableUnits(rels)].map(([unit, files]) => (files.includes(unit) ? `/${unit}` : `/${unit}/*`));
   const images = rels.filter((rel) => HASHED_IMAGE.test(rel)).map((rel) => `/${rel}`);
   const names = [...(build ? [`/v/${build}/*`] : []), ...units, ...images];

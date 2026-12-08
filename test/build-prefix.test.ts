@@ -168,6 +168,10 @@ describe("cache headers", () => {
     expect(cacheOf(real, path)).toBe("no-cache");
   });
 
+  it("SITE-11 the real build keeps 20 of the 100 _headers rules spare", () => {
+    expect(real.trim().split("\n\n").length).toBeLessThanOrEqual(80);
+  });
+
   it("SITE-11 refuses a name the headers file would read as a pattern, and more rules than Cloudflare reads", () => {
     expect(() => staticHeadersFile("0123456789ab", ["img/a:b.0123abcd.avif"])).toThrow(/pattern/);
     const many = Array.from({ length: 100 }, (_, i) => `img/p${i}.0123abcd.avif`);
