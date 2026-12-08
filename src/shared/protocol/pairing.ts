@@ -36,9 +36,11 @@ export interface FileItem {
   show?: ItemKind | undefined;
   /** What conversion produced; null for a demo, Graph or unconverted guest file. */
   derived?: DerivedFlags | null | undefined;
-  /** A daily cap stopped its conversion: it stays the original for this session. */
-  held?: true | undefined;
+  /** Its conversion ended with no result: it stays the original for this session. */
+  held?: Held | undefined;
 }
+/** Why a conversion gave no result: a daily cap (`day`), or any other refusal or failure. */
+export type Held = "day" | "failed";
 /** What an item is shown as. */
 export const ITEM_KINDS = ["deck", "pdf", "doc", "sheet", "text", "image", "video"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];

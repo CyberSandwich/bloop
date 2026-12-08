@@ -73,4 +73,6 @@ export const SESSION_ENDED = "Session Ended";
 export const BLOCKED = "This Network Blocks bloop";
 /** A file a daily cap kept from converting, on every page that says so (the library pane, the screen, the phone). */
 export const HELD = "Can't be prepared today";
+/** A file whose conversion was refused or failed for any other reason, on the screen and the phone. */
+export const UNPREPARED = "Can't be prepared";
 export const TYPED_WRONG = "Check the code on the screen.";

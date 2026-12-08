@@ -94,7 +94,12 @@ export const fileRoutes: readonly Route[] = [
       const { stub, credential, ref } = phone.screen;
       const approveStaged = async (result: Awaited<ReturnType<typeof stub.approve>>) => {
         if (result.ok && staged.length > 0) {
-          await convertGuestDecks(env, ctx, { ids: staged, screenRef: ref, scope: await ipHash(request, config) });
+          await convertGuestDecks(env, ctx, {
+            ids: staged,
+            screenRef: ref,
+            scope: await ipHash(request, config),
+            byOwner: true,
+          });
         }
         return respond(result);
       };

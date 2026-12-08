@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
-import { startConversion } from "../src/worker/convert/start.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -59,8 +58,8 @@ const memberOwner = async () => {
   const paired = await pairedMember();
   return { ...paired, sock: await screenSocket(paired.scr.sid) };
 };
-const approveStaged = (pid: string, sid: string, ids: string[], staged: string[]) =>
-  api("/api/approve", as(sid, { body: { ids, staged }, auth: pid }));
+const approveStaged = (pid: string, sid: string, ids: string[], staged: string[], ip?: string) =>
+  api("/api/approve", as(sid, { body: { ids, staged }, auth: pid, ...(ip ? { ip } : {}) }));
 
 describe("Add a File", () => {
   it("DROP-05 a session's staged bytes stop at the session cap, and the refusal leaves nothing behind", async () => {
@@ -149,8 +148,8 @@ describe("Add a File", () => {
       return staged;
     });
     await vi.waitFor(async () => {
-      const items = (await api<{ items: { held?: true }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
-      expect(items[0]?.held).toBe(true);
+      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
+      expect(items[0]?.held).toBe("day");
     });
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
   });
@@ -227,30 +226,32 @@ describe("Add a File", () => {
     expect([made.status, made.body.code]).toEqual([status, code]);
   });
 
-  // Break: a repeated approve writes a second derived row. The default switch refuses before any take, so a refusal
-  // spends nothing; a live run is claimed before its take (convert/start.ts), so it is `exists` and spends nothing either.
+  // Break: a repeated approve writes a second derived row; or the owner's file, which the create admits under the
+  // default switch (account_only), is refused at start or in the run and never reaches the screen as converted.
   // A staged Word file is shown as slides, so it starts like a deck: no run left it "Preparing" with no derived row.
   it.each([
     ["d.pptx", validDeck()],
     ["memo.docx", validDocx()],
-  ])("CONV a repeated approve of staged %s leaves one derived row and takes nothing", async (name, bytes) => {
-    const { pid, m } = await memberOwner();
-    const deck = await stage(pid, name, bytes);
-    for (let i = 0; i < 2; i++) expect((await approveStaged(pid, m.sid, [], [deck.fileId])).status).toBe(200);
-    await vi.waitFor(async () =>
-      expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]),
-    );
-    const again = await startConversion(convertDepsFor(env), {
-      ownerKind: "guest",
-      fileId: deck.fileId,
-      version: 1,
-      profile: "full",
-      scope: "x",
-      target: { kind: "guest", screenRef: "x" },
-    });
-    expect(again).toEqual({ state: "skipped", code: "account_only" });
-    expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
-  });
+  ])(
+    "CONV an owner's staged %s converts under the default switch; a repeated approve leaves one derived row",
+    async (name, bytes) => {
+      const { pid, m, scr } = await memberOwner();
+      const deck = await stage(pid, name, bytes);
+      // Its own address: the daily cap case above spent the shared one's guest takes.
+      for (let i = 0; i < 2; i++) {
+        expect((await approveStaged(pid, m.sid, [], [deck.fileId], "203.0.113.7")).status).toBe(200);
+      }
+      await vi.waitFor(
+        async () => {
+          const items = (await api<{ items: { derived?: object }[] }>("/api/screen/state", { auth: scr.sid })).body
+            .items;
+          expect(items[0]?.derived).toBeTruthy();
+        },
+        { timeout: 4000, interval: 500 },
+      );
+      expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
+    },
+  );
 
   it("DROP-17 nothing staged reaches the screen: its view holds a count of ready files and no name, id or type", async () => {
     const { pid, sock, scr } = await live("guest");

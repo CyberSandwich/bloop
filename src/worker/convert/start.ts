@@ -18,6 +18,8 @@ export interface StartRequest {
   /** What the per-day take counts: the user id (library), or the IP hash (guest and demo). */
   scope: string;
   target: Target;
+  /** A guest file the screen's owner phone added: `account_only` admitted it at stage, so it converts under it. */
+  byOwner?: boolean;
   /** A user's Try Again on a failed run: a refusal before the run is claimed writes nothing to the row. */
   retry?: boolean;
 }
@@ -41,6 +43,12 @@ const meterFor = (req: StartRequest, admin: boolean) =>
     : req.profile === "demo"
       ? "convert_demo"
       : "convert_guest";
+
+/** The switch's `account_only` stops a guest's own full conversion; at start and again in the run (convert/runner.ts). */
+export const accountOnlyRefuses = (
+  convert: string,
+  r: { ownerKind: OwnerKind; profile: ProfileName; byOwner?: boolean },
+): boolean => convert === "account_only" && r.ownerKind === "guest" && r.profile === "full" && !r.byOwner;
 
 export async function startConversion(deps: ConvertDeps, req: StartRequest): Promise<StartResult> {
   try {
@@ -79,9 +87,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   const kind = KIND_BY_EXT[loc.ext];
   if (kind === "video" && (req.profile === "demo" || gates.convertVideo === "off")) return refuse("video_off");
   if (gates.convert === "off") return refuse("off");
-  if (gates.convert === "account_only" && req.ownerKind === "guest" && req.profile === "full") {
-    return refuse("account_only");
-  }
+  if (accountOnlyRefuses(gates.convert, req)) return refuse("account_only");
   if (deadlineSeconds(kind, loc.ext, loc.bytes, PROFILES[req.profile]) > deps.leaseMaxSeconds) {
     return refuse("too_large", true);
   }
@@ -111,6 +117,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
       version: req.version,
       profile: req.profile,
       scope,
+      byOwner: !!req.byOwner,
       enqueuedAt: now,
     });
     if (result === "busy") throw new Error("the version's Converter holds another run");

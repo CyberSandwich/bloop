@@ -257,6 +257,6 @@ export const itemView = (i: ItemRef): Item => {
     size: i.size ?? null,
     show: showOf(i) ?? undefined,
     derived: d ? { slides: d.slides, pdf: d.pdf, pages: d.pages, motion: d.motion } : null,
-    ...(i.held ? { held: true as const } : {}),
+    ...(i.held ? { held: i.held } : {}),
   };
 };

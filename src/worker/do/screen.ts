@@ -27,6 +27,7 @@ import type { AuditEvent } from "../audit.ts";
 import { dbOf } from "../auth/db.ts";
 import { type Config, configFor } from "../config.ts";
 import { cancelConversion } from "../convert/cancel.ts";
+import { DAY_HELD } from "../convert/codes.ts";
 import { convertDepsFor } from "../convert/deps.ts";
 import type { Env } from "../env.ts";
 import { phoneFrame, screenFrame } from "../frames.ts";
@@ -435,10 +436,14 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return applied.ok || applied.error === "wrong_state" ? { ok: true, value: null } : applied;
   }
 
-  /** A daily cap stopped the conversion of the file with `ref` (the same caller and rules as `derivedReady`). */
-  async derivedHeld(ref: string): Promise<Result<null>> {
+  /**
+   * The conversion of the file with `ref` ended with no result, for the run's `code` (the same callers and rules as
+   * `derivedReady`): a daily hold or any other end.
+   */
+  async derivedHeld(ref: string, code: string): Promise<Result<null>> {
     if (!this.m?.session) return { ok: true, value: null };
-    const applied = await this.apply({ e: "derivedHeld", now: Date.now(), ref });
+    const held = (DAY_HELD as readonly string[]).includes(code) ? "day" : "failed";
+    const applied = await this.apply({ e: "derivedHeld", now: Date.now(), ref, held });
     return applied.ok || applied.error === "wrong_state" ? { ok: true, value: null } : applied;
   }
 
@@ -654,6 +659,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
 
     const now = Date.now();
     // The ready files a tap approves (D7): their decks start converting here, as an owner's approve route does.
+    const byOwner = this.m?.pairing?.kind === "owner";
     const tapped =
       msg.t === "open.click" && this.m?.state === "claimed"
         ? (this.m.pairing?.staged.filter((r) => r.ready).map((r) => r.id) ?? [])
@@ -667,7 +673,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!result.ok) this.out.other(ws, encodeFrame({ t: "error", code: result.error, now: Date.now() }));
     else if (tapped.length > 0 && this.m?.session && this.meta) {
       const scope = this.ctx.storage.kv.get<string>("screenIp") ?? this.meta.screenRef;
-      await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope });
+      await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope, byOwner });
     }
   }
 

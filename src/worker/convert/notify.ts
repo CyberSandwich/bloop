@@ -41,8 +41,9 @@ async function send(stub: unknown, method: string, args: unknown[], log: (line: 
 /**
  * Tells a library's UserLibrary: `progress(id, version, stage, done, total)`, `pageReady(id)`, then `derivedReady(id,
  * version)` or `derivedFailed(id, version, code)`. A cancelled run says nothing (the trash or purge that cancelled it
- * already told the page). A guest's screen hears only the finish: `derivedReady(ref, derived, extra)`, the ref being the
- * item's stored key, sent to the screen the job was started for; the Screen ignores a ref it does not hold.
+ * already told the page). A guest's screen hears the end: `derivedReady(ref, derived, extra)` or `derivedHeld(ref, code)`,
+ * the ref being the item's stored key, sent to the screen the job was started for; the Screen ignores a ref it does not
+ * hold.
  * `library` resolves a user's stub and `guest.screen` a Screen's; the Workers wiring is do/converter.ts.
  */
 export function notifierFor(
@@ -59,7 +60,9 @@ export function notifierFor(
       t.kind === "library" ? send(library(t.userId), "pageReady", [fileId], log) : Promise.resolve(),
     terminal: (t, fileId, version, state, code) => {
       if (t.kind === "guest") {
-        return state === "done" ? guestReady(guest, t.screenRef, fileId, version, log) : Promise.resolve();
+        return state === "cancelled"
+          ? Promise.resolve()
+          : guestEnd(guest, t.screenRef, fileId, version, code ?? state, log);
       }
       if (state === "cancelled") return Promise.resolve();
       return state === "done"
@@ -74,23 +77,31 @@ export interface GuestSide {
   screen: (screenRef: string) => unknown;
 }
 
-async function guestReady(
+async function guestEnd(
   g: GuestSide,
   screenRef: string,
   fileId: string,
   version: number,
+  /** `done`, or the failed or skipped run's code. */
+  code: string,
   log: (line: string) => void,
 ): Promise<void> {
-  // The ref and the flags come from D1, never from the job: a deleted item or a row that is not done tells nobody.
+  // The ref and the flags come from D1, never from the job: a deleted item tells nobody, and a finish whose row is not done
+  // tells nothing.
   try {
     const item = await g.db
       .prepare("SELECT r2_key FROM guest_item WHERE id = ? AND deleted_at IS NULL")
       .bind(fileId)
       .first<{ r2_key: string }>();
+    if (!item) return;
+    if (code !== "done") {
+      await send(g.screen(screenRef), "derivedHeld", [item.r2_key, code], log);
+      return;
+    }
     const row = await readRun(g.db, fileId, version, "guest");
     const done = row ? convertedOf(row) : null;
-    if (item && done) await send(g.screen(screenRef), "derivedReady", [item.r2_key, done.derived, done.extra], log);
+    if (done) await send(g.screen(screenRef), "derivedReady", [item.r2_key, done.derived, done.extra], log);
   } catch (e) {
-    log(JSON.stringify({ evt: "guest_ready_failed", error: e instanceof Error ? e.message : "unknown" }));
+    log(JSON.stringify({ evt: "guest_end_failed", error: e instanceof Error ? e.message : "unknown" }));
   }
 }

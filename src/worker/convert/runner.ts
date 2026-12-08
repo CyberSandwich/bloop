@@ -46,6 +46,7 @@ import {
   settlePreview,
   startAttempt,
 } from "./results.ts";
+import { accountOnlyRefuses } from "./start.ts";
 import type { ConvBucket } from "./store-types.ts";
 import { deleteRetiredPreview, nextUnit, prepare, putUnit, type StoreEnv } from "./store-units.ts";
 
@@ -438,7 +439,7 @@ export class JobRunner {
   private async gateRefusal(j: JobRecord, kind: string | undefined): Promise<string | null> {
     const gates = await this.d.gates();
     if (gates.mode === "off" || gates.convert === "off") return "off";
-    if (gates.convert === "account_only" && j.ownerKind === "guest" && j.profile === "full") return "account_only";
+    if (accountOnlyRefuses(gates.convert, j)) return "account_only";
     if (kind === "video" && (j.profile === "demo" || gates.convertVideo === "off")) return "video_off";
     return null;
   }

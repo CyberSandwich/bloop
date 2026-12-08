@@ -7,6 +7,7 @@ import type {
   EndReason,
   ErrorCode,
   FileType,
+  Held,
   ItemKind,
   Kind,
   LinkOpen,
@@ -43,8 +44,8 @@ export interface FileRef {
   show?: ItemKind;
   /** What conversion produced, set by `derivedReady`; absent or null until then. */
   derived?: DerivedFlags | null;
-  /** Set by `derivedHeld`: a daily cap stopped its conversion. */
-  held?: true;
+  /** Set by `derivedHeld`: its conversion ended with no result. */
+  held?: Held;
 }
 
 /**
@@ -169,7 +170,7 @@ export type Event =
   | { e: "stage.ready"; now: number; id: string; type: FileType; size: number }
   | { e: "stage.remove"; now: number; id: string }
   | { e: "derivedReady"; now: number; ref: string; derived: DerivedFlags; extra: PhoneItemExtra }
-  | { e: "derivedHeld"; now: number; ref: string }
+  | { e: "derivedHeld"; now: number; ref: string; held: Held }
   | { e: "started"; now: number; cause: "fetch_refused" | "fo_fallback" } // a hint the Screen object saw
   | { e: "open.click"; now: number; minutes: number } // the Open button on a guest offer
   | { e: "launched"; now: number; mode: OpenMode }

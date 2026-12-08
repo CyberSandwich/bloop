@@ -213,13 +213,13 @@ export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
   ]);
 }
 
-/** A daily cap stopped the conversion of the file with `ref`: it stays the original, and the pages say why. */
+/** The conversion of the file with `ref` ended with no result: it stays the original, and the pages say why. */
 export function derivedHeld(m: Machine, ev: EventOf<"derivedHeld">): Step {
   const { session } = m;
   if ((!IN_SESSION.includes(m.state) && m.state !== "offered") || !session) return fail("wrong_state");
   const item = session.items.find((i) => i.kind === "file" && i.ref === ev.ref);
   if (!item) return ok(m);
-  const items = session.items.map((i) => (i === item ? { ...i, held: true as const } : i));
+  const items = session.items.map((i) => (i === item ? { ...i, held: ev.held } : i));
   return ok({ ...m, session: { ...session, items } }, [{ fx: "push", to: "both" }]);
 }
 

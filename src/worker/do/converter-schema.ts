@@ -53,6 +53,8 @@ const jobRecordSchema = z.strictObject({
   profile: z.enum(["full", "demo"]),
   /** What the guard's pool and the per-day take were keyed by. */
   scope: z.string(),
+  /** `StartRequest.byOwner`; absent on a record written before it. */
+  byOwner: z.boolean().default(false),
   enqueuedAt: int,
   leaseId: z.string().nullable(),
   secondsTicket: ticket.nullable(),
@@ -98,6 +100,7 @@ export const enqueueSpecSchema = z.strictObject({
   version: z.number().int().positive(),
   profile: z.enum(["full", "demo"]),
   scope: z.string().max(128),
+  byOwner: z.boolean().default(false),
   enqueuedAt: int,
 });
 export type EnqueueSpec = z.infer<typeof enqueueSpecSchema>;
@@ -132,6 +135,7 @@ export const newRecord = (spec: EnqueueSpec): JobRecord => ({
   version: spec.version,
   profile: spec.profile,
   scope: spec.scope,
+  byOwner: spec.byOwner,
   enqueuedAt: spec.enqueuedAt,
   leaseId: null,
   secondsTicket: null,
