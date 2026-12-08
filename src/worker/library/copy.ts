@@ -26,7 +26,11 @@ export interface CopyDeps {
 }
 
 /** A source id answered with the id of its copy. */
-export type CopyAnswer = Batch & { copies: { id: string; copy: string }[] };
+export type CopyAnswer = Batch & {
+  copies: { id: string; copy: string }[];
+  /** Every id the call made inside a copied folder (LIB-12: what the Undo's trash may find there). */
+  within: string[];
+};
 
 interface Source {
   name: string;
@@ -129,7 +133,13 @@ async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<s
  * A folder's live files, links and folders, copied under a new folder `parent` of its own. It stops at the first refusal:
  * what was copied by then stays, an ordinary folder, and the refusal is the answer for the source folder.
  */
-async function copyFolder(d: CopyDeps, id: string, parent: string | null, names: Set<string>): Promise<Outcome> {
+async function copyFolder(
+  d: CopyDeps,
+  id: string,
+  parent: string | null,
+  names: Set<string>,
+  within: string[],
+): Promise<Outcome> {
   const src = await liveFolder(d.db, d.userId, id);
   if (!src) return { code: "not_found" };
   const name = copied(src.name, names, true);
@@ -161,16 +171,19 @@ async function copyFolder(d: CopyDeps, id: string, parent: string | null, names:
   for (const f of files.results) {
     const out = await copyFile(d, f.id, made.id, fileNames);
     if ("code" in out) return out;
+    within.push(out.id);
   }
   const linkNames = new Set<string>();
   for (const l of links.results) {
     const out = await copyLink(d, l.id, made.id, linkNames);
     if ("code" in out) return out;
+    within.push(out.id);
   }
   const folderNames = new Set<string>();
   for (const f of folders.results) {
-    const out = await copyFolder(d, f.id, made.id, folderNames);
+    const out = await copyFolder(d, f.id, made.id, folderNames, within);
     if ("code" in out) return out;
+    within.push(out.id);
   }
   return { id: made.id };
 }
@@ -188,7 +201,7 @@ export async function copyItems(
   const files = [...new Set(items.files)];
   const folders = [...new Set(items.folders)];
   const { to } = items;
-  const answer: CopyAnswer = { done: [], refused: [], copies: [] };
+  const answer: CopyAnswer = { done: [], refused: [], copies: [], within: [] };
   const target = to === null ? [] : await pathOf(d.db, d.userId, to);
   if (to !== null && target.length === 0) {
     answer.refused = [...files, ...folders].map((id) => ({ id, code: "not_found" }));
@@ -233,7 +246,7 @@ export async function copyItems(
   for (const id of files) record(id, await copyFile(d, id, to, fileNames));
   // A folder copied into itself or below would copy its own copy.
   for (const id of folders) {
-    record(id, path.has(id) ? { code: "bad_request" } : await copyFolder(d, id, to, folderNames));
+    record(id, path.has(id) ? { code: "bad_request" } : await copyFolder(d, id, to, folderNames, answer.within));
   }
   return answer;
 }

@@ -50,6 +50,8 @@ export const W = {
   goneLine: "The list now shows what's there.",
   someLeft: (/** @type {number} */ n) => `${plural(n, "Item")} Couldn't Be Changed`,
   someLeftLine: "The list now shows where each one is.",
+  folderChanged: "Folder Changed, Not Undone",
+  folderChangedLine: "Something was added to it since.",
   noSpace: "Not Enough Space",
   noSpaceLine: "Delete files or empty the trash, then try again.",
   tooDeep: "Folders Can't Go Any Deeper",

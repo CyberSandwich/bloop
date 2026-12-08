@@ -55,12 +55,21 @@ const FOLDERS_MAX = 90;
 const FILES_MAX = 400;
 const LINKS_MAX = 60;
 const ITEMS_BODY_BYTES = 16 * 1024;
+/**
+ * The ids an Undo's write put inside the folders its trash takes whole (LIB-12), each 25 characters and a comma. A Restore
+ * of more answers no `within`, so it offers no Undo.
+ */
+const WITHIN_MAX = 1000;
+const WITHIN_BODY_BYTES = WITHIN_MAX * 28;
 const items = {
   files: z.array(ID).max(FILES_MAX).default([]),
   folders: z.array(ID).max(FOLDERS_MAX).default([]),
   links: z.array(ID).max(LINKS_MAX).default([]),
 };
 const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length + b.links.length > 0);
+const trashBody = z
+  .strictObject({ ...items, within: z.array(ID).max(WITHIN_MAX).optional() })
+  .refine((b) => b.files.length + b.folders.length + b.links.length > 0);
 const moveBody = z.strictObject({ ...items, to: ID.nullable(), onClash: z.enum(CLASHES).default("keep_both") });
 /** A link is not copied on its own (its address is the whole of it; a second one is an Add Link); a folder's links come with it. */
 const copyBody = z
@@ -309,22 +318,28 @@ export function makeWriteRoutes(deps: LibraryDeps): readonly Route[] {
     });
   };
 
-  /** Many files and folders into the trash (or, by `back`, out of it) in one call: the select bar's Trash and its Undo. */
-  const manyToTrash =
-    (back: boolean): Handler =>
-    async (ctx) => {
-      const parsed = await readJson(ctx.request, itemsBody, ITEMS_BODY_BYTES);
-      if (!parsed.ok) return parsed.response;
-      const { userId } = ctx.member;
-      const db = libDbOf(ctx.env.DB);
-      return once(ctx, back ? "restore" : "trash", parsed.text, async () => {
-        const moved = back
-          ? await restoreItems(db, userId, parsed.value, ctx.now)
-          : await trashItems(db, userId, parsed.value, ctx.now, ctx.config.library.trashDays);
-        if (!back && moved.done.length > 0) await stopTrashed(ctx);
-        return batchAnswer(moved);
-      });
-    };
+  /** Many files and folders into the trash in one call: the select bar's Trash and an Undo's (`within`: LIB-12). */
+  const manyToTrash: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, trashBody, ITEMS_BODY_BYTES + WITHIN_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const db = libDbOf(ctx.env.DB);
+    return once(ctx, "trash", parsed.text, async () => {
+      const moved = await trashItems(db, ctx.member.userId, parsed.value, ctx.now, ctx.config.library.trashDays);
+      if (moved.done.length > 0) await stopTrashed(ctx);
+      return batchAnswer(moved);
+    });
+  };
+
+  /** Many files and folders out of the trash; `within` names what came back under the folders, unless that is more than an Undo may send. */
+  const manyFromTrash: Handler = async (ctx) => {
+    const parsed = await readJson(ctx.request, itemsBody, ITEMS_BODY_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const db = libDbOf(ctx.env.DB);
+    return once(ctx, "restore", parsed.text, async () => {
+      const { within, ...batch } = await restoreItems(db, ctx.member.userId, parsed.value, ctx.now);
+      return batchAnswer(batch, within.length <= WITHIN_MAX ? { within } : {});
+    });
+  };
 
   /** Copies of many files and folders into a folder (Paste): `copies` names each new id beside the id it came from. */
   const copy: Handler = async (ctx) => {
@@ -377,8 +392,8 @@ export function makeWriteRoutes(deps: LibraryDeps): readonly Route[] {
     route(["PATCH"], "/api/library/folders/:id", "api", member(patchFolder, "write")),
     route(["POST"], "/api/library/move", "api", member(move, "write")),
     route(["POST"], "/api/library/copy", "api", member(copy, "write")),
-    route(["POST"], "/api/library/trash", "api", member(manyToTrash(false), "write")),
-    route(["POST"], "/api/library/restore", "api", member(manyToTrash(true), "write")),
+    route(["POST"], "/api/library/trash", "api", member(manyToTrash, "write")),
+    route(["POST"], "/api/library/restore", "api", member(manyFromTrash, "write")),
     route(["PATCH"], "/api/library/:id", "api", member(patch, "write")),
     route(["POST"], "/api/library/:id/trash", "api", member(moveToTrash, "write")),
     route(["POST"], "/api/library/:id/restore", "api", member(restoreFile, "write")),

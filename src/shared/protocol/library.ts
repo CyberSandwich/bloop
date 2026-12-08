@@ -4,6 +4,7 @@
 export type LibraryError =
   | "quota_exceeded"
   | "library_full"
+  | "folder_changed"
   | "upload_not_found"
   | "upload_expired"
   | "part_invalid"

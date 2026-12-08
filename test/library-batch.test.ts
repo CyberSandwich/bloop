@@ -431,3 +431,26 @@ describe("a name the destination holds", () => {
     expect((await file(holder.id, "trashed_at IS NOT NULL AS gone"))?.gone).toBe(1);
   });
 });
+
+describe("an Undo that trashes a folder", () => {
+  it("LIB-12 an Undo's trash refuses a folder holding more than its write put there, and trashes nothing of it", async () => {
+    const m = await member();
+    const f = await folder(m, "Talks");
+    const a = await ready(m, { folder_id: f });
+    expect((await call(m, "/api/library/trash", { folders: [f] })).status).toBe(200);
+    const restored = await call(m, "/api/library/restore", { folders: [f] });
+    expect(restored.body.within).toEqual([a.id]);
+    const b = await ready(m, { folder_id: f });
+    const undo = await call(m, "/api/library/trash", { folders: [f], within: restored.body.within });
+    expect([undo.status, undo.body]).toEqual([
+      409,
+      { code: "folder_changed", done: [], refused: [{ id: f, code: "folder_changed" }] },
+    ]);
+    const rows = [
+      await one("SELECT trashed_at FROM library_folder WHERE id = ?", f),
+      await file(a.id, "trashed_at"),
+      await file(b.id, "trashed_at"),
+    ];
+    expect(rows.map((r) => r?.trashed_at)).toEqual([null, null, null]);
+  });
+});

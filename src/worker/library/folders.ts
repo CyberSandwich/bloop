@@ -196,7 +196,8 @@ export type BatchCode =
   | "library_full"
   | "service_busy"
   | "rate_limited"
-  | "internal";
+  | "internal"
+  | "folder_changed";
 
 /** What a call over many ids came to: each id that landed, and each that did not with why (LIB-01: a foreign id is `not_found`). */
 export interface Batch {
@@ -293,8 +294,23 @@ export const replaceFile = (
     .bind(userId, id, now, due, by, to);
 
 /**
+ * ?2 holds a live row (file, link or folder) that is not in the JSON array ?7: what `trashFolder` would take that its
+ * Undo's write did not put there (LIB-12). It reads the rows the UPDATEs trash, so it judges exactly those.
+ */
+const GROWN = `EXISTS (SELECT 1 FROM (
+    SELECT id FROM library_file WHERE user_id = ?1 AND trashed_at IS NULL AND folder_id IN (${BELOW_2})
+    UNION ALL SELECT id FROM library_link WHERE user_id = ?1 AND trashed_at IS NULL AND folder_id IN (${BELOW_2})
+    UNION ALL SELECT id FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL AND id != ?2 AND id IN (${BELOW_2})
+  ) WHERE id NOT IN (SELECT value FROM json_each(?7)))`;
+
+/** Whether folder `id` holds a live row outside the JSON array `within`: read in the batch, before the folder's trash. */
+const grownCheck = (db: Db, userId: string, id: string, within: string) =>
+  db.prepare(`SELECT ${GROWN} AS grown`).bind(userId, id, null, null, null, null, within);
+
+/**
  * A folder and everything in it into the trash. `by` holds it back unless that folder (a replacement) landed under
- * `parent` and this folder is still under it; null: no condition.
+ * `parent` and this folder is still under it; null: no condition. `within` (a JSON array of ids): nothing is trashed
+ * while the folder holds a live row outside it.
  */
 export function trashFolder(
   db: Db,
@@ -303,10 +319,12 @@ export function trashFolder(
   now: number,
   due: number,
   by: { id: string; parent: string | null } | null = null,
+  within: string | null = null,
 ): Statement[] {
   const landed = `(?5 IS NULL OR ((EXISTS (SELECT 1 FROM library_folder m WHERE m.user_id = ?1 AND m.id = ?5 AND m.parent_id IS ?6 AND m.trashed_at IS NULL))
-    AND (EXISTS (SELECT 1 FROM library_folder h WHERE h.user_id = ?1 AND h.id = ?2 AND h.parent_id IS ?6 AND h.trashed_at IS NULL))))`;
-  const binds = [userId, id, now, due, by?.id ?? null, by?.parent ?? null];
+    AND (EXISTS (SELECT 1 FROM library_folder h WHERE h.user_id = ?1 AND h.id = ?2 AND h.parent_id IS ?6 AND h.trashed_at IS NULL))))
+    AND NOT (?7 IS NOT NULL AND ${GROWN})`;
+  const binds = [userId, id, now, due, by?.id ?? null, by?.parent ?? null, within];
   return [
     db
       .prepare(
@@ -516,11 +534,18 @@ export async function moveItems(
  * Files and folders into the trash with everything inside, due `trashDays` on. Files lose their Up Next tick (a presenter
  * must not be handed a file the owner cannot see); the files and folders already in the trash keep their own clock.
  * Each id is judged alone: one that is not the owner's, or not live, is `not_found` and the rest go in one batch.
+ * `within` (an Undo's): a folder holding a live row that is neither in it nor named is refused `folder_changed`, in the
+ * same batch that would trash it (LIB-12).
  */
 export async function trashItems(
   db: BatchDb,
   userId: string,
-  items: { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
+  items: {
+    files: readonly string[];
+    folders: readonly string[];
+    links: readonly string[];
+    within?: readonly string[] | undefined;
+  },
   now: number,
   trashDays: number,
 ): Promise<Batch> {
@@ -544,26 +569,41 @@ export async function trashItems(
     named(links, linkRows, refused),
   ];
   const due = now + trashDays * DAY_MS;
+  const taken = [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id);
+  const within = items.within ? JSON.stringify([...items.within, ...taken]) : null;
   // Folders first: a named file inside a named folder goes with the folder, and comes back with it.
-  const statements = [
-    ...foldersDone.flatMap((f) => trashFolder(db, userId, f.id, now, due)),
+  const statements: Statement[] = [];
+  const checks: { id: string; at: number }[] = [];
+  for (const f of foldersDone) {
+    if (within !== null) checks.push({ id: f.id, at: statements.push(grownCheck(db, userId, f.id, within)) - 1 });
+    statements.push(...trashFolder(db, userId, f.id, now, due, null, within));
+  }
+  statements.push(
     ...filesDone.map((f) => trashStatement(db, userId, f.id, now, trashDays)),
     ...linksDone.map((l) => trashLinkStatement(db, userId, l.id, now, trashDays)),
-  ];
-  if (statements.length) await db.batch(statements);
-  return { done: [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id), refused };
+  );
+  const results = statements.length ? await db.batch(statements) : [];
+  // Not `changes === 0`: a folder a named ancestor already trashed changes nothing and is done.
+  const changed = new Set(
+    checks
+      .filter(({ at }) => (results[at]?.results?.[0] as { grown?: number } | undefined)?.grown === 1)
+      .map((c) => c.id),
+  );
+  for (const id of changed) refused.push({ id, code: "folder_changed" });
+  return { done: taken.filter((id) => !changed.has(id)), refused };
 }
 
 /**
  * Trashed folders and files back, while each is more than the margin from due. A folder whose parent is gone or itself
  * trashed comes back to the root; a name taken meanwhile is numbered. Each id is judged alone, as in `trashItems`.
+ * `within`: the ids the batch itself brought back under the folders (the answer's own, for the Undo's LIB-12 check).
  */
 export async function restoreItems(
   db: BatchDb,
   userId: string,
   items: { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
   now: number,
-): Promise<Batch> {
+): Promise<Batch & { within: string[] }> {
   const unique = [...new Set(items.folders)];
   const files = [...new Set(items.files)];
   const links = [...new Set(items.links)];
@@ -595,24 +635,27 @@ export async function restoreItems(
     named(links, linkRows, refused),
   ];
   const statements: Statement[] = [];
+  /** The statements that bring back what was under a folder: their RETURNING rows are `within`. */
+  const under: number[] = [];
   for (const f of foldersDone) {
+    under.push(statements.length, statements.length + 1, statements.length + 2);
     const parent = f.parentId !== null && (await liveFolder(db, userId, f.parentId)) ? f.parentId : null;
     const name = numbered(f.name, await siblingNames(db, userId, parent, f.id));
     statements.push(
       db
         .prepare(
-          "UPDATE library_file SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3",
+          "UPDATE library_file SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3 RETURNING id",
         )
         .bind(userId, f.id, now + RESTORE_MARGIN_MS),
       db
         .prepare(
-          "UPDATE library_link SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3",
+          "UPDATE library_link SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND trashed_via = ?2 AND purge_after > ?3 RETURNING id",
         )
         .bind(userId, f.id, now + RESTORE_MARGIN_MS),
       // Due folders stay put, as their files do: a folder that came back over files going away would list empty.
       db
         .prepare(
-          "UPDATE library_folder SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND (id = ?2 OR trashed_via = ?2) AND purge_after > ?3",
+          "UPDATE library_folder SET trashed_at = NULL, purge_after = NULL, trashed_via = NULL WHERE user_id = ?1 AND (id = ?2 OR trashed_via = ?2) AND purge_after > ?3 RETURNING id",
         )
         .bind(userId, f.id, now + RESTORE_MARGIN_MS),
       // The parent is read again here, in the batch: one trashed since the read above sends the folder to the root.
@@ -627,8 +670,13 @@ export async function restoreItems(
   }
   statements.push(...filesDone.map((f) => restoreStatement(db, userId, f.id, now)));
   statements.push(...linksDone.map((l) => restoreLinkStatement(db, userId, l.id, now)));
-  if (statements.length) await db.batch(statements);
-  return { done: [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id), refused };
+  const results = statements.length ? await db.batch(statements) : [];
+  const roots = new Set(unique);
+  const within = under
+    .flatMap((at) => (results[at]?.results ?? []) as { id: string }[])
+    .map((r) => r.id)
+    .filter((id) => !roots.has(id));
+  return { done: [...foldersDone, ...filesDone, ...linksDone].map((r) => r.id), refused, within };
 }
 
 /**

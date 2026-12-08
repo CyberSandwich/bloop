@@ -22,6 +22,7 @@ export const APP_ERRORS = {
   // library, uploads and conversion
   quota_exceeded: { status: 507 },
   library_full: { status: 409 },
+  folder_changed: { status: 409 },
   upload_not_found: { status: 404 },
   upload_expired: { status: 410 },
   part_invalid: { status: 400 },
