@@ -277,7 +277,10 @@ export async function write({ edit, send, patch = {}, into = [], says = false },
     const { partial, part } = /** @type {{partial?: boolean, part?: Landed}} */ (reply);
     if (!(says && part?.done.length)) refuse(reply, host);
     // Some of its requests had landed: what the library holds is for a read to say.
-    if (partial) host.load();
+    if (partial) {
+      landedInto(into);
+      host.load();
+    }
     return {
       failed: partial || reply.error === "offline" || (reply.status ?? 0) >= 500 ? "transient" : "refused",
       ...(part ? { part } : {}),
@@ -298,8 +301,7 @@ export async function write({ edit, send, patch = {}, into = [], says = false },
  */
 function landedInto(into) {
   const chain = new Set(into.flatMap((id) => (id === null ? [] : [id])));
-  for (const id of chain)
-    for (const f of shown?.folders ?? []) if (f.id === id && f.parentId) chain.add(f.parentId);
+  for (const id of chain) for (const f of shown?.folders ?? []) if (f.id === id && f.parentId) chain.add(f.parentId);
   for (const step of undos.filter((x) => x.folders.some((f) => chain.has(f)))) end(step);
 }
 
@@ -361,7 +363,7 @@ function announce(refusals, title, undo, after, left = 0) {
   const refusing = refusals.length > 0;
   const written = (undo?.ids ?? []).filter((id) => !refused.includes(id));
   const step =
-    undo?.run && !refusing
+    undo?.run && (!refusing || left)
       ? remember(undo.ids, undo.run, { ...undo, ...(after === undefined ? {} : { after }) })
       : null;
   if (!step) drop(written);
@@ -434,11 +436,25 @@ async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names 
   return ok;
 }
 
+/** The folders `ids` sit in as `w` holds them, live or in the trash (null: the top), which a restore may put them back into. @param {Wire} w @param {readonly string[]} ids @returns {(string | null)[]} */
+const homes = (w, ids) =>
+  /** @type {any[]} */ ([
+    ...w.folders,
+    ...w.trash.folders,
+    ...w.files,
+    ...(w.links ?? []),
+    ...w.trash.files,
+    ...(w.trash.links ?? []),
+  ])
+    .filter((r) => ids.includes(r.id))
+    .map((r) => r.folderId ?? r.parentId ?? null);
+
 /** Undo of a trash: each back as `before` held it. @param {Wire} before @param {string[]} ids @param {Host} host */
 const putBack = (before, ids, host) =>
   write(
     {
       edit: (w) => E.putBack(w, before, ids),
+      into: homes(before, ids),
       send: () => postItems("/api/library/restore", E.itemsOf(before, ids), LINKS_BATCH),
     },
     host,
@@ -452,7 +468,11 @@ const restore = (ids, host) =>
     const body = bodyOf(before, free);
     if (!body) return;
     const ok = await write(
-      { edit: (w) => E.restored(w, free), send: () => postItems("/api/library/restore", body, LINKS_BATCH) },
+      {
+        edit: (w) => E.restored(w, free),
+        send: () => postItems("/api/library/restore", body, LINKS_BATCH),
+        into: homes(before, free),
+      },
       host,
     );
     done(ok, W.restored(W.what(names)), {

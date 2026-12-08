@@ -254,6 +254,24 @@ function network() {
   return sent;
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Copies Archive into Drafts as `tf` (Undo trashes it whole), then a read from before the copy's own (so the Undo stands)
+ * that lists `tf` with a folder `inner`, and what `more` adds to it. The toast with that Undo.
+ */
+async function copiedTf(sent: ReturnType<typeof network>, more?: (w: ReturnType<typeof library>) => void) {
+  void writes.moveTo(["ar"], "dr", true, host);
+  await tick();
+  sent[0]?.answer(200, { done: ["ar"], refused: [], copies: [{ id: "ar", copy: "tf" }] });
+  await tick();
+  const undo = toast.mock.calls.at(-1)?.[0];
+  expect(undo.action).toBeDefined();
+  const w = library();
+  w.folders.push(folder("tf", "Archive 2", "dr"), folder("inner", "Inner", "tf"));
+  more?.(w);
+  store.set({ answer: w, tree: build(w, NOW), read: store.get().read });
+  store.flush();
+  return undo;
+}
 // The page's own load sends a read, which read.js numbers by raising `reads`.
 const host = { load: vi.fn(() => store.set({ reads: store.get().reads + 1 })), ready: Promise.resolve() };
 
@@ -280,6 +298,7 @@ describe("the write path", () => {
     sent[1]?.answer(503, {});
     await moving;
     expect(toast.mock.calls.map((c) => c[0].title)).toEqual(["1 Item Couldn't Be Changed"]);
+    expect(toast.mock.calls.at(-1)?.[0].action).toBeDefined();
   });
 
   it("a refused write takes back its own edit, never one still in flight", async () => {
@@ -504,22 +523,58 @@ describe("the write path", () => {
   it.each([
     ["the folder", "tf"],
     ["a folder inside it", "inner"],
-  ])("a move into %s that lands before the read after a Copy ends the Copy's Undo and takes its toast", async (_what, to) => {
+  ])(
+    "a move into %s that lands before the read after a Copy ends the Copy's Undo and takes its toast",
+    async (_what, to) => {
+      const sent = network();
+      const undo = await copiedTf(sent);
+      void writes.moveTo(["draft"], to, false, host);
+      await tick();
+      sent[1]?.answer(200, { done: ["draft"], refused: [] });
+      await tick();
+      expect(dismissToast).toHaveBeenCalledWith(undo);
+      undo.action.run();
+      await tick();
+      expect(sent.filter((s) => s.url === "/api/library/trash")).toEqual([]);
+    },
+  );
+
+  it("a write into an unrelated folder keeps the Copy's Undo", async () => {
     const sent = network();
-    void writes.moveTo(["ar"], "dr", true, host);
-    await tick();
-    sent[0]?.answer(200, { done: ["ar"], refused: [], copies: [{ id: "ar", copy: "tf" }] });
-    await tick();
-    const undo = toast.mock.calls.at(-1)?.[0];
-    expect(undo.action).toBeDefined();
-    // A read from before the copy's own (so the Undo stands) that already lists a folder inside the copy.
-    const w = library();
-    w.folders.push(folder("tf", "Archive 2", "dr"), folder("inner", "Inner", "tf"));
-    store.set({ answer: w, read: reads });
-    store.flush();
-    void writes.moveTo(["draft"], to, false, host);
+    const undo = await copiedTf(sent);
+    void writes.moveTo(["draft"], "y25", false, host);
     await tick();
     sent[1]?.answer(200, { done: ["draft"], refused: [] });
+    await tick();
+    expect(dismissToast).not.toHaveBeenCalledWith(undo);
+    undo.action.run();
+    await tick();
+    expect(sent.filter((s) => s.url === "/api/library/trash")).toHaveLength(1);
+    for (const s of sent.slice(2)) s.answer(200, { done: ["tf"], refused: [] });
+    await tick();
+  });
+
+  it("a Restore into the folder ends the Copy's Undo", async () => {
+    const sent = network();
+    const undo = await copiedTf(sent, (w) =>
+      w.trash.files.push({ ...file("back", "Back.pdf", "tf"), purgeAfter: NOW + DAY }),
+    );
+    store.set({ view: "trash" });
+    perform("restore", "back", host);
+    await tick();
+    sent[1]?.answer(200, { done: ["back"], refused: [] });
+    await tick();
+    expect(dismissToast).toHaveBeenCalledWith(undo);
+  });
+
+  it("a New Folder whose move half landed in the folder ends the Copy's Undo", async () => {
+    const sent = network();
+    const undo = await copiedTf(sent, (w) => w.files.push(file("in", "In.pdf", "tf")));
+    void writes.newFolder(host, ["in"]);
+    await tick();
+    sent[1]?.answer(200, { id: "nf" });
+    await tick();
+    sent[2]?.answer(503, {});
     await tick();
     expect(dismissToast).toHaveBeenCalledWith(undo);
   });
@@ -613,10 +668,9 @@ describe("the write path", () => {
       "/api/library/notes",
     ]);
   });
-
 });
 
-const link =(id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
+const link = (id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
   id,
   name,
   url,
