@@ -1,16 +1,21 @@
 // What every /api/library route shares (seam: library): the member front (origin and JSON checks, the per-IP meter, the
 // session, the member's own limit, then the live-change frame after an accepted write) and the Idempotency-Key wrapper.
-// The routes themselves are routes/library.ts (files and folders) and routes/library-links.ts.
+// The routes themselves are routes/library.ts (reads), library-write.ts and library-links.ts.
+import { z } from "zod";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
 import type { Member, Resolved } from "../library/member.ts";
 import { resolveMember } from "../library/member.ts";
+import { ID_MAX_CHARS } from "../library/store.ts";
 import { readSettings } from "../settings.ts";
 import { effectiveAll } from "../spend/switches.ts";
 import { tellChanged, userLibraryStub } from "../stubs.ts";
 import { limited, withConfig } from "./common.ts";
+
+export const ID = z.string().min(1).max(ID_MAX_CHARS);
+export const empty = z.strictObject({});
 
 /** A switch's value in force: `on`, `readonly` (reads work, writes stop) or `off`. G's registry decides it. */
 type SwitchValue = "on" | "readonly" | "off";

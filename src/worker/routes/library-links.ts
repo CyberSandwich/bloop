@@ -1,5 +1,5 @@
 // Library link routes (seam: library): Add Link and Rename. Move, Trash, Restore and Delete Now take link ids in the
-// same batch bodies as files and folders (routes/library.ts, folders.ts). Every query names the owner (LIB-01), and the
+// same batch bodies as files and folders (routes/library-write.ts, folders.ts). Every query names the owner (LIB-01), and the
 // add runs once per Idempotency-Key. The fetch of the address's title, icon and picture is library/links.ts; its
 // assets are stored under the link's own prefix and reach the page only as tokened FILE_ORIGIN urls (LINK-04).
 import { z } from "zod";
@@ -12,7 +12,7 @@ import { ownHostsOf } from "../library/link-guard.ts";
 import { describedLink, type LinkRow, linkPrefix, linkRow, renameLink } from "../library/link-store.ts";
 import { describeLink, type Image } from "../library/links.ts";
 import { mintPreview } from "../library/preview.ts";
-import { ID_MAX_CHARS, libDbOf } from "../library/store.ts";
+import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
 import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
@@ -22,13 +22,13 @@ import {
   defaultDeps,
   fileBase,
   type Handler,
+  ID,
   type LibraryDeps,
   memberFront,
   once,
   TOKEN_STEP_MS,
 } from "./library-front.ts";
 
-const ID = z.string().min(1).max(ID_MAX_CHARS);
 /** The stored address stays within what a URL bar and a D1 row keep comfortably. */
 const URL_MAX = 2048;
 const addBody = z.strictObject({ url: z.string().min(1).max(URL_MAX), folderId: ID.nullable().default(null) });
