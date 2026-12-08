@@ -27,6 +27,7 @@ const { store, initialState } = await load("library/state");
 const { perform } = await load("library/commands");
 await load("library/pending");
 const { askName } = await load("library/rename");
+const { resolveClashes } = await load("library/dialogs");
 const writes = await load("library/writes");
 
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
@@ -427,6 +428,73 @@ describe("the write path", () => {
     sent[1]?.answer(200, { done: ["tf"], refused: [] });
     await tick();
   });
+
+  it("an Undo that would trash a folder whole ends once a read shows something new inside it", async () => {
+    const w = library();
+    w.trash.folders.push({ id: "tf", name: "Old Talks", items: 1, purgeAfter: NOW + DAY } as never);
+    store.set({ answer: w, tree: build(w, NOW), view: "trash" });
+    store.flush();
+    const sent = network();
+    perform("restore", "tf", host);
+    await tick();
+    sent[0]?.answer(200, { done: ["tf"], refused: [] });
+    await tick();
+    const undo = toast.mock.calls.at(-1)?.[0].action;
+    const read = (n: number, extra: ReturnType<typeof file>[]) => {
+      const back = { ...library(), folders: [...library().folders, folder("tf", "Old Talks")] };
+      back.files.push(file("inside", "Inside.pptx", "tf"), ...extra);
+      store.set({ answer: back, read: reads + n });
+      store.flush();
+    };
+    read(1, []);
+    // What the restore brought back is what Undo may trash; a file put there since is not.
+    read(2, [file("later", "Later.pptx", "tf")]);
+    undo.run();
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/restore"]);
+  });
+
+  it("a move that half landed offers Undo for the group that did", async () => {
+    const sent = network();
+    resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
+    const moving = writes.moveTo(["talk", "notes"], "ar", false, host);
+    await tick();
+    sent[0]?.answer(200, { done: ["talk"], refused: [], replaced: ["arTalk"] });
+    await tick();
+    sent[1]?.answer(503, {});
+    expect(await moving).toBe(true);
+    toast.mock.calls.at(-1)?.[0].action.run();
+    await tick();
+    expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
+      ["/api/library/move", { files: ["talk"], folders: [], to: null }],
+    ]);
+    sent[2]?.answer(200, { done: ["talk"], refused: [] });
+    await tick();
+    sent[3]?.answer(200, { done: ["arTalk"], refused: [] });
+    await tick();
+    expect(sent.slice(3).map((s) => [s.url, s.body])).toEqual([
+      ["/api/library/restore", { files: ["arTalk"], folders: [] }],
+    ]);
+  });
+
+  it("Empty Trash ends the Undo of a Replace whose holder the page had not seen in the trash", async () => {
+    const sent = network();
+    resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
+    const moving = writes.moveTo(["talk"], "ar", false, host);
+    await tick();
+    sent[0]?.answer(200, { done: ["talk"], refused: [], replaced: ["arTalk"] });
+    await moving;
+    const replaced = toast.mock.calls.at(-1)?.[0].action;
+    store.set({ view: "trash" });
+    choose.mockResolvedValueOnce({ value: "delete", all: false });
+    perform("empty-trash", undefined, host);
+    await tick();
+    sent[1]?.answer(202, { due: 2 });
+    await tick();
+    replaced.run();
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/move", "/api/library/trash/delete"]);
+  });
 });
 
 const link = (id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
@@ -545,6 +613,19 @@ describe("LINK-06 the write path for links", () => {
     toast.mock.calls.at(-1)?.[0].action.run();
     await tick();
     expect(sent[1]).toMatchObject({ url: "/api/library/trash", body: { files: [], folders: [], links: ["nl1"] } });
+  });
+
+  it("the row an Add Link shows before the server answers cannot be trashed meanwhile", async () => {
+    askLink.mockResolvedValueOnce("example.com/y");
+    const sent = network();
+    perform("add-link", undefined, host);
+    await tick();
+    const stand = store.get().tree.all.find((i: { name: string }) => i.name === "example.com").id;
+    perform("trash", stand, host);
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/links"]);
+    sent[0]?.answer(201, link("nl2", "B", "https://example.com/y"));
+    await tick();
   });
 
   it("an address that is no link, or a cancelled dialog, sends nothing", async () => {
