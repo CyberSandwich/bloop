@@ -344,13 +344,16 @@ li.has-tools {
 :is(.item, a.row) > .icon:last-of-type {
   color: var(--muted);
 }
+/* One page title step; a short window steps it down so the field and the actions keep their place. */
 .title {
-  font-size: var(--fs-34);
+  font-size: var(--fs-44);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
-.is-ended .title {
-  font-size: var(--fs-44);
+@media (max-height: 599.98px) {
+  .title {
+    font-size: var(--fs-34);
+  }
 }
 /* A result centers title, line and Done as one group; where the band shows, Done keeps it. */
 .is-ended .column {
@@ -398,10 +401,9 @@ li.has-tools {
 }
 .warn {
   display: flex;
-  gap: var(--space-3);
-  padding: 20px;
-  border-radius: var(--r-card);
-  background: var(--surface);
+  gap: var(--space-2);
+  font-size: var(--fs-15);
+  line-height: 1.4;
   font-weight: 600;
 }
 .scope {
@@ -522,6 +524,23 @@ li.has-tools {
   flex: none;
   flex-flow: column;
   margin-top: var(--space-5);
+}
+/* A page's action bar, the .fm-bar shape (library-chrome.css): glass, 6 in, concentric buttons. The DOM has the primary
+   first, so a reversed row puts it last (right); where both cannot hold their words in one row it wraps, the primary
+   above. The words are never cut. */
+:is(form, #step) > .actions {
+  flex-flow: row-reverse wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  background: var(--bar-glass);
+  -webkit-backdrop-filter: var(--glass-soft-filter);
+  backdrop-filter: var(--glass-soft-filter);
+  box-shadow: var(--sh-glass);
+}
+:is(form, #step) > .actions > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
 }
 /* The band, written here once for every file (base.css lists the breakpoints): /a's buttons stay in reach, a result
    above Done is centered; the remote's list scrolls inside itself, held at two rows, with the spacer keeping the section
@@ -718,7 +737,7 @@ li.has-tools {
   }
 }
 /* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
-.column:has(> .code-form) {
+.column:is(.auth, :has(> .code-form)) {
   justify-content: center;
   padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
 }
@@ -739,6 +758,7 @@ li.has-tools {
 }
 .paste {
   flex: none;
+  order: -1;
   display: grid;
   place-items: center;
   width: 56px;

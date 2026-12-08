@@ -5,7 +5,7 @@ import { OFFLINE_LINE } from "../shared/errors.js";
 export const COPY = {
   // The one answer for any address: it never says who has an account.
   sent: "If that address can sign in, a code is on its way.",
-  checking: "Checking...",
+  checking: "Checking…",
   cont: "Continue",
   cancel: "Cancel",
   signInTitle: "Sign In",

@@ -1,15 +1,15 @@
 /* The sign-in, invite and admin pages, after base.css and components.css: the 480 column and the code field are the phone's
    own (components.css); this file holds only what they lack. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-.column.auth {
-  justify-content: center;
-  padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
-}
 .auth :is(form, #step) {
   margin-top: var(--space-4);
 }
 .auth .title + .body {
   margin-top: var(--space-2);
+}
+/* The passkey offer brings its own line; the code step's "a code is on its way" is stale by then. */
+.auth #line:has(~ #step > .body) {
+  display: none;
 }
 .auth .small a {
   text-underline-offset: 2px;

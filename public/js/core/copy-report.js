@@ -16,7 +16,7 @@ export const COPY = {
   detail: "What, where and when",
   email: "Your email (optional, only to reply)",
   send: "Send Report",
-  sending: "Sending...",
+  sending: "Sending…",
   blocked: "Something on this network blocked the report.",
   sentTitle: "Report Received",
   sent: "Thank you. bloop reviews every report without undue delay.",
