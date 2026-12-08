@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { resolve } from "node:path";
 import { citedDocs } from "./citations.mjs";
 import { git as gitIn, MAIN, ROOT } from "./lib.mjs";
+import { checkRefs } from "./refs.mjs";
 
 const TARGET_S = 60;
 const BIOME_EXT = /\.(?:[cm]?[jt]s|json|jsonc|css|html)$/;
@@ -23,8 +24,6 @@ const INTERNAL_BLOCK = 500;
 const CONTENTS_AFTER = 100;
 // Past this many files, internal/ is sprawl around its good files: merge before adding one.
 const INTERNAL_MAX_FILES = 12;
-// A backticked name with no slash is read as a repo file when it has one of these extensions.
-const SOURCE_EXT = /\.(?:md|mjs|ts|js|css|html|yml|py|sh)$/;
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
 // The threat table may be split across internal/threats*.md; every file's rows are checked.
@@ -152,48 +151,30 @@ function budgets() {
  * `auth/email.ts` may stand for any tracked path ending in it); a seam the docs name but no src file cites is a WARN. */
 function refs() {
   const listed = (/** @type {string} */ dir) => (existsSync(`${ROOT}${dir}`) ? readdirSync(`${ROOT}${dir}`) : []);
-  /** @type {[string, string][]} label and file */
+  /** @type {{ label: string, file: string, priv: boolean }[]} */
   const docs = [
-    ["CLAUDE.md", `${ROOT}CLAUDE.md`],
-    ["context/repo-decisions.md", DECISIONS],
+    { label: "CLAUDE.md", file: `${ROOT}CLAUDE.md`, priv: false },
+    { label: "context/repo-decisions.md", file: DECISIONS, priv: false },
   ];
-  for (const f of listed("internal")) if (f.endsWith(".md")) docs.push([`internal/${f}`, `${ROOT}internal/${f}`]);
+  for (const f of listed("internal"))
+    if (f.endsWith(".md")) docs.push({ label: `internal/${f}`, file: `${ROOT}internal/${f}`, priv: true });
   // Tracked and unignored files, plus the gitignored internal/ and tasks/ the docs also name.
   const known = [
     ...lines(git(["ls-files", "--cached", "--others", "--exclude-standard"])),
     ...["internal", "tasks"].flatMap((d) => listed(d).map((f) => `${d}/${f}`)),
   ];
-  const tails = known.map((f) => `/${f}\n`).join("");
-  const top = new Set(listed(""));
-  const bad = [];
-  const seams = new Map();
-  for (const [label, file] of docs.filter(([, f]) => existsSync(f))) {
-    lines(readFileSync(file, "utf8")).forEach((text, i) => {
-      const at = `${label}:${i + 1}`;
-      const seam = /^## Seam: (.+)$/i.exec(text)?.[1];
-      if (seam) seams.set(seam, at);
-      for (const [, span = ""] of text.matchAll(/`([^`\s]+)`/g)) {
-        const [, claim = "", lineNo] = /^([^:]+)(?::(\d+)(?:-\d+)?)?$/.exec(span) ?? [];
-        if (!/^(?:\.\.\/)?[\w.@+*-]+(?:\/[\w.@+*-]*)*\/?$/.test(claim) || /^\d-/.test(claim)) continue;
-        const venture = /^(?:\.\.\/)?context\/(.+)$/.exec(claim)?.[1];
-        if (venture !== undefined) {
-          if (existsSync(VENTURE) && !existsSync(`${VENTURE}/${venture}`)) bad.push(`${at}: no such path ${span}`);
-          continue;
-        }
-        const path = claim.replace(/\/$/, "");
-        const [first = "", ...rest] = path.split("/");
-        // A bare name must look like source; a path must start in a real top-level entry or end in a file name, which
-        // leaves out `application/json`, a route or a runtime output name such as slides.json.
-        const looksLikePath = rest.length ? top.has(first) || /\.\w+$/.test(path) : SOURCE_EXT.test(path);
-        if (first === ".." || !looksLikePath) continue;
-        const stands = new RegExp(`/${path.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/\\n]*")}[/\\n]`);
-        const onDisk = existsSync(`${ROOT}${path}`);
-        if (!onDisk && !stands.test(tails)) bad.push(`${at}: no such path ${span}`);
-        else if (onDisk && lineNo && Number(lineNo) > lines(readFileSync(`${ROOT}${path}`, "utf8")).length)
-          bad.push(`${at}: ${span} is past the end of the file`);
-      }
-    });
-  }
+  const { bad, seams } = checkRefs(
+    docs
+      .filter((d) => existsSync(d.file))
+      .map((d) => ({ label: d.label, text: readFileSync(d.file, "utf8"), priv: d.priv })),
+    {
+      known,
+      top: new Set(listed("")),
+      onDisk: (path) => existsSync(`${ROOT}${path}`),
+      lineCount: (path) => lines(readFileSync(`${ROOT}${path}`, "utf8")).length,
+      venture: (path) => (existsSync(VENTURE) ? existsSync(`${VENTURE}/${path}`) : null),
+    },
+  );
   const src = known
     .filter((f) => f.startsWith("src/") && existsSync(`${ROOT}${f}`))
     .map((f) => readFileSync(`${ROOT}${f}`, "utf8"))
