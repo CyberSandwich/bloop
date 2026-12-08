@@ -284,6 +284,26 @@ describe("a link in the library", () => {
     expect((await env.LIBRARY.list({ prefix: `u/${m.id}/l/${source}/` })).objects.length).toBe(2);
   });
 
+  it("a folder copy still copies its links, bare, when the bucket refuses their assets", async () => {
+    fakeSite();
+    const m = await member();
+    const dir = await folder(m, "Reading");
+    await addLink(m, SITE, dir);
+    const put = vi.spyOn(env.LIBRARY, "put").mockRejectedValue(new Error("r2 down"));
+    const copied = await post<{ copies: { id: string; copy: string }[] }>(m, "/api/library/copy", {
+      folders: [dir],
+      to: null,
+    });
+    put.mockRestore();
+    expect(copied.status).toBe(201);
+    const [made] = (await d1(
+      "SELECT url, icon_key, pic_key FROM library_link WHERE user_id = ? AND folder_id = ?",
+      m.id,
+      copied.body.copies[0]?.copy,
+    )) as Body[];
+    expect([made?.url, made?.icon_key, made?.pic_key]).toEqual([SITE, null, null]);
+  });
+
   it("restores a link on its own, and refuses a restore of one that is live", async () => {
     fakeSite({ [SITE]: () => new Response("", { status: 500 }) });
     const m = await member();

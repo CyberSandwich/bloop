@@ -97,13 +97,23 @@ async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<s
   const bucket = bucketOf(d.env.LIBRARY);
   const keep = async (key: string | null): Promise<string | null> => {
     if (key === null || (await d.spend())) return null;
-    const original = await bucket.get(key);
-    if (!original) return null;
     const kept = `${linkPrefix(d.userId, copy)}${key.slice(key.lastIndexOf("/") + 1)}`;
-    await bucket.put(kept, original.body);
-    return kept;
+    try {
+      const original = await bucket.get(key);
+      if (!original) return null;
+      await bucket.put(kept, original.body);
+      return kept;
+    } catch {
+      // An asset is a nicety: the link is copied without it, as when the spend guard refuses it.
+      return null;
+    }
   };
   const [iconKey, picKey] = [await keep(src.iconKey), await keep(src.picKey)];
+  // A purge that ran meanwhile has emptied the prefix: what landed after it goes too.
+  if (!(await linkRow(d.db, d.userId, copy))) {
+    await bucket.delete([iconKey, picKey].filter((k): k is string => k !== null));
+    return { id: copy };
+  }
   await describedLink(
     d.db,
     d.userId,

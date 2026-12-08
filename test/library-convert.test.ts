@@ -272,14 +272,18 @@ describe("the page's wire", () => {
 
   it.each([
     ["failed", "start_failed", "start_failed"],
+    ["failed", "container exploded at /srv/x", "internal"],
     ["skipped", "daily_limit", undefined],
-  ])("a %s conversion's code %s reaches the row as %s only when it failed", async (status, error, code) => {
-    const m = await member();
-    const f = await libraryFile(m.id);
-    await planted(f.id, { status, error });
-    const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
-    expect(row.derived.code).toBe(code);
-  });
+  ])(
+    "a %s conversion's code %s reaches the row as %s, a code the page words as it is, any other as internal, and only when it failed",
+    async (status, error, code) => {
+      const m = await member();
+      const f = await libraryFile(m.id);
+      await planted(f.id, { status, error });
+      const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
+      expect(row.derived.code).toBe(code);
+    },
+  );
 
   it("LIB-01 the 13th tick is refused as up_next_full and the twelve keep their place", async () => {
     const m = await member();

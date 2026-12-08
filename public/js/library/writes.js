@@ -64,9 +64,33 @@ const destOf = (s) => (s.view === "files" && !searching(s) ? s.folder : null);
 /** @param {string} url @param {unknown} body */
 const post = (url, body) => api.call("POST", url, { body, headers: { "Idempotency-Key": crypto.randomUUID() } });
 
-/** The most links one request takes: Delete Now's route, and every other batch route's. */
-const LINKS_DELETE = 30;
+/** The most links one request takes on every batch route but Delete Now. */
 const LINKS_BATCH = 60;
+/** What one Delete Now request takes of each kind (routes/library-write.ts deleteBody); a larger selection goes in several. */
+const DELETE_CAPS = { files: 400, folders: 90, links: 30 };
+
+/**
+ * Delete Now's requests for `items`: each kind in parts under its cap, `links` only where there are some.
+ * @param {ReturnType<typeof E.itemsOf>} items
+ */
+function deleteRequests({ files, folders, links }) {
+  const count = Math.max(
+    1,
+    Math.ceil(files.length / DELETE_CAPS.files),
+    Math.ceil(folders.length / DELETE_CAPS.folders),
+    Math.ceil(links.length / DELETE_CAPS.links),
+  );
+  /** @param {string[]} ids @param {number} max @param {number} i */
+  const part = (ids, max, i) => ids.slice(i * max, (i + 1) * max);
+  return Array.from({ length: count }, (_, i) => {
+    const some = part(links, DELETE_CAPS.links, i);
+    return {
+      ids: part(files, DELETE_CAPS.files, i),
+      folders: part(folders, DELETE_CAPS.folders, i),
+      ...(some.length && { links: some }),
+    };
+  });
+}
 
 /**
  * A batch route's requests for `items`, in turn: links past the route's cap go in requests of their own.
@@ -362,14 +386,7 @@ const purge = (ids, host) =>
     const url = "/api/library/trash/delete";
     const send = all
       ? () => post(url, { all: true })
-      : () =>
-          inTurn(
-            E.batches(E.itemsOf(before, free), LINKS_DELETE).map(
-              ({ files, folders, links }) =>
-                () =>
-                  post(url, { ids: files, folders, ...(links && { links }) }),
-            ),
-          );
+      : () => inTurn(deleteRequests(E.itemsOf(before, free)).map((body) => () => post(url, body)));
     const ok = await write({ edit: (w) => E.purged(w, all ? "all" : free), send }, host);
     if (!landed(ok)) return;
     // What is gone for good cannot be brought back: the steps that would are dropped.

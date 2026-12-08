@@ -590,6 +590,27 @@ describe("LINK-06 the write path for links", () => {
     await tick();
   });
 
+  it("Delete Now splits a selection past the caps into requests under them, 400 files and 90 folders each", async () => {
+    const w = withLinks();
+    const many = Array.from({ length: 401 }, (_, i) => ({
+      ...file(`d${i}`, `Gone ${i}.pdf`),
+      purgeAfter: NOW + DAY,
+    }));
+    w.trash.files = many as never;
+    store.set({ answer: w, tree: build(w, NOW), view: "trash", sel: new Set(many.map((f) => f.id)) });
+    store.flush();
+    const sent = network();
+    choose.mockResolvedValueOnce({ value: "delete", all: false });
+    perform("delete-now", undefined, host);
+    await tick();
+    expect(sent.map((s) => (s.body as { ids: string[] }).ids.length)).toEqual([400]);
+    sent[0]?.answer(202, { due: 400 });
+    await tick();
+    expect(sent.map((s) => (s.body as { ids: string[] }).ids.length)).toEqual([400, 1]);
+    sent[1]?.answer(202, { due: 1 });
+    await tick();
+  });
+
   it("a copy of a link is refused with a word, and sends nothing", async () => {
     const sent = network();
     expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);

@@ -62,7 +62,7 @@ const items = {
 };
 const itemsBody = z.strictObject(items).refine((b) => b.files.length + b.folders.length + b.links.length > 0);
 const moveBody = z.strictObject({ ...items, to: ID.nullable(), onClash: z.enum(CLASHES).default("keep_both") });
-/** A link is not copied (its address is the whole of it; a second one is an Add Link). */
+/** A link is not copied on its own (its address is the whole of it; a second one is an Add Link); a folder's links come with it. */
 const copyBody = z
   .strictObject({ files: items.files, folders: items.folders, to: ID.nullable() })
   .refine((b) => b.files.length + b.folders.length > 0);
@@ -70,13 +70,14 @@ const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.null
 const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
 const upNextBody = z.strictObject({ ids: z.array(ID).max(UP_NEXT_MAX) });
-/** The caps of the other batch routes, so one selection fits every route; the full set stays under ITEMS_BODY_BYTES. */
+/** Files and folders take the other batch routes' caps; links stay at the 30 the page sends (writes.js DELETE_CAPS). The full set fits ITEMS_BODY_BYTES. */
+const LINKS_DELETE_MAX = 30;
 const deleteBody = z.union([
   z
     .strictObject({
       ids: z.array(ID).max(FILES_MAX).default([]),
       folders: z.array(ID).max(FOLDERS_MAX).default([]),
-      links: z.array(ID).max(30).default([]),
+      links: z.array(ID).max(LINKS_DELETE_MAX).default([]),
     })
     .refine((b) => b.ids.length + b.folders.length + b.links.length > 0),
   z.strictObject({ all: z.literal(true) }),

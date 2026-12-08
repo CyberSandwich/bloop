@@ -7,6 +7,17 @@ import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 /** What the row's glyph says it is (design-surfaces.md "Library"); a stored type outside the table reads as a document. */
 const kindOf = (ext: string): FileKind => (isFormat(ext) ? FORMATS[ext].glyph : "document");
 
+/** The failure codes the page words (copy-library-pane.js failWhy); any other converter error is sent as `internal`. */
+const PUBLIC_FAILURES: ReadonlySet<string> = new Set([
+  "password",
+  "encrypted",
+  "macros",
+  "damaged",
+  "corrupt",
+  "unsupported",
+  "start_failed",
+]);
+
 export interface WireRow {
   id: string;
   name: string;
@@ -60,7 +71,7 @@ export function wireRow(
   if (row.folderId !== null) out.folderId = row.folderId;
   if (row.trashedAt !== null) out.trashedAt = row.trashedAt;
   if (row.purgeAfter !== null) out.purgeAfter = row.purgeAfter;
-  if (derived.error !== null) out.derived.code = derived.error;
+  if (derived.error !== null) out.derived.code = PUBLIC_FAILURES.has(derived.error) ? derived.error : "internal";
   if (derived.pages !== null) out.derived.pages = derived.pages;
   if (derived.fontsMissing.length > 0) out.derived.fontsMissing = derived.fontsMissing;
   if (derived.info) out.derived.info = derived.info;
