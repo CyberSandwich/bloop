@@ -12,7 +12,7 @@ export const HEIC = /\.(heic|heif)$/i;
 export const PHONE_EXTS = new Set([...Object.keys(EXTENSION_TYPES), "heic", "heif"]);
 
 /** @param {string} name @returns {string} the extension, lower case, without its dot; "" for none */
-export const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
+const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
 
 /** @param {number} bytes @returns {number} whole megabytes, rounded down, at least 1 */
 export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MIB));
