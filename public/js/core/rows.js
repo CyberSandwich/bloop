@@ -45,17 +45,14 @@ function thumb(parts, src, fit = false) {
 
 /**
  * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
- * `cols` (kind, size) are cells beside the name that show only inside a `.row-cols` list from 1024 (components.css), where
- * line 2 leaves them out.
- * @param {Node | null} pic none on a row of text alone @param {[string, string]} name @param {Node | null} line @param {string[]} [cols]
+ * @param {Node | null} pic none on a row of text alone @param {[string, string]} name @param {Node | null} line
  * @returns {Node[]}
  */
-const rowBody = (pic, [head, tail], line, cols = []) => [
+const rowBody = (pic, [head, tail], line) => [
   ...(pic ? [pic] : []),
   el("span", { class: "row-text" }, [
     el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
     ...(line ? [line] : []),
-    ...cols.map((text) => el("span", { class: "row-col" }, [text])),
   ]),
 ];
 

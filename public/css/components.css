@@ -336,9 +336,6 @@ li.has-tools {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.row-col {
-  display: none;
-}
 .row-text {
   display: flex;
   flex-flow: column;
