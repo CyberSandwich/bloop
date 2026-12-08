@@ -23,6 +23,7 @@ const wire = (id: string, name: string, extra: Record<string, unknown> = {}) => 
     kind: "document",
     bytes: 2048,
     status: "ready",
+    createdAt: NOW - 5 * HOUR,
     updatedAt: NOW - HOUR,
     selected: false,
     disabled: false,
@@ -216,13 +217,16 @@ describe("the information rows", () => {
     expect(new Map(infoRows(odd, odd.byId.get("x") as Item, NOW)).has("Date Taken")).toBe(false);
   });
 
-  it("says Never for a deck or document not yet presented", () => {
-    expect(rows("deck").get("Last Presented")).toBe("Never");
+  it("tells when a file was made", () => {
+    expect(rows("deck").get("Created")).toMatch(/^Today, /);
+  });
+
+  it("says Never for a deck, picture or video not yet presented", () => {
+    for (const id of ["deck", "pic", "film"]) expect(rows(id).get("Last Presented")).toBe("Never");
   });
 
   it("has no Last Presented for what is never put on a screen", () => {
     expect(rows("md").has("Last Presented")).toBe(false);
-    expect(rows("pic").has("Last Presented")).toBe(false);
   });
 });
 

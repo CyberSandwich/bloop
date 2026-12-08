@@ -107,7 +107,8 @@ export function infoRows(tree, it, now) {
     ];
   // Text and spreadsheets are read, not shown on a screen: no Last Presented.
   const deck = it.group === "presentations";
-  const presented = deck || (it.group === "documents" && !/^(txt|md)$/.test(it.ext));
+  const presented =
+    deck || it.group === "images" || it.group === "videos" || (it.group === "documents" && !/^(txt|md)$/.test(it.ext));
   const pages = deck || it.group === "documents" ? String(it.pages || "") : "";
   return [
     ...row(F.col.kind, it.label),

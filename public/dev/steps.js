@@ -18,7 +18,7 @@ const carried = (named) => {
 };
 
 /**
- * @param {{click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
+ * @param {{wait?: string, sel?: string[], click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
  *   contextmenu?: [string, number, number], style?: [string, string, string], key?: [string, string]}[]} steps
  *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; key: a
@@ -28,11 +28,15 @@ const carried = (named) => {
  *   for a command the window in front has no button for (the page's own dispatch takes it), on the item `arg` (a tap on a row
  *   before the dock is in reaches no command); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
+ *   wait: the step starts once the selector shows (a command whose region loads on first use has not acted before then);
+ *   sel: the rows selected as a keyboard or the desk's click would, which the phone's tap (it opens) never does
  */
 export async function walk(steps) {
   for (const step of steps) {
     // The page repaints in a microtask after a step's tap: the next step looks at what it drew.
     await new Promise((done) => setTimeout(done, 0));
+    if (step.wait) await appears(step.wait);
+    if (step.sel && (await appears("#side [data-act]"))) (await import("../js/library/commands.js")).select(step.sel);
     if (step.pick && (await appears("[data-action=send-file]"))) {
       const input = /** @type {HTMLInputElement} */ (document.getElementById("file-pick"));
       input.files = carried(step.pick).files;

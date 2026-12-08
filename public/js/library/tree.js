@@ -58,7 +58,7 @@ export function fileItem(f, now) {
     status: statusOf(f),
     progress: total ? done / total : 0,
     mod: f.updatedAt,
-    created: 0,
+    created: f.createdAt,
     openedAt: f.openedAt ?? 0,
     shownAt: f.lastPresentedAt ?? 0,
     pages: f.derived.pages ?? 0,

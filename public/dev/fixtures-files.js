@@ -161,6 +161,7 @@ function file(id, name, folder, age, kb, x) {
     kind: format?.glyph ?? "document",
     bytes: kb * KIB,
     status: "ready",
+    createdAt: NOW - (age + 4) * HOUR_MS,
     updatedAt: NOW - age * HOUR_MS,
     ...(x.shown ? { lastPresentedAt: x.shown } : {}),
     ...(folder ? { folderId: folder } : {}),
@@ -403,9 +404,10 @@ const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click
 const PRESENT = '.fm-large [data-act="present"]';
 /** The large view of an item, asked once the dock is in: a tap on a row sooner reaches no command. @param {string} id */
 const large = (id) => ({ act: "large", arg: id });
-/** Rows ticked by their pictures. @param {string[]} ids */
-const tick = (...ids) => ids.map((id) => ({ click: `[data-id="${id}"] ${PIC}` }));
-const MOVE_TO_ARCHIVE = { act: "move-to", arg: "ar" };
+/** A row selected where a phone's tap would open it, as the mockup's modes set it. @param {...string} ids */
+const sel = (...ids) => ({ sel: ids });
+/** The selection moved into Archive, as a drop of it there does. */
+const moveToArchive = (/** @type {string[]} */ ids) => [sel(...ids), { act: "move-to", arg: "ar" }];
 /** The name field in its row, or the phone's dialog. */
 const NAME_FIELD = "input.fm-rename, .fm-dialog .fm-field";
 
@@ -422,8 +424,8 @@ const UPLOADED = [
 const PORTED =
   /** @type {Record<string, {tree?: () => object, hang?: boolean, steps?: object[], search?: string, api?: Record<string, (body: any) => any>, parts?: "ok" | "hang"}>} */ ({
     list: {},
-    converting: { steps: [{ click: '[data-id="p3"]' }] },
-    failed: { steps: [{ click: '[data-id="p4"]' }] },
+    converting: { steps: [sel("p3")] },
+    failed: { steps: [sel("p4")] },
     // The mockup's one file of each pace, pasted onto the page; their bytes never finish, so the rows stay uploading.
     upload: { steps: [{ paste: UPLOADED }], api: uploadRoutes(UPLOADED.length), parts: "hang" },
     open: {
@@ -437,41 +439,46 @@ const PORTED =
     // The address names the folder (`?f=`), as a link to it does.
     deep: { search: "f=ar2" },
     deepest: { tree: deepestTree, search: "f=deep4" },
-    selected: { steps: [{ click: ROW_P1 }] },
-    "picked-image": { steps: [{ click: '[data-id="i1"]' }] },
-    "picked-video": { steps: [{ click: '[data-id="v1"]' }] },
+    selected: { steps: [sel("p1")] },
+    // A tap on the row: a desktop selects it, the phone opens it in the large view.
+    "picked-image": { steps: [{ act: "row", arg: "i1" }] },
+    "picked-video": { steps: [{ act: "row", arg: "v1" }] },
     ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
     multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
     // A row, then select mode (the phone's Select button, which a wide window has none of).
     select: { steps: [{ click: '[data-id="i1"]' }, { act: "select" }] },
     search: { steps: [{ type: ["#side [data-q]", "lecture"] }] },
     // The row's menu opens where a right-click 260 px along its foot would (the phone has no pointer: its long press opens it).
-    menu: { steps: [{ click: ROW_P1 }, { contextmenu: [ROW_P1, 260, -10] }] },
+    menu: { steps: [sel("p1"), { contextmenu: [ROW_P1, 260, -10] }] },
     keys: { steps: [{ act: "help" }] },
     link: { steps: [{ act: "add-link" }] },
     // The header's menu opens where a right-click a little under a heading would.
     "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
     "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },
     // Moves into Archive, as a drop of the selection there does: each name Archive already holds asks first.
-    dialog: { steps: [{ click: ROW_P1 }, MOVE_TO_ARCHIVE] },
-    "clash-many": { tree: clashManyTree, steps: [...tick("p1", "p2"), MOVE_TO_ARCHIVE] },
-    "clash-folder": { tree: clashFolderTree, steps: [{ click: '[data-id="x2"]' }, MOVE_TO_ARCHIVE] },
-    "clash-folder-same": { tree: clashFolderSameTree, steps: [{ click: '[data-id="x2"]' }, MOVE_TO_ARCHIVE] },
-    // Two pictures ticked, Move, then into Archive: the move bar waits there with Move Here.
-    move: { steps: [...tick("i1", "i2"), { act: "move" }, { click: '[data-id="ar"]' }] },
-    undo: { steps: [{ act: "trash", arg: "d3" }] },
-    rename: { steps: [{ click: ROW_P1 }, { act: "rename", arg: "p1" }] },
+    dialog: { steps: moveToArchive(["p1"]) },
+    "clash-many": { tree: clashManyTree, steps: moveToArchive(["p1", "p2"]) },
+    "clash-folder": { tree: clashFolderTree, steps: moveToArchive(["x2"]) },
+    "clash-folder-same": { tree: clashFolderSameTree, steps: moveToArchive(["x2"]) },
+    // Two pictures, Move, then into Archive (the move's own region has to be in first): the move bar waits there with Move Here.
+    move: {
+      steps: [
+        { ...sel("i1", "i2"), act: "move" },
+        { wait: ".fm-row.is-moving", click: '[data-id="ar"]' },
+      ],
+    },
+    undo: { steps: [{ act: "trash", arg: "o1" }] },
+    rename: { steps: [{ ...sel("p1"), act: "rename", arg: "p1" }] },
     // A Windows device name, saved: the field (or the phone's dialog) stays, ringed, with the reason in a toast.
     "rename-refused": {
       steps: [
-        { click: ROW_P1 },
-        { act: "rename", arg: "p1" },
+        { ...sel("p1"), act: "rename", arg: "p1" },
         { type: [NAME_FIELD, "CON.pptx"] },
         { key: [NAME_FIELD, "Enter"] },
       ],
     },
-    "recents-selected": { steps: [GO_RECENTS, { click: ROW_P1 }] },
-    "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [{ click: '[data-id="deep5"]' }] },
+    "recents-selected": { steps: [GO_RECENTS, sel("p1")] },
+    "deepest-selected": { tree: deepestSelectedTree, search: "f=deep4", steps: [sel("deep5")] },
     // The large view opens as Space does on a selected row (a tap on the phone, which opens it at once).
     large: { steps: [large("p1")] },
     "large-portrait": { steps: [large("i1")] },
@@ -479,7 +486,7 @@ const PORTED =
     // Presenting by its command's button: a script's click is no user gesture, so full screen is refused and the layout alone shows.
     "large-present": { steps: [large("p1"), { click: PRESENT }] },
     "large-text-present": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m"), { click: PRESENT }] },
-    "wide-pane": { steps: [{ click: ROW_P1 }, { style: ["#app", "--pane-w", "520px"] }] },
+    "wide-pane": { steps: [sel("p1"), { style: ["#app", "--pane-w", "520px"] }] },
     // Every folder open down to Spring Term: more rows than the window holds.
     long: { steps: ["w4", "w4p", "ar", "ar1", "ar2"].map((row) => ({ click: `[data-id="${row}"] ${PIC}` })) },
     short: {},

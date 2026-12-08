@@ -26,6 +26,7 @@ export interface WireRow {
   bytes: number;
   status: string;
   refusal?: string;
+  createdAt: number;
   updatedAt: number;
   lastPresentedAt?: number;
   openedAt?: number;
@@ -60,6 +61,7 @@ export function wireRow(
     kind: kindOf(row.ext),
     bytes: row.bytes,
     status: row.status,
+    createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     selected: row.selected,
     disabled: row.disabled,

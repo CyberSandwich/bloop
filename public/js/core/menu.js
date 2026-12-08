@@ -12,6 +12,7 @@ import { el, icon, linger } from "./ui.js";
  * @property {() => void} run runs after the menu has closed
  * @property {import("../types.js").IconPart[]} [icon]
  * @property {boolean} [checked] makes the item a radio: the one in force
+ * @property {boolean} [toggle] with `checked`, a checkbox instead: each item is on or off by itself
  * @property {boolean} [danger] the rose item (a trash, a delete)
  * @property {boolean} [disabled] stays reachable by key (APG) but does nothing
  * @property {string} [feature] its data-feature id
@@ -35,7 +36,7 @@ export function menuNodes(list) {
       {
         class: `menu-item${item.danger ? " danger" : ""}`,
         type: "button",
-        role: item.checked === undefined ? "menuitem" : "menuitemradio",
+        role: item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio",
         ...(item.checked === undefined ? {} : { "aria-checked": String(item.checked) }),
         ...(item.disabled ? { "aria-disabled": "true" } : {}),
         ...(item.feature ? { "data-feature": item.feature } : {}),

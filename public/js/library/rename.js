@@ -116,7 +116,7 @@ async function askInDialog(it, check, commit) {
     title: W.rename,
     field: {
       value: it.name,
-      label: W.nameLabel,
+      label: W.rename,
       stem: !it.isFolder && !isLink(it),
       check: (typed) => (typed === it.name ? null : check(it, typed)),
     },

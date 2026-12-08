@@ -198,6 +198,7 @@ function sortMenu(at) {
   show({
     label: M.sortBy,
     at,
+    titled: true,
     items: ["name", "mod", "size", "kind"].map((key) => ({
       label: F.col[/** @type {keyof typeof F.col} */ (key)],
       checked: key === now,
@@ -225,6 +226,7 @@ function columnsMenu(at, column) {
   const choice = (c, checked, id, arg = c) => ({
     label: name(c),
     checked,
+    toggle: true,
     icon: ICONS.check,
     run: () => perform(id, arg, host),
   });
@@ -232,6 +234,7 @@ function columnsMenu(at, column) {
     return show({
       label: M.columns,
       at,
+      titled: true,
       items: COLUMN_CHOICES.map((c) => choice(c, s.cols.includes(c), "col")),
     });
   }
@@ -247,7 +250,7 @@ function columnsMenu(at, column) {
       ? [{ label: M.moveRight, icon: ICONS["arrow-right"], run: () => perform("col-move", `${column}:1`, host) }]
       : []),
   ];
-  show({ label: M.columns, at, items: [...swaps, ...(moves.length ? /** @type {const} */ (["-"]) : []), ...moves] });
+  show({ label: M.columns, at, titled: true, items: [...swaps, ...(moves.length ? /** @type {const} */ (["-"]) : []), ...moves] });
 }
 
 /** The phone bar's More: what the bar leaves out. */

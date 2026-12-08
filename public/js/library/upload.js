@@ -56,6 +56,7 @@ export function upItem({ id, name, bytes, parent, at, paused }) {
       kind: ext in FORMATS ? FORMATS[/** @type {keyof typeof FORMATS} */ (ext)].glyph : "document",
       bytes,
       status: "checking",
+      createdAt: at,
       updatedAt: at,
       selected: false,
       disabled: false,

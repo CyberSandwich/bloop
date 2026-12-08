@@ -168,6 +168,7 @@ export interface FileRow {
   bytes: number;
   status: string;
   refusal: string | null;
+  createdAt: number;
   updatedAt: number;
   lastPresentedAt: number | null;
   openedAt: number | null;
@@ -190,6 +191,7 @@ interface DbFile {
   bytes: number;
   status: string;
   refusal: string | null;
+  created_at: number;
   updated_at: number;
   last_presented_at: number | null;
   opened_at: number | null;
@@ -206,7 +208,7 @@ interface DbFile {
   d_meta: string | null;
 }
 
-const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.updated_at, f.last_presented_at,
+const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.created_at, f.updated_at, f.last_presented_at,
   f.opened_at, f.folder_id, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
   d.status AS d_status, d.stage AS d_stage, d.error AS d_error, d.pages AS d_pages, d.fonts_missing AS d_fonts, d.meta AS d_meta
   FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
@@ -248,6 +250,7 @@ const rowOf = (r: DbFile): FileRow => ({
   bytes: r.bytes,
   status: r.status,
   refusal: r.refusal,
+  createdAt: r.created_at,
   updatedAt: r.updated_at,
   lastPresentedAt: r.last_presented_at,
   openedAt: r.opened_at,
