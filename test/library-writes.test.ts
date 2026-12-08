@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
-vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => Promise.resolve(), glide: vi.fn() }));
+vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => ({ done: Promise.resolve(), cancel() {} }), glide: vi.fn() }));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
 vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));

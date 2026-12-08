@@ -201,14 +201,15 @@ async function moveRows(s, next, draw) {
     const group = r.nextElementSibling;
     return group instanceof HTMLElement && group.matches(".fm-kids") ? [group] : [];
   });
-  if (gone.length) await fold([...gone, ...kids], false);
+  const folding = gone.length ? fold([...gone, ...kids], false) : null;
+  await folding?.done;
   const at = new Map(
     now.flatMap((id) => (was.includes(id) && rowOf(id) ? [[id, rowOf(id)?.getBoundingClientRect()]] : [])),
   );
   draw();
   store.flush();
-  // The folded rows are kept by list.js for when they come back (an Undo): they come back open.
-  for (const r of [...gone, ...kids]) for (const a of r.getAnimations()) a.cancel();
+  // The folded rows are kept by list.js for when they come back (an Undo): the held fold goes, so they come back open.
+  folding?.cancel();
   for (const id of now) {
     const row = rowOf(id);
     const from = at.get(id);
