@@ -1,4 +1,5 @@
 // The gallery's states for /signin, /invite and /admin (src/worker/pages.ts DEV_LOCAL; fixtures.js registers them).
+import { BLOCKED } from "./fixtures-gaps.js";
 import { HANG, ok, refuse } from "./stubs.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -84,6 +85,16 @@ export const AUTH_STATES = [
     { ...SENT, "POST /api/auth/code/verify": () => ok({ next: "/library" }) },
     [...TO_CODE, typed(CODE, "123456")],
   ),
+  signin(
+    "auth-content-blocked",
+    "Sign in: the network blocks it, a toast",
+    { "POST /api/auth/code/request": () => BLOCKED },
+    TO_CODE,
+  ),
+  invite("auth-signed-in-other", "Invite: signed in as someone else", {
+    "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
+    "GET /api/me": () => ok({ signedIn: true }),
+  }),
   invite("auth-invite-open", "Invite: open", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
   }),

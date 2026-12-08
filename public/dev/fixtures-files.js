@@ -400,7 +400,12 @@ const EXTRAS = [
   ["columns-menu-all", "Columns menu off a column", "list", null, null],
 ];
 
-const [ROW_P1, PIC, GO_RECENTS] = ['[data-id="p1"]', '[data-act="pic"]', { click: '#side [data-arg="recents"]' }];
+const [ROW_P1, PIC, GO_RECENTS, GO_TRASH] = [
+  '[data-id="p1"]',
+  '[data-act="pic"]',
+  { click: '#side [data-arg="recents"]' },
+  { click: '#side [data-arg="trash"]' },
+];
 const PRESENT = '.fm-large [data-act="present"]';
 /** The large view of an item, asked once the dock is in: a tap on a row sooner reaches no command. @param {string} id */
 const large = (id) => ({ act: "large", arg: id });
@@ -434,6 +439,11 @@ const PORTED =
       })),
     },
     empty: { tree: emptyTree },
+    // Drafts holds nothing: the folder's one Add Files row.
+    "empty-folder": { search: "f=dr" },
+    trash: { steps: [GO_TRASH] },
+    // A trashed row ticked, as a tap on its picture does.
+    "trash-selected": { steps: [GO_TRASH, { click: `[data-id="t1"] ${PIC}` }] },
     loading: { hang: true },
     recents: { steps: [GO_RECENTS] },
     // The address names the folder (`?f=`), as a link to it does.
@@ -486,6 +496,7 @@ const PORTED =
     // Presenting by its command's button: a script's click is no user gesture, so full screen is refused and the layout alone shows.
     "large-present": { steps: [large("p1"), { click: PRESENT }] },
     "large-text-present": { steps: [{ click: `[data-id="w4"] ${PIC}` }, large("w4m"), { click: PRESENT }] },
+    "wide-side": { steps: [{ style: ["#app", "--side-w", "340px"] }] },
     "wide-pane": { steps: [sel("p1"), { style: ["#app", "--pane-w", "520px"] }] },
     // Every folder open down to Spring Term: more rows than the window holds.
     long: { steps: ["w4", "w4p", "ar", "ar1", "ar2"].map((row) => ({ click: `[data-id="${row}"] ${PIC}` })) },

@@ -5,6 +5,7 @@ import { ACCOUNT_STATES } from "./fixtures-account.js";
 import { addStates } from "./fixtures-add.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { FILES_STATES } from "./fixtures-files.js";
+import { gapStates } from "./fixtures-gaps.js";
 import { liveStates } from "./fixtures-live.js";
 import { REPORT_STATES } from "./fixtures-report.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
@@ -471,4 +472,15 @@ export const STATES = [
   ...FILES_STATES,
   ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry }),
   ...addStates({ phone, phoneView, demo, file, ends }),
+  ...gapStates({
+    screen,
+    phone,
+    claim,
+    screenView,
+    phoneView,
+    demo,
+    ends,
+    shown,
+    items: { DECK, HORIZONTAL, VERTICAL, CLIP, LINK, PDF },
+  }),
 ];

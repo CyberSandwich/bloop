@@ -7,6 +7,7 @@ const state = STATES.find((s) => s.id === wanted);
 const PATH = {
   s: "/s",
   a: "/a",
+  code: "/code",
   library: "/library",
   signin: "/signin",
   invite: "/invite",
