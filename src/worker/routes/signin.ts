@@ -13,7 +13,7 @@ import { servicesFor } from "../auth/services.ts";
 import { admits, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
 import { signinCode } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
-import { assertionCeremony, consumeChallenge, credentialShape, verifyAssertion } from "../auth/webauthn.ts";
+import { assertionCeremony, consumeChallenge, credentialShape, logRefusal, verifyAssertion } from "../auth/webauthn.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
@@ -243,6 +243,7 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   );
   const stored = challenge ? await passkeyById(db, body.value.credential.id) : null;
   const verified = challenge && stored ? await verifyAssertion(config, challenge, body.value.credential, stored) : null;
+  if (challenge && !stored) logRefusal("unknown_credential");
   if (!stored || !verified) return fail("passkey_invalid");
   // Eligibility is read again, fresh, as for a code: a passkey of a suspended, blocked or locked-out member signs nobody in.
   const owner = await db
@@ -252,7 +253,10 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   const who = owner
     ? await signInWho(env, config, pepper, owner.email_norm, await launchState(env, { fresh: true }))
     : null;
-  if (who?.kind !== "member") return fail("passkey_invalid");
+  if (who?.kind !== "member") {
+    logRefusal("not_member");
+    return fail("passkey_invalid");
+  }
   await usedPasskey(db, stored.userId, stored.id, verified.counter, verified.backedUp, now);
   const cookies = await startSession(env, config, pepper, request, who, `passkey:${stored.id}`);
   return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);

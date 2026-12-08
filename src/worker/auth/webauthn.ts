@@ -25,6 +25,39 @@ const CHALLENGE_TTL_MS = 5 * MINUTE_MS;
 
 export type Purpose = "signin" | "register" | "reauth";
 
+/** Why a passkey assertion was refused. Only the log carries it: every reason answers `passkey_invalid`. */
+export type Refusal =
+  | "no_binder"
+  | "challenge_unknown"
+  | "challenge_expired"
+  | "binder_mismatch"
+  | "challenge_scope"
+  | "unknown_credential"
+  | "not_member"
+  | "challenge_wrong"
+  | "origin_mismatch"
+  | "rpid_mismatch"
+  | "user_not_present"
+  | "user_unverified"
+  | "counter_regression"
+  | "signature_invalid"
+  | "malformed";
+
+/** One structured line, no ids, emails, credential ids or challenges. */
+export function logRefusal(reason: Refusal): void {
+  console.warn(JSON.stringify({ evt: "passkey_refused", reason }));
+}
+
+/** First match wins; the library reports each failure only as an Error message. */
+const LIBRARY_REASONS: [RegExp, Refusal][] = [
+  [/response challenge/, "challenge_wrong"],
+  [/response origin/, "origin_mismatch"],
+  [/RP ID/, "rpid_mismatch"],
+  [/not present/, "user_not_present"],
+  [/User verification/, "user_unverified"],
+  [/counter value/, "counter_regression"],
+];
+
 const b64 = z.string().min(1).max(2048);
 /** What the browser posts (`credential.toJSON()`): shape-checked here, verified by the library. */
 export const credentialShape = z.object({
@@ -120,7 +153,7 @@ export async function assertionCeremony(
 
 /**
  * Deletes and returns the challenge in one statement: single use, right purpose, right user, right browser, not
- * expired. Null for every other case, which the route answers as `passkey_invalid`.
+ * expired. Null for every other case, which the route answers as `passkey_invalid`; the log says which.
  */
 export async function consumeChallenge(
   db: BatchDb,
@@ -129,15 +162,29 @@ export async function consumeChallenge(
   now: number,
 ): Promise<string | null> {
   const binder = readCookie(request, BIND_COOKIE);
-  if (!binder) return null;
+  if (!binder) return refused("no_binder");
+  const binderHash = await sha256Hex(binder);
   const row = await db
     .prepare(
       `DELETE FROM auth_challenge WHERE id = ? AND purpose = ? AND user_id IS ? AND binder_hash = ? AND expires_at > ?
        RETURNING challenge`,
     )
-    .bind(c.id, c.purpose, c.userId, await sha256Hex(binder), now)
+    .bind(c.id, c.purpose, c.userId, binderHash, now)
     .first<{ challenge: string }>();
-  return row?.challenge ?? null;
+  if (row) return row.challenge;
+  // A refused attempt deletes nothing, so the row is still there to explain itself.
+  const why = await db
+    .prepare("SELECT binder_hash, expires_at FROM auth_challenge WHERE id = ?")
+    .bind(c.id)
+    .first<{ binder_hash: string; expires_at: number }>();
+  if (!why) return refused("challenge_unknown");
+  if (why.expires_at <= now) return refused("challenge_expired");
+  return refused(why.binder_hash === binderHash ? "challenge_scope" : "binder_mismatch");
+}
+
+function refused(reason: Refusal): null {
+  logRefusal(reason);
+  return null;
 }
 
 export interface Registered {
@@ -202,8 +249,9 @@ export async function verifyAssertion(
     });
     return result.verified
       ? { counter: result.authenticationInfo.newCounter, backedUp: result.authenticationInfo.credentialBackedUp }
-      : null;
-  } catch {
-    return null;
+      : refused("signature_invalid");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return refused(LIBRARY_REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? "malformed");
   }
 }
