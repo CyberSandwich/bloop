@@ -30,6 +30,8 @@ function frame(it) {
     title: M.link.play,
     allow: "fullscreen",
     allowfullscreen: "",
+    // No allow-top-navigation: a hijacked player cannot send bloop's tab away.
+    sandbox: "allow-scripts allow-same-origin allow-popups allow-presentation",
     referrerpolicy: "strict-origin-when-cross-origin",
   });
   player.addEventListener("load", () => cover.remove(), { once: true });
