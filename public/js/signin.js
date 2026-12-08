@@ -82,6 +82,9 @@ async function showCode({ submit, resend, line: sentLine }) {
 // refuses a ceremony whose user activation an awaited fetch has outlived).
 /** @type {ReturnType<typeof signInOptions> | null} */
 let options = null;
+let optionsAt = 0;
+// Under the server's challenge lifetime (CHALLENGE_TTL_MS, 5 min, src/worker/auth/webauthn.ts): an older prefetch is refused.
+const OPTIONS_FRESH_MS = 4 * 60_000;
 const webauthn = () => import("./core/webauthn.js");
 email.addEventListener("input", () => {
   check();
@@ -95,6 +98,7 @@ email.addEventListener(
     if (!passkey.hidden) {
       webauthn().catch(() => {});
       options ??= signInOptions();
+      optionsAt = Date.now();
     }
   },
   { once: true },
@@ -165,7 +169,7 @@ passkey.addEventListener("click", async () => {
   if (signingIn) return;
   signingIn = true;
   try {
-    const asked = options ?? signInOptions();
+    const asked = options && Date.now() - optionsAt < OPTIONS_FRESH_MS ? options : signInOptions();
     options = null;
     const [{ get }, got] = await Promise.all([webauthn(), asked]);
     const credential = got.ok ? await get(got.value.options) : null;
