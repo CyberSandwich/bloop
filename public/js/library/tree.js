@@ -66,7 +66,7 @@ export function fileItem(f, now) {
     thumb: f.thumb ?? null,
     count: 0,
     days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
-    code: f.refusal,
+    code: f.refusal ?? f.derived.code,
     rendition: f.derived.state === "ready",
   };
 }

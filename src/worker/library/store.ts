@@ -152,6 +152,8 @@ export type Sort = "updated" | "name" | "size" | "kind";
 interface DerivedState {
   state: "none" | "preparing" | "ready" | "failed";
   stage: string | null;
+  /** The converter's code when the state is failed (convert/codes.ts); null otherwise. */
+  error: string | null;
   pages: number | null;
   fontsMissing: string[];
   /** What the conversion read from the file; null before it ends or when it found nothing. */
@@ -198,6 +200,7 @@ interface DbFile {
   disabled_at: number | null;
   d_status: string | null;
   d_stage: string | null;
+  d_error: string | null;
   d_pages: number | null;
   d_fonts: string | null;
   d_meta: string | null;
@@ -205,7 +208,7 @@ interface DbFile {
 
 const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.updated_at, f.last_presented_at,
   f.opened_at, f.folder_id, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
-  d.status AS d_status, d.stage AS d_stage, d.pages AS d_pages, d.fonts_missing AS d_fonts, d.meta AS d_meta
+  d.status AS d_status, d.stage AS d_stage, d.error AS d_error, d.pages AS d_pages, d.fonts_missing AS d_fonts, d.meta AS d_meta
   FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
   WHERE f.user_id = ?1 AND f.status != 'purged'`;
 
@@ -256,6 +259,7 @@ const rowOf = (r: DbFile): FileRow => ({
   derived: {
     state: DERIVED_STATE[r.d_status ?? ""] ?? "none",
     stage: r.d_stage,
+    error: r.d_status === "failed" ? r.d_error : null,
     pages: r.d_pages,
     fontsMissing: fontsOf(r.d_fonts),
     info: infoOf(r.d_meta),

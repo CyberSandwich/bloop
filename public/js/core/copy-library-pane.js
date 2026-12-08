@@ -31,7 +31,7 @@ export const V = {
   failedOurs: "Something went wrong on our side. Retry, or contact support if it happens again.",
   /**
    * A failure the user can fix names the fix, and a type bloop never shows says so, by the converter's or the validator's
-   * code; any other (one that failed to start, was cut short or not stored included) is ours, and Retry fits it.
+   * code; a converter that failed to start says so, and any other (cut short or not stored included) is ours; Retry fits both.
    */
   failWhy: /** @type {Record<string, string>} */ ({
     password: "Protected by a password: remove it, then upload again.",
@@ -40,6 +40,7 @@ export const V = {
     damaged: "The file looks damaged: open and save it again, then upload.",
     corrupt: "The file looks damaged: open and save it again, then upload.",
     unsupported: "bloop can't present this type of file on the web.",
+    start_failed: "bloop couldn't start preparing this file for the web. Retry in a moment.",
   }),
   stillDownloads:
     "Only presenting it on the web is affected. The file itself is fine: download it here, or on any screen you present to.",

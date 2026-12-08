@@ -270,6 +270,17 @@ describe("the page's wire", () => {
     if (thumbs) expect(row.thumb).toMatch(/\/p\/[^/]+\/t\.webp$/);
   });
 
+  it.each([
+    ["failed", "start_failed", "start_failed"],
+    ["skipped", "daily_limit", undefined],
+  ])("a %s conversion's code %s reaches the row as %s only when it failed", async (status, error, code) => {
+    const m = await member();
+    const f = await libraryFile(m.id);
+    await planted(f.id, { status, error });
+    const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
+    expect(row.derived.code).toBe(code);
+  });
+
   it("LIB-01 the 13th tick is refused as up_next_full and the twelve keep their place", async () => {
     const m = await member();
     const made = [];
