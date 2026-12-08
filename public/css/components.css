@@ -133,6 +133,9 @@
 .sheet {
   width: min(100% - 2 * var(--pad), 432px);
   max-width: none;
+  /* The browser's modal cap (100% - 2em - 6px) is lower than a sheet's card's own, so a long sheet overflowed past the
+     screen's foot. */
+  max-height: calc(100dvh - 2 * var(--inset));
   margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
   padding: 0;
   border: 0;
@@ -153,7 +156,6 @@
 }
 @media (max-height: 360px) {
   .sheet {
-    max-height: calc(100dvh - 2 * var(--inset));
     overflow-y: auto;
   }
 }

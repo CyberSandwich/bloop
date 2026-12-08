@@ -718,32 +718,9 @@ a.fm-media {
 .sheet-card .fm-fixb {
   grid-template-columns: 1fr 1fr;
 }
-/* the end bar (pane.js doneBar) floats under the sheet's glass, as the large view's controls float under its
-   item: the sheet shrinks to leave it room and scrolls, so Done never needs a scroll */
-.sheet[open]:has(> .fm-controls) {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-}
-.sheet > .sheet-card {
-  width: 100%;
-  min-height: 0;
-}
-/* it stands in for the bottom bar (hidden meanwhile), so it takes that bar's ring: 6 px in and between */
+/* the end bar (pane.js doneBar) floats under the sheet's glass, as the large view's controls float under its item; the
+   sheet's foot rules (library-menus.css) place it, it only leaves the large view's fixed spot */
 .sheet > .fm-controls {
   position: static;
-  flex: none;
   translate: none;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-bar);
-}
-:root:has(.sheet[open] > .fm-controls) #dock {
-  visibility: hidden;
-}
-/* the browser's modal cap (100% - 2em - 6px) is lower than .sheet-card's own, so a long sheet overflowed its dialog past
-   the screen's foot */
-.sheet {
-  max-height: calc(100dvh - 2 * var(--inset));
 }

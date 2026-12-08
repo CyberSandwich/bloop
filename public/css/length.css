@@ -6,27 +6,27 @@
   gap: var(--space-2);
 }
 /* The shapes: the pane's radius less its padding, so they sit concentric in it. */
-.sheet-card,
-.chips {
+#length .sheet-card,
+#length .chips {
   display: flex;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--r-menu);
+  border-radius: var(--r-bar);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--hairline);
   overflow: hidden;
 }
 /* One line, "Set Session Expiry (11:53)", at the title's size, centered both ways. The time input covers the whole card,
    invisible, so a tap anywhere on it opens the native picker; the line shows its value. */
-.sheet-card {
+#length .sheet-card {
   position: relative;
   flex-direction: column;
   justify-content: center;
   min-height: 60px;
 }
-.sheet h2 {
+#length h2 {
   padding: var(--space-2) var(--space-4);
   font-size: var(--fs-17);
   text-align: center;
@@ -34,7 +34,7 @@
 #length-shown {
   font-variant-numeric: tabular-nums;
 }
-.sheet-card .field {
+#length .sheet-card .field {
   position: absolute;
   inset: 0;
   display: block;
@@ -58,7 +58,7 @@
   color: var(--muted);
   font-size: var(--fs-13);
 }
-.keyed .sheet-card:has(.field:focus) {
+.keyed #length .sheet-card:has(.field:focus) {
   box-shadow: 0 0 0 2px var(--ink);
 }
 #length .close {

@@ -141,8 +141,9 @@
 .sheet-menu .menu-item:active {
   background: var(--wash);
 }
-/* it stands where the page's bottom bar does, so that bar steps out while it shows; the sheet shrinks to leave it room */
-.sheet[open]:has(> .sheet-foot) {
+/* the sheet's foot bar (a menu's, or the pane's end bar) stands where the page's bottom bar does, so that bar steps out while
+   it shows; the sheet shrinks to leave it room and its card scrolls, so the foot never needs a scroll */
+.sheet[open]:has(> :is(.sheet-foot, .fm-controls)) {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -152,7 +153,7 @@
   width: 100%;
   min-height: 0;
 }
-.sheet-foot {
+.sheet > :is(.sheet-foot, .fm-controls) {
   flex: none;
   display: flex;
   align-items: center;
@@ -166,11 +167,8 @@
   padding: 0 20px;
   border-radius: var(--r-card);
 }
-:root:has(.sheet[open] > .sheet-foot) #dock {
+:root:has(.sheet[open] > :is(.sheet-foot, .fm-controls)) #dock {
   visibility: hidden;
-}
-.sheet {
-  max-height: calc(100dvh - 2 * var(--inset));
 }
 
 /* the dialog: compact glass over the scrim; the message (icon over title over line, left-aligned) in its own box tinted by
