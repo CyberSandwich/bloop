@@ -495,14 +495,17 @@ describe("an admin converts under its own daily cap", () => {
   it("COST-03 an account in ADMIN_EMAILS that spent the member's 20 a day still starts", async () => {
     const m = await member("admin@example.test");
     await spendFor(env, () => ({})).take("convert_user", 20, m.id);
-    const started = await startConversion(convertDepsFor(env), {
-      ownerKind: "library",
-      fileId: (await libraryFile(m.id, { ext: "pptx" })).id,
-      version: 1,
-      profile: "full",
-      scope: m.id,
-      target: { kind: "library", userId: m.id },
-    });
-    expect(started.state).toBe("queued");
+    const start = async () =>
+      startConversion(convertDepsFor(env), {
+        ownerKind: "library",
+        fileId: (await libraryFile(m.id, { ext: "pptx" })).id,
+        version: 1,
+        profile: "full",
+        scope: m.id,
+        target: { kind: "library", userId: m.id },
+      });
+    expect((await start()).state).toBe("queued");
+    await spendFor(env, () => ({})).take("convert_user", 79, m.id, true);
+    expect(await start()).toMatchObject({ state: "skipped", code: "daily_limit" });
   });
 });
