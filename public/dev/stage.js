@@ -16,6 +16,8 @@ if (state) {
   // A state that fixes its own moment (the library's ages are before it) runs at it, whatever `?now=` pinned.
   if (state.clock) Date.now = () => state.clock;
   installStubs(window, state);
+  // What the page reads before any request (a URL fragment, a browser setting) a fixture sets itself.
+  state.before?.();
   // The phone takes its code out of the address as it boots; once every module has run, the address is put back, so a
   // reload shows the same state.
   addEventListener("load", () => history.replaceState(null, "", address));

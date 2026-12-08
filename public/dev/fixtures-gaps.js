@@ -28,7 +28,7 @@ export function gapStates(b) {
 
   return [
     code("code-entry", "Enter the code", {}),
-    code("p-typed-wrong", "Enter the code: a wrong code", { "POST /api/claim": () => refuse("code_unknown", 404) }, [
+    code("code-wrong", "Enter the code: a wrong code", { "POST /api/claim": () => refuse("code_unknown", 404) }, [
       { type: ["#code", "K7MQ9X"] },
       { click: "#go" },
     ]),

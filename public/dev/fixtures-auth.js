@@ -91,6 +91,15 @@ export const AUTH_STATES = [
     { "POST /api/auth/code/request": () => BLOCKED },
     TO_CODE,
   ),
+  {
+    ...signin("auth-revert", "Sign in: change the email back?", {}),
+    // The mail's link carries the token in the fragment, which stage.js leaves out of the address.
+    before: () => history.replaceState(null, "", `${location.pathname}${location.search}#revert=gallery-token`),
+  },
+  {
+    ...signin("auth-cookies-blocked", "Sign in: cookies are off", {}),
+    before: () => Object.defineProperty(navigator, "cookieEnabled", { value: false }),
+  },
   invite("auth-signed-in-other", "Invite: signed in as someone else", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
     "GET /api/me": () => ok({ signedIn: true }),
