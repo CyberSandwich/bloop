@@ -114,6 +114,15 @@ const validPackage = (main: string, extra: BuiltEntry[] = [], contentTypes = CON
 export const validDeck = (extra: BuiltEntry[] = [], contentTypes = CONTENT_TYPES): Uint8Array =>
   validPackage("ppt/presentation.xml", extra, contentTypes);
 
+/** A minimal structurally valid Word document. */
+export const validDocx = (): Uint8Array =>
+  validPackage(
+    "word/document.xml",
+    [],
+    '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  );
+
 export const validPdf = (): Uint8Array => enc.encode("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 
 const u16be = (n: number) => new Uint8Array([(n >>> 8) & 255, n & 255]);

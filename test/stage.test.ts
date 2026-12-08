@@ -24,7 +24,7 @@ import {
   withConvertOn,
 } from "./harness.ts";
 import { as, libraryFile, listed, pairedMember } from "./library-live.ts";
-import { validDeck, validJpeg, validPdf } from "./zip-builder.ts";
+import { validDeck, validDocx, validJpeg, validPdf } from "./zip-builder.ts";
 
 /**
  * The create alone, the upload left open. Under changed Worker vars the request goes straight to the Worker, which
@@ -204,9 +204,13 @@ describe("Add a File", () => {
 
   // Break: a repeated approve writes a second derived row. The default switch refuses before any take, so a refusal
   // spends nothing; a live run is claimed before its take (convert/start.ts), so it is `exists` and spends nothing either.
-  it("CONV a repeated approve of a staged deck leaves one derived row and takes nothing", async () => {
+  // A staged Word file is shown as slides, so it starts like a deck: no run left it "Preparing" with no derived row.
+  it.each([
+    ["d.pptx", validDeck()],
+    ["memo.docx", validDocx()],
+  ])("CONV a repeated approve of staged %s leaves one derived row and takes nothing", async (name, bytes) => {
     const { pid, m } = await memberOwner();
-    const deck = await stage(pid, "d.pptx", validDeck());
+    const deck = await stage(pid, name, bytes);
     for (let i = 0; i < 2; i++) expect((await approveStaged(pid, m.sid, [], [deck.fileId])).status).toBe(200);
     await vi.waitFor(async () =>
       expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]),
