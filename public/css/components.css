@@ -894,7 +894,7 @@ li.has-tools {
   padding: var(--space-1);
   overflow: auto;
   border: 0;
-  border-radius: var(--r-menu);
+  border-radius: var(--r-bar);
   color: var(--ink);
 }
 .menu-item {

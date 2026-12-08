@@ -28,7 +28,7 @@
   width: max-content;
   min-width: 240px;
   padding: var(--list-pad);
-  border-radius: var(--r-menu);
+  border-radius: var(--r-bar);
   box-shadow: var(--sh-glass);
   transform-origin: top left;
   /* it rises in and sinks out: the popover stays in the top layer until the transition ends (ui.js linger holds its node) */
@@ -106,7 +106,7 @@
   justify-content: center;
   min-height: 48px;
   padding: 10px 16px;
-  border-radius: var(--r-menu);
+  border-radius: var(--r-bar);
   background: var(--surface);
 }
 .sheet-head h2 {
@@ -119,7 +119,7 @@
 .sheet-menu {
   display: grid;
   padding: var(--list-pad);
-  border-radius: var(--r-menu);
+  border-radius: var(--r-bar);
   background: var(--surface);
   overflow: hidden;
 }
@@ -130,10 +130,10 @@
   gap: 12px;
   min-height: 52px;
   padding: 0 calc(var(--sheet-row-x) - var(--list-pad));
-  border-radius: calc(var(--r-menu) - var(--list-pad));
+  border-radius: calc(var(--r-bar) - var(--list-pad));
 }
 .sheet-menu > .fm-glide {
-  border-radius: calc(var(--r-menu) - var(--list-pad));
+  border-radius: calc(var(--r-bar) - var(--list-pad));
 }
 .sheet-menu hr {
   margin-inline: calc(var(--sheet-row-x) - var(--list-pad));
