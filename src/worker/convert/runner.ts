@@ -58,6 +58,8 @@ export interface RunnerDeps {
   db: Db;
   bucket(name: Located["bucket"]): ConvBucket;
   notify: Notifier;
+  /** A library run ended: starts the user's next file a full queue stopped. Never throws. */
+  drain?(userId: string): Promise<void>;
   /** CONVERT_MODE and the effective `convert` and `convert_video` switches, read per admit. */
   gates(): Promise<{ mode: "off" | "stub" | "on"; convert: string; convertVideo: string }>;
   leaseMaxSeconds: number;
@@ -334,6 +336,8 @@ export class JobRunner {
     }
     await this.d.notify.terminal(j.target, j.fileId, j.version, e.state as EndState, e.code);
     if (e.state !== "done") await this.deleteWritten(j);
+    // The row is terminal, so its slot is free: the user's next waiting file starts now, not at the next sweep.
+    if (j.target.kind === "library") await this.d.drain?.(j.target.userId);
     j.phase = "done";
     await writeJob(this.d.store, j);
     await this.d.store.setAlarm(this.d.now() + CLEANUP_AFTER_MS);

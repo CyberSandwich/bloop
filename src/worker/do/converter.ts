@@ -4,6 +4,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { dbOf } from "../auth/db.ts";
 import { configFor } from "../config.ts";
+import { convertDepsFor } from "../convert/deps.ts";
 import { notifierFor } from "../convert/notify.ts";
 import { realPort } from "../convert/port.ts";
 import {
@@ -13,6 +14,7 @@ import {
   JobRunner,
   type RunnerDeps,
 } from "../convert/runner.ts";
+import { startNextQueued } from "../convert/start.ts";
 import { stubPort } from "../convert/stub.ts";
 import type { Env } from "../env.ts";
 import { readSettings } from "../settings.ts";
@@ -42,6 +44,7 @@ export class Converter extends DurableObject<Env> {
         db: dbOf(env.DB),
         screen: (ref) => screenStub(env, ref),
       }),
+      drain: (userId) => startNextQueued(convertDepsFor(env), userId),
       gates: async () => {
         const switches = effectiveAll(vars, await readSettings(env, { fresh: true }));
         return { mode, convert: switches.convert, convertVideo: switches.convert_video };

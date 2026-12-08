@@ -223,6 +223,10 @@ const DERIVED_STATE: Record<string, DerivedState["state"]> = {
   failed: "failed",
 };
 
+/** A skip for a full queue is a wait (the next free slot or the sweep starts it), so it reads as preparing, not as nothing. */
+const derivedStateOf = (status: string | null, error: string | null): DerivedState["state"] =>
+  status === "skipped" && error === "queue_full" ? "preparing" : (DERIVED_STATE[status ?? ""] ?? "none");
+
 function fontsOf(text: string | null): string[] {
   try {
     const parsed: unknown = text === null ? [] : JSON.parse(text);
@@ -260,7 +264,7 @@ const rowOf = (r: DbFile): FileRow => ({
   purgeAfter: r.purge_after,
   disabled: r.disabled_at !== null,
   derived: {
-    state: DERIVED_STATE[r.d_status ?? ""] ?? "none",
+    state: derivedStateOf(r.d_status, r.d_error),
     stage: r.d_stage,
     error: r.d_status === "failed" ? r.d_error : null,
     pages: r.d_pages,

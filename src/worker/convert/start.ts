@@ -7,7 +7,7 @@ import { isExt, KIND_BY_EXT } from "./contract.ts";
 import type { ConvertDeps } from "./deps-types.ts";
 import { locate, type OwnerKind } from "./keys.ts";
 import { deadlineSeconds, PROFILES, type ProfileName } from "./profile.ts";
-import { claimRun, markFailed, markSkipped, queueDepth } from "./results.ts";
+import { claimRun, markFailed, markSkipped, nextQueueFull, queueDepth } from "./results.ts";
 
 export interface StartRequest {
   ownerKind: OwnerKind;
@@ -79,13 +79,21 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   if (deadlineSeconds(kind, loc.ext, loc.bytes, PROFILES[req.profile]) > deps.leaseMaxSeconds) {
     return refuse("too_large", true);
   }
-  const depth = await queueDepth(deps.db, loc.userId);
-  const full =
-    depth.all >= QUEUE_CAPS.all ||
-    (req.ownerKind === "library" ? depth.user >= QUEUE_CAPS.user : depth.guest >= QUEUE_CAPS.public);
-  if (full) return refuse("queue_full");
+  /** `own` is 1 once this run's claim is in the count. */
+  const queueFull = async (own: 0 | 1): Promise<boolean> => {
+    const depth = await queueDepth(deps.db, loc.userId);
+    const [mine, cap] = req.ownerKind === "library" ? [depth.user, QUEUE_CAPS.user] : [depth.guest, QUEUE_CAPS.public];
+    return depth.all >= QUEUE_CAPS.all + own || mine >= cap + own;
+  };
+  if (await queueFull(0)) return refuse("queue_full");
 
   if (!(await claim())) return { state: "exists" };
+  // The count above and the claim are two statements: of two starts that raced past it, the later claim sees the
+  // other's run and steps back, so the caps hold.
+  if (await queueFull(1)) {
+    await markSkipped(deps.db, key, "queue_full", now);
+    return { state: "skipped", code: "queue_full" };
+  }
   const taken = await deps.spend.take(meterFor(req), 1, scope);
   if (!taken.ok) {
     const code = taken.reason === "cap_hit" ? "daily_limit" : "busy";
@@ -110,4 +118,29 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
     return { state: "skipped", code: "busy" };
   }
   return { state: "queued" };
+}
+
+/**
+ * A library run ended, so the user has a free slot: starts their oldest file a full queue stopped. Never throws; the
+ * five-minute sweep is the net for a start this misses. A start that finds the queue full again ends the loop.
+ */
+export async function startNextQueued(deps: ConvertDeps, userId: string): Promise<void> {
+  try {
+    for (let tries = 0; tries < QUEUE_CAPS.user; tries++) {
+      const next = await nextQueueFull(deps.db, userId);
+      if (!next) return;
+      const started = await startConversion(deps, {
+        ownerKind: "library",
+        fileId: next.fileId,
+        version: next.version,
+        profile: "full",
+        scope: userId,
+        target: { kind: "library", userId },
+      });
+      // Any other refusal rewrote the row's code, so the next pick is a different file.
+      if (started.state === "queued" || (started.state === "skipped" && started.code === "queue_full")) return;
+    }
+  } catch (e) {
+    deps.log(JSON.stringify({ evt: "convert_drain_error", error: e instanceof Error ? e.message : "unknown" }));
+  }
 }

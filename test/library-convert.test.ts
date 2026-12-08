@@ -4,11 +4,14 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { dbOf } from "../src/worker/auth/db.ts";
 import { configFor } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
+import { startNextQueued } from "../src/worker/convert/start.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { addSample } from "../src/worker/library/sample.ts";
+import { fileRow } from "../src/worker/library/store.ts";
 import { purgeDepsFor } from "../src/worker/library/wiring.ts";
 import { userLibraryStub } from "../src/worker/stubs.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
@@ -130,6 +133,33 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     await sweepConversions(convertDepsFor(env));
     // Five live runs fill the user's queue: the Sample row is skipped as a full queue, not left holding a slot.
     expect(await derivedOf(f.id)).toMatchObject({ status: "skipped", error: "queue_full" });
+  });
+});
+
+describe("a finished run frees its slot for the user's waiting file", () => {
+  it("CONV-11 a sixth upload waits as preparing, and starts when one of the five ends, never past five", async () => {
+    const m = await member();
+    const live: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const f = await libraryFile(m.id);
+      await planted(f.id, { status: "running", runId: `r${i}`, at: Date.now() });
+      live.push(f.id);
+    }
+    const sixth = await libraryFile(m.id);
+    await planted(sixth.id, { status: "skipped", error: "queue_full", at: Date.now() });
+    expect((await fileRow(dbOf(env.DB), m.id, sixth.id))?.derived.state).toBe("preparing");
+
+    await startNextQueued(convertDepsFor(env), m.id);
+    expect(await derivedOf(sixth.id)).toMatchObject({ status: "skipped", error: "queue_full" });
+
+    await d1("UPDATE derived SET status = 'done' WHERE file_id = ?", live[0]);
+    await Promise.all([startNextQueued(convertDepsFor(env), m.id), startNextQueued(convertDepsFor(env), m.id)]);
+    expect((await derivedOf(sixth.id))?.status).not.toBe("skipped");
+    const queued = await d1(
+      "SELECT count(*) AS n FROM derived WHERE status IN ('queued', 'running') AND file_id IN (SELECT id FROM library_file WHERE user_id = ?)",
+      m.id,
+    );
+    expect(queued[0]?.n).toBe(5);
   });
 });
 

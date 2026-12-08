@@ -300,6 +300,19 @@ export async function retryable(
   return results.map((r) => ({ fileId: r.id, version: r.version, userId: r.user_id }));
 }
 
+/** The user's oldest servable library version that a full queue stopped: what the next free slot starts. */
+export async function nextQueueFull(db: Db, userId: string): Promise<Retry | null> {
+  const row = await db
+    .prepare(
+      `SELECT f.id, f.version FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
+       WHERE f.user_id = ? AND ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.status = 'skipped' AND d.error = 'queue_full'
+       ORDER BY d.updated_at, f.id LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ id: string; version: number }>();
+  return row ? { fileId: row.id, version: row.version, userId } : null;
+}
+
 /** The versions of a library file whose run is live: what trash and purge stop. */
 export async function liveVersions(db: Db, fileId: string): Promise<number[]> {
   const { results } = await db
