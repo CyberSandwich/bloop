@@ -1,9 +1,9 @@
 // Admin (/admin): the tabs, and the Invites tab itself (create, resend and revoke; the other tabs are admin/*.js). The
-// link of a new or resent invite shows once, in a copy frame, and a failed mail never blocks the admin. A write answered
-// `reauth_required` asks for a fresh proof (stepup).
+// link of a new or resent invite shows once, in a copy frame, and a failed mail never blocks the admin. A read or write
+// answered `reauth_required` asks for a fresh proof (stepup).
 
 import { action, table, when } from "./auth/cards.js";
-import { api, withProof } from "./auth/net.js";
+import { api, read, withProof } from "./auth/net.js";
 import { refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
 import { ariaFlag, byId, setText } from "./core/ui.js";
@@ -62,7 +62,7 @@ function reveal(made) {
 }
 
 async function load() {
-  const res = await api.get("/api/admin/invites");
+  const res = await read("/api/admin/invites");
   if (!res.ok) return listError(COPY.loadFailed);
   listError("");
   invites = res.value.invites;

@@ -15,6 +15,9 @@ export const api = createApi({ extra: APP_ERRORS });
  */
 export const withProof = (call) => withStepUp(call, async () => (await import("./stepup.js")).proveFresh());
 
+/** A read of a route the server gates on a fresh proof (the admin panel), through the same step-up as a write. @param {string} path */
+export const read = (path) => withProof(() => api.get(path));
+
 export const me = () => api.get("/api/me");
 export const signOut = () => api.post("/api/me/signout", {});
 /**

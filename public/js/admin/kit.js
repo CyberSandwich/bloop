@@ -9,8 +9,7 @@ import { el } from "../core/ui.js";
 /** The answers that have a line of their own; any other failure reads as the tab's generic one. @type {Record<string, string>} */
 const LINES = { reauth_required: T.passkeyFirst, gate_incomplete: T.openGate };
 
-/** A read of one of the panel's routes. @param {string} path */
-export const read = (path) => withProof(() => api.get(path));
+export { read } from "../auth/net.js";
 
 /** The tab could not be drawn: the answer's own line, else the generic one. @param {HTMLElement} host @param {{error?: string}} res */
 export const fault = (host, res) =>
