@@ -110,6 +110,13 @@ describe("many ids in one call", () => {
     expect([first.body.due, first.body.done, again.body.due, again.body.done]).toEqual([1, [f.id], 0, [f.id]]);
     expect(((await file(f.id, "purge_after"))?.purge_after as number) < Date.now()).toBe(true);
   });
+
+  it("Delete Now takes a full 400-id selection in one request, as Trash does", async () => {
+    const m = await member();
+    const ids = Array.from({ length: 400 }, (_, i) => String(i).padStart(25, "0"));
+    const answer = await call(m, "/api/library/trash/delete", { ids });
+    expect([answer.status, answer.body.refused.length]).toEqual([404, 400]);
+  });
 });
 
 describe("Idempotency-Key on a batch", () => {

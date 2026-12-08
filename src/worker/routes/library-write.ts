@@ -70,11 +70,11 @@ const folderBody = z.strictObject({ name: z.string().max(400), parentId: ID.null
 const folderRename = z.strictObject({ name: z.string().max(400) });
 const patchBody = z.union([z.strictObject({ name: z.string().max(400) }), z.strictObject({ selected: z.boolean() })]);
 const upNextBody = z.strictObject({ ids: z.array(ID).max(UP_NEXT_MAX) });
-/** 150 ids at 25 characters each stay under the body cap that every JSON route shares. */
+/** The caps of the other batch routes, so one selection fits every route; the full set stays under ITEMS_BODY_BYTES. */
 const deleteBody = z.union([
   z
     .strictObject({
-      ids: z.array(ID).max(150).default([]),
+      ids: z.array(ID).max(FILES_MAX).default([]),
       folders: z.array(ID).max(FOLDERS_MAX).default([]),
       links: z.array(ID).max(30).default([]),
     })
@@ -236,7 +236,7 @@ export function makeWriteRoutes(deps: LibraryDeps): readonly Route[] {
   };
 
   const deleteNow: Handler = async (ctx) => {
-    const parsed = await readJson(ctx.request, deleteBody);
+    const parsed = await readJson(ctx.request, deleteBody, ITEMS_BODY_BYTES);
     if (!parsed.ok) return parsed.response;
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
