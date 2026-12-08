@@ -222,9 +222,19 @@ export function createViewer(deps) {
     } else go(dir, -1, to.step);
   }
 
+  /** A clip that played to its end starts over when presented, from either entry; one paused mid-way keeps its place. */
+  function restartEnded() {
+    const video = staged()?.node;
+    if (!(video instanceof HTMLVideoElement) || !video.ended) return;
+    video.currentTime = 0;
+    tune = { ...tune, play: true };
+    play();
+  }
+
   function ask(/** @type {boolean} */ on) {
     if (on === want && on === presenting()) return;
     want = on;
+    if (on && !presenting()) restartEnded();
     presenter.present(on);
     deps.tapped?.();
   }
@@ -649,7 +659,10 @@ export function createViewer(deps) {
         }
       }
       if (presenting() && !(want && alive())) presenter.present(false);
-      else if (want && !presenting() && presentable()) presenter.present(true, true);
+      else if (want && !presenting() && presentable()) {
+        restartEnded();
+        presenter.present(true, true);
+      }
       paint();
     },
 
