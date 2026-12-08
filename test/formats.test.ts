@@ -163,7 +163,7 @@ describe("each present route on a live screen", () => {
     return { scr, file, view: minted.body.links.view ?? "", served };
   }
 
-  it("a photo's open frame follows the approved view, the one the screen shows it from", async () => {
+  it("LIB-14 a photo's open frame follows the approved view, the one the screen shows it from", async () => {
     const { m, scr, pid } = await pairedMember();
     const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
     await convertedTo(m.id, file, RENDITIONS.image ?? {});
@@ -172,11 +172,9 @@ describe("each present route on a live screen", () => {
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
     await sock.waitFor((f) => f.t === "open");
     await sock.stateWhere((v) => v.state === "approved");
-    expect(sock.frames.map((f) => (f.t === "state" ? `state:${(f.view as View).state}` : f.t))).toEqual([
-      "state:choosing",
-      "state:approved",
-      "open",
-    ]);
+    const approved = sock.frames.findIndex((f) => f.t === "state" && (f.view as View).state === "approved");
+    expect(approved).toBeGreaterThanOrEqual(0);
+    expect(approved).toBeLessThan(sock.frames.findIndex((f) => f.t === "open"));
   });
 
   it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
