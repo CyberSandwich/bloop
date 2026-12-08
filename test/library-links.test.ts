@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
-import { api, cookie, d1, member, call as send } from "./harness.ts";
+import { api, cookie, d1, freshIp, member, call as send } from "./harness.ts";
 
 type Who = Awaited<ReturnType<typeof member>>;
 // biome-ignore lint/suspicious/noExplicitAny: library answers are read by field
@@ -168,6 +168,32 @@ describe("Add Link", () => {
     expect([other.status, other.body.code]).toEqual([422, "idempotency_key_reused"]);
   });
 
+  it("RL_LINK refuses the add before any row or fetch, and a replay of an added key is not metered again", async () => {
+    const asked = fakeSite();
+    const m = await member();
+    const refusing = { limit: async () => ({ success: false }) } as never;
+    // A local request skips the platform limits (TEST_TIMING), so the call comes from an address of its own.
+    const metered = (key?: string) =>
+      api<Body>("/api/library/links", {
+        ...cookie(m.sid),
+        headers: { ...cookie(m.sid).headers, ...(key ? { "Idempotency-Key": key } : {}) },
+        method: "POST",
+        body: { url: SITE, folderId: null },
+        vars: { RL_LINK: refusing },
+        ip: freshIp(),
+      });
+    const over = await metered();
+    expect([
+      over.status,
+      asked.length,
+      (await d1("SELECT id FROM library_link WHERE user_id = ?", m.id)).length,
+    ]).toEqual([429, 0, 0]);
+    const key = crypto.randomUUID();
+    expect((await addLink(m, SITE, null, key)).status).toBe(201);
+    const replay = await metered(key);
+    expect(replay.status).toBe(201);
+  });
+
   it("holds while uploads are switched off", async () => {
     fakeSite();
     const m = await member();
@@ -233,6 +259,29 @@ describe("a link in the library", () => {
     await post(m, "/api/library/trash", { folders: [dir] });
     await post(m, "/api/library/trash/delete", { folders: [dir] });
     expect(((await row(inside))?.purge_after as number) < Date.now()).toBe(true);
+  });
+
+  it("a copied folder takes its links with it, each with its own icon and picture", async () => {
+    fakeSite();
+    const m = await member();
+    const dir = await folder(m, "Reading");
+    const source = (await addLink(m, SITE, dir)).body.id;
+    const copied = await post<{ copies: { id: string; copy: string }[] }>(m, "/api/library/copy", {
+      folders: [dir],
+      to: null,
+    });
+    expect(copied.status).toBe(201);
+    const top = copied.body.copies[0]?.copy;
+    const [made] = (await d1(
+      "SELECT id, url, icon_key, pic_key FROM library_link WHERE user_id = ? AND folder_id = ?",
+      m.id,
+      top,
+    )) as Body[];
+    expect([made?.url, made?.id === source]).toEqual([SITE, false]);
+    const kept = (await env.LIBRARY.list({ prefix: `u/${m.id}/l/${made?.id}/` })).objects.map((o) => o.key);
+    expect(kept.sort()).toEqual([made?.icon_key, made?.pic_key].sort());
+    expect(kept.length).toBe(2);
+    expect((await env.LIBRARY.list({ prefix: `u/${m.id}/l/${source}/` })).objects.length).toBe(2);
   });
 
   it("restores a link on its own, and refuses a restore of one that is live", async () => {

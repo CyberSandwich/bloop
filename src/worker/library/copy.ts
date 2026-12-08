@@ -6,9 +6,11 @@ import { newRef } from "../ids.ts";
 import { addFile } from "./add.ts";
 import { bucketOf } from "./bucket.ts";
 import { type Batch, type BatchCode, insertFolder, liveFolder, pathOf, subtreeOf } from "./folders.ts";
-import { copied } from "./names.ts";
+import { insertLink } from "./link-add.ts";
+import { describedLink, linkPrefix, linkRow } from "./link-store.ts";
+import { copied, numbered } from "./names.ts";
 
-/** Files and folders one call copies at most, those inside a copied folder counted. */
+/** Files, links and folders one call copies at most, those inside a copied folder counted. */
 export const COPY_MAX = 50;
 
 export interface CopyDeps {
@@ -74,7 +76,47 @@ async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<s
 }
 
 /**
- * A folder's live files and folders, copied under a new folder `parent` of its own. It stops at the first refusal:
+ * One link into `to`: its address, title and site, and its stored icon and picture copied under the new link's own
+ * prefix (a purge empties a link's prefix, so they are never shared). An asset the spend guard refuses is left out, as
+ * Add Link leaves it. `names` holds the folder's live link names, lower-cased.
+ */
+async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<string>): Promise<Outcome> {
+  const src = await linkRow(d.db, d.userId, id);
+  if (!src || src.trashedAt !== null) return { code: "not_found" };
+  const copy = newRef();
+  const name = numbered(src.name, names);
+  const refused = await insertLink(
+    d.db,
+    d.userId,
+    { id: copy, url: src.url, name, folderId: to },
+    d.now,
+    d.limits.maxFiles,
+  );
+  if (refused) return { code: refused };
+  names.add(name.toLowerCase());
+  const bucket = bucketOf(d.env.LIBRARY);
+  const keep = async (key: string | null): Promise<string | null> => {
+    if (key === null || (await d.spend())) return null;
+    const original = await bucket.get(key);
+    if (!original) return null;
+    const kept = `${linkPrefix(d.userId, copy)}${key.slice(key.lastIndexOf("/") + 1)}`;
+    await bucket.put(kept, original.body);
+    return kept;
+  };
+  const [iconKey, picKey] = [await keep(src.iconKey), await keep(src.picKey)];
+  await describedLink(
+    d.db,
+    d.userId,
+    copy,
+    name,
+    { name: null, title: src.title, site: src.site, iconKey, picKey },
+    d.now,
+  );
+  return { id: copy };
+}
+
+/**
+ * A folder's live files, links and folders, copied under a new folder `parent` of its own. It stops at the first refusal:
  * what was copied by then stays, an ordinary folder, and the refusal is the answer for the source folder.
  */
 async function copyFolder(d: CopyDeps, id: string, parent: string | null, names: Set<string>): Promise<Outcome> {
@@ -87,10 +129,16 @@ async function copyFolder(d: CopyDeps, id: string, parent: string | null, names:
   });
   if (made.change !== "ok" || made.id === undefined) return { code: made.change === "ok" ? "internal" : made.change };
   names.add(name.toLowerCase());
-  const [files, folders] = await Promise.all([
+  const [files, links, folders] = await Promise.all([
     d.db
       .prepare(
         "SELECT id FROM library_file WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL AND status = 'ready'",
+      )
+      .bind(d.userId, id)
+      .all<{ id: string }>(),
+    d.db
+      .prepare(
+        "SELECT id FROM library_link WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL ORDER BY created_at, id",
       )
       .bind(d.userId, id)
       .all<{ id: string }>(),
@@ -102,6 +150,11 @@ async function copyFolder(d: CopyDeps, id: string, parent: string | null, names:
   const fileNames = new Set<string>();
   for (const f of files.results) {
     const out = await copyFile(d, f.id, made.id, fileNames);
+    if ("code" in out) return out;
+  }
+  const linkNames = new Set<string>();
+  for (const l of links.results) {
+    const out = await copyLink(d, l.id, made.id, linkNames);
     if ("code" in out) return out;
   }
   const folderNames = new Set<string>();
@@ -138,7 +191,9 @@ export async function copyItems(
     const row = await d.db
       .prepare(
         `${subtreeOf("SELECT ?2, 1")} SELECT (SELECT count(*) FROM sub) + (SELECT count(*) FROM library_file
-           WHERE user_id = ?1 AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL AND status = 'ready') AS n`,
+           WHERE user_id = ?1 AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL AND status = 'ready')
+           + (SELECT count(*) FROM library_link
+           WHERE user_id = ?1 AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL) AS n`,
       )
       .bind(d.userId, id)
       .first<{ n: number }>();

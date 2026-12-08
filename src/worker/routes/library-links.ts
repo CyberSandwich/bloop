@@ -17,6 +17,7 @@ import { type Route, route } from "../router.ts";
 import { readSettings } from "../settings.ts";
 import { capOverridesOf } from "../spend/caps.ts";
 import { spendFor } from "../spend/guard.ts";
+import { limited } from "./common.ts";
 import {
   type Ctx,
   defaultDeps,
@@ -123,6 +124,9 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
     return once(ctx, "link", parsed.text, async () => {
+      // Each add makes the Worker fetch a stranger's address, so it has a meter of its own, spent once per key.
+      const tooMany = await limited(ctx.env, "RL_LINK", ctx.request, ctx.config, userId);
+      if (tooMany) return tooMany;
       const id = newRef();
       const refused = await insertLink(
         db,

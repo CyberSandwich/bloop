@@ -45,6 +45,19 @@ interface FileRecord {
   fonts_missing: string | null;
 }
 
+interface LinkRecord {
+  id: string;
+  folder_id: string | null;
+  name: string;
+  url: string;
+  title: string | null;
+  site: string | null;
+  created_at: number;
+  updated_at: number;
+  trashed_at: number | null;
+  purge_after: number | null;
+}
+
 /** Everything the archive is made from; the same snapshot always lays out the same bytes. */
 export interface Snapshot {
   userId: string;
@@ -52,6 +65,8 @@ export interface Snapshot {
   sessions: { label: string | null; method: string | null; created_at: number }[];
   passkeys: { name: string; created_at: number; last_used_at: number | null; backed_up: number }[];
   files: FileRecord[];
+  /** Every link, live or in the trash: an address has no bytes, so data.json is all of it. */
+  links: LinkRecord[];
   /** The live folders, which place a live file in the archive. */
   folders: { id: string; parent_id: string | null; name: string }[];
   prefs: Prefs;
@@ -95,6 +110,13 @@ export async function takeSnapshot(
     )
     .bind(userId)
     .all<FileRecord>();
+  const links = await db
+    .prepare(
+      `SELECT id, folder_id, name, url, title, site, created_at, updated_at, trashed_at, purge_after
+       FROM library_link WHERE user_id = ?1 ORDER BY id`,
+    )
+    .bind(userId)
+    .all<LinkRecord>();
   const folders = await db
     .prepare("SELECT id, parent_id, name FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL")
     .bind(userId)
@@ -105,6 +127,7 @@ export async function takeSnapshot(
     sessions: sessions.results,
     passkeys: passkeys.results,
     files: files.results,
+    links: links.results,
     folders: folders.results,
     prefs: await prefsOf(db, userId),
     audit: audit.filter((a) => a.at <= takenAt),
@@ -152,7 +175,7 @@ const readme = (snapshotAt: number, counts: { files: number; trash: number; disa
     "",
     `Files/      your ${counts.files} file${counts.files === 1 ? "" : "s"}, in the folders and with the names they have in your library.`,
     `Trash/      ${counts.trash} file${counts.trash === 1 ? "" : "s"} in your trash, which bloop deletes for good after its retention period.`,
-    "data.json   your account details, sessions, passkeys (names only, no keys), your library preferences, your audit trail (without the exports themselves) and one line per file.",
+    "data.json   your account details, sessions, passkeys (names only, no keys), your library preferences, your audit trail (without the exports themselves), one line per file and one per link (an address has no file to hold).",
     "",
     counts.disabled > 0
       ? `${counts.disabled} file${counts.disabled === 1 ? " was" : "s were"} disabled after a report. ${counts.disabled === 1 ? "It is" : "They are"} listed in data.json and their contents are not included.`
@@ -168,7 +191,7 @@ export interface BuiltExport {
 
 /** The newest change the snapshot shows, so the archive does not depend on the wall clock. */
 const snapshotTime = (s: Snapshot): number =>
-  Math.max(0, ...s.files.map((f) => f.updated_at), ...s.audit.map((a) => a.at));
+  Math.max(0, ...s.files.map((f) => f.updated_at), ...s.links.map((l) => l.updated_at), ...s.audit.map((a) => a.at));
 
 /** The ETag changes with anything the archive holds, and cannot be computed by someone who does not hold the key. */
 async function etagFor(key: string, userId: string, entries: Archive["entries"]): Promise<string> {
@@ -253,6 +276,18 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
         hasNotes: f.has_notes === null ? null : f.has_notes === 1,
         fontsMissing: parseList(f.fonts_missing),
       },
+    })),
+    links: s.links.map((l) => ({
+      id: l.id,
+      name: l.name,
+      url: l.url,
+      title: l.title,
+      site: l.site,
+      folder: l.trashed_at === null ? folderNames(byId, l.folder_id) : [],
+      createdAt: l.created_at,
+      updatedAt: l.updated_at,
+      trashedAt: l.trashed_at,
+      purgeAfter: l.purge_after,
     })),
     prefs: s.prefs,
     audit: s.audit.map((a) => a.record),

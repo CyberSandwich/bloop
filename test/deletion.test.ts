@@ -759,6 +759,31 @@ describe("the library", () => {
     expect(zip).not.toContain("../x");
     expect(zip).not.toContain("a\\b");
   });
+
+  it("LIB-07 the export lists a user's links in data.json, live or trashed, and never another user's", async () => {
+    const [m, other] = [await member(), await member()];
+    const link = (user: string, url: string, trashed: number | null) =>
+      d1(
+        "INSERT INTO library_link (id, user_id, url, name, created_at, updated_at, trashed_at, purge_after) VALUES (?, ?, ?, 'x', 1, 1, ?, ?)",
+        `l${tag()}`,
+        user,
+        url,
+        trashed,
+        trashed === null ? null : Date.now() + DAY,
+      );
+    await link(m.id, "https://live.example/a", null);
+    await link(m.id, "https://trashed.example/b", 1);
+    await link(other.id, "https://foreign.example/c", null);
+    const res = await exports.default.fetch(
+      new Request(`http://localhost:8787/api/me/export.zip?k=key-${tag()}`, { headers: mine(m.sid).headers }),
+    );
+    const zip = String.fromCharCode(...new Uint8Array(await res.arrayBuffer()));
+    expect([
+      zip.includes("live.example/a"),
+      zip.includes("trashed.example/b"),
+      zip.includes("foreign.example"),
+    ]).toEqual([true, true, false]);
+  });
 });
 
 describe("presenting from the library", () => {
