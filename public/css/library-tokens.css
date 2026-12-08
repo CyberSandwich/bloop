@@ -6,14 +6,10 @@
      never the pastel rose), a kind tile with no palette */
   --robin-fill: color-mix(in srgb, var(--robin) 90%, var(--surface));
   --tick-glass: rgba(244, 186, 139, 0.6);
-  --glass-soft-filter: blur(8px) saturate(1.8);
   --kind-tile: #f8d5b8;
   --alert: #ff3b30;
   /* the bottom bar's glass: a light pastel orange with a short blur, clearer than base.css's, so the rows behind read
      through and its white buttons read as buttons; -solid stays for reduced transparency */
-  --bar-glass: rgba(249, 222, 199, 0.4);
-  --bar-glass-solid: rgba(249, 222, 199, 0.92);
-  --sh-glass: var(--glass-edge), var(--sh-pill);
   --sh-glass-nav: var(--glass-edge), var(--sh-nav);
   /* a row's 40 px tile: --sh-nav's hairline with a lift scaled to the tile */
   --sh-tile: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.08);

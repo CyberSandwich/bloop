@@ -64,13 +64,6 @@
 }
 .fm-logo {
   justify-self: start;
-  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
-  font-size: var(--wordmark);
-  letter-spacing: -0.03em;
-}
-.fm-logo svg {
-  width: var(--mark);
-  height: var(--mark);
 }
 /* the top bar's own step (760): narrow, the logo drops its wordmark for the title. A dialog sits outside the app's
    container, so the window's width stands in */

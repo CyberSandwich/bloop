@@ -7,9 +7,6 @@
   --pane-w: 288px;
   --pane-min: 280px;
   --phone-below: 720px;
-  /* the card and the dialog: the same values as library-menus.css, so either file may load first */
-  --r-card-lg: calc(var(--r-card) + 8px);
-  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* inside a phone sheet (.sheet-card: --r-surface, 8 px padding), concentric with its corner */
   --r-sheet-inner: calc(var(--r-surface) - 8px);
   /* progress on a black button (a running retry): its fill and sheen, light on ink */

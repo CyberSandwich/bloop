@@ -2,9 +2,6 @@
    menu is components.css's .menu (core/menu.js) in the file manager's shape; its phone form is a .sheet (core/menu-sheet.js);
    the dialog is core/choose.js's. Lengths here are the ones the menus and dialogs alone use. */
 :root {
-  /* the dialog's radius, 8 px out from the cards in it; a warning's message box, the pale of its robin-ink icon */
-  --r-card-lg: calc(var(--r-card) + 8px);
-  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* the phone's menu sheet: its rows' icons, labels and dividers this far in from the card's edge; the shortcuts list's column */
   --sheet-row-x: 24px;
   --keys-col: 300px;

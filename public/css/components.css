@@ -12,64 +12,8 @@
   color: var(--muted);
 }
 .btn.text {
-  min-height: 44px;
+  min-height: 52px;
   padding: 0 var(--space-3);
-}
-.rose.rose {
-  background: var(--rose);
-  color: var(--rose-ink);
-}
-.framed:active {
-  transform: scale(0.97);
-}
-.framed:disabled {
-  opacity: 0.38;
-  cursor: default;
-  transform: none;
-}
-@media (hover: hover) {
-  .btn.secondary:not(:disabled):hover,
-  button.framed:not(:disabled):hover,
-  a.framed:hover {
-    box-shadow: 0 0 0 1px var(--g2);
-  }
-  .btn.text:hover {
-    text-decoration: underline;
-  }
-}
-/* The house frame, design.md section 6. */
-.framed {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-width: var(--frame-h);
-  height: var(--frame-h);
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--fs-17);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform var(--dur-quick) var(--ease-ui);
-}
-/* A leading glyph sits concentric with the frame's rounded end: start padding (frame - glyph) / 2. */
-.framed:not(.square):has(> .icon:first-child) {
-  padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
-}
-#b-home {
-  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
-  font-size: var(--wordmark);
-  letter-spacing: -0.03em;
-}
-.framed.square {
-  padding: 0;
 }
 
 .bar {
@@ -83,6 +27,13 @@
 }
 .bar :is(#b-here, #b-end, #b-account) {
   margin-left: auto;
+}
+/* The bar's decorative mark, drawn only while Back is alone in it. */
+.bar > .logo[aria-hidden] {
+  margin-left: auto;
+}
+.bar:has(> :is(#b-home, #b-here, #b-end):not([hidden])) > .logo[aria-hidden] {
+  display: none;
 }
 /* The phone's dialogs (Revoke's question, the Session Expiry sheet) float on this one surface, with .glass. */
 .glass-pane {
@@ -867,21 +818,6 @@ li.has-tools {
 }
 
 /* The one status chip: amber is not yet, mint is available, rose is stop (design.md, Ground and surfaces). */
-.chip {
-  padding: 0 var(--space-2);
-  border-radius: var(--r-chip);
-  background: var(--amber);
-  color: var(--amber-ink);
-  font-weight: 600;
-}
-.chip.mint {
-  background: var(--mint);
-  color: var(--mint-ink);
-}
-.chip.rose {
-  background: var(--rose);
-  color: var(--rose-ink);
-}
 
 /* The one anchored menu (core/menu.js): glass over the page, placed by --left, --top and --max-h from the slot's
    measure. A popover is `inset: 0; margin: auto` until it says otherwise. */

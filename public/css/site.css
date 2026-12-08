@@ -1,21 +1,6 @@
 /* The site pages after base.css (design.md sections 5 and 6); the doc pages add legal.css. */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-size: var(--wordmark);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  text-decoration: none;
-}
-.brand img {
-  width: var(--mark);
-  height: var(--mark);
-}
 
 /* No double-tap zoom wait; pinch zoom stays. */
 html:has(.page-site) {
@@ -881,13 +866,7 @@ h3 {
   margin-left: auto;
   padding: 6px 12px;
   border-radius: var(--r-pill);
-  background: var(--amber);
-  color: var(--amber-ink);
   font-size: var(--fs-14);
-}
-.status.on {
-  background: var(--mint);
-  color: var(--mint-ink);
 }
 .rows .yes,
 .never {

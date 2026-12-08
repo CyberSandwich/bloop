@@ -50,6 +50,7 @@
 }
 /* clear: a small grey disc with a white x, only while there is text */
 .fm-clear {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -61,6 +62,12 @@
   background: var(--muted);
   color: var(--surface);
   cursor: pointer;
+}
+/* a 44 px hit area around the 18 px disc */
+.fm-clear::before {
+  content: "";
+  position: absolute;
+  inset: -13px;
 }
 .fm-clear .icon {
   width: 11px;
