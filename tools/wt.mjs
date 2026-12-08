@@ -23,11 +23,15 @@ const branch = `lane/${slug}`;
 const path = join(resolve(process.env.TMPDIR || tmpdir()), `bloop-${slug}`);
 
 if (done) {
-  if (existsSync(path)) {
+  // The worktree is found by its branch, not by $TMPDIR: the owner's shell and the agent sandbox see different ones.
+  const listed = git(["worktree", "list", "--porcelain"], MAIN).out.split("\n\n");
+  const mine = listed.find((entry) => entry.split("\n").includes(`branch refs/heads/${branch}`));
+  const at = mine?.split("\n")[0]?.slice("worktree ".length) ?? path;
+  if (existsSync(at)) {
     // Vitest's cache is written as untracked files the worktree removal would refuse; it is disposable.
-    rmSync(join(path, ".vitest"), { recursive: true, force: true });
-    for (const name of LINKS) if (isLink(join(path, name))) unlinkSync(join(path, name));
-    const removed = git(["worktree", "remove", path], MAIN);
+    rmSync(join(at, ".vitest"), { recursive: true, force: true });
+    for (const name of LINKS) if (isLink(join(at, name))) unlinkSync(join(at, name));
+    const removed = git(["worktree", "remove", at], MAIN);
     if (!removed.ok) fail(`${removed.err}\nCommit or discard the changes there first.`);
   }
   git(["worktree", "prune"], MAIN);
@@ -37,7 +41,7 @@ if (done) {
     const deleted = git(["branch", "-D", branch], MAIN);
     if (!deleted.ok) fail(deleted.err);
   }
-  console.log(`removed ${path} and ${branch}`);
+  console.log(`removed ${at} and ${branch}`);
   process.exit(0);
 }
 
