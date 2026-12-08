@@ -17,16 +17,21 @@ export const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? ""
 /** @param {number} bytes @returns {number} whole megabytes, rounded down, at least 1 */
 export const wholeMB = (bytes) => Math.max(1, Math.floor(bytes / MIB));
 
+/** @param {string} name @returns {"image" | "video" | null} the media the name's format is, null for any other */
+export function mediaOf(name) {
+  const glyph = glyphOf(extOf(name));
+  return glyph === "image" || glyph === "video" ? glyph : null;
+}
+
 /**
  * What the phone does with a file before sending it, by its name; null for a type a guest may not send.
  * @param {string} name
  * @returns {"photo" | "video" | "file" | null}
  */
 export function kindOf(name) {
-  const ext = extOf(name);
-  if (!PHONE_EXTS.has(ext)) return null;
-  const glyph = glyphOf(ext);
-  return glyph === "image" ? "photo" : glyph === "video" ? "video" : "file";
+  if (!PHONE_EXTS.has(extOf(name))) return null;
+  const media = mediaOf(name);
+  return media === "image" ? "photo" : (media ?? "file");
 }
 
 /**

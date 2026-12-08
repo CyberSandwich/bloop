@@ -1,19 +1,16 @@
 // A small preview of a file the page already holds, made on the device and never uploaded: a picture scaled to cover a
 // square, or a video's first usable frame. Loaded on intent (a lazy import), so the first paint never carries it.
 // Every local preview is made here, and its object URL is the caller's to revoke (`thumbShelf` does).
-import { glyphOf } from "../shared/formats.js";
-import { extOf } from "./drop.js";
+import { mediaOf } from "./drop.js";
 
 const SIZE = 96;
 const TIMEOUT_MS = 4000;
 const SEEK_S = 0.1;
 
 /** @param {File} file @returns {"image" | "video" | null} the browser's type, else the name's: a picker may leave the type empty */
-function kindOf(file) {
-  const ext = extOf(file.name);
-  const glyph = glyphOf(ext);
-  if (file.type.startsWith("image/") || glyph === "image") return "image";
-  return file.type.startsWith("video/") || glyph === "video" ? "video" : null;
+function previewKind(file) {
+  if (file.type.startsWith("image/")) return "image";
+  return mediaOf(file.name) ?? (file.type.startsWith("video/") ? "video" : null);
 }
 
 /** @typedef {{source: CanvasImageSource, w: number, h: number}} Frame */
@@ -49,7 +46,7 @@ function videoFrame(file, keep) {
 
 /** @param {File} file @param {(free: () => void) => void} keep @param {() => boolean} over @returns {Promise<string | null>} */
 async function render(file, keep, over) {
-  const kind = kindOf(file);
+  const kind = previewKind(file);
   const { source, w, h } = await (kind === "video" ? videoFrame(file, keep) : imageFrame(file, keep));
   if (!w || !h || over()) return null;
   const canvas = document.createElement("canvas");
@@ -66,7 +63,7 @@ async function render(file, keep, over) {
  *   type, a picture the browser cannot decode (HEIC off Safari) and anything that fails or takes over 4 s
  */
 export async function thumbOf(file) {
-  if (!kindOf(file)) return null;
+  if (!previewKind(file)) return null;
   let free = () => {};
   let over = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */

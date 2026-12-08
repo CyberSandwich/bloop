@@ -1,7 +1,7 @@
 // What /library does with files before the upload engine: the folder walk, what is refused and told as a group, and the
 // quota checked before any byte moves (public/js/library/preflight.js). Project `node`: preflight has no DOM.
 import { describe, expect, it } from "vitest";
-import { fileProblem, kindOf, PHONE_EXTS } from "../public/js/core/drop.js";
+import { fileProblem, kindOf, mediaOf, PHONE_EXTS } from "../public/js/core/drop.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
 import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
@@ -75,6 +75,15 @@ describe("DROP-02 the phone refuses what a guest cannot send, before it sends", 
     ["a.gif", null],
   ])("%s is %s to the phone", (name, kind) => {
     expect(kindOf(name)).toBe(kind);
+  });
+
+  it.each([
+    ["a.jpeg", "image"],
+    ["a.MOV", "video"],
+    ["a.pptx", null],
+    ["README", null],
+  ])("%s is %s media", (name, media) => {
+    expect(mediaOf(name)).toBe(media);
   });
 });
 

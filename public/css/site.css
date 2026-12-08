@@ -269,7 +269,7 @@ html:has(.page-site) {
       background-clip: text;
       color: transparent;
       animation: sweep 2s linear 0.3s infinite backwards;
-      transition: color 0.3s var(--ease-out);
+      transition: color var(--dur-fade) var(--ease-out);
     }
     /* sheen-follow.js sets --sheen-x, a fraction of the 5em tile, while the pointer is over the h1. */
     .sheen.is-following {

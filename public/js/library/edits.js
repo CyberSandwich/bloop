@@ -31,7 +31,7 @@ const linksOf = (w) => w.links ?? [];
 const trashLinksOf = (w) => w.trash.links ?? [];
 
 /** What an id is in the answer: a folder, a link, or else a file. @param {Wire} w @param {string} id @returns {"folder" | "link" | "file"} */
-const kindOf = (w, id) => (folderOf(w, id) ? "folder" : linksOf(w).some((l) => l.id === id) ? "link" : "file");
+const entryKind = (w, id) => (folderOf(w, id) ? "folder" : linksOf(w).some((l) => l.id === id) ? "link" : "file");
 
 /** The folder `id` sits in, null for the top or for an id the library does not hold. @param {Wire} w @param {string} id */
 const parentOf = (w, id) =>
@@ -288,7 +288,7 @@ export function nameProblem(w, id, typed) {
   const code = nameRefusal(name);
   if (code) return { code, name };
   // The server numbers a link's name among its links itself.
-  if (kindOf(w, id) === "link") return null;
+  if (entryKind(w, id) === "link") return null;
   const to = parentOf(w, id);
   return takenBy(namesIn(w, to, new Set([id])))(name) ? { code: "taken", name } : null;
 }
@@ -306,9 +306,9 @@ export function fullName(w, id, typed) {
  */
 export function clashes(w, ids, to) {
   return ids.flatMap((id) => {
-    const folder = kindOf(w, id) === "folder";
+    const folder = entryKind(w, id) === "folder";
     const name = nameIn(w, id);
-    const meets = holderOf(w, to, name, id, kindOf(w, id));
+    const meets = holderOf(w, to, name, id, entryKind(w, id));
     if (!meets) return [];
     const lacks = folder && namesIn(w, id).some((n) => !takenBy(namesIn(w, meets))(n));
     return [{ key: id, name, folder, merge: lacks }];
@@ -346,7 +346,7 @@ export function plan(w, ids, to, answers) {
   for (const id of ids) {
     const answer = answers.get(id) ?? "keep";
     if (answer === "cancel") continue;
-    const kind = kindOf(w, id);
+    const kind = entryKind(w, id);
     const folder = kind === "folder";
     const taken = held[kind];
     const name = nameIn(w, id);

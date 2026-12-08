@@ -177,7 +177,7 @@ function roomOf(s, dock, nav) {
 }
 
 /** Which bar the state is in front of. @param {State} s */
-function kindOf(s) {
+function barOf(s) {
   if (s.moving) return "move";
   if (s.view === "trash") return s.sel.size || s.selmode ? "trash-selection" : "trash";
   return picking(s) ? "selection" : "files";
@@ -186,7 +186,7 @@ function kindOf(s) {
 /** The buttons the state shows: what the phone or the desktop has no use for, the add actions the sidebar holds, and Select with no rows to select are left out. @param {State} s */
 function buttonsOf(s) {
   const phone = s.layout === "phone";
-  return (BARS[kindOf(s)] ?? []).filter(
+  return (BARS[barOf(s)] ?? []).filter(
     (b) =>
       (b.only === undefined || (b.only === "phone") === phone) &&
       !s.docked.has(b.id) &&
@@ -353,7 +353,7 @@ export function mountDock(state) {
 
   /** @param {State} s */
   function paintBars(s) {
-    const kind = kindOf(s);
+    const kind = barOf(s);
     const shown = buttonsOf(s);
     const ids = shown.map((b) => b.id).join();
     // The same bar gaining or losing buttons moves (Select once the rows load); another bar replaces it whole.
