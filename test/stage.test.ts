@@ -10,6 +10,7 @@ import { notifierFor } from "../src/worker/convert/notify.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
+  call,
   claim,
   d1,
   hex,
@@ -250,6 +251,13 @@ describe("Add a File", () => {
         { timeout: 4000, interval: 500 },
       );
       expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
+      // Break: /b/ served library files only, so the screen's reads of a staged deck's pages were 404s and it drew the card.
+      const link = await api<{ links: { bundle?: string } }>("/api/screen/link", {
+        body: { purpose: "bundle", item: 0 },
+        auth: scr.sid,
+      });
+      const read = await call(new Request(`${link.body.links.bundle}slides.json`));
+      expect([read.status, read.headers.get("content-type")]).toEqual([200, "application/json"]);
     },
   );
 

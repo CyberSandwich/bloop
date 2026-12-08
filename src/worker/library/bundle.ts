@@ -9,16 +9,20 @@ import { bucketOf } from "./bucket.ts";
 import { libDbOf, type Pinned, type Servable, servable } from "./store.ts";
 
 /** The bindings a read needs: the routes pass their Env, the library source its own. */
-type Stores = { DB: unknown; LIBRARY: unknown };
+type Stores = { DB: unknown; LIBRARY: unknown; GUEST_FILES?: unknown };
 
-/** A library version that may be served now: the prefix its outputs sit under, and what its conversion stored. */
+/** A version that may be served now: the bucket and prefix its outputs sit under, and what its conversion stored. */
 export interface Stored {
+  bucket: "LIBRARY" | "GUEST_FILES";
   prefix: string;
   outputs: Outputs;
-  /** The servable row, for what the animated predicate reads (type, size, owner's original). */
-  row: Servable;
   /** The conversion found motion (`derived.has_motion`). */
   motion: boolean;
+}
+
+/** A library version: the servable row too, for what the animated predicate reads (type, size, owner's original). */
+export interface LibraryStored extends Stored {
+  row: Servable;
 }
 
 /** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
@@ -28,7 +32,7 @@ export async function storedBundle(
   fileId: string,
   version: number,
   pinned: Pinned,
-): Promise<Stored | null> {
+): Promise<LibraryStored | null> {
   const row = (await servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned)).get(fileId);
   if (!row) return null;
   const run = await readRun(dbOf(env.DB), fileId, version, "library");
@@ -36,7 +40,25 @@ export async function storedBundle(
   if (!run || (run.status !== "done" && run.status !== "ready720") || run.outputs === null) return null;
   const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
   return outputs.success
-    ? { prefix: prefixOf(row.r2Key), outputs: outputs.data, row, motion: run.has_motion === 1 }
+    ? { bucket: "LIBRARY", prefix: prefixOf(row.r2Key), outputs: outputs.data, row, motion: run.has_motion === 1 }
+    : null;
+}
+
+/**
+ * A guest's converted deck, by the item's stored key (the pairing's ref, held only by the screen's own session): a
+ * deleted item reads as none. Version 1 is the only one a guest item has.
+ */
+export async function guestBundle(env: Stores, ref: string): Promise<Stored | null> {
+  const db = dbOf(env.DB);
+  const item = await db
+    .prepare("SELECT id FROM guest_item WHERE r2_key = ? AND deleted_at IS NULL")
+    .bind(ref)
+    .first<{ id: string }>();
+  const run = item ? await readRun(db, item.id, 1, "guest") : null;
+  if (run?.status !== "done" || run.outputs === null) return null;
+  const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
+  return outputs.success
+    ? { bucket: "GUEST_FILES", prefix: prefixOf(ref), outputs: outputs.data, motion: run.has_motion === 1 }
     : null;
 }
 
@@ -49,7 +71,7 @@ export function assetOf(env: Stores, stored: Stored, rel: string): Asset | null 
 export function storedAsset(env: Stores, stored: Stored, rel: string): Asset | null {
   const size = stored.outputs.files.find((f) => f.path === rel)?.size;
   if (size === undefined) return null;
-  const [bucket, key] = [bucketOf(env.LIBRARY), outputKey(stored.prefix, rel)];
+  const [bucket, key] = [bucketOf(env[stored.bucket]), outputKey(stored.prefix, rel)];
   return {
     rel,
     size,

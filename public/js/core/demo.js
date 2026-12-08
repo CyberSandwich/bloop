@@ -62,7 +62,7 @@ export const halves = (box) => [
 
 /**
  * The pages of a file the screen shows itself: a demo account's pre-rendered deck, or a converted deck, one `s/<n>` a
- * page (its place in the bundle's pack, never a URL of its own); null for anything else (a guest's own file has none).
+ * page (its place in the bundle's pack, never a URL of its own); null for anything else (a file not converted).
  * @param {Item} item
  * @param {{mode: Mode, kind: string | null}} view
  */

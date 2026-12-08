@@ -356,7 +356,7 @@ export function createViewer(deps) {
     const p = pages();
     const live = lived();
     const scroll = !!p && !live && tall.has(keyOf(at));
-    // A guest's deck or PDF has no pages, only a card; a converted deck is drawn like a photo, a page at a time.
+    // A deck or PDF not converted has no pages, only a card; a converted deck is drawn like a photo, a page at a time.
     const photo = live || (!p && onStage(item));
     const key = keyOf(at);
     const reader = live ? deck(at) : null;

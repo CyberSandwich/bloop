@@ -10,7 +10,7 @@ import { ANIMATED_MAX_BYTES } from "./config/library.ts";
 import type { Config } from "./config.ts";
 import type { Env } from "./env.ts";
 import { bucketOf } from "./library/bucket.ts";
-import { assetOf, type Stored, storedAsset } from "./library/bundle.ts";
+import { assetOf, type LibraryStored, type Stored, storedAsset } from "./library/bundle.ts";
 import { libDbOf } from "./library/store.ts";
 import { isAdminUser } from "./mode.ts";
 import { resolvedOf } from "./seams/file-source/library.ts";
@@ -72,7 +72,7 @@ async function timed(env: Env, stored: Stored): Promise<boolean> {
  * conversion's motion flag, a stored rendition for a type that needs one, the size cap, and `slides.json` timing.
  * `userId` is the file's owner, from the pairing's link.
  */
-export async function deckAsset(env: Env, config: Config, userId: string, stored: Stored): Promise<Asset | null> {
+export async function deckAsset(env: Env, config: Config, userId: string, stored: LibraryStored): Promise<Asset | null> {
   const { row } = stored;
   const source = SOURCE[row.ext];
   if (!source || !stored.motion) return null;

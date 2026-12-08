@@ -15,7 +15,7 @@ import type { Env } from "../env.ts";
 import { withPlayerSources, withPolicy } from "../headers.ts";
 import { fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
-import { assetOf, storedBundle } from "../library/bundle.ts";
+import { assetOf, guestBundle, storedBundle } from "../library/bundle.ts";
 import { linkAssetKey } from "../library/link-store.ts";
 import { IMAGE_TYPES } from "../library/links.ts";
 import { type Claims, previewKeys, verifyPreview } from "../library/preview.ts";
@@ -40,12 +40,18 @@ async function serveBundle(request: Request, env: Env, config: Config, match: UR
   const accepted = await acceptLink(request, env, config, match.pathname.groups.token ?? "", true);
   if (!accepted.ok) return accepted.response;
   const { used } = accepted;
+  const rel = match.pathname.groups.rel ?? "";
+  // A guest's deck has its pages only; `deck` (animated.ts) is a library file's.
+  if (used.file.source === "guest") {
+    const stored = await guestBundle(env, used.file.ref);
+    const asset = stored && rel !== "deck" ? assetOf(env, stored, rel) : null;
+    return asset ? forApp(await serveAsset(request, asset), config) : gone();
+  }
   // A viewer item is a library file read as the pairing's member while the pairing's session lives (the pin).
   if (used.file.source !== "library" || used.userId === null || used.phoneSession === null) return gone();
   const [fileId = "", version = ""] = used.file.ref.split(":");
   const pinned = { publicId: used.phoneSession, now: Date.now() };
   const stored = await storedBundle(env, used.userId, fileId, Number(version), pinned);
-  const rel = match.pathname.groups.rel ?? "";
   // `deck` is no stored name: the animated predicate decides whether it exists, and with which bytes (animated.ts).
   const asset =
     stored && (rel === "deck" ? await deckAsset(env, config, used.userId, stored) : assetOf(env, stored, rel));
