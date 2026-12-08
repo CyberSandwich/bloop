@@ -6,6 +6,7 @@
 
 const PLAIN_MS = 5000;
 const ACTION_MS = 8000;
+/** The exit animation's length: base.css --dur-out (a test pins them equal; reading the token costs every page). */
 const OUT_MS = 200;
 
 /** `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. `label` is its accessible name when the words on it are not all it says. @typedef {{title: string, body: string, label?: string, error?: boolean, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast */
