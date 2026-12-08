@@ -1,7 +1,7 @@
 // @ts-nocheck: a pasted page script that loads the page's own build at run time, so no type of it is known here.
 // Live smoke test of a member's library, run by hand: paste this file into the console (or a javascript tool) of a
 // signed-in bloop tab and read the result, `{failed, rows}`; `failed: 0` is a pass. Browser only, no dependencies.
-// It makes one folder "Smoke Test <HH:MM:SS>", uploads six small files into it through the page's own upload engine,
+// It makes one folder "Smoke Test <HH.MM.SS>", uploads six small files into it through the page's own upload engine,
 // checks each (converted, thumbnail, preview, download), then renames, moves, trashes, undoes, restores and Delete
 // Nows, touching only ids it made inside that folder. It runs on the page's session: no credential is read or kept.
 // Modules load from the page's own build folder (/v/<build>/), so the engine is the one the page runs.
@@ -316,7 +316,8 @@ async function smoke() {
   }
 
   // 1. The folder and the fixtures.
-  const name = `Smoke Test ${new Date().toTimeString().slice(0, 8)}`;
+  // A name takes no ":" (shared/file-name.js nameRefusal), so the time is HH.MM.SS.
+  const name = `Smoke Test ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}`;
   let smokeId = "";
   await step("folder", "-", async () => {
     smokeId = (await send("POST", "/api/library/folders", { name, parentId: null })).id;
