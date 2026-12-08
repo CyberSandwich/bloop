@@ -10,6 +10,9 @@ button.row {
   flex: none;
   margin-top: var(--space-5);
   width: min(100%, 64dvh);
+  /* Where the grid is short, its auto row sizes from this box's min-content height (the slide at a narrower width), so
+     the box is its content's height outright and the slide is never clipped. */
+  height: max-content;
   overflow: hidden;
   border-radius: var(--r-list);
   background: var(--surface);
