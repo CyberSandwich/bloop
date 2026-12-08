@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
-import { converting, liveViewable, remoteable, screenKey } from "../public/js/core/states.js";
+import { converting, liveViewable, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
 import { decide, swipe } from "../public/js/core/swipe.js";
 
 const deck = (derived: object | null, show = "deck") =>
@@ -77,6 +77,15 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
         limited: false,
       } as never),
     ).toBe(key);
+  });
+
+  it.each([
+    ["a video the screen shows", [deck(null, "video")], null, "open"],
+    ["a deck the screen shows", [deck(done)], null, "open"],
+    ["a deck opened in the app", [deck(done)], { via: "app" }, "open_fallback"],
+  ])("a Download keeps the phone out of the fallback: %s", (_name, items, shown, key) => {
+    const v = { ...view(items, shown), openMode: "download" } as never;
+    expect(phoneKey({ view: v, info: {}, canceled: false, error: null } as never)).toBe(key);
   });
 
   it("only a deck has a remote live, and only a deck is converting", () => {

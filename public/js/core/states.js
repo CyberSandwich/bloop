@@ -168,8 +168,9 @@ export function phoneKey(c) {
     if (v.state === "waiting" || v.state === "closed") return "expired";
     if (v.state === "approved" || v.state === "opening") return "opening";
     if (v.state === "open") {
-      // A demo screen shows the file itself; its Download is an extra, never a fallback.
-      if (v.mode === "demo") return "open";
+      // A screen that shows the file itself (a demo, or a live deck, photo or video): its Download is an extra, never
+      // a fallback.
+      if (v.mode === "demo" || liveViewable(v)) return "open";
       if (v.openMode === "download") return "open_fallback";
       if (v.openMode === "pdf") return pdfKey(v);
       return "open";
