@@ -1,6 +1,6 @@
 // Every page script and sheet lives under /v/<build>/ (tools/build-prefix.mjs), served immutable while html revalidates:
 // a deploy that changes a byte of them names a new folder, and one that changes none keeps the old. Project `node`.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -127,42 +127,69 @@ describe("the real pages", () => {
 });
 
 describe("cache headers", () => {
-  const blocksOf = (text: string) =>
-    new Map(
-      text
-        .trim()
-        .split("\n\n")
-        .map((b) => {
-          const [path = "", ...rest] = b.split("\n");
-          return [path, rest.map((l) => l.trim())] as const;
-        }),
-    );
-  const blocks = blocksOf(staticHeadersFile("0123456789ab"));
-  const IMMUTABLE = "Cache-Control: public, max-age=31536000, immutable";
+  const IMMUTABLE = "public, max-age=31536000, immutable";
+  /** The Cache-Control a static asset answers with, for a hit or a miss alike (the rules match the path, not the status). */
+  const cacheOf = (headers: string, path: string): string | undefined => {
+    let cache: string | undefined;
+    for (const block of headers.trim().split("\n\n")) {
+      const [pattern = "", ...lines] = block.split("\n").map((l) => l.trim());
+      const hit = pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
+      if (!pattern.startsWith("/") || !hit) continue;
+      for (const line of lines) {
+        if (line === "! Cache-Control") cache = undefined;
+        if (line.startsWith("Cache-Control: ")) cache = line.slice("Cache-Control: ".length);
+      }
+    }
+    return cache;
+  };
+  const rels = [...builtFiles(REPO).keys()];
+  const folder = buildFolder(rels);
+  const real = staticHeadersFile(folder, rels);
+  const first = (pattern: RegExp) => `/${rels.find((r) => pattern.test(r))}`;
 
-  it("html revalidates: every path starts at no-cache", () => {
-    expect(blocks.get("/*")).toContain("Cache-Control: no-cache");
+  it.each([
+    ["a page", "/a", "no-cache"],
+    ["an unknown path", "/nope", "no-cache"],
+    ["a page script of this build", first(/^v\/[0-9a-f]{12}\/js\//), IMMUTABLE],
+    ["a vendored unit", first(/^js\/vendor\//), IMMUTABLE],
+    ["a font", first(/^fonts\/.+\.woff2$/), IMMUTABLE],
+    ["a hashed image", first(/^img\/.+\.[0-9a-f]{8}\.avif$/), IMMUTABLE],
+    ["a plain image", "/img/google.svg", "no-cache"],
+  ])("SITE-11 %s answers %s", (_class, path, cache) => {
+    expect(cacheOf(real, path)).toBe(cache);
   });
 
-  it.each(["/v/0123456789ab/*", "/js/vendor/*", "/js/workers/:unit/*", "/fonts/*"])(
-    "%s is immutable, with the default detached first",
-    (path) => {
-      expect(blocks.get(path)).toEqual(["! Cache-Control", IMMUTABLE]);
-    },
-  );
-
-  it("names the build's own folder, so a miss under any other build (a 404) is never cached", () => {
-    expect([...blocks.keys()].filter((p) => p.startsWith("/v/"))).toEqual(["/v/0123456789ab/*"]);
+  it.each([
+    ["another build", "/v/ffffffffffff/js/a.js"],
+    ["a missing vendored unit", "/js/vendor/nope-0123abcd/a.js"],
+    ["a missing font", "/fonts/nope-0123abcd.woff2"],
+    ["a missing hashed image", "/img/nope.0123abcd.avif"],
+  ])("SITE-11 a miss for %s is not kept", (_class, path) => {
+    expect(cacheOf(real, path)).toBe("no-cache");
   });
 
-  it("is written with the folder the build made", () => {
+  it("SITE-11 refuses a name the headers file would read as a pattern, and more rules than Cloudflare reads", () => {
+    expect(() => staticHeadersFile("0123456789ab", ["img/a:b.0123abcd.avif"])).toThrow(/pattern/);
+    const many = Array.from({ length: 100 }, (_, i) => `img/p${i}.0123abcd.avif`);
+    expect(() => staticHeadersFile("0123456789ab", many)).toThrow(/rules/);
+  });
+
+  it("SITE-11 a deploy strands no page: the old page's lazy import is a 404 that is not kept, and the new html names the new build", () => {
     const { "js/vendor/lib-00000000/u.js": _unit, ...plain } = TREE;
-    const root = site({ ...plain, "js/a.js": "export const a=1;\n" });
-    build(root, [], new Map([["_headers", staticHeadersFile]]), true);
-    const folder = readdirSync(join(root, "dist/v"))[0];
-    expect(blocksOf(readFileSync(join(root, "dist/_headers"), "utf8")).get(`/v/${folder}/*`)).toEqual([
-      "! Cache-Control",
-      IMMUTABLE,
-    ]);
+    const root = site({ ...plain, "js/a.js": 'export const a=import("./c.js");\n' });
+    const deploy = () => build(root, [], new Map([["_headers", staticHeadersFile]]), true);
+    const folderOf = () => /\/v\/([0-9a-f]{12})\//.exec(readFileSync(join(root, "dist/a.html"), "utf8"))?.[1];
+    deploy();
+    const old = folderOf();
+    writeFileSync(join(root, "public/js/c.js"), "export const c=2;\n");
+    deploy();
+    const now = folderOf();
+    expect(now).toMatch(/^[0-9a-f]{12}$/);
+    expect(now).not.toBe(old);
+    expect(existsSync(join(root, "dist/v", old ?? "", "js/c.js"))).toBe(false);
+    expect(existsSync(join(root, "dist/v", now ?? "", "js/c.js"))).toBe(true);
+    const headers = readFileSync(join(root, "dist/_headers"), "utf8");
+    expect(cacheOf(headers, `/v/${old}/js/c.js`)).toBe("no-cache");
+    expect(cacheOf(headers, `/v/${now}/js/c.js`)).toBe(IMMUTABLE);
   });
 });

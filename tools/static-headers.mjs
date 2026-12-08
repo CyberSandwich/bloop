@@ -1,12 +1,18 @@
 // Writes dist/_headers from src/worker/headers.ts, so the static assets and the Worker send one policy.
 import { CSP, headersFor } from "../src/worker/headers.ts";
 
-// _headers match by path, not status, so a miss under a hashed tree is also sent immutable. For a unit's folder that is
-// safe: its name is content-addressed and uploaded before its version goes live. The page scripts' rule names the one
-// build folder of this version instead, so a request for another build (an old page after a deploy, a new page that
-// reached an old version, a rollback) matches only the no-cache default and its 404 is never kept.
+import { immutableUnits } from "./immutable-units.mjs";
+
+// _headers match by path, not status, so a rule that matches a path the build does not hold sends its 404 immutable.
+// Every immutable rule therefore names what this build holds: the build's folder, each unit, each hashed image. A
+// request for anything else (another build, a mistyped name) matches only the no-cache default and its 404 is never
+// kept. Inside a unit's folder the names are content-addressed, so a miss there cannot shadow a later file.
 // The asset layer answers misses itself whatever not_found_handling says; routing them to the Worker would mean a
 // Worker invocation on every hit.
+// Cloudflare reads at most 100 rules.
+const MAX_RULES = 100;
+const HASHED_IMAGE = /^img\/[^/]+\.[0-9a-f]{8}\.[^./]+$/;
+const PLAIN_NAME = /^[\w./-]+$/;
 const IMMUTABLE = "Cache-Control: public, max-age=31536000, immutable";
 // Everything else, html included, revalidates on every load: it is what names the build's folder (tools/build-prefix.mjs).
 const REVALIDATE = "Cache-Control: no-cache";
@@ -37,8 +43,14 @@ const lines = (headers, detach = []) => [
 /**
  * The `_headers` text for the static assets: one block per rule, each page detaching what it replaces.
  * @param {string | undefined} build the folder `/v/<build>/` that holds this version's page scripts and sheets
+ * @param {string[]} [rels] the built files, by path under dist/
  */
-export function staticHeadersFile(build) {
+export function staticHeadersFile(build, rels = []) {
+  const units = [...immutableUnits(rels)].map(([unit, files]) => (files.includes(unit) ? `/${unit}` : `/${unit}/*`));
+  const images = rels.filter((rel) => HASHED_IMAGE.test(rel)).map((rel) => `/${rel}`);
+  const names = [...(build ? [`/v/${build}/*`] : []), ...units, ...images];
+  const odd = names.find((n) => !PLAIN_NAME.test(n.replace(/\/\*$/, "")));
+  if (odd) throw new Error(`${odd}: a name _headers would read as a pattern`);
   const base = headersFor("landing");
   /** @type {string[][]} */
   const blocks = [["/*", ...lines(base), `  ${REVALIDATE}`]];
@@ -53,13 +65,10 @@ export function staticHeadersFile(build) {
   }
   blocks.push(
     ["/js/workers/*", ...lines({ "Content-Security-Policy": CSP.worker }, ["Content-Security-Policy"])],
-    immutable("/fonts/*"),
     // Page scripts and sheets live under their build's folder (tools/build-prefix.mjs).
-    ...(build ? [immutable(`/v/${build}/*`)] : []),
-    immutable("/js/vendor/*"),
-    immutable("/js/workers/:unit/*"),
-    immutable("/img/:name.:hash.:ext"),
+    ...names.map(immutable),
     [FILE_HOST, ...lines({ "Content-Security-Policy": CSP["file-origin"] }, ["Content-Security-Policy"])],
   );
+  if (blocks.length > MAX_RULES) throw new Error(`${blocks.length} _headers rules; Cloudflare reads ${MAX_RULES}`);
   return `${blocks.map((b) => b.join("\n")).join("\n\n")}\n`;
 }
