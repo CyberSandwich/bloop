@@ -1,4 +1,4 @@
-// A Shift-click's selection, apart from the DOM so a unit test reaches it (model.js pulls in the page's icons).
+// A Shift-click's selection, apart from the DOM so a unit test reaches it.
 
 /**
  * Every id from the anchor to `to` in list order, both ends included; with no anchor in the list, just `to`.

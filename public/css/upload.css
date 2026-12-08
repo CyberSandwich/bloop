@@ -1,5 +1,4 @@
-/* The upload pill (core/pill.js) and the batch's sheet (core/upload-pill.js), loaded with
-   them. The pill sits where the toast does; a toast that arrives meanwhile stacks above it. */
+/* The upload pill (core/pill.js), loaded with it. The pill sits where the toast does; a toast that arrives meanwhile stacks above it. */
 .up-pill {
   position: fixed;
   z-index: var(--z-float);

@@ -70,7 +70,7 @@ export const itemName = (item) => (item.kind === "link" ? item.title : item.name
 /** @param {Item} item */
 export const isVideo = (item) => item.kind === "file" && FORMATS[item.type].glyph === "video";
 
-/** A sheet has no glyph of its own in icons.js (the library's file-spreadsheet is in library/glyphs.js). */
+/** A sheet has no glyph of its own in icons.js. */
 const ICON_OF_GLYPH = {
   deck: ICONS.presentation,
   document: ICONS["file-text"],

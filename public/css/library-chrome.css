@@ -1,5 +1,5 @@
 /* The file manager's regions that load after the list: the sidebar, the dock with its path strip and bars, the storage
-   meter, and the shortcuts list. Loaded by library/chrome.js over files.css; tokens in library-tokens.css. The fit steps
+   meter, and the shortcuts list. Loaded by library/chrome.js over library.css; tokens in library-tokens.css. The fit steps
    read the app's width (@container app) and are written here once each: a container query cannot read a variable. */
 
 /* sidebar: on a .list surface, hugging its rows; sticky at the inset, so it rises into the top bar's place once the bar

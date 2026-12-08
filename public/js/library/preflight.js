@@ -1,6 +1,6 @@
 // What /library does with files before the upload engine sees them, without the DOM: a dropped folder walked to its
 // files, files the library cannot take told once as a group, and the quota checked before a byte leaves (the server
-// stays the authority, LIB-02). library/intake.js runs them on the page.
+// stays the authority, LIB-02). library/upload.js runs them on the page.
 import { fileProblem } from "../core/drop.js";
 import { codeToast } from "../core/refusal.js";
 import { FORMATS } from "../shared/formats.js";
