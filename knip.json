@@ -6,6 +6,7 @@
     "public/js/player/frame.js",
     "public/js/core/{animated,steps}.js",
     "tools/*.mjs",
+    "tools/smoke-live.js",
     "test/**/*.test.ts"
   ],
   "ignore": ["container/**", "public/js/vendor/**"],
