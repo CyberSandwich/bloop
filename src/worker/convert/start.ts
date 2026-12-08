@@ -39,11 +39,9 @@ export type StartResult =
 const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
 
 /** An account's file, library or a signed-in owner's staged one, counts on the account; any other guest file on its IP. */
-const meterFor = (req: StartRequest, admin: boolean) =>
+const meterFor = (req: StartRequest) =>
   req.ownerKind === "library" || req.accountId
-    ? admin
-      ? "convert_admin"
-      : "convert_user"
+    ? "convert_user"
     : req.profile === "demo"
       ? "convert_demo"
       : "convert_guest";
@@ -112,7 +110,8 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   // The caps are checked inside the claim's one statement, so racing starts cannot all pass them. A claim that fails
   // is a version that cannot run (a live, done or spent run) unless the queue is full.
   // Read before the claim: a failed lookup then throws with no run claimed.
-  const meter = meterFor(req, !!account && (await deps.isAdmin(account)));
+  const meter = meterFor(req);
+  const admin = !!account && (await deps.isAdmin(account));
   const room: Room = {
     userId: loc.userId,
     all: QUEUE_CAPS.all,
@@ -120,7 +119,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   };
   if (!(await claim(room)))
     return (await hasRoom(deps.db, req.ownerKind, room)) ? { state: "exists" } : refuse("queue_full");
-  const taken = await deps.spend.take(meter, 1, scope);
+  const taken = await deps.spend.take(meter, 1, scope, admin);
   if (!taken.ok) {
     const code = taken.reason === "cap_hit" ? "daily_limit" : "busy";
     await markSkipped(deps.db, key, code, now);

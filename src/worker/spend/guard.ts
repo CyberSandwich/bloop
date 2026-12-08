@@ -29,8 +29,8 @@ export class SpendGuard extends DurableObject<Vars> implements SpendOps {
     return resolveCaps(this.env, this.overrides as Partial<Record<CapName, number>>);
   }
 
-  take(meter: MeterName, n: number, scope?: string): TakeResult {
-    return this.ledger.take(meter, n, scope, this.caps(), Date.now());
+  take(meter: MeterName, n: number, scope?: string, admin?: boolean): TakeResult {
+    return this.ledger.take(meter, n, scope, this.caps(), Date.now(), admin);
   }
 
   record(meter: MeterName, n: number, scope?: string): void {

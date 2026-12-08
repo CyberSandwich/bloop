@@ -30,7 +30,7 @@ import type { SwitchName } from "./switches.ts";
 
 /** The Durable Object's methods, all synchronous inside it: a check and its write never straddle an await. */
 export interface SpendOps {
-  take(meter: MeterName, n: number, scope?: string): TakeResult;
+  take(meter: MeterName, n: number, scope?: string, admin?: boolean): TakeResult;
   record(meter: MeterName, n: number, scope?: string): void;
   /** `id`: the one the guard minted in `take`; it honors each id once, for at most what that take counted. */
   refund(id: string, n: number): void;
@@ -112,11 +112,12 @@ export type TakenPlain = { ok: true };
  */
 export interface Spend {
   /** Adds to a capped meter, or refuses. A scoped meter needs a scope; `n` is a positive integer. */
-  take(meter: RefundableMeter, n: number, scope?: string): Promise<Taken | TakeRefusal | Unavailable>;
+  take(meter: RefundableMeter, n: number, scope?: string, admin?: boolean): Promise<Taken | TakeRefusal | Unavailable>;
   take(
     meter: Exclude<CallerMeter, RefundableMeter>,
     n: number,
     scope?: string,
+    admin?: boolean,
   ): Promise<TakenPlain | TakeRefusal | Unavailable>;
   /** Charges `n` R2 operations of a class against the exact monthly cap, once per request. */
   charge(cls: "A" | "B", n: number): Promise<TakeResult | Unavailable>;
@@ -238,16 +239,22 @@ export class SpendClient implements Spend {
     };
   }
 
-  take(meter: RefundableMeter, n: number, scope?: string): Promise<Taken | TakeRefusal | Unavailable>;
+  take(meter: RefundableMeter, n: number, scope?: string, admin?: boolean): Promise<Taken | TakeRefusal | Unavailable>;
   take(
     meter: Exclude<CallerMeter, RefundableMeter>,
     n: number,
     scope?: string,
+    admin?: boolean,
   ): Promise<TakenPlain | TakeRefusal | Unavailable>;
-  async take(meter: CallerMeter, n: number, scope?: string): Promise<Taken | TakenPlain | TakeRefusal | Unavailable> {
+  async take(
+    meter: CallerMeter,
+    n: number,
+    scope?: string,
+    admin?: boolean,
+  ): Promise<Taken | TakenPlain | TakeRefusal | Unavailable> {
     checkCounted(meter, n, scope);
     try {
-      const result = await this.rpc(meter).take(meter, n, scope);
+      const result = await this.rpc(meter).take(meter, n, scope, admin);
       if (!result.ok) return result;
       return isRefundable(meter) && result.id ? { ok: true, ticket: { id: result.id, meter, n } } : { ok: true };
     } catch (e) {

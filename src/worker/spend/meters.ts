@@ -165,16 +165,17 @@ export class Ledger {
 
   /**
    * Adds `n` to a meter if no cap would be passed; otherwise adds nothing and says which cap and when to retry.
-   * A scoped meter needs a scope (throws without one: a missing scope would skip the per-user cap).
+   * A scoped meter needs a scope (throws without one: a missing scope would skip the per-user cap). `admin` holds the
+   * scope to the limit's `adminCap`, where it has one.
    */
-  take(meter: MeterName, n: number, scope: string | undefined, caps: Caps, now: number): TakeResult {
+  take(meter: MeterName, n: number, scope: string | undefined, caps: Caps, now: number, admin?: boolean): TakeResult {
     checkCounted(meter, n, scope);
     const def: MeterDef = METERS[meter];
     let worst: TakeRefusal | undefined;
     const check = (limits: readonly Limit[] | undefined, which: "all" | "own") => {
       for (const l of limits ?? []) {
         const used = this.get(meter, which === "all" ? ALL : (scope as string), periodKey(l.period, now));
-        if (used + n <= caps[l.cap]) continue;
+        if (used + n <= caps[which === "own" && admin && l.adminCap ? l.adminCap : l.cap]) continue;
         const wait = msToPeriodEnd(l.period, now);
         if (!worst || wait > secToMs(worst.retryAfterSeconds))
           worst = {
