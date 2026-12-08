@@ -2,8 +2,10 @@
 // copies go and Trash alone, as Finder orders them. Pure: the menu then shows each that applies (menus.js).
 /** @import {State} from "./files-state.js" */
 /** @import {Item} from "./tree.js" */
+import { playerOf } from "../shared/links.js";
 import { picking } from "./files-state.js";
 import { viewable } from "./source.js";
+import { isLink } from "./tree.js";
 
 /**
  * The command ids of a row's menu, "-" between groups. `one`: the item it is about, none when it is about several.
@@ -20,7 +22,13 @@ export function rowEntries({ s, phone, one }) {
   const away = s.view !== "files" || s.found !== null || one.parent !== s.folder;
   return [
     ...tick,
-    ...(one.status === "failed" ? ["retry", "support"] : viewable(one) ? ["open"] : []),
+    ...(one.status === "failed"
+      ? ["retry", "support"]
+      : isLink(one)
+        ? ["open", ...(playerOf(one.url ?? "") ? ["open-tab"] : [])]
+        : viewable(one)
+          ? ["open"]
+          : []),
     ...(away ? ["reveal"] : []),
     "-",
     "rename",

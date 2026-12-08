@@ -13,13 +13,14 @@ import { crossfade, handover } from "../core/motion.js";
 import { fit, placeControls } from "../core/placement.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
+import { playerOf } from "../shared/links.js";
 import { createPresenter } from "../viewer-present.js";
 import { perform, register, select } from "./commands.js";
 import { store } from "./files-state.js";
 import { download } from "./links.js";
 import { copyOf, dropDecks, mediaOf, shotAt, showPage } from "./media.js";
 import { sourceOf, viewable } from "./source.js";
-import { orderOf } from "./tree.js";
+import { isLink, orderOf } from "./tree.js";
 
 /** @param {Item} it @returns {number} the pages it turns, 0 when it is not paged */
 const pagesOf = (it) => (sourceOf(it).show === "pages" ? it.pages : 0);
@@ -149,14 +150,19 @@ function place() {
 /** The bar's buttons for the item shown. @param {Item} it @param {number} n pages @param {boolean} phone */
 function controlsOf(it, n, phone) {
   const dots = n > 1 ? [el("span", { class: "dots" }, [`${pageOf(it) + 1} / ${n}`])] : [];
-  const act = el(
-    "button",
-    { class: `btn ${phone ? "secondary" : "primary"}`, type: "button", "data-act": "large-download" },
-    [V.download],
-  );
+  // A link has nothing to download: its bar leads to its site.
+  const act = isLink(it)
+    ? el(
+        "button",
+        { class: `btn ${phone ? "secondary" : "primary"}`, type: "button", "data-act": "open-tab", "data-arg": it.id },
+        [M.cmd.openTab],
+      )
+    : el("button", { class: `btn ${phone ? "secondary" : "primary"}`, type: "button", "data-act": "large-download" }, [
+        V.download,
+      ]);
   const present = el("button", { class: "btn secondary", type: "button", "data-act": "present" }, [V.present]);
   if (phone) return [...dots, act, el("button", { class: "btn primary", type: "button", "data-close": "" }, [V.done])];
-  return [...dots, ...(store.get().view === "trash" ? [] : [present]), act];
+  return [...dots, ...(store.get().view === "trash" || isLink(it) ? [] : [present]), act];
 }
 
 /** What each bar was last drawn for. @type {WeakMap<HTMLElement, string>} */
@@ -197,7 +203,7 @@ function swapItem(it, cur) {
   const face = /** @type {Element | undefined} */ (nodes[0]);
   const { keep, wait, fade } = handover(!!prev, !face?.matches?.(".loader"));
   if (!(keep && face?.matches?.(MEDIA)))
-    slideBox.style.setProperty("--ar", String(it.glyph === "video" ? 16 / 9 : 4 / 3));
+    slideBox.style.setProperty("--ar", String(it.glyph === "video" || isLink(it) ? 16 / 9 : 4 / 3));
   if (wait && prev) {
     held = prev;
     setTimeout(() => {
@@ -231,7 +237,7 @@ function render(force = false) {
   const sig = [it.id, n, phone, s.view].join();
   if (sig !== barOf.get(controls)) {
     barOf.set(controls, sig);
-    end.replaceChildren(...endOf(phone, s.view !== "trash"));
+    end.replaceChildren(...endOf(phone, s.view !== "trash" && !isLink(it)));
     controls.replaceChildren(...controlsOf(it, n, phone));
   } else {
     const dots = controls.querySelector(".dots");
@@ -316,6 +322,8 @@ register([
       const id = arg ?? s.focus ?? [...s.sel][0];
       const it = id ? s.tree?.byId.get(id) : undefined;
       if (!it || s.large === it.id) return;
+      // A video link plays in the large view; any other link is its site, in a tab.
+      if (isLink(it)) return playerOf(it.url ?? "") ? open(it.id) : perform("open-tab", it.id, host);
       // Only what bloop can show whole gets the large view; any other shows its details instead (the pane, or the sheet).
       if (viewable(it)) open(it.id);
       else perform("info", it.id, host);

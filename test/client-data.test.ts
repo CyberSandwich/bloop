@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../public/js/core/api.js";
 import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
+import { linkAddress } from "../public/js/library/columns.js";
 import { glyphOf, kindWord, pagedTile, type Row } from "../public/js/library/model.js";
 import { clockLabel } from "../public/js/shared/date.js";
-import { cleanLink, linkAddress } from "../public/js/shared/links.js";
+import { cleanLink, playerOf } from "../public/js/shared/links.js";
 import { isPrefs } from "../public/js/shared/prefs.js";
 import { sizeLabel } from "../public/js/shared/units.js";
 
@@ -218,6 +219,36 @@ describe("the link and preference owners the file manager reads", () => {
     ["https://example.com/%E0%A4%A", "example.com/%E0%A4%A"],
   ])("a stored link %s is shown as %s, secrets out", (stored, shown) => {
     expect(linkAddress(stored)).toBe(shown);
+  });
+
+  it.each([
+    [
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=9",
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0",
+    ],
+    ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0"],
+    ["https://m.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0"],
+    ["https://vimeo.com/76979871", "https://player.vimeo.com/video/76979871?autoplay=1&dnt=1"],
+    ["https://www.loom.com/share/abc123DEF?sid=x", "https://www.loom.com/embed/abc123DEF?autoplay=1"],
+    ["https://www.ted.com/talks/some_talk-2020", "https://embed.ted.com/talks/some_talk-2020"],
+  ])("LINK-05 %s plays in %s", (stored, player) => {
+    expect(playerOf(stored)).toBe(player);
+  });
+
+  it.each([
+    ["http://vimeo.com/76979871"],
+    ["https://evilvimeo.com/76979871"],
+    ["https://vimeo.com.evil.example/76979871"],
+    ["https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ"],
+    ["https://notyoutu.be/dQw4w9WgXcQ"],
+    ["https://www.youtube.com/watch?v=short"],
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ%22%3E%3Cscript%3E"],
+    ["https://vimeo.com/channels/staffpicks"],
+    ["javascript:alert(1)"],
+    ["data:text/html,<p>x</p>"],
+    ["not a link"],
+  ])("LINK-05 %s has no player", (stored) => {
+    expect(playerOf(stored)).toBeNull();
   });
 
   it.each([

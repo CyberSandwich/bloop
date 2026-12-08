@@ -1,5 +1,11 @@
-// A link item's address: what is stored (tracking removed, wrappers unwrapped) and what is shown (no scheme, no www.,
-// no fragment, no secret). Pure, so the page and the Worker's add-time fetch clean one way.
+// A link item's address as it is stored (tracking removed, wrappers unwrapped), and the player a video link opens in
+// (library/columns.js linkAddress is what a row shows). Pure, so the page and the Worker's add-time fetch clean one way.
+
+/**
+ * @typedef {{id: string, name: string, url: string, title?: string, site?: string, folderId?: string | undefined,
+ *   icon?: string, pic?: string, createdAt: number, updatedAt: number, trashedAt?: number, purgeAfter?: number}} WireLink
+ *   a link as the tree answers it (routes/library-links.ts LinkWire): `icon` and `pic` are tokened urls
+ */
 
 // Global names are tracking on every site (ClearURLs and AdGuard lists).
 const TRACKING =
@@ -20,10 +26,6 @@ const SITE_TRACKING = [
   [/(^|\.)medium\.com$/, /^source$/],
   [/(^|\.)amazon\.[a-z.]+$/, /^(ref|qid|sr|crid|sprefix|linkCode|tag|ascsubtag|p[df]_rd_\w+)$/],
 ];
-
-// Parameters that grant access (Zoom pwd, SharePoint and OneDrive e, Drive resourcekey, tokens, signatures): kept in
-// the stored link, never shown, since the library can be on a projector.
-const SECRET = /^(pwd|passcode|password|e|resourcekey|token|key|sig|signature|code)$/i;
 
 // A redirect wrapper holds the real link in one parameter: [host, parameter, path?].
 /** @type {[host: RegExp, param: string, path?: RegExp][]} */
@@ -77,19 +79,44 @@ export function cleanLink(text) {
   return u.href;
 }
 
+/** A YouTube video's id (watch, youtu.be, shorts, embed, live), else null. @param {URL} u */
+function youtubeId(u) {
+  const host = u.hostname.replace(/^(www|m)\./, "");
+  const id =
+    host === "youtu.be"
+      ? u.pathname.slice(1)
+      : host === "youtube.com"
+        ? (u.searchParams.get("v") ?? /^\/(?:shorts|embed|live)\/([\w-]+)/.exec(u.pathname)?.[1])
+        : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+// A video site's player: [host, id in the path, player]. Vimeo with Do Not Track.
+/** @type {[host: RegExp, id: RegExp, player: (id: string) => string][]} */
+const PLAYERS = [
+  [/(^|\.)vimeo\.com$/, /^\/(\d+)/, (id) => `https://player.vimeo.com/video/${id}?autoplay=1&dnt=1`],
+  [/(^|\.)loom\.com$/, /^\/share\/(\w+)/, (id) => `https://www.loom.com/embed/${id}?autoplay=1`],
+  [/(^|\.)ted\.com$/, /^\/talks\/([\w-]+)/, (id) => `https://embed.ted.com/talks/${id}`],
+];
+
 /**
- * A stored link as it is shown: no scheme, no "www.", no fragment, no trailing slash on the path, secrets out of the
- * query; the query stays since it can name the page.
- * @param {string} link a stored link
+ * The address of the player that plays a stored link, or null: https only, a host that is the site or a subdomain of it
+ * (never one that merely ends in its name), and the video's id, the only part of the link that reaches the player's address.
+ * @param {string} link
+ * @returns {string | null}
  */
-export function linkAddress(link) {
-  const u = new URL(link);
-  let path = u.pathname.replace(/\/$/, "");
+export function playerOf(link) {
+  /** @type {URL} */
+  let u;
   try {
-    path = decodeURIComponent(path);
+    u = new URL(link);
   } catch {
-    // a path that is not valid UTF-8 shows as stored
+    return null;
   }
-  for (const name of [...u.searchParams.keys()]) if (SECRET.test(name)) u.searchParams.delete(name);
-  return `${u.hostname.replace(/^www\./, "")}${path}${u.search}`;
+  if (u.protocol !== "https:") return null;
+  const yt = youtubeId(u);
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0`;
+  const hit = PLAYERS.find(([host]) => host.test(u.hostname));
+  const id = hit?.[1].exec(u.pathname)?.[1];
+  return hit && id ? hit[2](id) : null;
 }

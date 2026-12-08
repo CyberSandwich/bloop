@@ -13,14 +13,15 @@ import { W } from "../core/copy-files-writes.js";
 import { fade, fold, glide, timing } from "../core/motion.js";
 import { still } from "../core/still.js";
 import { toast } from "../core/toast.js";
+import { cleanLink } from "../shared/links.js";
 import { commandById, go, register } from "./commands.js";
-import { resolveClashes } from "./dialogs.js";
+import { askLink, resolveClashes } from "./dialogs.js";
 import * as E from "./edits.js";
 import { FILES_ICONS } from "./files-icons.js";
 import { searching, store } from "./files-state.js";
 import { dropsOn } from "./gesture.js";
 import { askName, mountRename } from "./rename.js";
-import { build, orderOf } from "./tree.js";
+import { build, isLink, orderOf } from "./tree.js";
 
 const api = createApi();
 
@@ -62,6 +63,17 @@ const destOf = (s) => (s.view === "files" && !searching(s) ? s.folder : null);
 
 /** @param {string} url @param {unknown} body */
 const post = (url, body) => api.call("POST", url, { body, headers: { "Idempotency-Key": crypto.randomUUID() } });
+
+/** The most links one request takes: Delete Now's route, and every other batch route's. */
+const LINKS_DELETE = 30;
+const LINKS_BATCH = 60;
+
+/**
+ * A batch route's requests for `items`, in turn: links past the route's cap go in requests of their own.
+ * @param {string} url @param {ReturnType<typeof E.itemsOf>} items @param {number} max @param {Record<string, unknown>} [extra]
+ */
+const postItems = (url, items, max, extra = {}) =>
+  inTurn(E.batches(items, max).map((body) => () => post(url, { ...body, ...extra })));
 
 /** The selection let go, as a write that takes it begins. */
 const release = () => store.set({ sel: new Set(), multi: false, selmode: false });
@@ -272,7 +284,7 @@ const EMPTYING = "*empty-trash";
 /** The body a batch route takes for `ids` as `w` knows them, or null when it knows none. @param {Wire} w @param {readonly string[]} ids */
 function bodyOf(w, ids) {
   const body = E.itemsOf(w, ids);
-  return body.files.length || body.folders.length ? body : null;
+  return body.files.length || body.folders.length || body.links.length ? body : null;
 }
 
 /** Into the trash, with Undo putting each back where it was. @param {string[]} ids @param {Host} host */
@@ -291,7 +303,7 @@ async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names 
   const before = /** @type {Wire} */ (shown);
   const days = daysOf(s);
   const ok = await write(
-    { edit: (w) => E.trashed(w, free, s.now, days), send: () => post("/api/library/trash", body) },
+    { edit: (w) => E.trashed(w, free, s.now, days), send: () => postItems("/api/library/trash", body, LINKS_BATCH) },
     host,
   );
   done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host) });
@@ -301,7 +313,10 @@ async function trashHeld(free, host, known = /** @type {Wire} */ (shown), names 
 /** Undo of a trash: each back as `before` held it. @param {Wire} before @param {string[]} ids @param {Host} host */
 const putBack = (before, ids, host) =>
   write(
-    { edit: (w) => E.putBack(w, before, ids), send: () => post("/api/library/restore", E.itemsOf(before, ids)) },
+    {
+      edit: (w) => E.putBack(w, before, ids),
+      send: () => postItems("/api/library/restore", E.itemsOf(before, ids), LINKS_BATCH),
+    },
     host,
   );
 
@@ -312,7 +327,10 @@ const restore = (ids, host) =>
     const names = free.map(nameOf);
     const body = bodyOf(before, free);
     if (!body) return;
-    const ok = await write({ edit: (w) => E.restored(w, free), send: () => post("/api/library/restore", body) }, host);
+    const ok = await write(
+      { edit: (w) => E.restored(w, free), send: () => postItems("/api/library/restore", body, LINKS_BATCH) },
+      host,
+    );
     done(ok, W.restored(W.what(names)), { ids: free, run: () => trashHeld(free, host, before, names) });
   });
 
@@ -338,12 +356,21 @@ const purge = (ids, host) =>
     if (answer.value !== "delete") return;
     // What the trash holds is read now: it may have changed while the dialog was open.
     const before = /** @type {Wire} */ (shown);
-    const gone = all ? [...before.trash.files, ...before.trash.folders].map((r) => r.id) : free;
-    const body = all ? { all: true } : (({ files, folders }) => ({ ids: files, folders }))(E.itemsOf(before, free));
-    const ok = await write(
-      { edit: (w) => E.purged(w, all ? "all" : free), send: () => post("/api/library/trash/delete", body) },
-      host,
-    );
+    const gone = all
+      ? [...before.trash.files, ...before.trash.folders, ...(before.trash.links ?? [])].map((r) => r.id)
+      : free;
+    const url = "/api/library/trash/delete";
+    const send = all
+      ? () => post(url, { all: true })
+      : () =>
+          inTurn(
+            E.batches(E.itemsOf(before, free), LINKS_DELETE).map(
+              ({ files, folders, links }) =>
+                () =>
+                  post(url, { ids: files, folders, ...(links && { links }) }),
+            ),
+          );
+    const ok = await write({ edit: (w) => E.purged(w, all ? "all" : free), send }, host);
     if (!landed(ok)) return;
     // What is gone for good cannot be brought back: the steps that would are dropped.
     drop(gone);
@@ -362,6 +389,7 @@ export async function moveTo(ids, to, copy, host) {
   store.set({ moving: null });
   const moved = await exclusive(ids, async (free) => {
     const before = /** @type {Wire} */ (shown);
+    if (copy && E.itemsOf(before, free).links.length) noLinkCopy();
     const list = E.movable(before, free, to, copy);
     if (!list.length) return false;
     if (copy) return copyInto(list, to, host);
@@ -380,7 +408,7 @@ export async function moveTo(ids, to, copy, host) {
             plan.groups.map(
               ([onClash, group]) =>
                 () =>
-                  post("/api/library/move", { ...E.itemsOf(before, group), to, onClash }),
+                  postItems("/api/library/move", E.itemsOf(before, group), LINKS_BATCH, { to, onClash }),
             ),
           ),
       },
@@ -421,10 +449,12 @@ function moveBack(before, moves, replaced, host) {
           ...[...byFolder].map(
             ([to, group]) =>
               () =>
-                post("/api/library/move", { ...E.itemsOf(before, group), to }),
+                postItems("/api/library/move", E.itemsOf(before, group), LINKS_BATCH, { to }),
           ),
           ...renames.map((m) => () => renameRequest(before, m.id, m.name)),
-          ...(replaced.length ? [() => post("/api/library/restore", E.itemsOf(before, replaced))] : []),
+          ...(replaced.length
+            ? [() => postItems("/api/library/restore", E.itemsOf(before, replaced), LINKS_BATCH)]
+            : []),
         ]),
     },
     host,
@@ -432,10 +462,12 @@ function moveBack(before, moves, replaced, host) {
 }
 
 /**
- * The request that names an item: a file is named by its stem (the server keeps its extension), a folder whole.
+ * The request that names an item: a file is named by its stem (the server keeps its extension), a folder or a link whole.
  * @param {Wire} w @param {string} id @param {string} name
  */
 export function renameRequest(w, id, name) {
+  if (w.links?.some((l) => l.id === id))
+    return api.call("PATCH", `/api/library/links/${encodeURIComponent(id)}`, { body: { name } });
   const file = w.files.find((f) => f.id === id);
   const stem =
     file && name.toLowerCase().endsWith(`.${file.ext.toLowerCase()}`) ? name.slice(0, -file.ext.length - 1) : name;
@@ -444,6 +476,12 @@ export function renameRequest(w, id, name) {
     : api.call("PATCH", `/api/library/folders/${encodeURIComponent(id)}`, { body: { name } });
 }
 
+/** A copy's body: the copy route takes no link. @param {ReturnType<typeof E.itemsOf>} items */
+const pickedFrom = ({ files, folders }) => ({ files, folders });
+
+/** Links are never copied (an address is added again): Copy, Paste and a copy by drag say so. */
+const noLinkCopy = () => toast({ title: W.noLinkCopy, body: W.noLinkCopyLine, error: true });
+
 /** Copies into `to`, each under the name a copy takes there; Undo sends the copies to the trash (Finder). @param {string[]} ids @param {string | null} to @param {Host} host */
 async function copyInto(ids, to, host) {
   const before = /** @type {Wire} */ (shown);
@@ -451,7 +489,7 @@ async function copyInto(ids, to, host) {
   const ok = await write(
     {
       edit: (w) => E.copied(w, ids, to, stand),
-      send: () => post("/api/library/copy", { ...E.itemsOf(before, ids), to }),
+      send: () => post("/api/library/copy", { ...pickedFrom(E.itemsOf(before, ids)), to }),
     },
     host,
   );
@@ -497,7 +535,7 @@ export async function newFolder(host, ids = []) {
         const reply = await post("/api/library/folders", { name, parentId: to });
         if (!reply.ok || !ids.length) return reply;
         made = reply.value.id;
-        const moved = await post("/api/library/move", { ...E.itemsOf(before, ids), to: made });
+        const moved = await postItems("/api/library/move", E.itemsOf(before, ids), LINKS_BATCH, { to: made });
         return moved.ok ? moved : /** @type {Reply} */ ({ ...moved, partial: true });
       },
       patch: { sel: new Set([stand]), focus: stand, multi: false, selmode: false, moving: store.get().moving },
@@ -514,7 +552,7 @@ export async function newFolder(host, ids = []) {
         edit: (w) => E.trashed(E.moved(w, E.movesBack(before, ids)), [id], store.get().now, daysOf(store.get())),
         send: () =>
           inTurn([
-            ...(ids.length ? [() => post("/api/library/move", { ...E.itemsOf(before, ids), to })] : []),
+            ...(ids.length ? [() => postItems("/api/library/move", E.itemsOf(before, ids), LINKS_BATCH, { to })] : []),
             () => post("/api/library/trash", { folders: [id] }),
           ]),
       },
@@ -522,6 +560,34 @@ export async function newFolder(host, ids = []) {
     ),
   );
   return id;
+}
+
+/**
+ * Add Link: asks for the address, which goes into the folder in view as a row named for its host; the server fetches what
+ * its site says before it answers, and the row takes the title, icon and picture then. Undo sends the link to the trash.
+ * @param {Host} host
+ */
+async function addLink(host) {
+  const url = cleanLink((await askLink()) ?? "");
+  if (!url) return;
+  const s = store.get();
+  const to = destOf(s);
+  const site = new URL(url).hostname.replace(/^www\./, "");
+  const stand = `link~${crypto.randomUUID()}`;
+  /** @param {string} id @returns {import("../shared/links.js").WireLink} */
+  const link = (id) => ({ id, name: site, url, folderId: to ?? undefined, createdAt: s.now, updatedAt: s.now });
+  const ok = await write(
+    {
+      edit: (w) => E.withLink(w, link(stand)),
+      send: () => post("/api/library/links", { url, folderId: to }),
+    },
+    host,
+  );
+  if (!landed(ok)) return;
+  const made = ok.value;
+  ok.edit.edit = (w) => E.withLink(w, made);
+  paint({ sel: new Set([made.id]), focus: made.id });
+  done(ok, W.linkAdded(site), { ids: [made.id], run: () => trashHeld([made.id], host) });
 }
 
 /** A typed name's refusal, worded (copy-files-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
@@ -561,9 +627,12 @@ const RUN = {
   "move-to": (arg, host) => dropInto(arg, false, host),
   "copy-to": (arg, host) => dropInto(arg, true, host),
   copy: (arg) => {
-    clip = targets(arg);
-    const names = clip.map(nameOf);
-    void navigator.clipboard?.writeText(names.join("\n")).catch(() => {});
+    const items = targets(arg).flatMap((id) => store.get().tree?.byId.get(id) ?? []);
+    // What Paste copies is files and folders: a link is copied as its address, as text only.
+    clip = items.filter((it) => !isLink(it)).map((it) => it.id);
+    const names = items.map((it) => it.name);
+    const text = items.map((it) => (isLink(it) ? it.url : it.name));
+    void navigator.clipboard?.writeText(text.join("\n")).catch(() => {});
     toast({ title: W.copied(W.copiedWhat(names)), body: "", ms: 2000 });
   },
   paste: (_arg, host) => void exclusive(clip, (free) => copyInto(free, destOf(store.get()), host)),
@@ -577,6 +646,7 @@ const RUN = {
     const id = await newFolder(host);
     if (id) commandById("rename")?.run(id, host);
   },
+  "add-link": (_arg, host) => addLink(host),
   "folder-with": async (_arg, host) => {
     const id = await exclusive([...store.get().sel], (free) => newFolder(host, free));
     if (id) commandById("rename")?.run(id, host);

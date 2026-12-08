@@ -645,7 +645,11 @@ describe("MODE-01 gate", () => {
       }
       const [seen, library] = [await page("/files", owner), await page("/library", owner)];
       expect([seen.status, seen.headers.get("Cache-Control")]).toEqual([200, "private, no-store"]);
-      expect(seen.headers.get("Content-Security-Policy")).toBe(library.headers.get("Content-Security-Policy"));
+      // Its own policy is the library's with the player frames (test/files-frames.test.ts says which).
+      const noFrames = (csp: string | null) => csp?.replace(/ frame-src [^;]*;/, "");
+      expect(noFrames(seen.headers.get("Content-Security-Policy"))).toBe(
+        library.headers.get("Content-Security-Policy"),
+      );
     },
   );
 });

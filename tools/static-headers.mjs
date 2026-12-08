@@ -24,7 +24,7 @@ const PAGES = [
   ["/admin", "auth"],
   ["/report", "report"],
   ["/library", "library"],
-  ["/files", "library"],
+  ["/files", "files"],
 ];
 // The workers.dev host answers only what it must (ADR 0018): a rule written as `https://host/path` applies to that host.
 const FILE_HOST = "https://bloop.dsap.workers.dev/*";

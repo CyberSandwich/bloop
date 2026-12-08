@@ -3,15 +3,19 @@
 /** @import {State} from "./files-state.js" */
 /** @import {Item} from "./tree.js" */
 import { F } from "../core/copy-files.js";
+import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
+import { playerOf } from "../shared/links.js";
 import { sizeLabel } from "../shared/units.js";
 import { register } from "./commands.js";
 import { bytesOf, infoRows } from "./info.js";
+import { linkRows } from "./link-info.js";
 import { picture } from "./list.js";
 import { bigTile, hasPic, mediaOf } from "./media.js";
+import { isLink } from "./tree.js";
 
 /** @param {string} shown @param {string} [full] */
 const copyable = (shown, full = shown) =>
@@ -102,6 +106,26 @@ export function failCard(it, sheet = false) {
 }
 
 /**
+ * The picture box. A link's picture opens its site, except a video's, which plays in place (its Play is a button, so the
+ * box cannot be a link).
+ * @param {Item} it @param {Node[]} kids
+ */
+function boxOf(it, kids) {
+  if (!isLink(it) || !it.url || playerOf(it.url)) return el("div", { class: "fm-media" }, kids);
+  return el(
+    "a",
+    {
+      class: "fm-media",
+      href: it.url,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      "aria-label": M.link.openNamed(it.name),
+    },
+    kids,
+  );
+}
+
+/**
  * The selection's face: the picture box then the information, or for several items their stack and total.
  * @param {State} s @param {{sheet?: boolean, repaint: () => void}} o @returns {HTMLElement[]}
  */
@@ -120,12 +144,10 @@ export function detail(s, { sheet = false, repaint }) {
       ]),
     ];
   }
-  const rows = infoRows(tree, it, s.now);
+  const rows = isLink(it) ? linkRows(it, s.now, s.answer) : infoRows(tree, it, s.now);
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
-    failing(it) && sheet
-      ? failCard(it, true)
-      : el("div", { class: "fm-media" }, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
+    failing(it) && sheet ? failCard(it, true) : boxOf(it, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
   return [
     lead,
     el("div", { class: "fm-info" }, [
@@ -133,7 +155,7 @@ export function detail(s, { sheet = false, repaint }) {
       el(
         "dl",
         {},
-        rows.flatMap(([label, value]) => [el("dt", {}, [label]), el("dd", {}, [copyable(value)])]),
+        rows.flatMap(([label, value, full]) => [el("dt", {}, [label]), el("dd", {}, [copyable(value, full)])]),
       ),
     ]),
   ];

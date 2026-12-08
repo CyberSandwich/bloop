@@ -9,6 +9,7 @@ import { W } from "../core/copy-files-writes.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
 import { store } from "./files-state.js";
+import { isLink } from "./tree.js";
 
 /** The keys list.js repaints the rows on: the field goes back into its row after each. */
 const REPAINTS = /** @type {const} */ ([
@@ -106,7 +107,7 @@ export function askName(it, check, commit) {
   input.addEventListener("pointerdown", (e) => e.stopPropagation());
   open = { id: it.id, input, held: [] };
   seat();
-  selectStem(input, it.isFolder);
+  selectStem(input, it.isFolder || isLink(it));
 }
 
 /** The phone's way, and a row not drawn: the dialog with the field. @param {Item} it @param {Check} check @param {(name: string) => void} commit */
@@ -116,7 +117,7 @@ async function askInDialog(it, check, commit) {
     field: {
       value: it.name,
       label: W.nameLabel,
-      stem: !it.isFolder,
+      stem: !it.isFolder && !isLink(it),
       check: (typed) => (typed === it.name ? null : check(it, typed)),
     },
     buttons: [

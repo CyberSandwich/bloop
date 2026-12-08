@@ -10,7 +10,7 @@ import { splitName } from "../shared/formats.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
 import { picking, searching, sideShown } from "./files-state.js";
 import { glyph, kindTile } from "./glyph.js";
-import { listing, orderOf } from "./tree.js";
+import { isLink, listing, orderOf } from "./tree.js";
 
 /** Folders show up to this many items on their icon; more read "99+". */
 const COUNT_MAX = 99;
@@ -54,7 +54,7 @@ export function ring(p) {
 export const failedTile = (cls) =>
   el("span", { class: `${cls} fm-failed`, role: "img", "aria-label": F.failed }, [glyph("triangle-alert")]);
 
-/** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture, or its kind's tile. @param {Item} it */
+/** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it */
 export function picture(it) {
   if (it.isFolder) {
     const count = it.count > COUNT_MAX ? `${COUNT_MAX}+` : String(it.count);
@@ -81,7 +81,12 @@ function cell(c, text) {
 /** One row's face, its parts fixed by `it` and the view's columns; the selection is painted over it later. @param {Item} it @param {number} depth @param {boolean} open @param {State} s @param {string[]} cols */
 function rowFace(it, depth, open, s, cols) {
   const [head, tail] = splitName(it.name);
-  const cls = ["row fm-row", it.status !== "ready" && "is-off", it.status === "uploading" && "upload"].filter(Boolean);
+  const cls = [
+    "row fm-row",
+    it.status !== "ready" && "is-off",
+    it.status === "uploading" && "upload",
+    isLink(it) && "is-link",
+  ].filter(Boolean);
   const row = el(
     "div",
     {

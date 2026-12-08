@@ -8,6 +8,7 @@ export type Policy =
   | "app"
   | "screen"
   | "library"
+  | "files"
   | "auth"
   | "report"
   | "worker"
@@ -53,11 +54,26 @@ const PAGE_FEATURES = {
   screen: new Set(["fullscreen", "screen-wake-lock"]),
   wake: new Set(["screen-wake-lock"]),
   auth: new Set(["publickey-credentials-create", "publickey-credentials-get"]),
+  files: new Set(["screen-wake-lock", "fullscreen"]),
 };
 type PermissionPage = keyof typeof PAGE_FEATURES;
 
+/** The origins /files lets its player frames go fullscreen in (the origins of PLAYER_FRAMES); autoplay stays off, a play is a click. */
+const PLAYER_ORIGINS = [
+  "https://www.youtube-nocookie.com",
+  "https://player.vimeo.com",
+  "https://www.loom.com",
+  "https://embed.ted.com",
+];
+
 function permissionsPolicy(page: PermissionPage = "none"): string {
-  return PERMISSION_FEATURES.map((f) => `${f}=${PAGE_FEATURES[page].has(f) ? "(self)" : "()"}`).join(", ");
+  const grant = (f: string) =>
+    !PAGE_FEATURES[page].has(f)
+      ? "()"
+      : page === "files" && f === "fullscreen"
+        ? `(self ${PLAYER_ORIGINS.map((o) => `"${o}"`).join(" ")})`
+        : "(self)";
+  return PERMISSION_FEATURES.map((f) => `${f}=${grant(f)}`).join(", ");
 }
 
 /** The permissions a policy's pages keep. */
@@ -65,6 +81,7 @@ const PAGE_OF: Readonly<Partial<Record<Policy, PermissionPage>>> = {
   screen: "screen",
   app: "wake",
   library: "wake",
+  files: "files",
   auth: "auth",
 };
 
@@ -90,6 +107,10 @@ const TURNSTILE_CSP = `default-src 'none'; script-src 'self' ${TURNSTILE}; style
 
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
+/** The players a video link opens in: YouTube from its no-cookie domain, Vimeo, Loom's embed path and TED's embed host. */
+const PLAYER_FRAMES =
+  "https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com";
+
 export const CSP: Readonly<Record<Policy, string>> = {
   landing: `default-src 'none'; ${SELF}; ${PAGE_TAIL}`,
   app: `default-src 'none'; ${SELF}; connect-src 'self'; ${PAGE_TAIL}`,
@@ -99,6 +120,9 @@ export const CSP: Readonly<Record<Policy, string>> = {
   // The library page is the app policy plus what the screen page has, so previews play; the file origin and the R2
   // endpoint are added at serve time.
   library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
+  // The file manager is the library policy plus the frames a video link plays in (public/js/shared/links.js playerOf):
+  // each player's own address, no wildcard, and no other page frames them.
+  files: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; frame-src ${PLAYER_FRAMES}; ${PAGE_TAIL}`,
   // Sign-in, invite, account and admin: the app policy plus the Turnstile widget; /report is the same
   // policy without the passkey permissions.
   auth: TURNSTILE_CSP,
@@ -139,6 +163,7 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   app: {},
   screen: {},
   library: {},
+  files: {},
   auth: {},
   report: {},
   worker: {},
@@ -223,7 +248,7 @@ export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: bool
     "/s": { policy: "screen", file: true, r2: false, frame: true },
     "/a": { policy: "app", file: false, r2: true },
     "/library": { policy: "library", file: true, r2: true },
-    "/files": { policy: "library", file: true, r2: true },
+    "/files": { policy: "files", file: true, r2: true },
   };
 
 /** The full CSP of a dynamic page, or null for any other path. */

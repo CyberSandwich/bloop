@@ -5,14 +5,18 @@
 
 import { F } from "../core/copy-files.js";
 import { C } from "../core/copy-files-chrome.js";
+import { M } from "../core/copy-files-menus.js";
 import { V } from "../core/copy-files-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { el } from "../core/ui.js";
+import { playerOf } from "../shared/links.js";
 import { GLYPHS, glyphsOf, kindTile } from "./glyph.js";
 import { linkOf, textOf } from "./links.js";
 import { failedTile, picture, ring } from "./list.js";
 import { PANE_ICONS } from "./pane-icons.js";
+import { need } from "./regions.js";
 import { sourceOf } from "./source.js";
+import { isLink } from "./tree.js";
 
 const draw = glyphsOf({ ...GLYPHS, ...PANE_ICONS });
 
@@ -248,6 +252,48 @@ function inline(it, large, repaint) {
   return [img];
 }
 
+/** The player region once it is in (null: it did not load; undefined: not asked yet). @type {import("./link-player.js").Player | null | undefined} */
+let player;
+
+/** The player of a video link in its box, or what stands in while its region loads (a failed one leaves the link's tile). @param {Item} it @param {() => void} repaint @returns {Node[]} */
+function playerBox(it, repaint) {
+  if (player === undefined) {
+    waiting.add(repaint);
+    void need("player").then((m) => {
+      player = m;
+      arrived();
+    });
+  }
+  return player ? player.frame(it) : player === null ? [bigTile(it)] : [loader(it.name, it.pic ?? null)];
+}
+
+/**
+ * A link's box: the player itself in the large view, else its picture (a video's with Play over it), else its tile.
+ * @param {Item} it @param {boolean} large @param {() => void} repaint @returns {Node[]}
+ */
+function linkMedia(it, large, repaint) {
+  const plays = playerOf(it.url ?? "") !== null;
+  if (large && plays) return playerBox(it, repaint);
+  if (!it.pic) return [bigTile(it)];
+  const img = el("img", { src: it.pic, alt: "" });
+  img.addEventListener("load", () => shape(img, img.naturalWidth, img.naturalHeight), { once: true });
+  img.addEventListener("error", () => img.replaceWith(bigTile(it)), { once: true });
+  if (!plays) return [img];
+  const play = el(
+    "button",
+    {
+      class: "fm-yt-play glass",
+      type: "button",
+      "data-act": "play",
+      "data-arg": it.id,
+      title: M.link.play,
+      "aria-label": M.link.play,
+    },
+    [draw("play")],
+  );
+  return [img, play];
+}
+
 /**
  * What the box holds for one item. `sheet`: the information sheet, which says what the item is and leaves reading to Open.
  * @param {Item} it @param {{large?: boolean, sheet?: boolean, slide?: number, repaint: () => void}} o @returns {Node[]}
@@ -262,6 +308,7 @@ export function mediaOf(it, { large = false, sheet = false, slide = 0, repaint }
   // How far it is comes from `sent` (paintUp), in place.
   if (it.status === "uploading") return [loader(it.name, null), el("span", { class: "fm-pct", "data-pct": it.id })];
   if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb")])];
+  if (isLink(it)) return linkMedia(it, large, repaint);
   const { show } = sourceOf(it);
   // A document is a column of pages in a wide pane; here its first only, still. A deck turns.
   if (show === "pages")

@@ -5,7 +5,8 @@
 // oracle's skeleton (the mockup shows it for 2.5 s, the gallery's never ends), `?do=<verb=arg;...>` replays what a person
 // does on the oracle, which has a mode for few of the states the port has (`click=<selector>`, `key=<KeyboardEvent.key>`,
 // `contextmenu=<selector>|<dx>|<dy>`: a right-click dx, dy from the element's bottom left, `store=<localStorage key>=<value>`
-// before the page boots; the gallery's own steps do this on the port, so it skips there).
+// before the page boots; the gallery's own steps do this on the port, so it skips there), `?net=off` refuses every
+// cross-origin fetch (the oracle renames a link from what its site says, live, so its rows differ per run and per network).
 
 const query = new URLSearchParams(location.search);
 const NOW = Number(query.get("now"));
@@ -16,6 +17,13 @@ if (NOW) {
 if (query.get("hold") === "loading") {
   const set = window.setTimeout.bind(window);
   window.setTimeout = /** @type {typeof setTimeout} */ ((fn, ms, ...rest) => (ms === 2500 ? 0 : set(fn, ms, ...rest)));
+}
+if (query.get("net") === "off") {
+  const send = window.fetch.bind(window);
+  window.fetch = (input, init) =>
+    new URL(input instanceof Request ? input.url : String(input), location.href).origin === location.origin
+      ? send(input, init)
+      : Promise.reject(new TypeError("offline"));
 }
 if (query.get("motion") === "reduce") {
   const sheet = new CSSStyleSheet();

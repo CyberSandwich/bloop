@@ -5,6 +5,7 @@ export const F = {
   trash: "Trash",
   recents: "Recents",
   folder: "Folder",
+  link: "Link",
   file: "File",
   none: "--",
   never: "Never",

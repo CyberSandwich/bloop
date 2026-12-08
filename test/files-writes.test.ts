@@ -4,11 +4,11 @@
 // the motion, the toast and the dialogs are stand-ins. Project `node`.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { choose } = vi.hoisted(() => ({ choose: vi.fn() }));
+const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
 vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => Promise.resolve(), glide: vi.fn() }));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
-vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn() }));
+vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
@@ -426,5 +426,174 @@ describe("the write path", () => {
     ]);
     sent[1]?.answer(200, { done: ["tf"], refused: [] });
     await tick();
+  });
+});
+
+const link = (id: string, name: string, url = "https://example.com/a", folderId?: string) => ({
+  id,
+  name,
+  url,
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...(folderId ? { folderId } : {}),
+});
+/** The library with two links of one name (one in Drafts) and two trashed ones. */
+const withLinks = () => ({
+  ...library(),
+  links: [link("lk", "Example"), link("ld", "Example", "https://example.com/d", "dr")],
+  trash: {
+    ...library().trash,
+    links: [{ ...link("tl", "Old Link"), trashedAt: NOW, purgeAfter: NOW + 3 * DAY }],
+  },
+});
+
+describe("LINK-06 links in the library answer", () => {
+  it("a link row is its address: group Links, the stored picture, and no address unless it is http(s)", () => {
+    const w = withLinks();
+    w.links.push(
+      { ...link("js", "Bad", "javascript:alert(1)"), pic: "https://f.example.test/p/t/pic" } as never,
+      { ...link("da", "Data", "data:text/html,x"), icon: "https://f.example.test/p/t/icon" } as never,
+    );
+    const { byId, trash } = build(w, NOW);
+    expect(byId.get("lk")).toMatchObject({
+      glyph: "link",
+      group: "links",
+      label: "Link",
+      bytes: 0,
+      url: "https://example.com/a",
+    });
+    expect(byId.get("js")).toMatchObject({ url: "", pic: "https://f.example.test/p/t/pic", thumb: null });
+    expect(byId.get("da")).toMatchObject({ url: "", thumb: "https://f.example.test/p/t/icon", pic: null });
+    expect(trash.map((i: { id: string }) => i.id)).toEqual(["gone", "tl"]);
+  });
+
+  it("trash, Undo and Restore carry a link, alone and inside a folder", () => {
+    const before = withLinks();
+    const gone = E.trashed(before, ["lk", "dr"], NOW, 30);
+    expect(gone.links).toEqual([]);
+    expect(gone.trash.links.map((l: { id: string }) => l.id)).toEqual(["lk", "tl"]);
+    // A trashed folder is its row alone, counting the link and the file it held.
+    expect(gone.trash.folders[0].items).toBe(2);
+    expect(gone.trash.count).toBe(4);
+    expect(
+      E.putBack(gone, before, ["lk", "dr"])
+        .links.map((l: { id: string }) => l.id)
+        .sort(),
+    ).toEqual(["ld", "lk"]);
+    const back = E.restored(gone, ["lk"]);
+    expect(back.links.map((l: { id: string }) => l.id)).toEqual(["lk"]);
+    expect(E.purged(back, ["tl"]).trash.links).toEqual([]);
+  });
+
+  it("a batch names its links apart, and never more than the route takes in one request", () => {
+    const w = withLinks();
+    expect(E.itemsOf(w, ["talk", "ar", "lk", "tl", "nope"])).toEqual({
+      files: ["talk"],
+      folders: ["ar"],
+      links: ["lk", "tl"],
+    });
+    const ids = Array.from({ length: 65 }, (_, i) => `l${i}`);
+    const [first, second, third, ...more] = E.batches({ files: ["a"], folders: [], links: ids }, 30);
+    expect([first.links.length, second.links.length, third.links.length, more]).toEqual([30, 30, 5, []]);
+    expect([first.files, second.files]).toEqual([["a"], []]);
+    expect(E.batches({ files: ["a"], folders: [], links: [] }, 30)).toEqual([{ files: ["a"], folders: [] }]);
+  });
+
+  it("a link moves, renames and clashes only with links: a file of its name is no clash, a link of its name is", () => {
+    const w = withLinks();
+    const talk = { ...file("e", "Example", "dr") };
+    w.files.push(talk as never);
+    expect(E.clashes(w, ["lk"], "dr")).toEqual([{ key: "lk", name: "Example", folder: false, merge: false }]);
+    w.links.pop();
+    expect(E.clashes(w, ["lk"], "dr")).toEqual([]);
+    const moved = E.moved(w, [{ id: "lk", to: "dr", name: "Example 2" }]);
+    expect(moved.links[0]).toMatchObject({ folderId: "dr", name: "Example 2" });
+    expect(E.renamed(w, "lk", { name: "Notes: a.b" }).links[0].name).toBe("Notes: a.b");
+    expect(E.nameProblem(w, "lk", "a?b")?.code).toBe("chars");
+  });
+
+  it("a copy takes no link", () => {
+    const w = withLinks();
+    expect(E.movable(w, ["lk", "talk"], "dr", true)).toEqual(["talk"]);
+    expect(E.movable(w, ["lk", "talk"], "dr", false)).toEqual(["lk", "talk"]);
+  });
+});
+
+describe("LINK-06 the write path for links", () => {
+  writes.start();
+  let reads = 5000;
+  beforeEach(() => {
+    const w = withLinks();
+    reads += 10;
+    store.set({ ...initialState(), answer: w, tree: build(w, NOW), now: NOW, loading: false, reads, read: reads });
+    store.flush();
+    toast.mockClear();
+  });
+
+  it("Add Link sends the cleaned address to the folder in view, shows the row at once, and Undo trashes it", async () => {
+    askLink.mockResolvedValueOnce("example.com/x?utm_source=a");
+    const sent = network();
+    perform("add-link", undefined, host);
+    await tick();
+    expect(sent.map((s) => [s.url, s.body])).toEqual([
+      ["/api/library/links", { url: "https://example.com/x", folderId: null }],
+    ]);
+    expect(store.get().tree.all.some((i: { name: string }) => i.name === "example.com")).toBe(true);
+    sent[0]?.answer(201, { ...link("nl1", "A Title", "https://example.com/x"), title: "A Title" });
+    await tick();
+    expect(store.get().tree.byId.get("nl1")).toMatchObject({ name: "A Title", glyph: "link" });
+    toast.mock.calls.at(-1)?.[0].action.run();
+    await tick();
+    expect(sent[1]).toMatchObject({ url: "/api/library/trash", body: { files: [], folders: [], links: ["nl1"] } });
+  });
+
+  it("an address that is no link, or a cancelled dialog, sends nothing", async () => {
+    const sent = network();
+    for (const typed of ["not a link", null]) {
+      askLink.mockResolvedValueOnce(typed);
+      perform("add-link", undefined, host);
+      await tick();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("a rename names a link whole, extension or not", async () => {
+    const sent = network();
+    perform("rename", "lk", host);
+    askName.mock.calls.at(-1)?.[2]("example.com");
+    await tick();
+    expect(sent.map((s) => [s.url, s.body])).toEqual([["/api/library/links/lk", { name: "example.com" }]]);
+    sent[0]?.answer(200, {});
+    await tick();
+  });
+
+  it("Delete Now sends a link's id as links, thirty to a request", async () => {
+    const w = withLinks();
+    const many = Array.from({ length: 31 }, (_, i) => ({
+      ...link(`m${i}`, `Gone ${i}`),
+      trashedAt: NOW,
+      purgeAfter: NOW + DAY,
+    }));
+    w.trash.links = many as never;
+    store.set({ answer: w, tree: build(w, NOW), view: "trash", sel: new Set(many.map((l) => l.id)) });
+    store.flush();
+    const sent = network();
+    choose.mockResolvedValueOnce({ value: "delete", all: false });
+    perform("delete-now", undefined, host);
+    await tick();
+    expect(sent.map((s) => (s.body as { links: string[] }).links.length)).toEqual([30]);
+    sent[0]?.answer(202, { due: 30 });
+    await tick();
+    expect(sent.map((s) => (s.body as { links: string[] }).links.length)).toEqual([30, 1]);
+    expect(sent[1]?.body).toEqual({ ids: [], folders: [], links: ["m30"] });
+    sent[1]?.answer(202, { due: 1 });
+    await tick();
+  });
+
+  it("a copy of a link is refused with a word, and sends nothing", async () => {
+    const sent = network();
+    expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);
+    expect(sent).toEqual([]);
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", error: true }));
   });
 });

@@ -2,6 +2,7 @@
 // their children by folder, then listed by view. Pure: no DOM, no clock but the `now` the caller passes.
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
 /** @import {Info} from "../../../src/worker/convert/contract.ts" */
+/** @import {WireLink} from "../shared/links.js" */
 import { F } from "../core/copy-files.js";
 import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
@@ -14,11 +15,13 @@ export const RECENTS_MAX = 14;
  * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
  *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
  *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, info: Info | null,
- *   thumb: string | null,
- *   count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean}} Item
+ *   thumb: string | null, count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean,
+ *   url?: string, pic?: string | null}} Item
  *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
  *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.
  *   `paused`: an upload this page holds no file for, which choosing the file again resumes.
+ *   A link (glyph "link") has no bytes: `url` is its address ("" when it is no http(s) address, which is never opened),
+ *   `thumb` is its site's icon (a row's picture) and `pic` its picture (the pane's), tokened urls on the file origin.
  * @typedef {{item: Item, kids: Node[] | null}} Node an item and, when it is an open folder, its rows
  * @typedef {{all: Item[], kids: Map<string | null, Item[]>, trash: Item[], byId: Map<string, Item>}} Tree
  * @typedef {{key: string, dir: 1 | -1}} Sort
@@ -68,6 +71,9 @@ export function fileItem(f, now) {
   };
 }
 
+/** Whether an item is a link: an address, with no file behind it. @param {Item} item */
+export const isLink = (item) => item.glyph === "link";
+
 /** @param {{id: string, name: string}} f @param {string | null} parent @returns {Item} */
 const folderItem = (f, parent) => ({
   id: f.id,
@@ -93,9 +99,28 @@ const folderItem = (f, parent) => ({
   days: 0,
 });
 
+/** @param {WireLink} l @param {number} now @returns {Item} */
+const linkItem = (l, now) => ({
+  ...folderItem(l, l.folderId ?? null),
+  isFolder: false,
+  glyph: "link",
+  group: "links",
+  palette: "link",
+  label: F.link,
+  mod: l.updatedAt,
+  created: l.createdAt,
+  days: l.purgeAfter === undefined ? 0 : daysLeft(l.purgeAfter, now),
+  // The row's picture is the site's icon, the pane's `pic` its picture.
+  thumb: l.icon ?? null,
+  pic: l.pic ?? null,
+  // Only an http(s) address is ever opened or framed: any other scheme (javascript:, data:) is kept as no address.
+  url: /^https?:\/\//i.test(l.url) ? l.url : "",
+});
+
 /**
  * @param {{folders: {id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number}[],
- *   files: WireRow[], trash: {files: WireRow[], folders: {id: string, name: string, items: number, purgeAfter?: number}[]}}} wire
+ *   files: WireRow[], links?: WireLink[], trash: {files: WireRow[], links?: WireLink[],
+ *   folders: {id: string, name: string, items: number, purgeAfter?: number}[]}}} wire
  * @param {number} now
  * @returns {Tree}
  */
@@ -105,7 +130,10 @@ export function build(wire, now) {
     created: f.createdAt,
     mod: f.updatedAt,
   }));
-  const files = wire.files.filter((f) => f.status !== "refused").map((f) => fileItem(f, now));
+  const files = [
+    ...wire.files.filter((f) => f.status !== "refused").map((f) => fileItem(f, now)),
+    ...(wire.links ?? []).map((l) => linkItem(l, now)),
+  ];
   /** @type {Map<string | null, Item[]>} */
   const kids = new Map();
   for (const item of [...folders, ...files]) kids.set(item.parent, [...(kids.get(item.parent) ?? []), item]);
@@ -123,6 +151,7 @@ export function build(wire, now) {
       days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
     })),
     ...wire.trash.files.map((f) => fileItem(f, now)),
+    ...(wire.trash.links ?? []).map((l) => linkItem(l, now)),
   ];
   const all = [...folders, ...files];
   return { all, kids, trash, byId: new Map([...all, ...trash].map((i) => [i.id, i])) };

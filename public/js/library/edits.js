@@ -2,6 +2,7 @@
 // before the server answers, and what a move must ask first. Pure: no DOM, no clock but the `now` the caller passes. The
 // server stays the authority: its answer and the read after it replace whatever is drawn here.
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
+/** @import {WireLink} from "../shared/links.js" */
 import { copyName, freeName, nameRefusal } from "../shared/file-name.js";
 import { DAY_MS } from "../shared/units.js";
 import { dropsOn } from "./gesture.js";
@@ -9,8 +10,8 @@ import { dropsOn } from "./gesture.js";
 /**
  * @typedef {{id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number}} WireFolder
  * @typedef {{id: string, name: string, items: number, purgeAfter?: number}} TrashFolder
- * @typedef {{folders: WireFolder[], files: WireRow[], trash: {count: number, bytes: number, files: WireRow[],
- *   folders: TrashFolder[]}} & Record<string, unknown>} Wire
+ * @typedef {{folders: WireFolder[], files: WireRow[], links?: WireLink[], trash: {count: number, bytes: number,
+ *   files: WireRow[], links?: WireLink[], folders: TrashFolder[]}} & Record<string, unknown>} Wire
  * @typedef {"keep_both" | "replace" | "merge"} Clash
  * @typedef {{id: string, to: string | null, name: string}} Move one item's new folder and name
  */
@@ -24,17 +25,28 @@ const takenBy = (names) => {
 /** @param {Wire} w @param {string} id */
 const folderOf = (w, id) => w.folders.find((f) => f.id === id);
 
+/** The live links and the trashed ones of an answer. @param {Wire} w */
+const linksOf = (w) => w.links ?? [];
+/** @param {Wire} w */
+const trashLinksOf = (w) => w.trash.links ?? [];
+
+/** What an id is in the answer: a folder, a link, or else a file. @param {Wire} w @param {string} id @returns {"folder" | "link" | "file"} */
+const kindOf = (w, id) => (folderOf(w, id) ? "folder" : linksOf(w).some((l) => l.id === id) ? "link" : "file");
+
 /** The folder `id` sits in, null for the top or for an id the library does not hold. @param {Wire} w @param {string} id */
-const parentOf = (w, id) => folderOf(w, id)?.parentId ?? w.files.find((f) => f.id === id)?.folderId ?? null;
+const parentOf = (w, id) =>
+  folderOf(w, id)?.parentId ?? [...w.files, ...linksOf(w)].find((f) => f.id === id)?.folderId ?? null;
 
 /** The library's folders as gesture.js reads them: each with the folder it sits in. @param {Wire} w */
 const parents = (w) => new Map(w.folders.map((f) => [f.id, { parent: f.parentId }]));
 
 /** The name of an item the answer holds, live or in the trash. @param {Wire} w @param {string} id */
 export const nameIn = (w, id) =>
-  [...w.folders, ...w.files, ...w.trash.folders, ...w.trash.files].find((r) => r.id === id)?.name ?? "";
+  [...w.folders, ...w.files, ...linksOf(w), ...w.trash.folders, ...w.trash.files, ...trashLinksOf(w)].find(
+    (r) => r.id === id,
+  )?.name ?? "";
 
-/** The ids `ids` hold, themselves included: every folder and file below each. @param {Wire} w @param {readonly string[]} ids */
+/** The ids `ids` hold, themselves included: every folder, file and link below each. @param {Wire} w @param {readonly string[]} ids */
 function subtree(w, ids) {
   const folders = new Set(ids.filter((id) => folderOf(w, id)));
   for (let grew = true; grew; ) {
@@ -46,34 +58,45 @@ function subtree(w, ids) {
     }
   }
   const files = new Set(w.files.filter((f) => ids.includes(f.id) || folders.has(f.folderId ?? "")).map((f) => f.id));
-  return { folders, files };
+  const links = new Set(
+    linksOf(w)
+      .filter((l) => ids.includes(l.id) || folders.has(l.folderId ?? ""))
+      .map((l) => l.id),
+  );
+  return { folders, files, links };
 }
 
 /**
- * The names `to` holds, less `except`; `kind` limits them to folders or to files (a move's clash is of a kind with its own).
- * @param {Wire} w @param {string | null} to @param {ReadonlySet<string>} [except] @param {"folder" | "file"} [kind]
+ * The names `to` holds, less `except`; `kind` limits them to one kind (a move's clash is of a kind with its own: a link
+ * meets links, a file files, a folder folders); without one, the folders' and the files' (a link's name is its own).
+ * @param {Wire} w @param {string | null} to @param {ReadonlySet<string>} [except] @param {"folder" | "file" | "link"} [kind]
  */
-const namesIn = (w, to, except = new Set(), kind) => [
-  ...(kind === "file" ? [] : w.folders.filter((f) => f.parentId === to && !except.has(f.id)).map((f) => f.name)),
-  ...(kind === "folder"
-    ? []
-    : w.files.filter((f) => (f.folderId ?? null) === to && !except.has(f.id)).map((f) => f.name)),
-];
+const namesIn = (w, to, except = new Set(), kind) => {
+  const at = (/** @type {{id: string, folderId?: string | undefined}} */ f) =>
+    (f.folderId ?? null) === to && !except.has(f.id);
+  return [
+    ...(!kind || kind === "folder" ? w.folders.filter((f) => f.parentId === to && !except.has(f.id)) : []),
+    ...(!kind || kind === "file" ? w.files.filter(at) : []),
+    ...(kind === "link" ? linksOf(w).filter(at) : []),
+  ].map((r) => r.name);
+};
 
-/** What a batch route takes: the ids split into files and folders, unknown ids left out. @param {Wire} w @param {readonly string[]} ids */
+/** What a batch route takes: the ids split into files, folders and links, unknown ids left out. @param {Wire} w @param {readonly string[]} ids */
 export function itemsOf(w, ids) {
   const [live, gone] = [new Set(w.files.map((f) => f.id)), new Set(w.trash.files.map((f) => f.id))];
   const folders = new Set([...w.folders, ...w.trash.folders].map((f) => f.id));
+  const links = new Set([...linksOf(w), ...trashLinksOf(w)].map((l) => l.id));
   return {
     files: ids.filter((id) => live.has(id) || gone.has(id)),
     folders: ids.filter((id) => folders.has(id)),
+    links: ids.filter((id) => links.has(id)),
   };
 }
 
 /** The trash's count after an edit: what it lists. @param {Wire["trash"]} t @returns {Wire["trash"]} */
 const counted = (t) => ({
   ...t,
-  count: t.files.length + t.folders.length,
+  count: t.files.length + t.folders.length + (t.links ?? []).length,
   bytes: t.files.reduce((n, f) => n + f.bytes, 0),
 });
 
@@ -83,7 +106,7 @@ const counted = (t) => ({
  * @returns {Wire}
  */
 export function trashed(w, ids, now, days) {
-  const { folders, files } = subtree(w, ids);
+  const { folders, files, links } = subtree(w, ids);
   const purgeAfter = now + days * DAY_MS;
   const tops = w.folders.filter((f) => ids.includes(f.id));
   const items = (/** @type {string} */ id) => subtree(w, [id]);
@@ -91,16 +114,28 @@ export function trashed(w, ids, now, days) {
     ...w,
     folders: w.folders.filter((f) => !folders.has(f.id)),
     files: w.files.filter((f) => !files.has(f.id)),
+    links: linksOf(w).filter((l) => !links.has(l.id)),
     trash: counted({
       ...w.trash,
       files: [
         ...w.files.filter((f) => ids.includes(f.id)).map((f) => ({ ...f, trashedAt: now, purgeAfter })),
         ...w.trash.files,
       ],
+      links: [
+        ...linksOf(w)
+          .filter((l) => ids.includes(l.id))
+          .map((l) => ({ ...l, trashedAt: now, purgeAfter })),
+        ...trashLinksOf(w),
+      ],
       folders: [
         ...tops.map((f) => {
           const held = items(f.id);
-          return { id: f.id, name: f.name, items: held.folders.size - 1 + held.files.size, purgeAfter };
+          return {
+            id: f.id,
+            name: f.name,
+            items: held.folders.size - 1 + held.files.size + held.links.size,
+            purgeAfter,
+          };
         }),
         ...w.trash.folders,
       ],
@@ -114,18 +149,21 @@ export function trashed(w, ids, now, days) {
  * @param {Wire} w @param {Wire} before @param {readonly string[]} ids @returns {Wire}
  */
 export function putBack(w, before, ids) {
-  const { folders, files } = subtree(before, ids);
-  const [back, liveF, liveD] = [
-    new Set([...folders, ...files]),
+  const { folders, files, links } = subtree(before, ids);
+  const [back, liveF, liveD, liveL] = [
+    new Set([...folders, ...files, ...links]),
     new Set(w.files.map((f) => f.id)),
     new Set(w.folders.map((f) => f.id)),
+    new Set(linksOf(w).map((l) => l.id)),
   ];
   return {
     ...w,
     folders: [...w.folders, ...before.folders.filter((f) => folders.has(f.id) && !liveD.has(f.id))],
     files: [...w.files, ...before.files.filter((f) => files.has(f.id) && !liveF.has(f.id))],
+    links: [...linksOf(w), ...linksOf(before).filter((l) => links.has(l.id) && !liveL.has(l.id))],
     trash: counted({
       ...w.trash,
+      links: trashLinksOf(w).filter((l) => !back.has(l.id)),
       files: w.trash.files.filter((f) => !back.has(f.id)),
       folders: w.trash.folders.filter((f) => !back.has(f.id)),
     }),
@@ -148,11 +186,20 @@ export function restored(w, ids) {
     );
     files.push({ ...row, name, ...(to ? { folderId: to } : { folderId: undefined }) });
   }
+  const links = [...linksOf(w)];
+  for (const l of trashLinksOf(w).filter((t) => ids.includes(t.id))) {
+    const to = l.folderId && folderOf(w, l.folderId) ? l.folderId : null;
+    const { trashedAt: _t, purgeAfter: _p, ...row } = l;
+    const name = freeName(l.name, takenBy(links.filter((x) => (x.folderId ?? null) === to).map((x) => x.name)));
+    links.push({ ...row, name, ...(to ? { folderId: to } : { folderId: undefined }) });
+  }
   return {
     ...w,
     files,
+    links,
     trash: counted({
       ...w.trash,
+      links: trashLinksOf(w).filter((l) => !ids.includes(l.id)),
       files: w.trash.files.filter((f) => !ids.includes(f.id)),
       folders: w.trash.folders.filter((f) => !ids.includes(f.id)),
     }),
@@ -164,7 +211,12 @@ export function purged(w, ids) {
   const keep = (/** @type {{id: string}} */ r) => ids !== "all" && !ids.includes(r.id);
   return {
     ...w,
-    trash: counted({ ...w.trash, files: w.trash.files.filter(keep), folders: w.trash.folders.filter(keep) }),
+    trash: counted({
+      ...w.trash,
+      files: w.trash.files.filter(keep),
+      links: trashLinksOf(w).filter(keep),
+      folders: w.trash.folders.filter(keep),
+    }),
   };
 }
 
@@ -180,6 +232,10 @@ export function moved(w, moves) {
     files: w.files.map((f) => {
       const m = by.get(f.id);
       return m ? { ...f, folderId: m.to ?? undefined, name: m.name } : f;
+    }),
+    links: linksOf(w).map((l) => {
+      const m = by.get(l.id);
+      return m ? { ...l, folderId: m.to ?? undefined, name: m.name } : l;
     }),
   };
 }
@@ -198,6 +254,7 @@ export function renamed(w, id, to) {
       parentId: swap(f.parentId) ?? null,
     })),
     files: w.files.map((f) => (f.id === id ? { ...f, name: to.name ?? f.name } : f)),
+    links: linksOf(w).map((l) => (l.id === id ? { ...l, name: to.name ?? l.name } : l)),
   };
 }
 
@@ -206,7 +263,8 @@ export const newName = (w, to, base) => freeName(base, takenBy(namesIn(w, to)), 
 
 /**
  * What a move or copy of `ids` into `to` (null: the top) acts on: never a folder into itself or one inside it; a move
- * leaves out what is already there, a copy keeps it (its copy is named "copy").
+ * leaves out what is already there, a copy keeps it (its copy is named "copy") and takes no link (an address is added, not
+ * copied).
  * @param {Wire} w @param {readonly string[]} ids @param {string | null} to @param {boolean} copy
  */
 export const movable = (w, ids, to, copy) =>
@@ -214,7 +272,9 @@ export const movable = (w, ids, to, copy) =>
     (id) =>
       dropsOn(parents(w), [id], to ?? "") &&
       (copy || parentOf(w, id) !== to) &&
-      (folderOf(w, id) !== undefined || w.files.some((f) => f.id === id)),
+      (folderOf(w, id) !== undefined ||
+        w.files.some((f) => f.id === id) ||
+        (!copy && linksOf(w).some((l) => l.id === id))),
   );
 
 /**
@@ -227,6 +287,8 @@ export function nameProblem(w, id, typed) {
   const name = fullName(w, id, typed);
   const code = nameRefusal(name);
   if (code) return { code, name };
+  // The server numbers a link's name among its links itself.
+  if (kindOf(w, id) === "link") return null;
   const to = parentOf(w, id);
   return takenBy(namesIn(w, to, new Set([id])))(name) ? { code: "taken", name } : null;
 }
@@ -244,22 +306,22 @@ export function fullName(w, id, typed) {
  */
 export function clashes(w, ids, to) {
   return ids.flatMap((id) => {
-    const folder = !!folderOf(w, id);
-    const name = folderOf(w, id)?.name ?? w.files.find((f) => f.id === id)?.name ?? "";
-    const meets = holderOf(w, to, name, id, folder);
+    const folder = kindOf(w, id) === "folder";
+    const name = nameIn(w, id);
+    const meets = holderOf(w, to, name, id, kindOf(w, id));
     if (!meets) return [];
     const lacks = folder && namesIn(w, id).some((n) => !takenBy(namesIn(w, meets))(n));
     return [{ key: id, name, folder, merge: lacks }];
   });
 }
 
-/** The item of the same kind in `to` named `name` (case ignored), other than `self`: a file never clashes with a folder. @param {Wire} w @param {string | null} to @param {string} name @param {string} self @param {boolean} folder */
-function holderOf(w, to, name, self, folder) {
+/** The item of the same kind in `to` named `name` (case ignored), other than `self`: a file never clashes with a folder or a link. @param {Wire} w @param {string | null} to @param {string} name @param {string} self @param {"folder" | "link" | "file"} kind */
+function holderOf(w, to, name, self, kind) {
   const same = (/** @type {{id: string, name: string}} */ r) =>
     r.id !== self && r.name.toLowerCase() === name.toLowerCase();
-  return folder
+  return kind === "folder"
     ? w.folders.find((f) => f.parentId === to && same(f))?.id
-    : w.files.find((f) => (f.folderId ?? null) === to && same(f))?.id;
+    : (kind === "link" ? linksOf(w) : w.files).find((f) => (f.folderId ?? null) === to && same(f))?.id;
 }
 
 /**
@@ -276,14 +338,19 @@ export function plan(w, ids, to, answers) {
   const moves = [];
   const [replaced, merged] = [/** @type {string[]} */ ([]), /** @type {string[]} */ ([])];
   const leaving = new Set(ids);
-  const held = { folder: namesIn(w, to, leaving, "folder"), file: namesIn(w, to, leaving, "file") };
+  const held = {
+    folder: namesIn(w, to, leaving, "folder"),
+    file: namesIn(w, to, leaving, "file"),
+    link: namesIn(w, to, leaving, "link"),
+  };
   for (const id of ids) {
     const answer = answers.get(id) ?? "keep";
     if (answer === "cancel") continue;
-    const folder = !!folderOf(w, id);
-    const taken = held[folder ? "folder" : "file"];
-    const name = folderOf(w, id)?.name ?? w.files.find((f) => f.id === id)?.name ?? "";
-    const holder = holderOf(w, to, name, id, folder);
+    const kind = kindOf(w, id);
+    const folder = kind === "folder";
+    const taken = held[kind];
+    const name = nameIn(w, id);
+    const holder = holderOf(w, to, name, id, kind);
     const clash = /** @type {Clash} */ (
       answer === "replace" ? "replace" : answer === "merge" && folder ? "merge" : "keep_both"
     );
@@ -309,10 +376,14 @@ export function merged(w, ids, to) {
   let next = w;
   for (const id of ids) {
     const name = folderOf(next, id)?.name ?? "";
-    const into = holderOf(next, to, name, id, true);
+    const into = holderOf(next, to, name, id, "folder");
     if (!into) continue;
     const taken = namesIn(next, into);
-    const kids = [...next.folders.filter((f) => f.parentId === id), ...next.files.filter((f) => f.folderId === id)];
+    const kids = [
+      ...next.folders.filter((f) => f.parentId === id),
+      ...next.files.filter((f) => f.folderId === id),
+      ...linksOf(next).filter((l) => l.folderId === id),
+    ];
     next = moved(
       next,
       kids.map((k) => {
@@ -349,11 +420,27 @@ export function copied(w, ids, to, idOf) {
   return { ...w, folders: [...w.folders, ...folders], files: [...w.files, ...files] };
 }
 
+/** A new link (Add Link). @param {Wire} w @param {WireLink} link @returns {Wire} */
+export const withLink = (w, link) => ({ ...w, links: [...linksOf(w), link] });
+
+/**
+ * A batch body as the requests a route takes: each route holds at most `max` links, so more go in requests of their own.
+ * `links` is sent only when there are some.
+ * @param {ReturnType<typeof itemsOf>} items @param {number} max
+ * @returns {{files: string[], folders: string[], links?: string[]}[]}
+ */
+export function batches({ files, folders, links }, max) {
+  const some = (/** @type {string[]} */ ids) => (ids.length ? { links: ids } : {});
+  const out = [{ files, folders, ...some(links.slice(0, max)) }];
+  for (let i = max; i < links.length; i += max) out.push({ files: [], folders: [], ...some(links.slice(i, i + max)) });
+  return out;
+}
+
 /** Where `before` held each id and under what name: the moves that put them back (Undo of a move). @param {Wire} before @param {readonly string[]} ids @returns {Move[]} */
 export const movesBack = (before, ids) =>
   ids.flatMap((id) => {
     const f = folderOf(before, id);
-    const file = before.files.find((x) => x.id === id);
+    const file = [...before.files, ...linksOf(before)].find((x) => x.id === id);
     if (f) return [{ id, to: f.parentId, name: f.name }];
     return file ? [{ id, to: file.folderId ?? null, name: file.name }] : [];
   });

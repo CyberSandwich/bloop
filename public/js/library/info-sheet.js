@@ -8,6 +8,7 @@ import { register } from "./commands.js";
 import { detail, doneBar } from "./detail.js";
 import { store } from "./files-state.js";
 import { downloadable } from "./source.js";
+import { isLink } from "./tree.js";
 
 /**
  * The item is the selection while its sheet is open, and the list shows it; shut, the selection is what it was (on the
@@ -23,13 +24,12 @@ function infoSheet(id) {
   const paint = () => card.replaceChildren(...detail(store.get(), { sheet: true, repaint: paint }));
   paint();
   // The item's act closes the sheet too: its click runs the command on this item first.
-  const act = downloadable(it)
+  const [verb, label] = isLink(it) ? ["open", M.cmd.openLink] : ["download", V.download];
+  const act = (isLink(it) ? it.url : downloadable(it))
     ? [
-        el(
-          "button",
-          { class: "btn secondary", type: "button", "data-close": "", "data-act": "download", "data-arg": id },
-          [V.download],
-        ),
+        el("button", { class: "btn secondary", type: "button", "data-close": "", "data-act": verb, "data-arg": id }, [
+          label,
+        ]),
       ]
     : [];
   const dialog = el("dialog", { class: "sheet", "aria-label": V.information }, [card, doneBar(...act)]);

@@ -19,6 +19,16 @@ export const M = {
     retry: "Retry",
     support: "Get Help",
     folderWith: (/** @type {number} */ n) => `New Folder with Selection (${plural(n, "Item")})`,
+    openLink: "Open Link",
+    openTab: "Open in New Tab",
+  },
+  /** A link's Information rows besides Kind, and its video's Play. */
+  link: {
+    title: "Title",
+    address: "Address",
+    added: "Added",
+    play: "Play",
+    openNamed: (/** @type {string} */ name) => `Open ${name}`,
   },
   sortBy: "Sort By",
   columns: "Columns",

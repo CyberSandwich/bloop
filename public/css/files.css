@@ -50,6 +50,12 @@
   --k3: var(--k-pdf-3);
   --ki: var(--k-pdf-i);
 }
+.fm-k-link {
+  --k1: var(--k-link-1);
+  --k2: var(--k-link-2);
+  --k3: var(--k-link-3);
+  --ki: var(--k-link-i);
+}
 
 /* Frame: the top bar's slots and the columns under it. The room the dock needs below the list is the list's own margin,
    not the page's padding. */
@@ -425,10 +431,14 @@
   color: var(--ki, var(--ink));
 }
 .fm-row img.thumb {
+  background: var(--surface);
   box-shadow: var(--sh-tile);
 }
 .fm-line2 {
   display: none;
+}
+.is-link .fm-line2 {
+  display: block;
 }
 
 /* kids open and close in place */

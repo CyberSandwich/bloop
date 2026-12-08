@@ -10,7 +10,14 @@ import { FILES_ICONS } from "./files-icons.js";
 export const GLYPHS = { ...ICONS, ...FILES_ICONS };
 
 /** The glyph each kind of file wears on its tile; a format the table has no glyph for wears the plain file. */
-const KIND_GLYPH = { deck: "presentation", document: "file-text", sheet: "table", image: "image", video: "film" };
+const KIND_GLYPH = {
+  deck: "presentation",
+  document: "file-text",
+  sheet: "table",
+  image: "image",
+  video: "film",
+  link: "link",
+};
 
 /**
  * A drawer of glyphs from `set`: an unknown name draws the plain file. A chevron or arrow turns with the text direction.

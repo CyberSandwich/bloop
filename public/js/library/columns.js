@@ -3,7 +3,7 @@
 /** @import {Item, Tree} from "./tree.js" */
 import { F } from "../core/copy-files.js";
 import { sizeLabel } from "../shared/units.js";
-import { usedAt } from "./tree.js";
+import { isLink, usedAt } from "./tree.js";
 import { whenOf } from "./when.js";
 
 /** @type {Record<string, {label: string, value: (item: Item, now: number) => string}>} */
@@ -11,7 +11,7 @@ export const COLS = {
   mod: { label: F.col.mod, value: (i, now) => whenOf(i.mod, now) },
   used: { label: F.col.used, value: (i, now) => whenOf(usedAt(i), now) },
   created: { label: F.col.created, value: (i, now) => (i.created ? whenOf(i.created, now) : F.none) },
-  presented: { label: F.col.presented, value: (i, now) => (i.isFolder ? F.none : whenOf(i.shownAt, now)) },
+  presented: { label: F.col.presented, value: (i, now) => (i.isFolder || isLink(i) ? F.none : whenOf(i.shownAt, now)) },
   size: { label: F.col.size, value: (i) => (i.bytes ? sizeLabel(i.bytes) : F.none) },
   kind: { label: F.col.kind, value: (i) => i.label },
   slides: { label: F.col.slides, value: (i) => (i.pages ? String(i.pages) : F.none) },
@@ -26,6 +26,27 @@ export const COLS = {
 export const colsOf = (view, saved) =>
   view === "trash" ? ["size", "days"] : view === "recents" ? saved.map((c) => (c === "mod" ? "used" : c)) : saved;
 
+// Parameters that grant access (Zoom pwd, SharePoint and OneDrive e, Drive resourcekey, tokens, signatures): kept in
+// the stored link, never shown, since the library can be on a projector.
+const SECRET = /^(pwd|passcode|password|e|resourcekey|token|key|sig|signature|code)$/i;
+
+/**
+ * A stored link as a row shows it: no scheme, no "www.", no fragment, no trailing slash on the path, secrets out of the
+ * query; the query stays since it can name the page.
+ * @param {string} link a stored link
+ */
+export function linkAddress(link) {
+  const u = new URL(link);
+  let path = u.pathname.replace(/\/$/, "");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // a path that is not valid UTF-8 shows as stored
+  }
+  for (const name of [...u.searchParams.keys()]) if (SECRET.test(name)) u.searchParams.delete(name);
+  return `${u.hostname.replace(/^www\./, "")}${path}${u.search}`;
+}
+
 /**
  * The phone's line under the name, where the columns go: the kind, then the user's columns in order (Kind once), the
  * empty ones left out ("Word document · Nov 27, 2026 · 46 KB"); Trash's fixed Kind · Days Left.
@@ -33,6 +54,7 @@ export const colsOf = (view, saved) =>
  */
 export function lineTwo(item, view, cols, now) {
   if (item.isFolder) return item.bytes ? sizeLabel(item.bytes) : F.none;
+  if (isLink(item)) return item.url ? linkAddress(item.url) : F.none;
   if (view === "trash") return `${item.label} · ${COLS.days?.value(item, now)}`;
   const values = cols.filter((c) => c !== "kind").map((c) => COLS[c]?.value(item, now) ?? F.none);
   return [item.label, ...values.filter((v) => v !== F.none)].join(" · ");

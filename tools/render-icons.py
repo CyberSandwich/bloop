@@ -96,6 +96,7 @@ PANE_OUT = ROOT / 'public' / 'js' / 'library' / 'pane-icons.js'
 # What the lazy pane and large view draw beyond the sets above.
 PANE_USED = {
     'chevron-left': 'chevron-left',
+    'play': 'play',
 }
 
 

@@ -3,8 +3,23 @@
 import { choose } from "../core/choose.js";
 import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
+import { W } from "../core/copy-files-writes.js";
+import { cleanLink } from "../shared/links.js";
 import { FILES_ICONS } from "./files-icons.js";
 import { shortcuts } from "./keys.js";
+
+/** Add Link's question: the address, a refusal worded where it is no link. @returns {Promise<string | null>} null when canceled */
+export async function askLink() {
+  const answer = await choose({
+    title: C.act.addLink,
+    field: { value: "", label: C.act.addLink, check: (typed) => (cleanLink(typed) ? null : W.notALink) },
+    buttons: [
+      { value: "cancel", label: C.act.cancel },
+      { value: "add", label: C.act.addLink, primary: true },
+    ],
+  });
+  return answer.value === "add" ? (answer.text?.trim() ?? null) : null;
+}
 
 /** The shortcuts list, from the commands table; a second press of its key finds it open. */
 export function helpDialog() {

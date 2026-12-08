@@ -79,6 +79,7 @@ const table = {
   download: () => import("./download.js"),
   upload: withSheets(() => import("./upload.js"), MOTION, "/css/files-upload.css"),
   fix: () => import("./fix.js"),
+  player: () => import("./link-player.js"),
   dialogs: () => import("./dialogs.js"),
   search: () => import("./search.js"),
   text: () => import("./preview-text.js"),

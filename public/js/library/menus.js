@@ -11,6 +11,7 @@ import { C } from "../core/copy-files-chrome.js";
 import { M } from "../core/copy-files-menus.js";
 import { openMenu } from "../core/menu.js";
 import { openSheetMenu } from "../core/menu-sheet.js";
+import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
@@ -21,12 +22,14 @@ import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { savePrefs } from "./prefs.js";
 import { warm } from "./regions.js";
+import { isLink } from "./tree.js";
 import "./pending.js";
 
 const ICONS = { ...GLYPHS, ...CHROME_ICONS, ...MENU_ICONS };
 /** What each command's item draws. */
 const ICON_OF = /** @type {Record<string, keyof typeof ICONS>} */ ({
   open: "maximize",
+  "open-tab": "arrow-up-right",
   retry: "rotate-ccw",
   support: "mail",
   reveal: "folder-search",
@@ -63,9 +66,17 @@ let host = { load() {}, ready: Promise.resolve() };
  * The menu's items for the command ids: those that apply, each as the command names it.
  * @param {readonly string[]} entries @param {Ctx} c @returns {(MenuItem | "-")[]}
  */
-function itemsFor(entries, { s, ids, arg, phone }) {
+function itemsFor(entries, { s, ids, arg, phone, one }) {
+  // A link that has no player opens its site, which is what its Open says.
+  const site = !!one && isLink(one) && !playerOf(one.url ?? "");
   const label = (/** @type {Command} */ c) =>
-    c.id === "trash" ? C.act.moveToTrash : c.id === "folder-with" ? M.cmd.folderWith(ids.length) : c.label;
+    c.id === "trash"
+      ? C.act.moveToTrash
+      : c.id === "folder-with"
+        ? M.cmd.folderWith(ids.length)
+        : c.id === "open" && site
+          ? M.cmd.openLink
+          : c.label;
   return entries.flatMap(
     /** @returns {(MenuItem | "-")[]} */ (id) => {
       if (id === "-") return ["-"];
@@ -76,7 +87,7 @@ function itemsFor(entries, { s, ids, arg, phone }) {
       return [
         {
           label: label(command),
-          icon: ICONS[ICON_OF[id] ?? "file"],
+          icon: ICONS[id === "open" && site ? "arrow-up-right" : (ICON_OF[id] ?? "file")],
           ...(id === "trash" || id === "delete-now" ? { danger: true } : {}),
           ...(key ? { key } : {}),
           run: () => perform(id, arg, host),

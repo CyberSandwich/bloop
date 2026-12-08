@@ -11,15 +11,44 @@ import { V } from "../core/copy-files-pane.js";
 import { fade, glide, slide as slideOut, timing } from "../core/motion.js";
 import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
+import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
 import { commandById, perform, register } from "./commands.js";
 import { detail, failCard, failing } from "./detail.js";
+import { glyph } from "./glyph.js";
 import { copyOf, dropDecks, paintUp, settled, shotAt, showPage } from "./media.js";
 import { downloadable, viewable } from "./source.js";
+import { isLink } from "./tree.js";
 
 /** A button of the card under the pane. @param {"primary" | "secondary"} kind @param {string} act @param {string} label @param {string} title */
 const cardButton = (kind, act, label, title) =>
   el("button", { class: `btn ${kind}`, type: "button", "data-act": act, title }, [label]);
+
+/**
+ * A link's card. A video opens in bloop (white), and leaving for its site is the black icon beside it; any other link
+ * only opens its site (Open Link).
+ * @param {Item} it @param {string} openKey
+ */
+function linkCard(it, openKey) {
+  const plays = playerOf(it.url ?? "") !== null;
+  const label = plays ? F.cmd.open : M.cmd.openLink;
+  const open = cardButton(plays ? "secondary" : "primary", "open", label, C.tip(label, openKey));
+  const tab = el(
+    "button",
+    {
+      class: "btn primary fm-tab",
+      type: "button",
+      "data-act": "open-tab",
+      "data-arg": it.id,
+      "aria-label": M.cmd.openTab,
+      title: M.cmd.openTab,
+    },
+    [glyph("arrow-up-right")],
+  );
+  return el("div", { class: "fm-fix glass" }, [
+    el("div", { class: `fm-fixb ${plays ? "fm-tabbed" : "fm-halves"}` }, plays ? [open, tab] : [open]),
+  ]);
+}
 
 /** The card: Open where it opens something, Download, New Folder with Selection for several. None in Trash. */
 function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item[]} */ items) {
@@ -33,6 +62,7 @@ function card(/** @type {import("./files-state.js").State} */ s, /** @type {Item
       ]),
     ];
   const key = (/** @type {string} */ id) => keyLabel(commandById(id));
+  if (items.length === 1 && isLink(one)) return one.url ? [linkCard(one, key("open"))] : [];
   const halves = [
     items.length > 1 && commandById("folder-with")?.when(s, undefined)
       ? cardButton("secondary", "folder-with", V.newFolderWith, M.cmd.folderWith(items.length))
@@ -166,6 +196,8 @@ export function mountPane(store, host) {
         i.days,
         i.paused,
         i.code,
+        i.url,
+        i.pic,
       ]),
     ]);
     if (!force && key === shown && paged === slide) return;

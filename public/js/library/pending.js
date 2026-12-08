@@ -10,9 +10,7 @@ import { toast } from "../core/toast.js";
 import { commandById, perform, register } from "./commands.js";
 import { dropsOn } from "./gesture.js";
 import { need } from "./regions.js";
-
-/** @param {string} id @param {string} label @param {Command["when"]} [when] @param {Command["keys"]} [keys] @returns {Command} */
-const later = (id, label, when = () => true, keys = []) => ({ id, label, keys, when, run() {} });
+import { isLink } from "./tree.js";
 
 /**
  * The region, or null after the toast that says it did not load.
@@ -71,7 +69,7 @@ const failed = (/** @type {State} */ s, /** @type {string | undefined} */ arg) =
 register(
   [
     writes("new-folder", C.act.newFolder, (s) => s.view !== "trash", [{ key: "n", mod: true, shift: true }]),
-    later("add-link", C.act.addLink),
+    writes("add-link", C.act.addLink, (s) => s.view !== "trash"),
     writes("trash", C.act.trash, live, [
       { key: "Backspace", mod: true, only: "mac" },
       { key: "Delete", only: "other" },
@@ -110,10 +108,13 @@ register(
     loads(
       "download",
       M.cmd.download,
-      (s, arg) => targets(s, arg).some((it) => it.status !== "uploading"),
+      (s, arg) => targets(s, arg).some((it) => it.status !== "uploading" && !isLink(it)),
       [{ key: "s", mod: true }],
       "download",
     ),
+    // A video link's Play, and Open in New Tab: a link's site is opened by the player's region only.
+    loads("play", M.link.play, (_s, arg) => arg !== undefined, [], "player"),
+    loads("open-tab", M.cmd.openTab, (_s, arg) => arg !== undefined, [], "player"),
     loads("retry", M.cmd.retry, failed, [], "fix"),
     loads("support", M.cmd.support, failed, [], "fix"),
     // New Folder with Selection: two or more items of a folder's own list.

@@ -2,7 +2,7 @@
 // routes/library.ts `tree`), and one `fm-<mode>` state per mockup mode plus the parity extras. A state with no port yet is
 // `missing`: states.js shows a placeholder for it, so a parity run lists what is left; porting a mode lists it in PORTED.
 //
-// What the library holds that the route cannot say yet is left out: links, a type the format table does not take (Keynote,
+// What the library holds that the route cannot say yet is left out: a type the format table does not take (Keynote,
 // zip), a file's own text and media addresses, its information rows.
 import * as E from "../js/library/edits.js";
 import { FORMATS } from "../js/shared/formats.js";
@@ -75,6 +75,41 @@ const TRASHED = [
 ];
 const TRASHED_FOLDERS = [{ id: "t3", name: "Week 2", items: 1, purgeAfter: NOW + 3 * DAY_MS }];
 
+// The links at the top: [id, name, address, age in hours, what its site said]. A player or a picture is the page's own
+// (the gallery cannot reach a site), so none carries an icon or a picture.
+/** @type {[string, string, string, number, Record<string, string>][]} */
+const LINKS = [
+  ["l1", "Live Poll", "https://www.vevox.com/", 168, {}],
+  [
+    "l2",
+    "Comparative Advantage - Wikipedia",
+    "https://en.wikipedia.org/wiki/Comparative_advantage",
+    288,
+    { site: "Wikipedia", title: "Comparative advantage" },
+  ],
+  [
+    "l3",
+    "Lecture Recording - YouTube",
+    "https://www.youtube.com/watch?v=l9oWCVp3L4M",
+    300,
+    { site: "YouTube", title: "Lecture Recording" },
+  ],
+  ["l4", "microsoft/vscode - GitHub", "https://github.com/microsoft/vscode", 320, { site: "GitHub" }],
+  ["l5", "vimeo.com", "https://vimeo.com/76979871", 340, {}],
+  ["l6", "ted.com", "https://www.ted.com/talks/ken_robinson_do_schools_kill_creativity", 360, {}],
+  ["l7", "comparative advantage - Google Search", "https://www.google.com/search?q=comparative+advantage", 380, {}],
+];
+
+/** A link row as the tree route sends it. @param {string} id @param {string} name @param {string} url @param {number} age @param {Record<string, string>} x */
+const link = (id, name, url, age, x) => ({
+  id,
+  name,
+  url,
+  ...x,
+  createdAt: NOW - (age + 4) * HOUR_MS,
+  updatedAt: NOW - age * HOUR_MS,
+});
+
 /**
  * A file row as `wireRow` sends it.
  * @param {string} id @param {string} name @param {string | null} folder @param {number} age @param {number} kb
@@ -137,7 +172,14 @@ function tree(seed = SEED) {
         updatedAt: NOW - age * HOUR_MS,
       })),
     files: live,
-    trash: { count: gone.length + TRASHED_FOLDERS.length, bytes: trashBytes, files: gone, folders: TRASHED_FOLDERS },
+    links: LINKS.map((l) => link(...l)),
+    trash: {
+      count: gone.length + TRASHED_FOLDERS.length,
+      bytes: trashBytes,
+      files: gone,
+      links: [],
+      folders: TRASHED_FOLDERS,
+    },
     quota: { used: own + trashBytes + 1.02 * GIB, reserved: 0, limit: 5 * GIB },
     limits: { maxFileBytes: 500 * 1024 * KIB, folderDepth: 8 },
     prefs: { pins: ["w4", "ar"] },
@@ -163,7 +205,8 @@ const emptyTree = () => ({
   ...tree(),
   folders: [],
   files: [],
-  trash: { count: 0, bytes: 0, files: [], folders: [] },
+  links: [],
+  trash: { count: 0, bytes: 0, files: [], links: [], folders: [] },
   quota: { used: 0, reserved: 0, limit: 5 * GIB },
   prefs: {},
 });
@@ -183,13 +226,18 @@ const clashFolderSameTree = () => tree([...SEED, ...SECOND_2025]);
  * @param {{wire: any}} live the state's answer, changed in place @param {string[]} ids every item a rename may reach
  */
 function writeRoutes(live, ids) {
-  const all = (/** @type {{files?: string[], folders?: string[]}} */ b) => [...(b.files ?? []), ...(b.folders ?? [])];
+  const all = (/** @type {{files?: string[], folders?: string[], links?: string[]}} */ b) => [
+    ...(b.files ?? []),
+    ...(b.folders ?? []),
+    ...(b.links ?? []),
+  ];
   /** @param {(w: any, b: any) => any} change @param {(b: any) => object} [answer] */
   const route = (change, answer) => (/** @type {any} */ b) => {
     live.wire = change(live.wire, b);
     return ok(answer?.(b) ?? { done: all(b), refused: [] });
   };
   let made = 0;
+  let madeLinks = 0;
   /** @param {string} id */
   const rename = (id) =>
     route(
@@ -200,7 +248,7 @@ function writeRoutes(live, ids) {
     "POST /api/library/trash": route((w, b) => E.trashed(w, all(b), NOW, 30)),
     "POST /api/library/restore": route((w, b) => E.restored(w, all(b))),
     "POST /api/library/trash/delete": route(
-      (w, b) => E.purged(w, b.all ? "all" : [...b.ids, ...b.folders]),
+      (w, b) => E.purged(w, b.all ? "all" : [...b.ids, ...b.folders, ...(b.links ?? [])]),
       () => ({ due: 1 }),
     ),
     "POST /api/library/move": (/** @type {any} */ b) => {
@@ -221,6 +269,13 @@ function writeRoutes(live, ids) {
       live.wire = E.withFolder(live.wire, { id, parentId: b.parentId, name: b.name, createdAt: NOW, updatedAt: NOW });
       return ok({ id });
     },
+    // The server fetches what the site says before it answers; the gallery's site says nothing.
+    "POST /api/library/links": (/** @type {any} */ b) => {
+      const added = link(`nl${++madeLinks}`, new URL(b.url).hostname.replace(/^www\./, ""), b.url, 0, {});
+      live.wire = E.withLink(live.wire, { ...added, ...(b.folderId ? { folderId: b.folderId } : {}) });
+      return ok({ ...added, ...(b.folderId ? { folderId: b.folderId } : {}) });
+    },
+    ...Object.fromEntries(LINKS.map(([id]) => [`PATCH /api/library/links/${id}`, rename(id)])),
     ...Object.fromEntries(
       ids.flatMap((id) => [
         [`PATCH /api/library/${id}`, rename(id)],
@@ -354,6 +409,7 @@ const PORTED =
     // The row's menu opens where a right-click 260 px along its foot would (the phone has no pointer: its long press opens it).
     menu: { steps: [{ click: ROW_P1 }, { contextmenu: [ROW_P1, 260, -10] }] },
     keys: { steps: [{ act: "help" }] },
+    link: { steps: [{ act: "add-link" }] },
     // The header's menu opens where a right-click a little under a heading would.
     "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
     "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },

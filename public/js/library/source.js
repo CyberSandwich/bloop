@@ -2,6 +2,7 @@
 // links its bytes are read through are links.js.
 /** @import {Item} from "./tree.js" */
 import { FORMATS, isFormat, previewTier } from "../shared/formats.js";
+import { isLink } from "./tree.js";
 
 /**
  * What a file shows as: `pages` (the rendition's pages), `text`, `image` or `video` (the file itself), else `none`, which
@@ -14,7 +15,7 @@ export function sourceOf(it) {
   /** @type {Source} */
   const none = { show: "none", asset: "original", rels: [] };
   // A ready file is a converted one: the thumb-only tier (still preparing) never reaches here.
-  if (it.isFolder || it.status !== "ready" || !isFormat(it.ext)) return none;
+  if (it.isFolder || isLink(it) || it.status !== "ready" || !isFormat(it.ext)) return none;
   const { kind, present } = FORMATS[it.ext];
   if (previewTier(it.ext, true) === "pages") return it.pages > 0 ? { show: "pages", asset: "bundle", rels: [] } : none;
   if (kind === "text") return { show: "text", asset: "original", rels: [""] };
@@ -28,5 +29,5 @@ export function sourceOf(it) {
 /** Whether Open shows it in the large view. @param {Item} it */
 export const viewable = (it) => sourceOf(it).show !== "none";
 
-/** Whether a file can be saved: all but one still uploading. @param {Item} it */
-export const downloadable = (it) => !it.isFolder && it.status !== "uploading";
+/** Whether a file can be saved: all but a link (an address, no bytes) and one still uploading. @param {Item} it */
+export const downloadable = (it) => !it.isFolder && !isLink(it) && it.status !== "uploading";
