@@ -62,10 +62,12 @@ function approveItems(
     uploadAt: null,
     offerAt: null,
   };
+  // The push goes before the mint: the screen acts on the mint's `open` frame by the view it holds (`shownHere`), so
+  // the approved view must have reached it first.
   return ok(next, [
+    { fx: "push", to: "both" },
     ...(launch < 0 || viewed ? [] : [{ fx: "mint" as const, purpose: "protocol" as const, item: launch }]),
     { fx: "audit", type: "approved", actor },
-    { fx: "push", to: "both" },
   ]);
 }
 

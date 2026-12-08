@@ -6,7 +6,7 @@ import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/for
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
 import { libraryTypeOf } from "../src/worker/uploads/types.ts";
-import { api, call, cookie, d1, type Links, member } from "./harness.ts";
+import { api, call, cookie, d1, type Links, member, screenSocket, type View } from "./harness.ts";
 import {
   approveAs,
   fetchOnLibrary,
@@ -162,6 +162,22 @@ describe("each present route on a live screen", () => {
     };
     return { scr, file, view: minted.body.links.view ?? "", served };
   }
+
+  it("a photo's open frame follows the approved view, the one the screen shows it from", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
+    await convertedTo(m.id, file, RENDITIONS.image ?? {});
+    await listed(pid, m.sid);
+    const sock = await screenSocket(scr.sid);
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+    await sock.waitFor((f) => f.t === "open");
+    await sock.stateWhere((v) => v.state === "approved");
+    expect(sock.frames.map((f) => (f.t === "state" ? `state:${(f.view as View).state}` : f.t))).toEqual([
+      "state:choosing",
+      "state:approved",
+      "open",
+    ]);
+  });
 
   it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
     const { scr, view, served } = await approvedHeic();
