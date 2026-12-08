@@ -4,6 +4,7 @@
 /** @import {State} from "./state.js" */
 /** @import {Item, Node} from "./tree.js" */
 import { F } from "../core/copy-library.js";
+import { fadeIn } from "../core/fade-in.js";
 import { loader } from "../core/loader.js";
 import { byId, el } from "../core/ui.js";
 import { splitName } from "../shared/formats.js";
@@ -66,7 +67,7 @@ export function picture(it) {
   if (it.thumb && it.status !== "uploading") {
     const img = el("img", { class: "thumb", src: it.thumb, alt: "", loading: "lazy" });
     img.addEventListener("error", () => img.replaceWith(kindTile(it)), { once: true });
-    return [img];
+    return [fadeIn(img)];
   }
   return [kindTile(it)];
 }

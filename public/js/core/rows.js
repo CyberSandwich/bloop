@@ -1,6 +1,7 @@
 // One item row's face, the sidebar's and the phone list's (design.md section 6): thumbnail or tile, name, meta line.
 /** @import {Item} from "../../../src/shared/protocol.ts" */
 import { splitName } from "../shared/formats.js";
+import { fadeIn } from "./fade-in.js";
 import { itemIcon, itemLine, itemName } from "./format.js";
 import { ICONS } from "./icons.js";
 import { el, icon } from "./ui.js";
@@ -40,12 +41,7 @@ function thumb(parts, src, fit = false) {
   if (!src) return tile(parts);
   const pic = el("img", { class: `thumb${fit ? " fit" : ""}`, src, alt: "" });
   pic.addEventListener("error", () => pic.replaceWith(tile(parts)), { once: true });
-  // A picture still on its way fades in as it lands; one already decoded (a redraw) shows at once.
-  if (!pic.complete) {
-    pic.classList.add("loading");
-    pic.addEventListener("load", () => pic.classList.remove("loading"), { once: true });
-  }
-  return pic;
+  return fadeIn(pic);
 }
 
 /**
