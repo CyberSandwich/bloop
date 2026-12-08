@@ -175,6 +175,8 @@ export function swipe(host, { box = host, face, ghost, can, step, signal }) {
         return;
       }
       if (Math.abs(dx) < SLOP) return;
+      // Only a drag ends the turn still running: a tap must reach its click on the button the turn's repaint would replace.
+      reset();
       press.live = true;
     }
     const dt = e.timeStamp - press.t;
@@ -188,7 +190,6 @@ export function swipe(host, { box = host, face, ghost, can, step, signal }) {
   host.addEventListener("pointerdown", (e) => {
     swiped = false;
     if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0) || !face()) return;
-    reset();
     press = {
       x: e.clientX,
       y: e.clientY,
@@ -267,8 +268,11 @@ export function swipe(host, { box = host, face, ghost, can, step, signal }) {
   );
 
   return {
-    go(dir, run = () => step(dir)) {
+    go(dir, run) {
+      // Only the caller's own `run` may act where no page lies that way (a build, the remote's own step).
+      if (!run && !can(dir)) return;
       reset();
+      if (!run) run = () => step(dir);
       if (still() || !face() || !can(dir)) return run();
       track(dir, 0);
       release(dir, run);

@@ -1,10 +1,10 @@
 // The live viewer's pure client parts: when a swipe's release steps, the pages a converted deck has, which live files the room
 // screen shows itself. Project `node`.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
 import { converting, liveViewable, remoteable, screenKey } from "../public/js/core/states.js";
-import { decide } from "../public/js/core/swipe.js";
+import { decide, swipe } from "../public/js/core/swipe.js";
 
 const deck = (derived: object | null, show = "deck") =>
   ({
@@ -93,4 +93,59 @@ it.each([
   [["480", "1920"], 9000, "1920"],
 ])("CONV-04 %j at %i px reads the %s pack", (widths, device, width) => {
   expect(widthFor(widths, device)).toBe(width);
+});
+
+/** A swipe over stub elements under reduced motion: a turn lands at once and its slide is held until the next press. */
+const rig = (can: (d: number) => boolean) => {
+  const on: Record<string, (e: object) => void> = {};
+  const doc: Record<string, (e: object) => void> = {};
+  const node = () => ({
+    offsetWidth: 100,
+    style: { setProperty() {}, removeProperty() {}, transform: "" },
+    getAnimations: () => [],
+    isConnected: true,
+  });
+  const box = {
+    clientWidth: 100,
+    classList: { add() {}, remove() {} },
+    addEventListener: (t: string, f: (e: object) => void) => (on[t] = f),
+  };
+  vi.stubGlobal("document", { addEventListener: (t: string, f: (e: object) => void) => (doc[t] = f) });
+  vi.stubGlobal("window", { setTimeout });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const step = vi.fn();
+  const slide = swipe(box as never, { face: () => node() as never, ghost: () => null, can, step });
+  const press = { isPrimary: true, pointerType: "touch", pointerId: 1, clientY: 0, timeStamp: 0 };
+  const at = (clientX: number, timeStamp = 0) => ({ ...press, clientX, timeStamp });
+  return {
+    step,
+    slide,
+    down: (x: number) => on.pointerdown?.(at(x)),
+    move: (x: number, t: number) => doc.pointermove?.(at(x, t)),
+    up: (x: number, t: number) => doc.pointerup?.(at(x, t)),
+  };
+};
+
+describe("a swipe on its own buttons", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a tap while a turn is held does not land it, so its click is not lost", () => {
+    const { down, move, up, slide, step } = rig(() => true);
+    down(0);
+    move(-80, 10);
+    up(-80, 20);
+    expect([step.mock.calls.length, slide.busy()]).toEqual([1, true]);
+    down(0);
+    up(0, 30);
+    expect(slide.busy()).toBe(true);
+  });
+
+  it("a step runs where no page lies that way only for the caller's own run", () => {
+    const { slide, step } = rig(() => false);
+    slide.go(1);
+    expect(step).not.toHaveBeenCalled();
+    const own = vi.fn();
+    slide.go(1, own);
+    expect(own).toHaveBeenCalledOnce();
+  });
 });
