@@ -216,7 +216,7 @@ function pagesBox(it, n, large, first, repaint) {
 
 /**
  * Turns a deck's box to page `n` (0-based) where it stands: the page is replaced and the halves and count follow, but the
- * halves themselves stay, so a press that landed a turn (core/swipe.js pointerdown) still reaches its click on the half.
+ * halves themselves stay, so a tap still reaches its click on the half (core/swipe.js ends a running turn only on a drag).
  * @param {HTMLElement} box @param {Item} it @param {number} n @param {boolean} large @param {() => void} repaint
  */
 export function showPage(box, it, n, large, repaint) {
