@@ -80,6 +80,7 @@ import {
 import {
   drawChoices,
   type IdemKey,
+  isAccountOwner,
   type PairingStore,
   type PhoneInfo,
   type Result,
@@ -411,7 +412,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const policy = effectivePolicy(null, meta.mode, this.config().guestDrop);
     if (p.kind === "guest" && policy === "off") return fail("drop_disabled");
     if (p.kind === "guest" && policy === "pass" && !p.passHash) return fail("pass_required");
-    return { ok: true, value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes(), kind: p.kind } };
+    return {
+      ok: true,
+      value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes(), byOwner: isAccountOwner(p) },
+    };
   }
 
   async stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>> {
@@ -659,7 +663,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
 
     const now = Date.now();
     // The ready files a tap approves (D7): their decks start converting here, as an owner's approve route does.
-    const byOwner = this.m?.pairing?.kind === "owner";
+    const byOwner = !!this.m?.pairing && isAccountOwner(this.m.pairing);
     const tapped =
       msg.t === "open.click" && this.m?.state === "claimed"
         ? (this.m.pairing?.staged.filter((r) => r.ready).map((r) => r.id) ?? [])

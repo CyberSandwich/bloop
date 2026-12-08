@@ -40,8 +40,13 @@ export type Result<T, E = ErrorCode | PairingAccountError> = { ok: true; value: 
 export interface StageSession {
   sessionId: string;
   maxBytes: number;
-  kind: "owner" | "guest";
+  /** `isAccountOwner` of the pairing. */
+  byOwner: boolean;
 }
+
+/** Who `account_only` counts as an account: a signed-in owner. A demo screen lets anyone claim as owner, signed out. */
+export const isAccountOwner = (p: { kind: "owner" | "guest"; userId: string | null }): boolean =>
+  p.kind === "owner" && p.userId !== null;
 
 export interface ScreenCreated {
   sid: string;

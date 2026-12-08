@@ -56,12 +56,12 @@ const create = withConfig(async (request, env, config, ctx) => {
   if (!type) return fail("bad_type");
   const session = await screen.stub.stageSession(screen.credential);
   if (!session.ok) return fail(session.error);
-  const { sessionId, maxBytes, kind } = session.value;
+  const { sessionId, maxBytes, byOwner } = session.value;
   // A deck, or any type a screen cannot show as itself, is shown converted: where this phone's conversion is off it is
   // refused here, with its reason, not kept.
   if (FORMATS[type].kind === "deck" || !isNative(type)) {
     const gates = await convertDepsFor(env).gates();
-    const allowed = gates.convert === "on" || (gates.convert === "account_only" && kind === "owner");
+    const allowed = gates.convert === "on" || (gates.convert === "account_only" && byOwner);
     if (gates.mode === "off" || !allowed) return fail("file_type_refused");
   }
   const { bytes, fingerprint } = body.value;

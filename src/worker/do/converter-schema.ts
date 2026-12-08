@@ -1,5 +1,7 @@
-// The Converter's one stored record (`v: 1`), parsed on every wake: a record that does not parse is destroyed and the
-// row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema).
+// The Converter's one stored record (`v: 2`), read on every wake: a record that does not parse is destroyed and the
+// row failed, never trusted. A shape change is a new `v` read by a numbered step (CLAUDE.md, Durable Object schema):
+// `readJob` lifts a `v: 1` record (no `byOwner`, or one written with it) to `v: 2`, which the next write stores.
+// A build older than `v: 2` fails a `v: 2` record in flight (that one conversion, retryable).
 import { z } from "zod";
 import { infoSchema } from "../convert/contract.ts";
 import { int, sha } from "../shapes.ts";
@@ -42,7 +44,7 @@ const plan = z.strictObject({
 });
 
 const jobRecordSchema = z.strictObject({
-  v: z.literal(1),
+  v: z.literal(2),
   runId: z.string(),
   attempt: z.number().int().min(1),
   phase: z.enum(PHASES),
@@ -53,8 +55,8 @@ const jobRecordSchema = z.strictObject({
   profile: z.enum(["full", "demo"]),
   /** What the guard's pool and the per-day take were keyed by. */
   scope: z.string(),
-  /** `StartRequest.byOwner`; absent on a record written before it. */
-  byOwner: z.boolean().default(false),
+  /** `StartRequest.byOwner`. */
+  byOwner: z.boolean(),
   enqueuedAt: int,
   leaseId: z.string().nullable(),
   secondsTicket: ticket.nullable(),
@@ -119,13 +121,16 @@ export interface Store {
 /** The record, or null when none exists; throws on a record that does not parse. */
 export async function readJob(store: Store): Promise<JobRecord | null> {
   const raw = await store.get(RECORD_KEY);
-  return raw === undefined ? null : jobRecordSchema.parse(raw);
+  if (raw === undefined) return null;
+  return jobRecordSchema.parse(isV1(raw) ? { ...raw, v: 2, byOwner: raw.byOwner ?? false } : raw);
 }
+
+const isV1 = (raw: unknown): raw is { v: 1; byOwner?: boolean } => (raw as { v?: unknown } | null)?.v === 1;
 
 export const writeJob = (store: Store, job: JobRecord): Promise<void> => store.put(RECORD_KEY, job);
 
 export const newRecord = (spec: EnqueueSpec): JobRecord => ({
-  v: 1,
+  v: 2,
   runId: spec.runId,
   attempt: 1,
   phase: "admit",

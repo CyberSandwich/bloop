@@ -210,9 +210,15 @@ describe("Add a File", () => {
     const refused = await createStage(pid, "d.pptx", validDeck().length, `deck-${pid}`);
     expect([refused.status, refused.body.code]).toEqual([415, "file_type_refused"]);
     expect((await view(pid)).staged).toEqual([]);
-    const owner = await live("demo-owner");
-    const made = await createStage(owner.pid, "d.pptx", validDeck().length, `deck-${owner.pid}`);
-    expect(made.status, "an owner's deck converts under account_only").toBe(201);
+    const demo = await live("demo-owner");
+    const signedOut = await createStage(demo.pid, "d.pptx", validDeck().length, `deck-${demo.pid}`);
+    expect([signedOut.status, signedOut.body.code], "a signed-out owner is no account").toEqual([
+      415,
+      "file_type_refused",
+    ]);
+    const member = await memberOwner();
+    const made = await createStage(member.pid, "d.pptx", validDeck().length, `deck-${member.pid}`);
+    expect(made.status, "a signed-in owner's deck converts under account_only").toBe(201);
   });
 
   // Break: the stage route reads a shorter extension list than the library's format table.
@@ -222,7 +228,7 @@ describe("Add a File", () => {
     ["run.exe", 415, "bad_type"],
     ["Talk.pptm", 415, "bad_type"],
   ])("an owner's phone adds %s: %i %s", async (name, status, code) => {
-    const { pid } = await live("demo-owner");
+    const { pid } = await memberOwner();
     const made = await createStage(pid, name, 20, `type-${pid}`);
     expect([made.status, made.body.code]).toEqual([status, code]);
   });

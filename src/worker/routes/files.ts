@@ -98,7 +98,7 @@ export const fileRoutes: readonly Route[] = [
             ids: staged,
             screenRef: ref,
             scope: await ipHash(request, config),
-            byOwner: true,
+            byOwner: userId !== null,
           });
         }
         return respond(result);
