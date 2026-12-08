@@ -113,7 +113,7 @@ function render() {
 
   files.allow(copy.add || copy.actions.some((a) => a.id === "send-file"));
   back.setAttribute("href", home() ? "/s?mode=demo" : "/");
-  // One way out: a result has Done, a dead code Enter the Code, a session Revoke. A typed /a was never a code.
+  // One way out: a result has Done, a dead code Enter Code, a session Revoke. A typed /a was never a code.
   const exit = copy.actions.some((a) => EXITS.includes(a.id));
   show(back, nocode || !exit);
   show(skelTitle, key === "checking");
@@ -180,7 +180,7 @@ function render() {
 
   // The pick's own sending state writes here too (core/match.js), so a render mid-pick leaves it.
   if (key !== "pick") setText(polite, key === "approving" ? "Approving" : "");
-  // A dead end (Done or Enter the Code, no list) centers as one group; a session with Revoke alone does not.
+  // A dead end (Done or Enter Code, no list) centers as one group; a session with Revoke alone does not.
   document.body.classList.toggle(
     "is-ended",
     copy.files === "none" && copy.actions.some((a) => a.id === "done" || a.id === "code"),

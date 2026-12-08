@@ -26,3 +26,7 @@ it("the expired and taken lines are labels with no final period", () => {
   expect(phoneCopy("expired", {} as never).body).toBe("Scan the new code on the screen");
   expect(phoneCopy("taken", {} as never).body).toBe("Scan the new code on the screen");
 });
+
+it("the way to type a code is Enter Code, not Enter the Code", () => {
+  expect(phoneCopy("typed_wrong", {} as never).actions.map((a) => a.label)).toEqual(["Enter Code"]);
+});

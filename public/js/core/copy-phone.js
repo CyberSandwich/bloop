@@ -9,7 +9,7 @@ import { VERIFIED } from "./verified.js";
 export const WAITLIST_FORM = "https://tally.so/r/Yj4KAN";
 export const MAIL_SUBJECT = "bloop isn't responding";
 
-const ENTER_CODE = { id: "code", label: "Enter the Code", kind: /** @type {const} */ ("primary"), href: "/code" };
+const ENTER_CODE = { id: "code", label: "Enter Code", kind: /** @type {const} */ ("primary"), href: "/code" };
 /** Revokes the stored OneDrive access (/api/me/disconnect). */
 const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @type {const} */ ("text") };
 
