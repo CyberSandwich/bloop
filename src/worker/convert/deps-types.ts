@@ -19,6 +19,8 @@ export interface ConvertDeps {
   isAdmin(userId: string): Promise<boolean>;
   /** Tells a guest's screen that a run of its file ended with no result (convert/notify.ts); never throws. */
   guestEnded(screenRef: string, fileId: string, version: number, code: string): Promise<void>;
+  /** Tells a guest's screen that its held file runs again (convert/notify.ts); never throws. */
+  guestQueued(screenRef: string, fileId: string): Promise<void>;
   leaseMaxSeconds: number;
   now(): number;
   newRunId(): string;

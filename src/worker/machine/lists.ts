@@ -223,6 +223,20 @@ export function derivedHeld(m: Machine, ev: EventOf<"derivedHeld">): Step {
   return ok({ ...m, session: { ...session, items } }, [{ fx: "push", to: "both" }]);
 }
 
+/** A held file's conversion started again: it is no longer held, so the pages say "Preparing". */
+export function derivedQueued(m: Machine, ev: EventOf<"derivedQueued">): Step {
+  const { session } = m;
+  if ((!IN_SESSION.includes(m.state) && m.state !== "offered") || !session) return fail("wrong_state");
+  const item = session.items.find((i) => i.kind === "file" && i.ref === ev.ref);
+  if (!item) return ok(m);
+  const items = session.items.map((i) => {
+    if (i !== item || i.kind !== "file") return i;
+    const { held: _held, ...rest } = i;
+    return rest;
+  });
+  return ok({ ...m, session: { ...session, items } }, [{ fx: "push", to: "both" }]);
+}
+
 /**
  * Conversion finished for the file with `ref`: its derived flags join the item, its phone-only extras join
  * `session.extra`. A ref no item holds is a stale call and changes nothing.

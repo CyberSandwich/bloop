@@ -140,7 +140,10 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
     if (result === "busy") throw new Error("the version's Converter holds another run");
   } catch (e) {
     deps.log(JSON.stringify({ evt: "convert_enqueue_failed", error: e instanceof Error ? e.message : "unknown" }));
-    await markSkipped(deps.db, key, "busy", now);
+    // The unit was taken for a run that never started: give it back, or each retry spends another. Only when the row
+    // still ends here: a lost enqueue reply may hide a run that did start, and its unit stands. An older guard hands
+    // back no ticket.
+    if ((await markSkipped(deps.db, key, "busy", now)) && taken.ticket) await deps.spend.refund(taken.ticket);
     return { state: "skipped", code: "busy" };
   }
   return { state: "queued" };

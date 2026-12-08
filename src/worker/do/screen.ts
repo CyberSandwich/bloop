@@ -452,6 +452,13 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return applied.ok || applied.error === "wrong_state" ? { ok: true, value: null } : applied;
   }
 
+  /** A held file's conversion started again (the same callers and rules as `derivedHeld`): it reads "Preparing" again. */
+  async derivedQueued(ref: string): Promise<Result<null>> {
+    if (!this.m?.session) return { ok: true, value: null };
+    const applied = await this.apply({ e: "derivedQueued", now: Date.now(), ref });
+    return applied.ok || applied.error === "wrong_state" ? { ok: true, value: null } : applied;
+  }
+
   /** The library file the screen shows now, for the reports route only: it is stored server-side and never sent to a client. */
   async shownLibraryFile(): Promise<string | null> {
     return shownLibraryFile(this.m);

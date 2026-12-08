@@ -362,17 +362,24 @@ export interface GuestRetry extends GuestCtx {
 /**
  * Guest files whose start was refused `busy` (no slot), oldest first by when the row was first made, as `retryable`
  * orders library rows. Only `busy` and only a file still in its session: a day's cap or a switch is final for a session
- * that ends within hours. Rows touched after `before` are left to the caller that wrote them.
+ * that ends within hours. Rows touched after `before` are left to the caller that wrote them. At most `perScope` rows
+ * of one scope, so one IP's backlog cannot fill the sweep.
  */
-export async function retryableGuests(db: Db, a: { before: number; limit: number }): Promise<GuestRetry[]> {
+export async function retryableGuests(
+  db: Db,
+  a: { before: number; limit: number; perScope: number },
+): Promise<GuestRetry[]> {
   const { results } = await db
     .prepare(
-      `SELECT file_id, version, guest_screen, guest_scope, guest_user FROM derived d
-       WHERE d.owner_kind = 'guest' AND d.status = 'skipped' AND d.error = 'busy' AND d.updated_at < ?
-         AND d.guest_screen IS NOT NULL AND d.guest_scope IS NOT NULL AND ${guestServable("d.file_id")}
-       ORDER BY d.created_at LIMIT ?`,
+      `SELECT file_id, version, guest_screen, guest_scope, guest_user FROM (
+         SELECT d.file_id, d.version, d.guest_screen, d.guest_scope, d.guest_user, d.created_at,
+           ROW_NUMBER() OVER (PARTITION BY d.guest_scope ORDER BY d.created_at) AS n
+         FROM derived d
+         WHERE d.owner_kind = 'guest' AND d.status = 'skipped' AND d.error = 'busy' AND d.updated_at < ?1
+           AND d.guest_screen IS NOT NULL AND d.guest_scope IS NOT NULL AND ${guestServable("d.file_id")})
+       WHERE n <= ?3 ORDER BY created_at LIMIT ?2`,
     )
-    .bind(a.before, a.limit)
+    .bind(a.before, a.limit, a.perScope)
     .all<{ file_id: string; version: number; guest_screen: string; guest_scope: string; guest_user: string | null }>();
   return results.map((r) => ({
     fileId: r.file_id,

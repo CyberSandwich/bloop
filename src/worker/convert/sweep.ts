@@ -83,11 +83,17 @@ async function retryStopped(deps: ConvertDeps): Promise<number> {
 
 /**
  * A guest file `busy` stopped starts again on its screen's scope, and on its owner's account when it has one (as the
- * first start did). A refusal other than `busy` again is new to the screen, so it is told; `busy` again was told once.
+ * first start did). The screen drops its hold first and is told again of any refusal.
  */
 async function retryGuests(deps: ConvertDeps, now: number): Promise<number> {
   let queued = 0;
-  for (const r of await retryableGuests(deps.db, { before: now - RETRY_AFTER_MS, limit: RETRIES_PER_SWEEP })) {
+  for (const r of await retryableGuests(deps.db, {
+    before: now - RETRY_AFTER_MS,
+    limit: RETRIES_PER_SWEEP,
+    perScope: RETRIES_PER_USER,
+  })) {
+    // Told before the start, so a run that ends at once is never overtaken by this notice; a refusal re-holds it below.
+    await deps.guestQueued(r.screenRef, r.fileId);
     const started = await startConversion(deps, {
       ownerKind: "guest",
       fileId: r.fileId,
@@ -98,9 +104,7 @@ async function retryGuests(deps: ConvertDeps, now: number): Promise<number> {
       accountId: r.accountId,
     });
     if (started.state === "queued") queued++;
-    else if (started.state === "skipped" && started.code !== "busy") {
-      await deps.guestEnded(r.screenRef, r.fileId, r.version, started.code);
-    }
+    else if (started.state === "skipped") await deps.guestEnded(r.screenRef, r.fileId, r.version, started.code);
   }
   return queued;
 }

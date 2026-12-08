@@ -34,6 +34,7 @@ export function convertDepsFor(env: Env): ConvertDeps {
     isAdmin: async (userId) => config.ok && (await isAdminUser(dbOf(env.DB), config.config.account, userId)),
     guestEnded: (screenRef, fileId, version, code) =>
       notify.terminal({ kind: "guest", screenRef }, fileId, version, "failed", code),
+    guestQueued: notify.guestQueued,
     leaseMaxSeconds: resolveCaps(vars).lease_max_convert_seconds,
     now: Date.now,
     newRunId: newRef,

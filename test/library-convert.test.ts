@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { configFor } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
+import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { startConversion, startNextQueued } from "../src/worker/convert/start.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
@@ -97,6 +98,27 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     await planted(f.id, { status: "skipped", error: "daily_limit", at: DAY_START });
     await sweepAtNoon();
     expect([(await derivedOf(f.id))?.status, (await derivedOf(f.id))?.run_id]).toEqual(["skipped", "old-run"]);
+  });
+
+  // Break: a start the Converter never takes keeps its unit, so each 5-minute retry spends the day's allowance again.
+  it.each([
+    ["a Converter that holds another run", async () => "busy"],
+    [
+      "an enqueue that throws",
+      async () => {
+        throw new Error("unreachable");
+      },
+    ],
+  ])("CONV-08 %s gives back the day's unit the start took", async (_name, enqueue) => {
+    const m = await member();
+    const f = await libraryFile(m.id, { ext: "pptx" });
+    const deps = { ...convertDepsFor(env), converter: () => ({ enqueue }) } as unknown as ConvertDeps;
+    const start = { ownerKind: "library", fileId: f.id, version: 1, profile: "full", scope: m.id } as const;
+    expect(await startConversion(deps, { ...start, target: { kind: "library", userId: m.id } })).toEqual({
+      state: "skipped",
+      code: "busy",
+    });
+    expect((await spendFor(env, () => ({})).take("convert_user", 20, m.id)).ok).toBe(true);
   });
 
   it("CONV-11 a skip after yesterday's take is retried, a restored file's cancelled run converts", async () => {

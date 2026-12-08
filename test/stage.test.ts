@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
+import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
@@ -55,6 +56,14 @@ const live = async (kind: "demo-owner" | "guest") => {
   const { pid } = await pair(scr.code, kind === "demo-owner" ? "owner" : "guest");
   return { scr, sock, pid };
 };
+/** A sweep whose Converter answers `result`, so a restart leaves no live run to hold a pool slot for later cases. */
+const sweepGuests = (result: "queued" | "busy") =>
+  withConvertOn(() =>
+    sweepConversions({
+      ...convertDepsFor(env),
+      converter: () => ({ enqueue: async () => result }),
+    } as unknown as ConvertDeps),
+  );
 /** A signed-in member's phone paired as owner on a live screen, on the library source. */
 const memberOwner = async () => {
   const paired = await pairedMember();
@@ -132,7 +141,7 @@ describe("Add a File", () => {
   });
 
   // Break: a deck a daily cap stopped is never told to the screen, which reads "Preparing" for the whole session.
-  it("CONV a guest deck the daily cap stopped is held on the screen, not left preparing", async () => {
+  it("CONV a guest deck the daily cap stopped is held on the screen, and preparing again once its retry starts", async () => {
     const { pid, sock, scr } = await live("guest");
     const scope = await runInDurableObject(
       screenObject(scr.ref),
@@ -154,6 +163,43 @@ describe("Add a File", () => {
       expect(items[0]?.held).toBe("day");
     });
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
+    // Break: the sweep restarts the deck and tells the screen nothing, so it keeps saying "Can't be prepared today".
+    await d1(
+      "UPDATE derived SET error = 'busy', updated_at = 1, guest_scope = 'ip-fresh' WHERE file_id = ?",
+      deck.fileId,
+    );
+    expect((await sweepGuests("queued")).retried).toBe(1);
+    await vi.waitFor(async () => {
+      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
+      expect(items[0]?.held).toBeUndefined();
+    });
+  });
+
+  // Break: a guest scope's busy backlog has no bound per sweep, so one IP's decks fill it and another's wait.
+  it("CONV one guest scope's busy backlog takes 5 rows of a sweep, so another scope's stopped deck still converts", async () => {
+    const { pid, scr } = await live("guest");
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const bytes = new TextEncoder().encode(`%PDF-1.4\n%b${i}\n%%EOF\n`);
+      ids.push((await stage(pid, `b${i}.pdf`, bytes)).fileId);
+    }
+    for (const [i, id] of ids.entries()) {
+      await d1(
+        `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at, guest_screen, guest_scope)
+         VALUES (?, 1, 'guest', 'skipped', 'busy', 0, 'old-run', ?, 1, ?, ?)`,
+        id,
+        i + 1,
+        scr.ref,
+        i < 7 ? "ip-crowded" : "ip-quiet",
+      );
+    }
+    await sweepGuests("busy");
+    const stopped = await d1(
+      "SELECT file_id FROM derived WHERE updated_at = 1 AND file_id IN (?, ?, ?, ?, ?, ?, ?, ?)",
+      ...ids,
+    );
+    // Still stopped: the crowded scope's 6th and 7th; the quiet scope's deck (8th) was retried.
+    expect(stopped.map((r) => r.file_id).sort()).toEqual(ids.slice(5, 7).sort());
   });
 
   // Break: the sweep retries library rows only, or restarts a guest file on its IP's meter: a signed-in owner's busy deck

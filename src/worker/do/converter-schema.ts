@@ -5,12 +5,13 @@
 import { z } from "zod";
 import { infoSchema } from "../convert/contract.ts";
 import { int, sha } from "../shapes.ts";
+import { REFUNDABLE_METERS } from "../spend/caps.ts";
 
 const PHASES = ["admit", "lease", "start", "health", "input", "run", "store", "publish", "finish", "done"] as const;
 
 const ticket = z.strictObject({
   id: z.string(),
-  meter: z.enum(["container_seconds", "upload_user", "upload_user_bytes"]),
+  meter: z.enum(REFUNDABLE_METERS),
   n: z.number().int().positive(),
 });
 const groups = z.array(z.enum(["slides", "pdf", "notes", "media", "image", "deck"]));

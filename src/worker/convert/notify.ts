@@ -20,6 +20,8 @@ export interface Notifier {
   ): Promise<void>;
   /** Page 1 is stored: the library can show the first slide while the rest packs. */
   pageReady(t: Target, fileId: string, version: number): Promise<void>;
+  /** A guest's file whose conversion was held starts again. */
+  guestQueued(screenRef: string, fileId: string): Promise<void>;
   terminal(t: Target, fileId: string, version: number, state: EndState, code: string | null): Promise<void>;
 }
 
@@ -58,6 +60,7 @@ export function notifierFor(
         : Promise.resolve(),
     pageReady: (t, fileId) =>
       t.kind === "library" ? send(library(t.userId), "pageReady", [fileId], log) : Promise.resolve(),
+    guestQueued: (screenRef, fileId) => guestQueued(guest, screenRef, fileId, log),
     terminal: (t, fileId, version, state, code) => {
       if (t.kind === "guest") {
         return state === "cancelled"
@@ -86,21 +89,32 @@ async function guestEnd(
   code: string,
   log: (line: string) => void,
 ): Promise<void> {
-  // The ref and the flags come from D1, never from the job: a deleted item tells nobody, and a finish whose row is not done
-  // tells nothing.
+  // A finish whose row is not done tells nothing.
+  await toGuestItem(g, fileId, log, async (ref) => {
+    if (code !== "done") return send(g.screen(screenRef), "derivedHeld", [ref, code], log);
+    const row = await readRun(g.db, fileId, version, "guest");
+    const done = row ? convertedOf(row) : null;
+    if (done) await send(g.screen(screenRef), "derivedReady", [ref, done.derived, done.extra], log);
+  });
+}
+
+/** A guest's held file runs again: its screen drops the hold. */
+const guestQueued = (g: GuestSide, screenRef: string, fileId: string, log: (line: string) => void): Promise<void> =>
+  toGuestItem(g, fileId, log, (ref) => send(g.screen(screenRef), "derivedQueued", [ref], log));
+
+/** Runs `tell` with the item's stored ref. The ref comes from D1, never from the job: a deleted item tells nobody. */
+async function toGuestItem(
+  g: GuestSide,
+  fileId: string,
+  log: (line: string) => void,
+  tell: (ref: string) => Promise<void>,
+): Promise<void> {
   try {
     const item = await g.db
       .prepare("SELECT r2_key FROM guest_item WHERE id = ? AND deleted_at IS NULL")
       .bind(fileId)
       .first<{ r2_key: string }>();
-    if (!item) return;
-    if (code !== "done") {
-      await send(g.screen(screenRef), "derivedHeld", [item.r2_key, code], log);
-      return;
-    }
-    const row = await readRun(g.db, fileId, version, "guest");
-    const done = row ? convertedOf(row) : null;
-    if (done) await send(g.screen(screenRef), "derivedReady", [item.r2_key, done.derived, done.extra], log);
+    if (item) await tell(item.r2_key);
   } catch (e) {
     log(JSON.stringify({ evt: "guest_end_failed", error: e instanceof Error ? e.message : "unknown" }));
   }
