@@ -98,6 +98,21 @@ describe("what a file shows as", () => {
     expect(sourceOf(get("film"))).toEqual({ show: "video", asset: "original", rels: [""] });
   });
 
+  it("asks for the 3840 rendition only on a 4K screen and for a picture known to be wider than 1920", () => {
+    const wide = { ...get("pic"), info: { w: 4032, h: 3024 } } as Item;
+    const narrow = { ...get("pic"), info: { w: 1600, h: 900 } } as Item;
+    const rels = (it: Item) => sourceOf(it).rels;
+    vi.stubGlobal("screen", { width: 1920 });
+    vi.stubGlobal("devicePixelRatio", 2);
+    expect(rels(wide)).toEqual(["i/3840.jpg", "i/1920.jpg"]);
+    expect(rels(narrow)).toEqual(["i/1920.jpg"]);
+    expect(rels({ ...wide, info: null } as Item)).toEqual(["i/1920.jpg"]);
+    vi.stubGlobal("devicePixelRatio", 1);
+    expect(rels(wide)).toEqual(["i/1920.jpg"]);
+    vi.stubGlobal("screen", undefined);
+    vi.stubGlobal("devicePixelRatio", undefined);
+  });
+
   it("shows one it does not from its rendition, a film from its smallest first", () => {
     expect(sourceOf(get("heic"))).toEqual({ show: "image", asset: "bundle", rels: ["i/1920.jpg"] });
     expect(sourceOf(get("webm"))).toEqual({ show: "video", asset: "bundle", rels: ["m/0.mp4", "m/720.mp4"] });
