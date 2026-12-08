@@ -1,4 +1,4 @@
-// Smoke test of a deployed origin; exits 1 on any miss. After a deploy: `node tools/live-check.mjs https://bloop.here`.
+// Smoke test of a deployed origin; exits 1 on any miss, 69 when the origin is unreachable. After a deploy: `node tools/live-check.mjs https://bloop.here`.
 // Checks: health, the security headers of src/worker/headers.ts, the landing, screen and phone pages, and one demo
 // pairing round trip (screen shows a code, the phone claims it, lists files and approves one). The screen is ended
 // on every path. In the sandbox Node needs NODE_USE_ENV_PROXY=1.
@@ -63,8 +63,12 @@ async function pair() {
   }
 }
 
+// A refused or unresolvable origin fails once here: probing every URL would report each one as a miss.
+const health = await send("GET", "/api/health").catch((/** @type {Error & { cause?: { code?: string } }} */ e) => {
+  console.error(`live-check: network error reaching ${origin}: ${e.cause?.code ?? e.message}`);
+  process.exit(69);
+});
 const NONE = { status: 0, headers: new Headers(), data: null };
-const health = await send("GET", "/api/health").catch(() => NONE);
 if (health.status !== 200) miss(`/api/health answered ${health.status}`);
 for (const [path, policy] of /** @type {const} */ ([
   ["/", "landing"],

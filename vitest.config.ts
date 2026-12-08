@@ -86,6 +86,7 @@ export default defineConfig({
             "test/build-prefix.test.ts",
             "test/gate-citations.test.ts",
             "test/ci-wait.test.ts",
+            "test/live-check.test.ts",
             "test/pdf-scan.test.ts",
             "test/dev-vars.test.ts",
             "test/framed.test.ts",
