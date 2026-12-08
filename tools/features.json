@@ -5,13 +5,9 @@
   "ask": "cancel go",
   "code": "cancel paste resend",
   "email": "revert revert-skip",
-  "folder": "filter filter-field new new-in-picker path select upload",
   "invite": "accept retry signout terms",
-  "nav": "account admin",
   "passkey": "save skip",
   "report": "link send",
-  "select": "all done move trash",
   "signin": "email google microsoft passkey",
-  "stepup": "act close",
-  "upload": "keep-both pause resume skip"
+  "stepup": "act close"
 }
