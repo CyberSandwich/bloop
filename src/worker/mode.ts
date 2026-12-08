@@ -3,6 +3,7 @@
 // unknown value is preview, and a failed read is preview with the lockout (settings.ts RESTRICTIVE).
 
 import type { LaunchMode } from "../shared/protocol.ts";
+import type { Db } from "./auth/db.ts";
 import type { AccountConfig } from "./config.ts";
 import { readSettings, type Settings } from "./settings.ts";
 
@@ -35,4 +36,17 @@ export function admitted(
   if (emailNorm === null) return false;
   if (!state.lockout) return true;
   return account.adminEmails.has(emailNorm) || account.testEmails.has(emailNorm);
+}
+
+/** Whether this account's address is in ADMIN_EMAILS: the same rule as a member's `admin`, read from the row. */
+export async function isAdminUser(
+  db: Db,
+  account: Pick<AccountConfig, "adminEmails">,
+  userId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT email_norm FROM app_user WHERE id = ?")
+    .bind(userId)
+    .first<{ email_norm: string | null }>();
+  return row?.email_norm != null && account.adminEmails.has(row.email_norm);
 }

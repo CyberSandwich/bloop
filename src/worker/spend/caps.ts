@@ -68,7 +68,8 @@ export const CAPS = {
   convert_admin_day: {
     var: "CAP_CONVERT_ADMIN_DAY",
     default: 100,
-    reason: "an admin's conversions per day: testing runs about 6 a smoke pass",
+    reason:
+      "an admin's conversions per day: testing runs about 6 a smoke pass; its own counter beside convert_user_day, so an admin's day can total both",
   },
   convert_guest_ip_day: {
     var: "CAP_CONVERT_GUEST_IP_DAY",

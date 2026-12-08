@@ -12,6 +12,7 @@ import type { Env } from "./env.ts";
 import { bucketOf } from "./library/bucket.ts";
 import { assetOf, type Stored, storedAsset } from "./library/bundle.ts";
 import { libDbOf } from "./library/store.ts";
+import { isAdminUser } from "./mode.ts";
 import { resolvedOf } from "./seams/file-source/library.ts";
 import type { Asset } from "./seams/open-path/bundle.ts";
 import { readSettings, type Settings } from "./settings.ts";
@@ -47,11 +48,7 @@ async function animatedFor(env: Env, config: Config, settings: Settings, userId:
   const mode = settings.animated_view;
   if (mode === "on") return true;
   if (mode !== "owner") return false;
-  const row = await dbOf(env.DB)
-    .prepare("SELECT email_norm FROM app_user WHERE id = ?")
-    .bind(userId)
-    .first<{ email_norm: string | null }>();
-  return row?.email_norm != null && config.account.adminEmails.has(row.email_norm);
+  return isAdminUser(dbOf(env.DB), config.account, userId);
 }
 
 /** Whether `slides.json` has timing and no more visible slides than rendered pages (the page cap). */

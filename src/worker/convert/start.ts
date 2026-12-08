@@ -87,6 +87,8 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   }
   // The caps are checked inside the claim's one statement, so racing starts cannot all pass them. A claim that fails
   // is a version that cannot run (a live, done or spent run) unless the queue is full.
+  // Read before the claim: a failed lookup then throws with no run claimed.
+  const meter = meterFor(req, !!loc.userId && (await deps.isAdmin(loc.userId)));
   const room: Room = {
     userId: loc.userId,
     all: QUEUE_CAPS.all,
@@ -94,7 +96,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   };
   if (!(await claim(room)))
     return (await hasRoom(deps.db, req.ownerKind, room)) ? { state: "exists" } : refuse("queue_full");
-  const taken = await deps.spend.take(meterFor(req, !!loc.userId && (await deps.isAdmin(loc.userId))), 1, scope);
+  const taken = await deps.spend.take(meter, 1, scope);
   if (!taken.ok) {
     const code = taken.reason === "cap_hit" ? "daily_limit" : "busy";
     await markSkipped(deps.db, key, code, now);

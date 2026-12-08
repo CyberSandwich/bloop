@@ -3,6 +3,7 @@ import { dbOf } from "../auth/db.ts";
 import { configFor } from "../config.ts";
 import type { Env } from "../env.ts";
 import { newRef } from "../ids.ts";
+import { isAdminUser } from "../mode.ts";
 import { readSettings } from "../settings.ts";
 import { resolveCaps } from "../spend/caps.ts";
 import { spendFor } from "../spend/guard.ts";
@@ -25,14 +26,7 @@ export function convertDepsFor(env: Env): ConvertDeps {
         convertVideo: switches.convert_video,
       };
     },
-    isAdmin: async (userId) => {
-      if (!config.ok) return false;
-      const row = await dbOf(env.DB)
-        .prepare("SELECT email_norm FROM app_user WHERE id = ?")
-        .bind(userId)
-        .first<{ email_norm: string | null }>();
-      return row?.email_norm != null && config.config.account.adminEmails.has(row.email_norm);
-    },
+    isAdmin: async (userId) => config.ok && (await isAdminUser(dbOf(env.DB), config.config.account, userId)),
     leaseMaxSeconds: resolveCaps(vars).lease_max_convert_seconds,
     now: Date.now,
     newRunId: newRef,
