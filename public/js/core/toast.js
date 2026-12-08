@@ -66,6 +66,11 @@ function dismiss(made) {
   timer = setTimeout(() => remove(made), OUT_MS);
 }
 
+/** Takes `t` away if it is the toast showing: its Undo is gone. @param {Toast} t */
+export function dismissToast(t) {
+  if (node && t === last) dismiss(node);
+}
+
 /** @param {Toast} t */
 export function toast(t) {
   if (node && t === last) return;

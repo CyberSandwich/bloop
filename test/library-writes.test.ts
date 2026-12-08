@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
-vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
+vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn(), dismissToast: vi.fn() }));
 vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => Promise.resolve(), glide: vi.fn() }));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
 vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
@@ -20,7 +20,7 @@ Object.assign(globalThis, {
   location: { href: "https://bloop.test/files" },
   scrollTo: () => {},
 });
-const { toast } = await load("core/toast");
+const { toast, dismissToast } = await load("core/toast");
 const E = await load("library/edits");
 const { build, listing } = await load("library/tree");
 const { store, initialState } = await load("library/state");
@@ -254,7 +254,8 @@ function network() {
   return sent;
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const host = { load: vi.fn(), ready: Promise.resolve() };
+// The page's own load sends a read, which read.js numbers by raising `reads`.
+const host = { load: vi.fn(() => store.set({ reads: store.get().reads + 1 })), ready: Promise.resolve() };
 
 describe("the write path", () => {
   writes.start();
@@ -429,7 +430,43 @@ describe("the write path", () => {
     await tick();
   });
 
-  it("an Undo that would trash a folder whole ends once a read shows something new inside it", async () => {
+  // Reads numbered from the write's own (the first read after it is reads + 1); `later` is a file put in the folder since.
+  it.each([
+    ["Restore", "restore"],
+    ["Copy", "copy"],
+  ])(
+    "a %s's Undo trashes its folder whole, so it ends once a read shows something new inside it",
+    async (_what, how) => {
+      const w = library();
+      w.trash.folders.push({ id: "tf", name: "Old Talks", items: 1, purgeAfter: NOW + DAY } as never);
+      store.set({ answer: w, tree: build(w, NOW), view: how === "restore" ? "trash" : "files" });
+      store.flush();
+      const sent = network();
+      if (how === "restore") perform("restore", "tf", host);
+      else void writes.moveTo(["ar"], "dr", true, host);
+      await tick();
+      sent[0]?.answer(200, { done: ["tf"], refused: [], copies: [{ id: "ar", copy: "tf" }] });
+      await tick();
+      const undo = toast.mock.calls.at(-1)?.[0];
+      const read = (n: number, extra: ReturnType<typeof file>[]) => {
+        const back = { ...library(), folders: [...library().folders, folder("tf", "Old Talks")] };
+        back.files.push(file("inside", "Inside.pptx", "tf"), ...extra);
+        store.set({ answer: back, read: reads + n });
+        store.flush();
+      };
+      read(1, []);
+      read(2, [file("later", "Later.pptx", "tf")]);
+      expect(dismissToast).toHaveBeenCalledWith(undo);
+      undo.action.run();
+      await tick();
+      expect(sent.map((s) => s.url)).toEqual([`/api/library/${how}`]);
+    },
+  );
+
+  it.each([
+    ["the read after it shows nothing new", [1, 2], 1],
+    ["that read was overtaken, so what it held is unknown", [2], 0],
+  ])("an Undo of a Restore stays when %s", async (_what, readsSeen, trashes) => {
     const w = library();
     w.trash.folders.push({ id: "tf", name: "Old Talks", items: 1, purgeAfter: NOW + DAY } as never);
     store.set({ answer: w, tree: build(w, NOW), view: "trash" });
@@ -440,18 +477,17 @@ describe("the write path", () => {
     sent[0]?.answer(200, { done: ["tf"], refused: [] });
     await tick();
     const undo = toast.mock.calls.at(-1)?.[0].action;
-    const read = (n: number, extra: ReturnType<typeof file>[]) => {
+    for (const n of readsSeen) {
       const back = { ...library(), folders: [...library().folders, folder("tf", "Old Talks")] };
-      back.files.push(file("inside", "Inside.pptx", "tf"), ...extra);
+      back.files.push(file("inside", "Inside.pptx", "tf"));
       store.set({ answer: back, read: reads + n });
       store.flush();
-    };
-    read(1, []);
-    // What the restore brought back is what Undo may trash; a file put there since is not.
-    read(2, [file("later", "Later.pptx", "tf")]);
+    }
     undo.run();
     await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/restore"]);
+    expect(sent.filter((s) => s.url === "/api/library/trash")).toHaveLength(trashes);
+    for (const s of sent) s.answer(200, { done: ["tf"], refused: [] });
+    await tick();
   });
 
   it("a move that half landed offers Undo for the group that did", async () => {
@@ -463,6 +499,8 @@ describe("the write path", () => {
     await tick();
     sent[1]?.answer(503, {});
     expect(await moving).toBe(true);
+    // The toast says the rest did not move, and still offers Undo for what did.
+    expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: expect.stringContaining("Couldn't"), error: true });
     toast.mock.calls.at(-1)?.[0].action.run();
     await tick();
     expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
@@ -485,15 +523,34 @@ describe("the write path", () => {
     sent[0]?.answer(200, { done: ["talk"], refused: [], replaced: ["arTalk"] });
     await moving;
     const replaced = toast.mock.calls.at(-1)?.[0].action;
+    perform("rename", "notes", host);
+    askName.mock.calls.at(-1)?.[2]("Memo");
+    await tick();
+    sent[1]?.answer(200, {});
+    await tick();
+    const renamed = toast.mock.calls.at(-1)?.[0].action;
     store.set({ view: "trash" });
-    choose.mockResolvedValueOnce({ value: "delete", all: false });
+    choose.mockResolvedValue({ value: "delete", all: false });
+    // Delete Now of an unrelated item keeps both steps; Empty Trash keeps the rename and ends the Replace.
+    perform("delete-now", "gone", host);
+    await tick();
+    sent[2]?.answer(202, { due: 1 });
+    await tick();
     perform("empty-trash", undefined, host);
     await tick();
-    sent[1]?.answer(202, { due: 2 });
+    sent[3]?.answer(202, { due: 1 });
     await tick();
     replaced.run();
+    renamed.run();
     await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/move", "/api/library/trash/delete"]);
+    choose.mockReset();
+    expect(sent.map((s) => s.url)).toEqual([
+      "/api/library/move",
+      "/api/library/notes",
+      "/api/library/trash/delete",
+      "/api/library/trash/delete",
+      "/api/library/notes",
+    ]);
   });
 });
 
