@@ -367,7 +367,9 @@ export function makeWriteRoutes(deps: LibraryDeps): readonly Route[] {
         },
         parsed.value,
       );
-      return batchAnswer(copied, { copies: copied.copies }, 201);
+      // As Restore: more than an Undo may send answers no `within`, so it offers no Undo.
+      const { within, ...batch } = copied;
+      return batchAnswer(batch, within.length <= WITHIN_MAX ? { within } : {}, 201);
     });
   };
 

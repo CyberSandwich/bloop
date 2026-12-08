@@ -613,7 +613,8 @@ async function copyInto(ids, to, host) {
   done(
     ok,
     W.copiedTo(what, nameOf(to)),
-    made.length ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
+    // A copy of more than the server names (`within` left out) has no Undo.
+    made.length && ok.value.within ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
   );
   return true;
 }
@@ -660,12 +661,26 @@ export async function newFolder(host, ids = []) {
     write(
       {
         edit: (w) => E.trashed(E.moved(w, E.movesBack(before, ids)), [id], store.get().now, daysOf(store.get())),
-        send: () =>
-          inTurn([
-            ...(ids.length ? [() => postItems("/api/library/move", E.itemsOf(before, ids), LINKS_BATCH, { to })] : []),
-            // The folder was made empty (its items go back out first): anything in it now is new.
-            () => post("/api/library/trash", { folders: [id], within: [] }),
-          ]),
+        send: () => {
+          let left = false;
+          return inTurn([
+            ...(ids.length
+              ? [
+                  async () => {
+                    const back = await postItems("/api/library/move", E.itemsOf(before, ids), LINKS_BATCH, { to });
+                    left = back.ok && back.value.refused.length > 0;
+                    return back;
+                  },
+                ]
+              : []),
+            // Items that did not come out stay in the folder: it is not trashed over them, and the toast says so.
+            // The folder was made empty (its items go back out first): anything else in it now is new.
+            async () =>
+              left
+                ? { ok: true, status: 200, headers: new Headers(), value: { done: [], refused: [] } }
+                : post("/api/library/trash", { folders: [id], within: [] }),
+          ]);
+        },
       },
       host,
     ),
