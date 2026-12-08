@@ -173,7 +173,7 @@ html:has(.page-site) {
     margin: 0;
     padding: 8px;
     border: 0;
-    border-radius: var(--r-menu);
+    border-radius: var(--r-bar);
     box-shadow: var(--glass-edge), var(--sh-pill);
     transform-origin: 100% 0;
     transition:
