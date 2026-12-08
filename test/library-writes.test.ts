@@ -297,7 +297,7 @@ describe("the write path", () => {
     await tick();
     sent[1]?.answer(503, {});
     await moving;
-    expect(toast.mock.calls.map((c) => c[0].title)).toEqual(["1 Item Couldn't Be Changed"]);
+    expect(toast.mock.calls.map((c: [{ title: string }]) => c[0].title)).toEqual(["1 Item Couldn't Be Changed"]);
     expect(toast.mock.calls.at(-1)?.[0].action).toBeDefined();
   });
 
