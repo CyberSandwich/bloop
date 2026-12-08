@@ -8,5 +8,11 @@ export const isRetryable = (code: string): boolean => (RETRYABLE as readonly str
 /** A file whose type had no converter when it was tried. A final failure that a new kind lifts: the sweep tries it again. */
 export const UNSUPPORTED = "unsupported";
 
+/**
+ * Skips that follow a day's take: the sweep leaves them to the next UTC day, since each retry would spend the
+ * allowance again, so the page shows them as failed with their code rather than as a file with nothing owed.
+ */
+export const DAY_HELD = ["daily_budget", "daily_limit", "busy"] as const;
+
 /** The most starts one version gets across every claim. */
 export const MAX_ATTEMPTS = 2;

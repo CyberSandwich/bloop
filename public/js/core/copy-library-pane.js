@@ -41,6 +41,7 @@ export const V = {
     corrupt: "The file looks damaged: open and save it again, then upload.",
     unsupported: "bloop can't present this type of file on the web.",
     start_failed: "bloop couldn't start preparing this file for the web. Retry in a moment.",
+    daily_limit: "You've reached today's limit for preparing files. It prepares by itself tomorrow.",
   }),
   stillDownloads:
     "Only presenting it on the web is affected. The file itself is fine: download it here, or on any screen you present to.",

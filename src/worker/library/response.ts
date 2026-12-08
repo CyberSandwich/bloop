@@ -16,6 +16,7 @@ const PUBLIC_FAILURES: ReadonlySet<string> = new Set([
   "corrupt",
   "unsupported",
   "start_failed",
+  "daily_limit",
 ]);
 
 export interface WireRow {

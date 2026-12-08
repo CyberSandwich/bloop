@@ -137,7 +137,7 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
 });
 
 describe("a finished run frees its slot for the user's waiting file", () => {
-  it("CONV-11 a sixth upload waits as preparing, and starts when one of the five ends, never past five", async () => {
+  it("CONV-11 a sixth upload waits as preparing; ended runs free slots the waiting files fill, never past five", async () => {
     const m = await member();
     const live: string[] = [];
     for (let i = 0; i < 5; i++) {
@@ -145,21 +145,34 @@ describe("a finished run frees its slot for the user's waiting file", () => {
       await planted(f.id, { status: "running", runId: `r${i}`, at: Date.now() });
       live.push(f.id);
     }
-    const sixth = await libraryFile(m.id);
-    await planted(sixth.id, { status: "skipped", error: "queue_full", at: Date.now() });
-    expect((await fileRow(dbOf(env.DB), m.id, sixth.id))?.derived.state).toBe("preparing");
+    const waiting: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const f = await libraryFile(m.id);
+      await planted(f.id, { status: "skipped", error: "queue_full", at: Date.now() + i });
+      waiting.push(f.id);
+    }
+    expect((await fileRow(dbOf(env.DB), m.id, waiting[0] as string))?.derived.state).toBe("preparing");
+    const byStatus = async () =>
+      (
+        await d1(
+          "SELECT CASE WHEN status = 'skipped' THEN 'waiting' ELSE 'live' END AS s, count(*) AS n FROM derived WHERE file_id IN (SELECT id FROM library_file WHERE user_id = ?) AND status != 'done' GROUP BY s ORDER BY s",
+          m.id,
+        )
+      ).map((r) => [r.s, r.n]);
 
     await startNextQueued(convertDepsFor(env), m.id);
-    expect(await derivedOf(sixth.id)).toMatchObject({ status: "skipped", error: "queue_full" });
+    expect(await byStatus()).toEqual([
+      ["live", 5],
+      ["waiting", 4],
+    ]);
 
-    await d1("UPDATE derived SET status = 'done' WHERE file_id = ?", live[0]);
+    // Starts that raced past the cap all step back, so three slots can be free at once.
+    await d1("UPDATE derived SET status = 'done' WHERE file_id IN (?, ?, ?)", live[0], live[1], live[2]);
     await Promise.all([startNextQueued(convertDepsFor(env), m.id), startNextQueued(convertDepsFor(env), m.id)]);
-    expect((await derivedOf(sixth.id))?.status).not.toBe("skipped");
-    const queued = await d1(
-      "SELECT count(*) AS n FROM derived WHERE status IN ('queued', 'running') AND file_id IN (SELECT id FROM library_file WHERE user_id = ?)",
-      m.id,
-    );
-    expect(queued[0]?.n).toBe(5);
+    expect(await byStatus()).toEqual([
+      ["live", 5],
+      ["waiting", 1],
+    ]);
   });
 });
 
@@ -301,17 +314,19 @@ describe("the page's wire", () => {
   });
 
   it.each([
-    ["failed", "start_failed", "start_failed"],
-    ["failed", "container exploded at /srv/x", "internal"],
-    ["skipped", "daily_limit", undefined],
+    ["failed", "start_failed", "failed", "start_failed"],
+    ["failed", "container exploded at /srv/x", "failed", "internal"],
+    // A skip held to the next UTC day is a failure the page names; one a switch made leaves the original shown.
+    ["skipped", "daily_limit", "failed", "daily_limit"],
+    ["skipped", "video_off", "none", undefined],
   ])(
-    "a %s conversion's code %s reaches the row as %s, a code the page words as it is, any other as internal, and only when it failed",
-    async (status, error, code) => {
+    "CONV-11 a %s conversion's code %s reaches the row as %s with %s, a code the page words as it is, any other as internal",
+    async (status, error, state, code) => {
       const m = await member();
       const f = await libraryFile(m.id);
       await planted(f.id, { status, error });
       const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
-      expect(row.derived.code).toBe(code);
+      expect([row.derived.state, row.derived.code]).toEqual([state, code]);
     },
   );
 

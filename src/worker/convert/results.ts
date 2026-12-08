@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "../auth/db.ts";
 import { marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
-import { MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
+import { DAY_HELD, MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
 import type { Info } from "./contract.ts";
 import { guestServable, type OwnerKind } from "./keys.ts";
 
@@ -292,7 +292,7 @@ export async function retryable(
          FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
          WHERE ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.updated_at < ?1 AND lower(f.ext) IN (${marks(5, a.exts.length)})
            AND (d.status = 'cancelled' OR (d.status = 'failed' AND d.error = '${UNSUPPORTED}') OR (d.status = 'queued' AND d.run_id IS NULL)
-             OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN ('daily_budget', 'daily_limit', 'busy')))))
+             OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN (${DAY_HELD.map((c) => `'${c}'`).join(", ")})))))
        WHERE n <= ?3 ORDER BY updated_at LIMIT ?2`,
     )
     .bind(a.before, a.limit, a.perUser, a.dayStart, ...a.exts)

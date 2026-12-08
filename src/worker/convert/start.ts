@@ -121,7 +121,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
 }
 
 /**
- * A library run ended, so the user has a free slot: starts their oldest file a full queue stopped. Never throws; the
+ * A library run ended, so the user has a free slot: starts their oldest files a full queue stopped. Never throws; the
  * five-minute sweep is the net for a start this misses. A start that finds the queue full again ends the loop.
  */
 export async function startNextQueued(deps: ConvertDeps, userId: string): Promise<void> {
@@ -137,8 +137,9 @@ export async function startNextQueued(deps: ConvertDeps, userId: string): Promis
         scope: userId,
         target: { kind: "library", userId },
       });
-      // Any other refusal rewrote the row's code, so the next pick is a different file.
-      if (started.state === "queued" || (started.state === "skipped" && started.code === "queue_full")) return;
+      // Starts that raced past the cap all step back, so more than one slot can be free: fill them until the queue is
+      // full again. Any other refusal rewrote the row's code, so the next pick is a different file.
+      if (started.state === "skipped" && started.code === "queue_full") return;
     }
   } catch (e) {
     deps.log(JSON.stringify({ evt: "convert_drain_error", error: e instanceof Error ? e.message : "unknown" }));

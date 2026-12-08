@@ -8,6 +8,7 @@ import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
+import { DAY_HELD } from "../convert/codes.ts";
 import { type Info, infoSchema } from "../convert/contract.ts";
 import { base64url, fromBase64url } from "../ids.ts";
 import { natural, renamed, suffixed } from "./names.ts";
@@ -223,9 +224,16 @@ const DERIVED_STATE: Record<string, DerivedState["state"]> = {
   failed: "failed",
 };
 
-/** A skip for a full queue is a wait (the next free slot or the sweep starts it), so it reads as preparing, not as nothing. */
-const derivedStateOf = (status: string | null, error: string | null): DerivedState["state"] =>
-  status === "skipped" && error === "queue_full" ? "preparing" : (DERIVED_STATE[status ?? ""] ?? "none");
+/**
+ * A skip for a full queue is a wait (the next free slot or the sweep starts it): preparing. One held to the next UTC day
+ * (DAY_HELD) is failed with its code. One a switch made stays none: the page shows the original while the switch is off.
+ */
+function derivedStateOf(status: string | null, error: string | null): Pick<DerivedState, "state" | "error"> {
+  const skipped = (): DerivedState["state"] =>
+    error === "queue_full" ? "preparing" : (DAY_HELD as readonly (string | null)[]).includes(error) ? "failed" : "none";
+  const state = status === "skipped" ? skipped() : (DERIVED_STATE[status ?? ""] ?? "none");
+  return { state, error: state === "failed" ? error : null };
+}
 
 function fontsOf(text: string | null): string[] {
   try {
@@ -264,9 +272,8 @@ const rowOf = (r: DbFile): FileRow => ({
   purgeAfter: r.purge_after,
   disabled: r.disabled_at !== null,
   derived: {
-    state: derivedStateOf(r.d_status, r.d_error),
+    ...derivedStateOf(r.d_status, r.d_error),
     stage: r.d_stage,
-    error: r.d_status === "failed" ? r.d_error : null,
     pages: r.d_pages,
     fontsMissing: fontsOf(r.d_fonts),
     info: infoOf(r.d_meta),
