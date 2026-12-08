@@ -460,7 +460,7 @@ describe("what a credential allows", () => {
 
 describe("what a view holds and who may set it", () => {
   const SCREEN_KEYS =
-    "choiceBytes code confirmed endReason endsAt items kind match mode now openMode room seq shown stagedCount state upload v".split(
+    "approvedAt choiceBytes code confirmed endReason endsAt items kind match mode now openMode room seq shown stagedCount state upload v".split(
       " ",
     );
   const FILE_KEYS = "derived id kind name show size type".split(" ");

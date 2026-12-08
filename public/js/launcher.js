@@ -12,7 +12,7 @@ export function createLauncher(deps) {
   /** @type {{
    *   protocol: string | null, pendingPdf: {url: string, item: number, mode: OpenMode} | null,
    *   pdfWindow: {close?: () => void} | null,
-   *   reported: boolean, needsClick: boolean, haveLink: boolean, spent: Set<number>,
+   *   reported: boolean, needsClick: boolean, haveLink: boolean, spent: Set<number>, approvedAt: number | null,
    *   download: {url: string, item: number, at: number, starts: number} | null,
    *   recovering: ReturnType<typeof setTimeout> | undefined
    * }} */
@@ -24,6 +24,7 @@ export function createLauncher(deps) {
     needsClick: false,
     haveLink: false,
     spent: new Set(),
+    approvedAt: null,
     download: null,
     recovering: undefined,
   };
@@ -73,9 +74,13 @@ export function createLauncher(deps) {
     deps.onChange();
   }
 
-  /** @param {OpenMode} purpose @param {number} [item] @returns {Promise<Minted>} */
-  async function request(purpose, item) {
-    const body = item === undefined ? { purpose } : { purpose, item };
+  /**
+   * A link request names the session of the view it was decided on; without one (no approved session) nothing is sent.
+   * @param {OpenMode} purpose @param {number} [item] @param {number | null} [at] @returns {Promise<Minted>}
+   */
+  async function request(purpose, item, at = s.approvedAt) {
+    if (at === null) return "failed";
+    const body = { purpose, ...(item === undefined ? {} : { item }), approvedAt: at };
     const res = await deps.api.post("/api/screen/link", body, deps.sid());
     if (!res.ok) {
       if (res.error !== "mint_limit") return "failed";
@@ -144,7 +149,9 @@ export function createLauncher(deps) {
     download,
     // A converted item's pages: the answer carries the link; no `open` frame, nothing launched.
     async bundle(item) {
-      const res = await deps.api.post("/api/screen/link", { purpose: "bundle", item }, deps.sid());
+      const approvedAt = s.approvedAt;
+      if (approvedAt === null) return null;
+      const res = await deps.api.post("/api/screen/link", { purpose: "bundle", item, approvedAt }, deps.sid());
       return res.ok ? (res.value.links.bundle ?? null) : null;
     },
     showPdf: () => request("pdf"),
@@ -153,6 +160,7 @@ export function createLauncher(deps) {
     spent: (item) => s.spent.has(item ?? -1),
 
     onView(view) {
+      s.approvedAt = view.approvedAt;
       // A links-only session mints nothing at approval, so there is no link to recover; nor does a file the page shows
       // itself, whose session starts on its first bundle read or report.
       if (
@@ -163,9 +171,10 @@ export function createLauncher(deps) {
         !liveViewable(view)
       ) {
         // The `open` frame never came (a reload, a dropped socket): ask for the link again.
+        const at = view.approvedAt;
         s.recovering = setTimeout(() => {
           s.recovering = undefined;
-          if (!s.haveLink) void request("protocol");
+          if (!s.haveLink) void request("protocol", undefined, at);
         }, RELINK_WAIT_MS);
       }
       if (view.state === "open") s.needsClick = false;

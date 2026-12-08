@@ -68,6 +68,7 @@ export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number)
     ...(m.session?.linkOpen ? { linkOpen: m.session.linkOpen } : {}),
     openMode: m.session?.openMode ?? null,
     endsAt: m.session?.endsAt ?? null,
+    approvedAt: m.session?.approvedAt ?? null,
     endReason: m.state === "ended" || m.state === "waiting" ? m.endReason : null,
     upload: m.state === "uploading" ? (m.upload ?? null) : null,
     choiceBytes: cfg.library.largeFileChoiceBytes,

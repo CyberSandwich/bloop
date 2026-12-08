@@ -208,6 +208,35 @@ describe("OPEN-01 link-life", () => {
     expect(await refusal(urls[SESSIONS - 1] as string)).toEqual([410, "link_revoked"]);
     sock.close();
   });
+
+  it("PAIR-11 a link request made for session A and landing after session B is approved is link_revoked; B's, and one naming no session, mint", async () => {
+    const scr = await screen("demo");
+    const sock = await screenSocket(scr.sid);
+    const approvedAt = async (code: string) => {
+      const { pid } = await pair(code);
+      await files(pid);
+      expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
+      const view = await api<{ approvedAt: number }>("/api/screen/state", { auth: scr.sid });
+      return { pid, at: view.body.approvedAt };
+    };
+    const a = await approvedAt(scr.code);
+    expect((await api("/api/end", { body: {}, auth: a.pid })).status).toBe(200);
+    later(MINUTE + 1000);
+    const ended = sock.frames.length;
+    sock.send({ t: "code.next" });
+    const waiting = await sock.stateWhere((v) => v.state === "waiting" && !!v.code, 5000, ended);
+    const b = await approvedAt((waiting.view as { code: { code: string } }).code.code);
+    const mint = (approved?: number) =>
+      api("/api/screen/link", {
+        body: { purpose: "protocol", item: 0, ...(approved === undefined ? {} : { approvedAt: approved }) },
+        auth: scr.sid,
+      });
+    expect(b.at).not.toBe(a.at);
+    expect((await mint(a.at)).body).toMatchObject({ code: "link_revoked" });
+    expect((await mint(b.at)).status).toBe(200);
+    expect((await mint()).status).toBe(200);
+    sock.close();
+  });
 });
 
 describe("how a session ends", () => {

@@ -50,6 +50,8 @@ const linkBody = z
       .min(0)
       .max(MAX_ITEMS - 1)
       .optional(),
+    /** The `approvedAt` of the view the request is for; absent from a screen that predates it. */
+    approvedAt: z.number().int().optional(),
   })
   .strict();
 
@@ -165,7 +167,8 @@ export const openRoutes: readonly Route[] = [
       return withScreen(
         request,
         env,
-        (stub, sid) => stub.mintFallback(sid, body.value.purpose, body.value.item ?? null),
+        (stub, sid) =>
+          stub.mintFallback(sid, body.value.purpose, body.value.item ?? null, body.value.approvedAt ?? null),
         (minted) => json(minted),
       );
     }),

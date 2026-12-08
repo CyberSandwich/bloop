@@ -27,7 +27,7 @@ export interface CodeView {
 /** One approved file: what a page may show of it. No source id or URL (SRC-01). */
 export interface FileItem {
   kind: "file";
-  /** Server-assigned and opaque, unique in the session, fixed at approval; never derived from the source or an index. */
+  /** Server-assigned and opaque, unique in the session, fixed at approval; not derived from the source. Ids repeat across sessions. */
   id: string;
   name: string; // display name
   type: FileType; // an original PDF shown as a PDF is not a fallback
@@ -135,6 +135,8 @@ export interface ScreenView {
   linkOpen?: LinkOpen | null | undefined;
   openMode: OpenMode | null;
   endsAt: number | null;
+  /** When this session was approved: unique per session, so a screen can name the session a link request is for. */
+  approvedAt: number | null;
   endReason: EndReason | null;
   /** A guest's upload in progress, while uploading only. */
   upload: UploadView | null;

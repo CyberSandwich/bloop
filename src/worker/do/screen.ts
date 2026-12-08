@@ -550,9 +550,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     };
   }
 
-  async mintFallback(sid: string, mode: LinkPurpose, item: number | null): Promise<Result<LinkResponse>> {
+  async mintFallback(
+    sid: string,
+    mode: LinkPurpose,
+    item: number | null,
+    approvedAt: number | null,
+  ): Promise<Result<LinkResponse>> {
     const auth = await this.screenAuth(sid);
     if (!auth.ok) return auth;
+    if (approvedAt !== null && approvedAt !== this.m?.session?.approvedAt) return fail("link_revoked");
     const maxMints = this.config().links.maxMints;
     const applied = await this.apply({ e: "fallback", now: Date.now(), mode, item, maxMints });
     if (!applied.ok) return applied;

@@ -160,9 +160,15 @@ export interface PairingStore {
    * Mints one more link for an approved file (a download, the PDF or image view, or a relaunch) and pushes it to the
    * screen; a bundle link (a viewer item's converted pages, served on `/b/`) is answered, never pushed. `item` null
    * is the launched item; a link item or an index out of range is `file_not_found`; a bundle for an item not
-   * converted yet is `wrong_state`.
+   * converted yet is `wrong_state`. `approvedAt` is the session the screen asks for; a different current session is
+   * `link_revoked`, and null (an older screen) skips the check.
    */
-  mintFallback(sid: string, mode: LinkPurpose, item: number | null): Promise<Result<LinkResponse>>;
+  mintFallback(
+    sid: string,
+    mode: LinkPurpose,
+    item: number | null,
+    approvedAt: number | null,
+  ): Promise<Result<LinkResponse>>;
   /**
    * An /f/ request arrived. Applies the link rules without counting a fetch and answers the link's purpose, so the
    * route can rate-limit before `useLink`: a refused request never spends a fetch (VID-02). Audits a refusal.
