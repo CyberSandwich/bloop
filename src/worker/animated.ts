@@ -72,7 +72,12 @@ async function timed(env: Env, stored: Stored): Promise<boolean> {
  * conversion's motion flag, a stored rendition for a type that needs one, the size cap, and `slides.json` timing.
  * `userId` is the file's owner, from the pairing's link.
  */
-export async function deckAsset(env: Env, config: Config, userId: string, stored: LibraryStored): Promise<Asset | null> {
+export async function deckAsset(
+  env: Env,
+  config: Config,
+  userId: string,
+  stored: LibraryStored,
+): Promise<Asset | null> {
   const { row } = stored;
   const source = SOURCE[row.ext];
   if (!source || !stored.motion) return null;
