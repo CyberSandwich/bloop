@@ -28,11 +28,7 @@ it("the expired and taken lines are labels with no final period", () => {
   expect(phoneCopy("taken", {} as never).body).toBe("Scan the new code on the screen");
 });
 
-it("the way to type a code is Enter Code, not Enter the Code", () => {
+it("the way to type a code is Enter Code on the phone and on the Worker's sign-in failure page", async () => {
   expect(phoneCopy("typed_wrong", {} as never).actions.map((a) => a.label)).toEqual(["Enter Code"]);
-});
-
-it("the Worker's sign-in failure page offers the same Enter Code", async () => {
-  const html = await callbackErrorPage("exchange").text();
-  expect(html).toContain(">Enter Code</a>");
+  expect(await callbackErrorPage("exchange").text()).toContain(">Enter Code</a>");
 });

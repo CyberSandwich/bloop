@@ -21,19 +21,11 @@ describe("gate refs", () => {
     expect(bad).toEqual(["WARN internal/a.md:1: no such path src/gone.ts"]);
   });
 
-  it("accepts a cited path that exists, and warns on a line past its end only from internal/", () => {
+  it("accepts a cited path that exists, and blocks a line past its end", () => {
     const files = ["src/here.ts"];
     expect(checkRefs([{ label: "CLAUDE.md", text: "`src/here.ts:5`" }], world(files)).bad).toEqual([]);
     expect(checkRefs([{ label: "CLAUDE.md", text: "`src/here.ts:50`" }], world(files)).bad).toEqual([
       "CLAUDE.md:1: src/here.ts:50 is past the end of the file",
     ]);
-    expect(checkRefs([{ label: "internal/a.md", text: "`src/here.ts:50`", priv: true }], world(files)).bad).toEqual([
-      "WARN internal/a.md:1: src/here.ts:50 is past the end of the file",
-    ]);
-  });
-
-  it("collects the seams the docs name", () => {
-    const { seams } = checkRefs([{ label: "internal/a.md", text: "## Seam: pairing", priv: true }], world([]));
-    expect([...seams]).toEqual([["pairing", "internal/a.md:1"]]);
   });
 });

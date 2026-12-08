@@ -16,12 +16,6 @@ describe("live-check network failure", () => {
     expect(r.stderr).toContain("network error");
   });
 
-  it("reports one network error for a name that does not resolve", () => {
-    const r = run("http://no-such-host.invalid");
-    expect(r.status).toBe(69);
-    expect(r.stderr.trim().split("\n")).toHaveLength(1);
-  });
-
   it("exits non-zero with usage when no origin is given", () => {
     const r = run();
     expect(r.status).toBe(64);

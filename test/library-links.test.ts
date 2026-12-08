@@ -280,7 +280,6 @@ describe("a link in the library", () => {
     expect([made?.url, made?.id === source]).toEqual([SITE, false]);
     const kept = (await env.LIBRARY.list({ prefix: `u/${m.id}/l/${made?.id}/` })).objects.map((o) => o.key);
     expect(kept.sort()).toEqual([made?.icon_key, made?.pic_key].sort());
-    expect(kept.length).toBe(2);
     expect((await env.LIBRARY.list({ prefix: `u/${m.id}/l/${source}/` })).objects.length).toBe(2);
   });
 

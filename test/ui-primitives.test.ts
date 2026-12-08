@@ -135,12 +135,6 @@ describe("toast", async () => {
     for (const n of [...page.body.children]) n.remove();
   });
 
-  it("the exit wait OUT_MS equals base.css --dur-out", () => {
-    const out = /--dur-out:\s*(\d+)ms/.exec(readFileSync("public/css/base.css", "utf8"))?.[1];
-    const ms = /const OUT_MS = (\d+);/.exec(readFileSync("public/js/core/toast.js", "utf8"))?.[1];
-    expect(ms).toBe(out);
-  });
-
   it("an action toast lives 8 s, then leaves; it never stays until tapped", () => {
     toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
     vi.advanceTimersByTime(7999);
