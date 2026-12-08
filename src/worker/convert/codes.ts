@@ -10,7 +10,7 @@ export const UNSUPPORTED = "unsupported";
 
 /**
  * Skips that follow a day's take: the sweep leaves them to the next UTC day, since each retry would spend the
- * allowance again, so the page shows them as failed with their code rather than as a file with nothing owed.
+ * allowance again. The page shows them as a wait carrying their code, never as a failure the user must retry.
  */
 export const DAY_HELD = ["daily_budget", "daily_limit", "busy"] as const;
 

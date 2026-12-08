@@ -7,7 +7,7 @@ import { isExt, KIND_BY_EXT } from "./contract.ts";
 import type { ConvertDeps } from "./deps-types.ts";
 import { locate, type OwnerKind } from "./keys.ts";
 import { deadlineSeconds, PROFILES, type ProfileName } from "./profile.ts";
-import { claimRun, markFailed, markSkipped, nextQueueFull, queueDepth } from "./results.ts";
+import { claimRun, hasRoom, markFailed, markSkipped, nextQueueFull, type Room } from "./results.ts";
 
 export interface StartRequest {
   ownerKind: OwnerKind;
@@ -58,8 +58,8 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   const now = deps.now();
   const runId = deps.newRunId();
   const key = { fileId: req.fileId, version: req.version, runId };
-  const claim = () =>
-    claimRun(deps.db, { fileId: req.fileId, version: req.version, ownerKind: req.ownerKind, runId, now });
+  const claim = (room?: Room) =>
+    claimRun(deps.db, { fileId: req.fileId, version: req.version, ownerKind: req.ownerKind, runId, now, room });
   /** Records a refusal on the row: the claim first, so a live run is never overwritten. */
   const refuse = async (code: string, final = false): Promise<StartResult> => {
     // A user's Try Again that is refused leaves the failed row as it is, so the button stays.
@@ -79,21 +79,15 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   if (deadlineSeconds(kind, loc.ext, loc.bytes, PROFILES[req.profile]) > deps.leaseMaxSeconds) {
     return refuse("too_large", true);
   }
-  /** `own` is 1 once this run's claim is in the count. */
-  const queueFull = async (own: 0 | 1): Promise<boolean> => {
-    const depth = await queueDepth(deps.db, loc.userId);
-    const [mine, cap] = req.ownerKind === "library" ? [depth.user, QUEUE_CAPS.user] : [depth.guest, QUEUE_CAPS.public];
-    return depth.all >= QUEUE_CAPS.all + own || mine >= cap + own;
+  // The caps are checked inside the claim's one statement, so racing starts cannot all pass them. A claim that fails
+  // is a version that cannot run (a live, done or spent run) unless the queue is full.
+  const room: Room = {
+    userId: loc.userId,
+    all: QUEUE_CAPS.all,
+    mine: req.ownerKind === "library" ? QUEUE_CAPS.user : QUEUE_CAPS.public,
   };
-  if (await queueFull(0)) return refuse("queue_full");
-
-  if (!(await claim())) return { state: "exists" };
-  // The count above and the claim are two statements: of two starts that raced past it, the later claim sees the
-  // other's run and steps back, so the caps hold.
-  if (await queueFull(1)) {
-    await markSkipped(deps.db, key, "queue_full", now);
-    return { state: "skipped", code: "queue_full" };
-  }
+  if (!(await claim(room)))
+    return (await hasRoom(deps.db, req.ownerKind, room)) ? { state: "exists" } : refuse("queue_full");
   const taken = await deps.spend.take(meterFor(req), 1, scope);
   if (!taken.ok) {
     const code = taken.reason === "cap_hit" ? "daily_limit" : "busy";
@@ -137,7 +131,7 @@ export async function startNextQueued(deps: ConvertDeps, userId: string): Promis
         scope: userId,
         target: { kind: "library", userId },
       });
-      // Starts that raced past the cap all step back, so more than one slot can be free: fill them until the queue is
+      // Several runs may have ended since the last drain, so more than one slot can be free: fill them until the queue is
       // full again. Any other refusal rewrote the row's code, so the next pick is a different file.
       if (started.state === "skipped" && started.code === "queue_full") return;
     }

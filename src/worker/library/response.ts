@@ -1,13 +1,14 @@
 // What the library routes send: a file row as the page reads it, and the list answer around it (seam: library).
 // Null fields are left out, so a row names only what is true of it.
 import { type Glyph as FileKind, FORMATS, isFormat } from "../../../public/js/shared/formats.js";
+import { DAY_HELD } from "../convert/codes.ts";
 import type { Info } from "../convert/contract.ts";
 import { type FileRow, UP_NEXT_MAX } from "./store.ts";
 
 /** What the row's glyph says it is (design-surfaces.md "Library"); a stored type outside the table reads as a document. */
 const kindOf = (ext: string): FileKind => (isFormat(ext) ? FORMATS[ext].glyph : "document");
 
-/** The failure codes the page words (copy-library-pane.js failWhy); any other converter error is sent as `internal`. */
+/** The codes the page words (copy-library-pane.js failWhy, heldWhy); any other converter error is sent as `internal`. */
 const PUBLIC_FAILURES: ReadonlySet<string> = new Set([
   "password",
   "encrypted",
@@ -16,7 +17,7 @@ const PUBLIC_FAILURES: ReadonlySet<string> = new Set([
   "corrupt",
   "unsupported",
   "start_failed",
-  "daily_limit",
+  ...DAY_HELD,
 ]);
 
 export interface WireRow {

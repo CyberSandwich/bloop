@@ -148,10 +148,12 @@ export function detail(s, { sheet = false, repaint }) {
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
     failing(it) && sheet ? failCard(it, true) : boxOf(it, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
+  const held = V.heldWhy[it.code ?? ""];
   return [
     lead,
     el("div", { class: "fm-info" }, [
       el("h2", {}, [copyable(it.name)]),
+      ...(held ? [el("p", { class: "small" }, [held])] : []),
       el(
         "dl",
         {},

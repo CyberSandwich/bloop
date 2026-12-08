@@ -60,29 +60,83 @@ const derivedRowSchema = z.object({
 });
 export type DerivedRow = z.infer<typeof derivedRowSchema>;
 
+/** Queued plus running rows, overall, for guest and demo files, and for one user's (one `?`: the user id). A row with no run id is held by no Converter, so it takes no slot. */
+const COUNT = {
+  all: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL)`,
+  guest: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest')`,
+  user: `(SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?)`,
+};
+
+/** The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). */
+export interface Room {
+  userId: string | null;
+  all: number;
+  mine: number;
+}
+
+/** The cap check as SQL and its binds, in text order; no room means no cap. */
+function roomOf(ownerKind: OwnerKind, room?: Room): [string, (string | number)[]] {
+  if (!room) return ["true", []];
+  const library = ownerKind === "library";
+  return [
+    `${COUNT.all} < ? AND ${library ? COUNT.user : COUNT.guest} < ?`,
+    [room.all, ...(library ? [room.userId ?? ""] : []), room.mine],
+  ];
+}
+
+/** Whether the queue has a slot now: what a failed capped claim asks, to tell a full queue from a version that cannot run. */
+export async function hasRoom(db: Db, ownerKind: OwnerKind, room: Room): Promise<boolean> {
+  const [sql, binds] = roomOf(ownerKind, room);
+  const row = await db
+    .prepare(`SELECT (${sql}) AS ok`)
+    .bind(...binds)
+    .first<{ ok: number }>();
+  return row?.ok === 1;
+}
+
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /**
  * The one claim: a new run id on a version that is skipped, cancelled, failed retryably with starts to spare, failed
  * `unsupported` (its kind may be supported now), or queued with no run (a row written before a run id was claimed
- * first, which no Converter holds). One statement, so concurrent callers have one winner; false means a run is live,
- * done, or out of attempts.
+ * first, which no Converter holds). One statement, so concurrent callers have one winner. With `room` the queue caps
+ * are checked in the same statement, so of any number of racing starts exactly the ones that fit claim; false means a
+ * run is live, done, out of attempts, or the queue has no room.
  */
 export async function claimRun(
   db: Db,
-  a: { fileId: string; version: number; ownerKind: OwnerKind; runId: string; now: number },
+  a: {
+    fileId: string;
+    version: number;
+    ownerKind: OwnerKind;
+    runId: string;
+    now: number;
+    room?: Room | undefined;
+  },
 ): Promise<boolean> {
+  const [roomSql, roomBinds] = roomOf(a.ownerKind, a.room);
   const r = await db
     .prepare(
       `INSERT INTO derived (file_id, version, owner_kind, status, stage, attempts, run_id, created_at, updated_at)
-       VALUES (?, ?, ?, 'queued', NULL, 0, ?, ?, ?)
+       SELECT ?, ?, ?, 'queued', NULL, 0, ?, ?, ? WHERE ${roomSql}
        ON CONFLICT (file_id, version) DO UPDATE SET status = 'queued', stage = NULL, error = NULL, run_id = excluded.run_id, updated_at = excluded.updated_at
        WHERE derived.status IN ('skipped', 'cancelled')
           OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND derived.attempts < ?)
           OR (derived.status = 'failed' AND derived.error = ?)
           OR (derived.status = 'queued' AND derived.run_id IS NULL)`,
     )
-    .bind(a.fileId, a.version, a.ownerKind, a.runId, a.now, a.now, ...RETRYABLE, MAX_ATTEMPTS, UNSUPPORTED)
+    .bind(
+      a.fileId,
+      a.version,
+      a.ownerKind,
+      a.runId,
+      a.now,
+      a.now,
+      ...roomBinds,
+      ...RETRYABLE,
+      MAX_ATTEMPTS,
+      UNSUPPORTED,
+    )
     .run();
   return r.meta.changes === 1;
 }
@@ -250,23 +304,6 @@ export async function staleRuns(
   return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id }));
 }
 
-/**
- * Queued plus running rows, overall, for one user's files, and for guest and demo files: the queue caps read these. A
- * row with no run id is held by no Converter, so it takes no slot.
- */
-export async function queueDepth(db: Db, userId: string | null): Promise<{ all: number; user: number; guest: number }> {
-  const row = await db
-    .prepare(
-      `SELECT
-         (SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL) AS n_all,
-         (SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest') AS n_guest,
-         (SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?) AS n_user`,
-    )
-    .bind(userId ?? "")
-    .first<{ n_all: number; n_guest: number; n_user: number }>();
-  return { all: row?.n_all ?? 0, user: row?.n_user ?? 0, guest: row?.n_guest ?? 0 };
-}
-
 export interface Retry {
   fileId: string;
   version: number;
@@ -274,7 +311,7 @@ export interface Retry {
 }
 
 /**
- * Servable library versions whose conversion is stopped but can run now, oldest first: skipped (a full queue, a switch:
+ * Servable library versions whose conversion is stopped but can run now, oldest first by when the row was first made (a refused restart re-stamps `updated_at`, so that never loses a file its place): skipped (a full queue, a switch:
  * gone by themselves), cancelled (a trash that was restored), failed `unsupported` where `exts` now has the type, and
  * queued with no run (no Converter holds it). Rows touched after `before` are left to the caller that wrote them. A
  * skip that follows a day's take (`daily_*`, `busy`) waits for the next UTC day (`dayStart`): each retry would spend
@@ -287,13 +324,13 @@ export async function retryable(
   const { results } = await db
     .prepare(
       `SELECT id, version, user_id FROM (
-         SELECT f.id, f.version, f.user_id, d.updated_at,
-           ROW_NUMBER() OVER (PARTITION BY f.user_id ORDER BY d.updated_at) AS n
+         SELECT f.id, f.version, f.user_id, d.created_at,
+           ROW_NUMBER() OVER (PARTITION BY f.user_id ORDER BY d.created_at) AS n
          FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
          WHERE ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.updated_at < ?1 AND lower(f.ext) IN (${marks(5, a.exts.length)})
            AND (d.status = 'cancelled' OR (d.status = 'failed' AND d.error = '${UNSUPPORTED}') OR (d.status = 'queued' AND d.run_id IS NULL)
              OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN (${DAY_HELD.map((c) => `'${c}'`).join(", ")})))))
-       WHERE n <= ?3 ORDER BY updated_at LIMIT ?2`,
+       WHERE n <= ?3 ORDER BY created_at LIMIT ?2`,
     )
     .bind(a.before, a.limit, a.perUser, a.dayStart, ...a.exts)
     .all<{ id: string; version: number; user_id: string }>();
@@ -306,7 +343,7 @@ export async function nextQueueFull(db: Db, userId: string): Promise<Retry | nul
     .prepare(
       `SELECT f.id, f.version FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
        WHERE f.user_id = ? AND ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.status = 'skipped' AND d.error = 'queue_full'
-       ORDER BY d.updated_at, f.id LIMIT 1`,
+       ORDER BY d.created_at, f.id LIMIT 1`,
     )
     .bind(userId)
     .first<{ id: string; version: number }>();

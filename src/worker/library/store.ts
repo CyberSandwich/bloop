@@ -3,7 +3,7 @@
 // rename, trash, restore and purge can resurrect a row or leave a ghost (LIB-12). Bytes move only through U's quota
 // builders, never here.
 
-import { EXTS, isNative } from "../../../public/js/shared/formats.js";
+import { EXTS, isFormat, isNative, previewTier } from "../../../public/js/shared/formats.js";
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
@@ -153,7 +153,7 @@ export type Sort = "updated" | "name" | "size" | "kind";
 interface DerivedState {
   state: "none" | "preparing" | "ready" | "failed";
   stage: string | null;
-  /** The converter's code when the state is failed (convert/codes.ts); null otherwise. */
+  /** The converter's code when the state is failed or a skip is held to the next day (convert/codes.ts); null otherwise. */
   error: string | null;
   pages: number | null;
   fontsMissing: string[];
@@ -226,13 +226,22 @@ const DERIVED_STATE: Record<string, DerivedState["state"]> = {
 
 /**
  * A skip for a full queue is a wait (the next free slot or the sweep starts it): preparing. One held to the next UTC day
- * (DAY_HELD) is failed with its code. One a switch made stays none: the page shows the original while the switch is off.
+ * (DAY_HELD) heals itself, so it is never failed: a file the page shows as itself keeps its original (none), any other
+ * reads preparing, and either carries its code for the page's one line. One a switch made stays none.
  */
-function derivedStateOf(status: string | null, error: string | null): Pick<DerivedState, "state" | "error"> {
-  const skipped = (): DerivedState["state"] =>
-    error === "queue_full" ? "preparing" : (DAY_HELD as readonly (string | null)[]).includes(error) ? "failed" : "none";
-  const state = status === "skipped" ? skipped() : (DERIVED_STATE[status ?? ""] ?? "none");
-  return { state, error: state === "failed" ? error : null };
+function derivedStateOf(
+  status: string | null,
+  error: string | null,
+  ext: string,
+): Pick<DerivedState, "state" | "error"> {
+  if (status !== "skipped") {
+    const state = DERIVED_STATE[status ?? ""] ?? "none";
+    return { state, error: state === "failed" ? error : null };
+  }
+  if (error === "queue_full") return { state: "preparing", error: null };
+  if (!(DAY_HELD as readonly (string | null)[]).includes(error)) return { state: "none", error: null };
+  const shownAsItself = isFormat(ext) && previewTier(ext, false) !== "thumb-only";
+  return { state: shownAsItself ? "none" : "preparing", error };
 }
 
 function fontsOf(text: string | null): string[] {
@@ -272,7 +281,7 @@ const rowOf = (r: DbFile): FileRow => ({
   purgeAfter: r.purge_after,
   disabled: r.disabled_at !== null,
   derived: {
-    ...derivedStateOf(r.d_status, r.d_error),
+    ...derivedStateOf(r.d_status, r.d_error, r.ext),
     stage: r.d_stage,
     pages: r.d_pages,
     fontsMissing: fontsOf(r.d_fonts),

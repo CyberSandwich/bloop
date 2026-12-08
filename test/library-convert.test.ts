@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { configFor } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
-import { startNextQueued } from "../src/worker/convert/start.ts";
+import { startConversion, startNextQueued } from "../src/worker/convert/start.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { addSample } from "../src/worker/library/sample.ts";
@@ -35,14 +35,18 @@ const clearSwitch = (key: string) => d1("DELETE FROM setting WHERE key = ?", key
 // The day-limit cases run at a fixed noon: near UTC midnight a row written at the day's start is also "a moment ago".
 const DAY_START = Date.UTC(2026, 5, 15);
 const sweepAtNoon = () => sweepConversions({ ...convertDepsFor(env), now: () => DAY_START + 12 * 3_600_000 });
-const planted = (fileId: string, o: { status: string; error?: string | null; runId?: string | null; at?: number }) =>
+const planted = (
+  fileId: string,
+  o: { status: string; error?: string | null; runId?: string | null; at?: number; created?: number },
+) =>
   d1(
     `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at)
-     VALUES (?, 1, 'library', ?, ?, 0, ?, 1, ?)`,
+     VALUES (?, 1, 'library', ?, ?, 0, ?, ?, ?)`,
     fileId,
     o.status,
     o.error ?? null,
     o.runId === undefined ? "old-run" : o.runId,
+    o.created ?? 1,
     o.at ?? 1,
   );
 
@@ -166,13 +170,53 @@ describe("a finished run frees its slot for the user's waiting file", () => {
       ["waiting", 4],
     ]);
 
-    // Starts that raced past the cap all step back, so three slots can be free at once.
+    // Three runs ended since the last drain: two drains fill all three slots.
     await d1("UPDATE derived SET status = 'done' WHERE file_id IN (?, ?, ?)", live[0], live[1], live[2]);
     await Promise.all([startNextQueued(convertDepsFor(env), m.id), startNextQueued(convertDepsFor(env), m.id)]);
     expect(await byStatus()).toEqual([
       ["live", 5],
       ["waiting", 1],
     ]);
+  });
+});
+
+describe("the queue cap holds under racing starts", () => {
+  it("CONV-11 six starts at once on a user with room for five leave five running and one waiting", async () => {
+    const m = await member();
+    const files = await Promise.all(Array.from({ length: 6 }, () => libraryFile(m.id, { ext: "pptx" })));
+    await Promise.all(
+      files.map((f) =>
+        startConversion(convertDepsFor(env), {
+          ownerKind: "library",
+          fileId: f.id,
+          version: 1,
+          profile: "full",
+          scope: m.id,
+          target: { kind: "library", userId: m.id },
+        }),
+      ),
+    );
+    const rows = await d1(
+      "SELECT status, count(*) AS n FROM derived WHERE file_id IN (SELECT id FROM library_file WHERE user_id = ?) GROUP BY status ORDER BY status",
+      m.id,
+    );
+    expect(rows.map((r) => [r.status, r.n])).toEqual([
+      ["queued", 5],
+      ["skipped", 1],
+    ]);
+  });
+
+  it("CONV-11 a refused restart leaves the oldest waiting file first in line", async () => {
+    const m = await member();
+    for (let i = 0; i < 5; i++)
+      await planted((await libraryFile(m.id)).id, { status: "running", runId: `r${i}`, at: Date.now() });
+    const oldest = await libraryFile(m.id);
+    await planted(oldest.id, { status: "skipped", error: "queue_full", created: 10, at: 10 });
+    await planted((await libraryFile(m.id)).id, { status: "skipped", error: "queue_full", created: 20, at: 20 });
+    await startNextQueued(convertDepsFor(env), m.id);
+    await d1("UPDATE derived SET status = 'done' WHERE run_id = 'r0'");
+    await startNextQueued(convertDepsFor(env), m.id);
+    expect((await derivedOf(oldest.id))?.status).toBe("queued");
   });
 });
 
@@ -314,16 +358,18 @@ describe("the page's wire", () => {
   });
 
   it.each([
-    ["failed", "start_failed", "failed", "start_failed"],
-    ["failed", "container exploded at /srv/x", "failed", "internal"],
-    // A skip held to the next UTC day is a failure the page names; one a switch made leaves the original shown.
-    ["skipped", "daily_limit", "failed", "daily_limit"],
-    ["skipped", "video_off", "none", undefined],
+    ["pptx", "failed", "start_failed", "failed", "start_failed"],
+    ["pptx", "failed", "container exploded at /srv/x", "failed", "internal"],
+    // A skip held to the next UTC day heals itself: a file shown as itself keeps its original, any other reads preparing,
+    // both with the code. One a switch made leaves the original shown with no code.
+    ["pptx", "skipped", "daily_limit", "preparing", "daily_limit"],
+    ["jpg", "skipped", "daily_limit", "none", "daily_limit"],
+    ["pptx", "skipped", "video_off", "none", undefined],
   ])(
-    "CONV-11 a %s conversion's code %s reaches the row as %s with %s, a code the page words as it is, any other as internal",
-    async (status, error, state, code) => {
+    "CONV-11 a %s file's %s conversion with code %s reaches the row as %s with %s, a code the page words as it is, any other as internal",
+    async (ext, status, error, state, code) => {
       const m = await member();
-      const f = await libraryFile(m.id);
+      const f = await libraryFile(m.id, { ext });
       await planted(f.id, { status, error });
       const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
       expect([row.derived.state, row.derived.code]).toEqual([state, code]);
