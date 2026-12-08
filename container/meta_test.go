@@ -206,7 +206,8 @@ func TestImageWithoutExifStillHasItsSize(t *testing.T) {
 	if err := json.Unmarshal(body, &meta); err != nil {
 		t.Fatal(err)
 	}
-	if len(meta.Info) != 2 || meta.Info["w"] != 4032.0 || meta.Info["h"] != 3024.0 {
+	// The pixels' colour model is not an EXIF tag, so it is there with no EXIF at all.
+	if len(meta.Info) != 3 || meta.Info["w"] != 4032.0 || meta.Info["h"] != 3024.0 || meta.Info["colorSpace"] != "RGB" {
 		t.Fatalf("info = %v", meta.Info)
 	}
 }
