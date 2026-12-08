@@ -16,6 +16,9 @@ const DERIVED_STATUS = ["queued", "running", "ready720", "done", "failed", "skip
 export const liveWhere = (col = ""): string =>
   `(${col}status IN ('queued', 'running') OR (${col}status = 'ready720' AND ${col}stage IS NOT NULL))`;
 
+/** A run whose outputs may be served: `done`, or a video's `ready720` (720p and thumbnail stored; final when no full encode follows). */
+export const playable = (status: string): boolean => status === "done" || status === "ready720";
+
 export interface RunKey {
   fileId: string;
   version: number;

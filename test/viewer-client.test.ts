@@ -1,9 +1,9 @@
 // The live viewer's pure client parts: when a swipe's release steps, the pages a converted deck has, which live files the room
 // screen shows itself. Project `node`.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { phoneCopy } from "../public/js/core/copy-phone.js";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
 import { widthFor } from "../public/js/core/live-pages.js";
-import { phoneCopy } from "../public/js/core/copy-phone.js";
 import { adopt, converting, liveViewable, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
 import { decide, swipe } from "../public/js/core/swipe.js";
 
@@ -49,6 +49,12 @@ it.each([
   ["a converted deck has one entry a page", done, live, ["s/1", "s/2", "s/3"]],
   ["a deck still converting has none", null, live, null],
   ["a deck converted to a PDF alone has none", { ...done, slides: false }, live, null],
+  [
+    "a converted file on a demo screen has its pages",
+    done,
+    { mode: "demo" as const, kind: "guest" },
+    ["s/1", "s/2", "s/3"],
+  ],
   ["the demo's deck keeps its five pre-rendered pages", null, { mode: "demo" as const, kind: "owner" }, 5],
 ])("PAIR-16 the pages of a live deck come from its screen-safe flags: %s", (_name, derived, ctx, pages) => {
   const got = pagesOf(deck(derived), ctx);

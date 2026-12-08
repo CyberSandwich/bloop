@@ -68,7 +68,7 @@ export const halves = (box) => [
  */
 export function pagesOf(item, view) {
   if (item.kind !== "file") return null;
-  if (view.mode === "demo") return view.kind === "owner" && item.type === "pptx" ? SLIDES : null;
+  if (view.mode === "demo" && view.kind === "owner" && item.type === "pptx") return SLIDES;
   const count = item.derived?.slides ? item.derived.pages : null;
   return count ? Array.from({ length: count }, (_, i) => `s/${i + 1}`) : null;
 }
