@@ -3,10 +3,9 @@
 import type { FormatType } from "../seams/guest-drop/formats.ts";
 import { FORMATS } from "../seams/guest-drop/formats.ts";
 
-const EXTENSIONS: ReadonlyMap<string, FormatType> = new Map([
-  ...(Object.keys(FORMATS) as FormatType[]).map((t): [string, FormatType] => [t, t]),
-  ["jpeg", "jpg"],
-]);
+const EXTENSIONS: ReadonlyMap<string, FormatType> = new Map(
+  (Object.keys(FORMATS) as FormatType[]).map((t): [string, FormatType] => [t, t]),
+);
 
 /** The type the name's extension declares, or null. */
 export const libraryTypeOf = (name: string): FormatType | null =>

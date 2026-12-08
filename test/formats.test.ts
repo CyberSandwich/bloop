@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/formats.js";
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
+import { libraryTypeOf } from "../src/worker/uploads/types.ts";
 import { api, call, cookie, d1, type Links, member } from "./harness.ts";
 import {
   approveAs,
@@ -227,5 +228,15 @@ describe("a preview's original on the file origin", () => {
       "nosniff",
     ]);
     expect(await textOf(res)).toBe(ORIGINAL);
+  });
+});
+
+describe("a library name declares the type its own extension names", () => {
+  it.each([
+    ["a.jpeg", "jpeg"],
+    ["a.JPG", "jpg"],
+    ["a.exe", null],
+  ])("%s is %s", (name, type) => {
+    expect(libraryTypeOf(name)).toBe(type);
   });
 });
