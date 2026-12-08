@@ -457,13 +457,16 @@ li.has-tools {
   margin-top: var(--space-3);
   font-size: var(--fs-14);
 }
-/* Approved: "Ends in" leads Revoke's row at its height (phone.js fits its words); a primary after them (the way back
-   to the screen) wraps above, so stacked it is on top. */
+/* Approved: "Ends in" and Revoke share their row in equal halves (phone.js trims the words where they overflow); a
+   primary after them (the way back to the screen) wraps above, so stacked it is on top. */
 .buttons:has(> .ends:not([hidden])) {
   flex-flow: wrap-reverse;
 }
+.buttons:has(> .ends:not([hidden])) > .btn {
+  flex: 1 1 calc(50% - var(--space-1));
+  min-width: 0;
+}
 #ends {
-  flex: none;
   box-shadow: 0 0 0 1px var(--hairline);
   font-variant-numeric: tabular-nums;
 }

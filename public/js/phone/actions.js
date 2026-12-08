@@ -78,11 +78,11 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     endsText.replaceChildren(words, ` ${countdown(left)}`, link);
     // Named outright: a name built from the words' span and the time runs them together wherever whitespace collapses.
     ends.ariaLabel = `${endsText.textContent}. Change the Session Expiry`;
-    // Where Revoke (always next) wraps off the row, only the time shows: "Ends in" stays in the name, then "Reconnecting"
-    // (the offline tone stays).
-    const wraps = () => ends.offsetTop !== /** @type {HTMLElement} */ (ends.nextElementSibling).offsetTop;
-    if (wraps()) words.className = "sr";
-    if (wraps()) link.className = "sr";
+    // Where the words overflow their half of the row, only the time shows: "Ends in" stays in the name, then
+    // "Reconnecting" (the offline tone stays).
+    const overflows = () => ends.scrollWidth > ends.clientWidth;
+    if (overflows()) words.className = "sr";
+    if (overflows()) link.className = "sr";
     ends.classList.toggle("soon", left <= SOON_MS);
     ends.classList.toggle("offline", offline);
   }
