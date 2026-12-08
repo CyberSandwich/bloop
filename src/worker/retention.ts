@@ -90,6 +90,13 @@ export async function runRetention(
   });
   const metricEvents = await new D1Metrics(db, null).purge(now, config.metricsRetentionDays);
   const guestBefore = now - GUEST_ROW_DAYS * DAY_MS;
+  // Before the guest_item rows go: a restart context whose file is no longer live (the session-end purge clears it too).
+  await changes(
+    db,
+    `UPDATE derived SET guest_screen = NULL, guest_scope = NULL, guest_user = NULL
+     WHERE owner_kind = 'guest' AND guest_scope IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM guest_item i WHERE i.id = derived.file_id AND i.deleted_at IS NULL)`,
+  );
   const guestFileRows =
     (await changes(db, "DELETE FROM guest_file WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore)) +
     (await changes(db, "DELETE FROM guest_item WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore));

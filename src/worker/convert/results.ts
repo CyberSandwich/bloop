@@ -70,6 +70,14 @@ const COUNT = {
   user: `(SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?)`,
 };
 
+/** What a guest file's restart needs: the screen, what the per-day take counts, and the account that take is on instead. */
+export interface GuestCtx {
+  screenRef: string;
+  /** The IP hash. */
+  scope: string;
+  accountId: string | null;
+}
+
 /** The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). */
 export interface Room {
   userId: string | null;
@@ -115,14 +123,17 @@ export async function claimRun(
     runId: string;
     now: number;
     room?: Room | undefined;
+    /** A guest file's restart context, stored with the row (null on a library file). */
+    guest?: GuestCtx | undefined;
   },
 ): Promise<boolean> {
   const [roomSql, roomBinds] = roomOf(a.ownerKind, a.room);
   const r = await db
     .prepare(
-      `INSERT INTO derived (file_id, version, owner_kind, status, stage, attempts, run_id, created_at, updated_at)
-       SELECT ?, ?, ?, 'queued', NULL, 0, ?, ?, ? WHERE ${roomSql}
-       ON CONFLICT (file_id, version) DO UPDATE SET status = 'queued', stage = NULL, error = NULL, run_id = excluded.run_id, updated_at = excluded.updated_at
+      `INSERT INTO derived (file_id, version, owner_kind, status, stage, attempts, run_id, created_at, updated_at, guest_screen, guest_scope, guest_user)
+       SELECT ?, ?, ?, 'queued', NULL, 0, ?, ?, ?, ?, ?, ? WHERE ${roomSql}
+       ON CONFLICT (file_id, version) DO UPDATE SET status = 'queued', stage = NULL, error = NULL, run_id = excluded.run_id, updated_at = excluded.updated_at,
+         guest_screen = excluded.guest_screen, guest_scope = excluded.guest_scope, guest_user = excluded.guest_user
        WHERE derived.status IN ('skipped', 'cancelled')
           OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND derived.attempts < ?)
           OR (derived.status = 'failed' AND derived.error = ?)
@@ -135,6 +146,9 @@ export async function claimRun(
       a.runId,
       a.now,
       a.now,
+      a.guest?.screenRef ?? null,
+      a.guest?.scope ?? null,
+      a.guest?.accountId ?? null,
       ...roomBinds,
       ...RETRYABLE,
       MAX_ATTEMPTS,
@@ -297,14 +311,14 @@ export async function staleRuns(
   db: Db,
   before: number,
   limit = 50,
-): Promise<{ fileId: string; version: number; runId: string }[]> {
+): Promise<{ fileId: string; version: number; runId: string; guestScreen: string | null }[]> {
   const { results } = await db
     .prepare(
-      `SELECT file_id, version, run_id FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
+      `SELECT file_id, version, run_id, guest_screen FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
     )
     .bind(before, limit)
-    .all<{ file_id: string; version: number; run_id: string }>();
-  return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id }));
+    .all<{ file_id: string; version: number; run_id: string; guest_screen: string | null }>();
+  return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id, guestScreen: r.guest_screen }));
 }
 
 export interface Retry {
@@ -338,6 +352,35 @@ export async function retryable(
     .bind(a.before, a.limit, a.perUser, a.dayStart, ...a.exts)
     .all<{ id: string; version: number; user_id: string }>();
   return results.map((r) => ({ fileId: r.id, version: r.version, userId: r.user_id }));
+}
+
+export interface GuestRetry extends GuestCtx {
+  fileId: string;
+  version: number;
+}
+
+/**
+ * Guest files whose start was refused `busy` (no slot), oldest first by when the row was first made, as `retryable`
+ * orders library rows. Only `busy` and only a file still in its session: a day's cap or a switch is final for a session
+ * that ends within hours. Rows touched after `before` are left to the caller that wrote them.
+ */
+export async function retryableGuests(db: Db, a: { before: number; limit: number }): Promise<GuestRetry[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT file_id, version, guest_screen, guest_scope, guest_user FROM derived d
+       WHERE d.owner_kind = 'guest' AND d.status = 'skipped' AND d.error = 'busy' AND d.updated_at < ?
+         AND d.guest_screen IS NOT NULL AND d.guest_scope IS NOT NULL AND ${guestServable("d.file_id")}
+       ORDER BY d.created_at LIMIT ?`,
+    )
+    .bind(a.before, a.limit)
+    .all<{ file_id: string; version: number; guest_screen: string; guest_scope: string; guest_user: string | null }>();
+  return results.map((r) => ({
+    fileId: r.file_id,
+    version: r.version,
+    screenRef: r.guest_screen,
+    scope: r.guest_scope,
+    accountId: r.guest_user,
+  }));
 }
 
 /** The user's oldest servable library version that a full queue stopped: what the next free slot starts. */

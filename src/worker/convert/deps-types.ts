@@ -17,6 +17,8 @@ export interface ConvertDeps {
   gates(): Promise<{ mode: "off" | "stub" | "on"; convert: string; convertVideo: string }>;
   /** Whether this account holds the admin role (ADMIN_EMAILS): it converts under its own daily cap. */
   isAdmin(userId: string): Promise<boolean>;
+  /** Tells a guest's screen that a run of its file ended with no result (convert/notify.ts); never throws. */
+  guestEnded(screenRef: string, fileId: string, version: number, code: string): Promise<void>;
   leaseMaxSeconds: number;
   now(): number;
   newRunId(): string;

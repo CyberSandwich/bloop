@@ -78,6 +78,7 @@ import {
   sealClaim,
 } from "../seams/pairing/idem.ts";
 import {
+  accountOf,
   drawChoices,
   type IdemKey,
   isAccountOwner,
@@ -663,7 +664,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
 
     const now = Date.now();
     // The ready files a tap approves (D7): their decks start converting here, as an owner's approve route does.
-    const byOwner = !!this.m?.pairing && isAccountOwner(this.m.pairing);
+    const accountId = this.m?.pairing ? accountOf(this.m.pairing) : null;
     const tapped =
       msg.t === "open.click" && this.m?.state === "claimed"
         ? (this.m.pairing?.staged.filter((r) => r.ready).map((r) => r.id) ?? [])
@@ -677,7 +678,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!result.ok) this.out.other(ws, encodeFrame({ t: "error", code: result.error, now: Date.now() }));
     else if (tapped.length > 0 && this.m?.session && this.meta) {
       const scope = this.ctx.storage.kv.get<string>("screenIp") ?? this.meta.screenRef;
-      await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope, byOwner });
+      await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope, accountId });
     }
   }
 

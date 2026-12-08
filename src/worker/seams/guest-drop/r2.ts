@@ -219,6 +219,14 @@ export class R2GuestDrop implements GuestDrop {
         )
         .bind(this.now(), JSON.stringify(added.map((r) => r.id)))
         .run();
+      // The conversion's restart context (the IP hash, the owner's account id) ends with the session; retention.ts backs it up.
+      await this.db
+        .prepare(
+          `UPDATE derived SET guest_screen = NULL, guest_scope = NULL, guest_user = NULL
+           WHERE owner_kind = 'guest' AND file_id IN (SELECT value FROM json_each(?1))`,
+        )
+        .bind(JSON.stringify(added.map((r) => r.id)))
+        .run();
     }
     return found || row !== null || added.length > 0;
   }

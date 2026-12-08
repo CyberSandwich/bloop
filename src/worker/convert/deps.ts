@@ -8,12 +8,17 @@ import { readSettings } from "../settings.ts";
 import { resolveCaps } from "../spend/caps.ts";
 import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
-import { converterStub } from "../stubs.ts";
+import { converterStub, screenStub, userLibraryStub } from "../stubs.ts";
 import type { ConvertDeps } from "./deps-types.ts";
+import { notifierFor } from "./notify.ts";
 
 export function convertDepsFor(env: Env): ConvertDeps {
   const vars = env as unknown as Record<string, unknown>;
   const config = configFor(env);
+  const notify = notifierFor((userId) => userLibraryStub(env, userId), {
+    db: dbOf(env.DB),
+    screen: (ref) => screenStub(env, ref),
+  });
   return {
     db: dbOf(env.DB),
     spend: spendFor(env, () => ({})),
@@ -27,6 +32,8 @@ export function convertDepsFor(env: Env): ConvertDeps {
       };
     },
     isAdmin: async (userId) => config.ok && (await isAdminUser(dbOf(env.DB), config.config.account, userId)),
+    guestEnded: (screenRef, fileId, version, code) =>
+      notify.terminal({ kind: "guest", screenRef }, fileId, version, "failed", code),
     leaseMaxSeconds: resolveCaps(vars).lease_max_convert_seconds,
     now: Date.now,
     newRunId: newRef,

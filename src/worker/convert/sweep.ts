@@ -5,7 +5,7 @@
 import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { isExt, KIND_BY_EXT } from "./contract.ts";
 import type { ConvertDeps } from "./deps-types.ts";
-import { markFailed, retryable, settlePreview, staleRuns } from "./results.ts";
+import { markFailed, retryable, retryableGuests, settlePreview, staleRuns } from "./results.ts";
 import { startConversion } from "./start.ts";
 
 /** A live row is touched at least every minute (heartbeat) or every wait cycle (lease), so this is generous. */
@@ -33,7 +33,13 @@ export async function sweepConversions(deps: ConvertDeps): Promise<SweepResult> 
       if (state === "lost") {
         out.lost++;
         // A ready720 row is playable: its 720p stands, so only the full encode is lost.
-        if (!(await settlePreview(deps.db, run, deps.now()))) await markFailed(deps.db, run, "interrupted", deps.now());
+        // A guest's screen is told, or its file reads "Preparing" for good (a library page reads D1 on reconnect).
+        if (
+          !(await settlePreview(deps.db, run, deps.now())) &&
+          (await markFailed(deps.db, run, "interrupted", deps.now()))
+        ) {
+          if (run.guestScreen) await deps.guestEnded(run.guestScreen, run.fileId, run.version, "interrupted");
+        }
       } else if (state === "expired") out.expired++;
       else if (state === "rearmed") out.rearmed++;
     } catch (e) {
@@ -68,9 +74,33 @@ async function retryStopped(deps: ConvertDeps): Promise<number> {
       });
       if (started.state === "queued") queued++;
     }
-    return queued;
+    return queued + (await retryGuests(deps, now));
   } catch (e) {
     deps.log(JSON.stringify({ evt: "convert_retry_error", error: e instanceof Error ? e.message : "unknown" }));
     return 0;
   }
+}
+
+/**
+ * A guest file `busy` stopped starts again on its screen's scope, and on its owner's account when it has one (as the
+ * first start did). A refusal other than `busy` again is new to the screen, so it is told; `busy` again was told once.
+ */
+async function retryGuests(deps: ConvertDeps, now: number): Promise<number> {
+  let queued = 0;
+  for (const r of await retryableGuests(deps.db, { before: now - RETRY_AFTER_MS, limit: RETRIES_PER_SWEEP })) {
+    const started = await startConversion(deps, {
+      ownerKind: "guest",
+      fileId: r.fileId,
+      version: r.version,
+      profile: "full",
+      scope: r.scope,
+      target: { kind: "guest", screenRef: r.screenRef },
+      accountId: r.accountId,
+    });
+    if (started.state === "queued") queued++;
+    else if (started.state === "skipped" && started.code !== "busy") {
+      await deps.guestEnded(r.screenRef, r.fileId, r.version, started.code);
+    }
+  }
+  return queued;
 }

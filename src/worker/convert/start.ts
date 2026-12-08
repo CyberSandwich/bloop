@@ -18,8 +18,11 @@ export interface StartRequest {
   /** What the per-day take counts: the user id (library), or the IP hash (guest and demo). */
   scope: string;
   target: Target;
-  /** A guest file the screen's owner phone added: `account_only` admitted it at stage, so it converts under it. */
-  byOwner?: boolean;
+  /**
+   * The signed-in account of the owner phone that added a guest file (the pairing's, never a request's): `account_only`
+   * admitted it at stage so it converts under it, and its per-day take is the account's (`meterFor`), not the IP's.
+   */
+  accountId?: string | null;
   /** A user's Try Again on a failed run: a refusal before the run is claimed writes nothing to the row. */
   retry?: boolean;
 }
@@ -35,8 +38,9 @@ export type StartResult =
 /** Queue caps: queued plus running rows, overall, per user and for public (guest and demo) files. */
 const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
 
+/** An account's file, library or a signed-in owner's staged one, counts on the account; any other guest file on its IP. */
 const meterFor = (req: StartRequest, admin: boolean) =>
-  req.ownerKind === "library"
+  req.ownerKind === "library" || req.accountId
     ? admin
       ? "convert_admin"
       : "convert_user"
@@ -66,14 +70,28 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   if (!loc) return { state: "skipped", code: "gone" };
 
   // A library file's owner comes from its row: the queue cap, the per-day take and the progress target never trust a
-  // caller's word for whose file this is. A guest's scope (the IP hash) is not in D1, so it stays the caller's.
-  const scope = loc.userId ?? req.scope;
+  // caller's word for whose file this is. A guest file's scope and account are the Screen's (the callers read them from
+  // its pairing), kept on the row (`GuestCtx`) for a restart.
+  const account = loc.userId ?? req.accountId ?? null;
+  const scope = account ?? req.scope;
   const target: Target = loc.userId ? { kind: "library", userId: loc.userId } : req.target;
+  const byOwner = !!req.accountId;
   const now = deps.now();
   const runId = deps.newRunId();
   const key = { fileId: req.fileId, version: req.version, runId };
   const claim = (room?: Room) =>
-    claimRun(deps.db, { fileId: req.fileId, version: req.version, ownerKind: req.ownerKind, runId, now, room });
+    claimRun(deps.db, {
+      fileId: req.fileId,
+      version: req.version,
+      ownerKind: req.ownerKind,
+      runId,
+      now,
+      room,
+      guest:
+        req.target.kind === "guest" && !loc.userId
+          ? { screenRef: req.target.screenRef, scope: req.scope, accountId: req.accountId ?? null }
+          : undefined,
+    });
   /** Records a refusal on the row: the claim first, so a live run is never overwritten. */
   const refuse = async (code: string, final = false): Promise<StartResult> => {
     // A user's Try Again that is refused leaves the failed row as it is, so the button stays.
@@ -87,14 +105,14 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
   const kind = KIND_BY_EXT[loc.ext];
   if (kind === "video" && (req.profile === "demo" || gates.convertVideo === "off")) return refuse("video_off");
   if (gates.convert === "off") return refuse("off");
-  if (accountOnlyRefuses(gates.convert, req)) return refuse("account_only");
+  if (accountOnlyRefuses(gates.convert, { ...req, byOwner })) return refuse("account_only");
   if (deadlineSeconds(kind, loc.ext, loc.bytes, PROFILES[req.profile]) > deps.leaseMaxSeconds) {
     return refuse("too_large", true);
   }
   // The caps are checked inside the claim's one statement, so racing starts cannot all pass them. A claim that fails
   // is a version that cannot run (a live, done or spent run) unless the queue is full.
   // Read before the claim: a failed lookup then throws with no run claimed.
-  const meter = meterFor(req, !!loc.userId && (await deps.isAdmin(loc.userId)));
+  const meter = meterFor(req, !!account && (await deps.isAdmin(account)));
   const room: Room = {
     userId: loc.userId,
     all: QUEUE_CAPS.all,
@@ -117,7 +135,7 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
       version: req.version,
       profile: req.profile,
       scope,
-      byOwner: !!req.byOwner,
+      byOwner,
       enqueuedAt: now,
     });
     if (result === "busy") throw new Error("the version's Converter holds another run");

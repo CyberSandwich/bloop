@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
+import { sweepConversions } from "../src/worker/convert/sweep.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -153,6 +154,52 @@ describe("Add a File", () => {
       expect(items[0]?.held).toBe("day");
     });
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
+  });
+
+  // Break: the sweep retries library rows only, or restarts a guest file on its IP's meter: a signed-in owner's busy deck
+  // would stay stopped, or start although its account's day is spent.
+  it("CONV a busy signed-in owner's staged deck is retried by the sweep and metered on the account", async () => {
+    const { pid, m, scr } = await memberOwner();
+    const deck = await stage(pid, "d.pptx", validDeck());
+    await d1(
+      `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at, guest_screen, guest_scope, guest_user)
+       VALUES (?, 1, 'guest', 'skipped', 'busy', 0, 'old-run', 1, 1, ?, 'ip-hash-x', ?)`,
+      deck.fileId,
+      scr.ref,
+      m.id,
+    );
+    await convertDepsFor(env).spend.take("convert_user", 20, m.id);
+    expect((await sweepConversions(convertDepsFor(env))).retried).toBe(0);
+    expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
+  });
+
+  // Break: the sweep fails a guest run whose Converter record is gone and tells nobody, so the file reads "Preparing".
+  it("CONV a guest run the sweep finds lost is told to its screen", async () => {
+    const { pid, sock, scr } = await live("guest");
+    const scope = await runInDurableObject(
+      screenObject(scr.ref),
+      (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
+    );
+    for (let i = 0; i < 10; i++) await convertDepsFor(env).spend.take("convert_guest", 1, scope);
+    const deck = await withConvertOn(async () => {
+      const staged = await stage(pid, "d.pptx", validDeck());
+      sock.send({ t: "open.click" });
+      await sock.waitFor((f) => f.t === "open");
+      await vi.waitFor(async () =>
+        expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
+      );
+      return staged;
+    });
+    await d1(
+      "UPDATE derived SET status = 'running', error = NULL, run_id = 'gone', updated_at = 1, guest_screen = ? WHERE file_id = ?",
+      scr.ref,
+      deck.fileId,
+    );
+    expect((await sweepConversions(convertDepsFor(env))).lost).toBe(1);
+    await vi.waitFor(async () => {
+      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
+      expect(items[0]?.held).toBe("failed");
+    });
   });
 
   // Break: the notifier skips a guest target, or sends the screen a ref other than the item's stored key, or does not

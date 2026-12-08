@@ -44,9 +44,10 @@ export interface StageSession {
   byOwner: boolean;
 }
 
-/** Who `account_only` counts as an account: a signed-in owner. A demo screen lets anyone claim as owner, signed out. */
-export const isAccountOwner = (p: { kind: "owner" | "guest"; userId: string | null }): boolean =>
-  p.kind === "owner" && p.userId !== null;
+/** The account `account_only` counts and a staged file is metered on: a signed-in owner's. A demo screen lets anyone claim as owner, signed out. */
+export const accountOf = (p: { kind: "owner" | "guest"; userId: string | null }): string | null =>
+  p.kind === "owner" ? p.userId : null;
+export const isAccountOwner = (p: { kind: "owner" | "guest"; userId: string | null }): boolean => accountOf(p) !== null;
 
 export interface ScreenCreated {
   sid: string;

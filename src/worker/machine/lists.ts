@@ -234,7 +234,12 @@ export function derivedReady(m: Machine, ev: EventOf<"derivedReady">): Step {
   if ((!IN_SESSION.includes(m.state) && m.state !== "offered") || !session) return fail("wrong_state");
   const item = session.items.find((i) => i.kind === "file" && i.ref === ev.ref);
   if (!item) return ok(m);
-  const items = session.items.map((i) => (i === item ? { ...i, derived: ev.derived } : i));
+  // A file a restart finished is no longer held.
+  const items = session.items.map((i) => {
+    if (i !== item || i.kind !== "file") return i;
+    const { held: _held, ...rest } = i;
+    return { ...rest, derived: ev.derived };
+  });
   const extra = { ...session.extra, [item.id]: ev.extra };
   return ok({ ...m, session: { ...session, items, extra } }, [{ fx: "push", to: "both" }]);
 }

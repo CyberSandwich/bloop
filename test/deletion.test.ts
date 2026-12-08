@@ -163,6 +163,35 @@ describe("guest files", () => {
     expect([await env.GUEST_FILES.head(twin), await env.GUEST_FILES.head(other)]).not.toContain(null);
   });
 
+  // Break: a guest conversion's restart context (IP hash, owner's account id) stays on its derived row after the session
+  // ends, or after a file closed some other way.
+  it("RES-03 a guest session end and the daily job null a guest conversion's IP hash and account id", async () => {
+    const guest = new R2GuestDrop(bucketOf(env.GUEST_FILES), dbOf(env.DB), 1e9);
+    const sessionId = `s-${tag()}`;
+    const key = `g/item-${tag()}`;
+    const itemId = `item-${tag()}`;
+    await d1(
+      "INSERT INTO guest_item (id, session_id, r2_key, bytes, type, sha256, name, created_at) VALUES (?, ?, ?, 1, 'pptx', 'h', 'a.pptx', 1)",
+      itemId,
+      sessionId,
+      key,
+    );
+    const orphan = `orphan-${tag()}`;
+    for (const id of [itemId, orphan]) {
+      await d1(
+        `INSERT INTO derived (file_id, version, owner_kind, status, attempts, created_at, updated_at, guest_screen, guest_scope, guest_user)
+         VALUES (?, 1, 'guest', 'skipped', 0, 1, 1, 'screen', 'ip-hash', 'user-id')`,
+        id,
+      );
+    }
+    const left = (id: string) => one("SELECT guest_screen, guest_scope, guest_user FROM derived WHERE file_id = ?", id);
+    await guest.purge(sessionId, null);
+    expect(await left(itemId)).toEqual({ guest_screen: null, guest_scope: null, guest_user: null });
+    expect((await left(orphan))?.guest_scope).toBe("ip-hash");
+    await runRetention(env, config(), NOW);
+    expect(await left(orphan)).toEqual({ guest_screen: null, guest_scope: null, guest_user: null });
+  });
+
   it("DROP-07 the hourly sweep keeps an object inside its window, then deletes it past the window and closes its row", async () => {
     const key = `g/sweep-${tag()}`;
     await env.GUEST_FILES.put(key, "x");

@@ -8,6 +8,7 @@ import { fail, json } from "../http.ts";
 import { MAX_ITEMS } from "../items.ts";
 import { prepareItems, stampPresented, startMissing } from "../library/present.ts";
 import { type Route, route } from "../router.ts";
+import { accountOf } from "../seams/pairing.ts";
 import { type Access, accessFor, listEntries, resolveListed } from "../source-access.ts";
 import { convertGuestDecks } from "../uploads/convert-ready.ts";
 import { ipHash, limited, respond, screenFor, withConfig, write } from "./common.ts";
@@ -29,6 +30,8 @@ type Phone = {
   screen: NonNullable<ReturnType<typeof screenFor>>;
   access: Extract<Access, { ok: true }>;
   mode: Mode;
+  /** The pairing's own signed-in account (`accountOf`), the one a staged file is metered on. */
+  accountId: string | null;
 };
 
 /** A paired owner phone and the source that serves it, or the response to send instead. */
@@ -52,7 +55,13 @@ async function phoneAccess(
   if (access.ctx.pinned && pinned.value.sessionPublicId !== access.ctx.pinned.publicId) {
     return { ok: false, response: fail("pairing_invalid") };
   }
-  return { ok: true, screen, access, mode: view.value.mode };
+  return {
+    ok: true,
+    screen,
+    access,
+    mode: view.value.mode,
+    accountId: accountOf({ kind: view.value.kind, userId: pinned.value.userId }),
+  };
 }
 
 export const fileRoutes: readonly Route[] = [
@@ -98,7 +107,7 @@ export const fileRoutes: readonly Route[] = [
             ids: staged,
             screenRef: ref,
             scope: await ipHash(request, config),
-            byOwner: userId !== null,
+            accountId: phone.accountId,
           });
         }
         return respond(result);
