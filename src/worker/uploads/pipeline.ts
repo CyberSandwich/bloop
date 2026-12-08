@@ -8,6 +8,7 @@
 // in what reserve and settle do and in the bucket (`mpOf`). Every R2 delete and abort goes through reclaim.ts (the
 // ordering rule).
 
+import { typeOfName } from "../../../public/js/shared/names.js";
 import { HOUR_MS } from "../../../public/js/shared/units.js";
 import type { AppError, ErrorCode } from "../../shared/protocol.ts";
 import type { BatchDb } from "../auth/db.ts";
@@ -25,7 +26,6 @@ import { type Multipart, PartFailed } from "./multipart.ts";
 import { claimCheck, markReady, refuseLibrary, releaseLibrary, reserveLibrary, settleLibrary } from "./quota.ts";
 import { reclaim } from "./reclaim.ts";
 import * as store from "./store.ts";
-import { libraryTypeOf } from "./types.ts";
 
 /** Most part URLs one request mints, and the most create answers with (O5). */
 export const MINT_BATCH = 8;
@@ -170,7 +170,7 @@ export async function duplicateOf(
 export async function createLibrary(d: Deps, userId: string, req: CreateRequest): Promise<Created> {
   const { library } = d.config;
   const owner: store.Owner = { kind: "library", userId };
-  const type: FormatType | null = libraryTypeOf(req.name);
+  const type: FormatType | null = typeOfName(req.name);
   if (!type) return no("bad_type");
   if (req.bytes > library.maxFileBytes) return no("too_large");
   const parts = Math.ceil(req.bytes / library.partBytes);

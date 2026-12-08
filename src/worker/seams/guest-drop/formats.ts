@@ -9,7 +9,7 @@ import type { DropError, FileType } from "../../../shared/protocol.ts";
 import { ascii, latin1, majorBrand, startsWith } from "./bytes.ts";
 import { ZIP_LIMITS } from "./index.ts";
 
-/** Every type the validators know. The library takes them all; a guest takes the few names.js lists. */
+/** Every type the validators know. Library, owner phone and guest phone take them all. */
 export type FormatType = FileType;
 /** A refusal code: a `DropError`, plus `encrypted` (a password protected file; the library's own copy). */
 export type Refusal = DropError | "encrypted";

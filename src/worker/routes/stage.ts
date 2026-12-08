@@ -5,6 +5,7 @@
 // never carries one (DROP-17), and nothing here takes a thumbnail (DROP-18: the body is strict).
 import { z } from "zod";
 import { cleanName } from "../../../public/js/shared/file-name.js";
+import { FORMATS, isNative } from "../../../public/js/shared/formats.js";
 import { typeOfName } from "../../../public/js/shared/names.js";
 import { dbOf } from "../auth/db.ts";
 import { convertDepsFor } from "../convert/deps.ts";
@@ -56,8 +57,9 @@ const create = withConfig(async (request, env, config, ctx) => {
   const session = await screen.stub.stageSession(screen.credential);
   if (!session.ok) return fail(session.error);
   const { sessionId, maxBytes, kind } = session.value;
-  // A deck is shown converted: where this phone's conversion is off it is refused here, with its reason, not kept.
-  if (type === "pptx") {
+  // A deck, or any type a screen cannot show as itself, is shown converted: where this phone's conversion is off it is
+  // refused here, with its reason, not kept.
+  if (FORMATS[type].kind === "deck" || !isNative(type)) {
     const gates = await convertDepsFor(env).gates();
     const allowed = gates.convert === "on" || (gates.convert === "account_only" && kind === "owner");
     if (gates.mode === "off" || !allowed) return fail("file_type_refused");

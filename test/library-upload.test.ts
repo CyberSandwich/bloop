@@ -1,7 +1,7 @@
 // What /library does with files before the upload engine: the folder walk, what is refused and told as a group, and the
 // quota checked before any byte moves (public/js/library/preflight.js). Project `node`: preflight has no DOM.
 import { describe, expect, it } from "vitest";
-import { fileProblem, kindOf, mediaOf, PHONE_EXTS } from "../public/js/core/drop.js";
+import { fileProblem, kindOf, mediaOf } from "../public/js/core/drop.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "../public/js/library/preflight.js";
 import { range } from "../public/js/library/range.js";
 import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
@@ -54,9 +54,9 @@ describe("LIB-02 the quota is checked before any byte leaves", () => {
   });
 });
 
-describe("DROP-02 the phone refuses what a guest cannot send, before it sends", () => {
+describe("DROP-02 the phone refuses what the format table does not name, before it sends", () => {
   it.each([
-    ["a type the table has but a guest may not send", "photo.gif", 5, "type"],
+    ["a type the table has, beyond the picker's old six", "memo.docx", 5, null],
     ["a type no table has", "run.exe", 5, "type"],
     ["a name with no extension", "README", 5, "type"],
     ["an empty file", "a.pdf", 0, "empty"],
@@ -64,7 +64,7 @@ describe("DROP-02 the phone refuses what a guest cannot send, before it sends", 
     ["a file at the cap", "a.pdf", 100, null],
     ["a HEIC still, which the phone turns into a JPEG", "IMG_1.HEIC", 5, null],
   ])("%s", (_name, name, size, why) => {
-    expect(fileProblem({ name, size }, { maxBytes: 100, types: PHONE_EXTS })).toBe(why);
+    expect(fileProblem({ name, size }, { maxBytes: 100 })).toBe(why);
   });
 
   it.each([
@@ -72,7 +72,8 @@ describe("DROP-02 the phone refuses what a guest cannot send, before it sends", 
     ["a.jpeg", "photo"],
     ["a.mov", "video"],
     ["a.pptx", "file"],
-    ["a.gif", null],
+    ["a.docx", "file"],
+    ["a.exe", null],
   ])("%s is %s to the phone", (name, kind) => {
     expect(kindOf(name)).toBe(kind);
   });

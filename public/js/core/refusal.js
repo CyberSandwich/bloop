@@ -2,11 +2,12 @@
 // not load. Lazy: a refusal is a rare path, so its words stay off the first load; the caller falls back to a generic
 // toast if this fails.
 import { OFFLINE_LINE } from "../shared/errors.js";
-import { EXTENSION_TYPES } from "../shared/names.js";
+import { FORMATS } from "../shared/formats.js";
 
-/** ".pptx, .pdf, .jpg, .png, .mp4 or .mov": each type once, by the extension that names it. */
-const FILE_TYPES = [...new Set(Object.values(EXTENSION_TYPES))]
-  .map((t) => `.${t}`)
+const GLYPH_WORD = { deck: "presentation", document: "document", sheet: "spreadsheet", image: "photo", video: "video" };
+
+/** "presentation, document, spreadsheet, photo or video": each kind of format the table holds, once. */
+const FILE_KINDS = [...new Set(Object.values(FORMATS).map((f) => GLYPH_WORD[f.glyph]))]
   .join(", ")
   .replace(/, (?=[^,]*$)/, " or ");
 
@@ -55,7 +56,7 @@ export function refusalToast(problem, f) {
   /** @type {Record<typeof problem, [string, string]>} */
   const all = {
     heic: ["This HEIC Photo Can't Be Converted", "This browser can't read it. Export it as JPEG and try again."],
-    type: [TYPE_TITLE, `Choose a ${FILE_TYPES} file.`],
+    type: [TYPE_TITLE, `Choose a ${FILE_KINDS} file.`],
     empty: [EMPTY_TITLE, "Choose another file."],
     large: f.video
       ? ["Video Too Long", `${takes} videos up to about ${videoTime(f.maxMB)} (${f.maxMB} MB). Trim it and try again.`]

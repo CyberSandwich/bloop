@@ -1,6 +1,7 @@
 // Microsoft Graph file source: lists decks in the allowed folder and resolves one item at open time.
 // Uses fetch only. Calls: https://learn.microsoft.com/graph/api/driveitem-list-children and
 // driveitem-get-content-format (the PDF conversion).
+import { isNative } from "../../../../public/js/shared/formats.js";
 import { typeOfName } from "../../../../public/js/shared/names.js";
 import type { FileEntry, FileType, SourceError } from "../../../shared/protocol.ts";
 import { kindOf } from "../../items.ts";
@@ -29,7 +30,7 @@ interface DriveItem {
  */
 function deckType(item: DriveItem | null): FileType | null {
   const type = item?.file && !item.folder && item.name ? typeOfName(item.name) : null;
-  return type && (kindOf(type) === "deck" || kindOf(type) === "pdf") ? type : null;
+  return type && isNative(type) && (kindOf(type) === "deck" || kindOf(type) === "pdf") ? type : null;
 }
 
 /** `*.example.com` matches any subdomain of it; anything else must match exactly. HTTPS only. */

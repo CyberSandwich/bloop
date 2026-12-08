@@ -8,7 +8,7 @@ import { MAX_ITEMS } from "../shared/session.js";
 import { MIB } from "../shared/units.js";
 import { createApi } from "./api.js";
 import { bytesOver, itemsFull, reasonOf } from "./copy-add.js";
-import { fileProblem, kindOf, PHONE_EXTS, wholeMB } from "./drop.js";
+import { fileProblem, kindOf, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
 import { refusalToast } from "./refusal.js";
 import { thumbOf } from "./thumb.js";
@@ -119,7 +119,6 @@ export function mount(c, io) {
     // A photo's size is checked once it is compressed.
     const problem = fileProblem(file, {
       maxBytes: a.kind === "photo" ? Number.POSITIVE_INFINITY : c.maxBytes,
-      types: PHONE_EXTS,
     });
     if (problem) {
       return refusalToast(problem, {

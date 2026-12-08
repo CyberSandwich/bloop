@@ -4,28 +4,18 @@
 // ASCII letters, digits and single hyphens only: no character the URI rules ban, no percent-encoding
 // to inflate the length, no ".." possible.
 /** @import {FileType} from "../../../src/shared/protocol.ts" */
+import { EXTS, isFormat } from "./formats.js";
 
 /** Longest base name, before the extension. */
 export const MAX_BASE = 60;
 
-/**
- * The one list of file extensions a guest may send and the type each declares: the drop route reads it, the phone
- * refuses anything else before sending, and a test ties the picker's accept list to it.
- * @type {Readonly<Record<string, FileType>>}
- */
-export const EXTENSION_TYPES = {
-  pptx: "pptx",
-  pdf: "pdf",
-  jpg: "jpg",
-  jpeg: "jpg",
-  png: "png",
-  mp4: "mp4",
-  mov: "mov",
-};
-const EXTENSION = new RegExp(`\\.(${Object.keys(EXTENSION_TYPES).join("|")})$`, "i");
+const EXTENSION = new RegExp(`\\.(${EXTS.join("|")})$`, "i");
 
-/** @param {string} name @returns {FileType | null} the type its extension declares */
-export const typeOfName = (name) => EXTENSION_TYPES[EXTENSION.exec(name)?.[1]?.toLowerCase() ?? ""] ?? null;
+/** @param {string} name @returns {FileType | null} the format table's type for the name's extension */
+export const typeOfName = (name) => {
+  const ext = EXTENSION.exec(name)?.[1]?.toLowerCase() ?? "";
+  return isFormat(ext) ? ext : null;
+};
 
 /**
  * @param {string} name a display name, with or without its file type's extension

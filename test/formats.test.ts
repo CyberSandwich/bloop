@@ -3,9 +3,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/formats.js";
+import { typeOfName } from "../public/js/shared/names.js";
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
-import { libraryTypeOf } from "../src/worker/uploads/types.ts";
 import { api, call, cookie, d1, type Links, member, screenSocket, type View } from "./harness.ts";
 import {
   approveAs,
@@ -249,8 +249,10 @@ describe("a library name declares the type its own extension names", () => {
   it.each([
     ["a.jpeg", "jpeg"],
     ["a.JPG", "jpg"],
+    ["memo.docx", "docx"],
     ["a.exe", null],
+    ["Talk.pptm", null],
   ])("%s is %s", (name, type) => {
-    expect(libraryTypeOf(name)).toBe(type);
+    expect(typeOfName(name)).toBe(type);
   });
 });

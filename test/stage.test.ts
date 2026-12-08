@@ -190,6 +190,18 @@ describe("Add a File", () => {
     expect(made.status, "an owner's deck converts under account_only").toBe(201);
   });
 
+  // Break: the stage route reads a shorter extension list than the library's format table.
+  it.each([
+    ["memo.docx", 201, undefined],
+    ["sheet.xlsx", 201, undefined],
+    ["run.exe", 415, "bad_type"],
+    ["Talk.pptm", 415, "bad_type"],
+  ])("an owner's phone adds %s: %i %s", async (name, status, code) => {
+    const { pid } = await live("demo-owner");
+    const made = await createStage(pid, name, 20, `type-${pid}`);
+    expect([made.status, made.body.code]).toEqual([status, code]);
+  });
+
   // Break: a repeated approve writes a second derived row. The default switch refuses before any take, so a refusal
   // spends nothing; a live run is claimed before its take (convert/start.ts), so it is `exists` and spends nothing either.
   it("CONV a repeated approve of a staged deck leaves one derived row and takes nothing", async () => {
