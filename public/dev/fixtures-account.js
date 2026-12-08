@@ -68,6 +68,7 @@ const account = (id, title, api, steps = []) => ({
     "GET /api/me": () => ok(ME),
     "GET /api/me/sessions": () => ok(SESSIONS),
     "GET /api/me/passkeys": () => ok(PASSKEYS),
+    "GET /api/me/connections": () => ok({ connections: [], available: [] }),
     ...api,
   },
   frames: () => [],
