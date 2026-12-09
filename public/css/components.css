@@ -613,8 +613,8 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   }
 }
 /* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
-   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own glass shape beside the words (.toast-act),
-   as the library's bar groups its buttons; the pill keeps its button inside (a -2 px margin in its 8 px padding). */
+   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own ink glass beside the words, as tall and
+   as round as they are (.toast-act); the pill keeps its button inside (a -2 px margin in its 8 px padding). */
 :is(.toast-face, .toast-act, .up-pill) {
   display: flex;
   gap: var(--space-3);
@@ -633,13 +633,11 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 :is(.toast, .up-pill) :is(.thumb, .up-tile) {
   border-radius: calc(var(--r-bar) - 8px);
 }
-:is(.toast, .up-pill) .btn {
+.up-pill .btn {
   min-height: 44px;
+  margin: -2px -2px -2px 0;
   padding-inline: var(--space-4);
   border-radius: calc(var(--r-bar) - 6px);
-}
-.up-pill .btn {
-  margin: -2px -2px -2px 0;
 }
 .toast {
   display: flex;
@@ -653,8 +651,14 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   padding-right: var(--space-4);
 }
 .toast-act {
+  --glass: color-mix(in srgb, var(--ink) 80%, transparent);
+  --glass-solid: var(--ink);
   flex: none;
-  padding: 6px;
+  min-height: 56px;
+  padding: 0 var(--space-5);
+  border: 0;
+  color: var(--surface);
+  font-weight: 600;
 }
 .toast-text {
   display: flex;

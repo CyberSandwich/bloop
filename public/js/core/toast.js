@@ -116,13 +116,10 @@ export function toast(t) {
   made.append(face);
   if (action) {
     const button = make("button");
-    button.className = "btn primary";
+    button.className = "btn toast-act glass";
     button.textContent = action.label;
     button.addEventListener("click", action.run);
-    const act = make("div");
-    act.className = "toast-act glass";
-    act.append(button);
-    made.append(act);
+    made.append(button);
   }
   const ms = t.ms ?? (action ? ACTION_MS : PLAIN_MS);
   /** @type {ReturnType<typeof setTimeout> | undefined} */

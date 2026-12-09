@@ -125,7 +125,7 @@ const page = {
 const stackOf = () => page.body.children.find((n) => n.className === "toast-stack");
 const toasts = () => stackOf()?.children.filter((n) => n.className.split(" ")[0] === "toast") ?? [];
 const shown = () => toasts()[0];
-/** A toast is [face [tile, words], act [button]]. */
+/** A toast is [face [tile, words], action button]. */
 const wordsOf = (t: Node | undefined) => t?.children[0]?.children[1];
 /** Lets every toast go, so the module's stack is gone for the next test. */
 const drain = () => {
@@ -186,7 +186,7 @@ describe("toast", async () => {
     page.body.append(opener);
     toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
     const t = shown() as Node;
-    const undo = t.children[1]?.children[0] as Node;
+    const undo = t.children[1] as Node;
     undo.focus();
     t.fire("focusin", { relatedTarget: opener });
     undo.fire("click");
