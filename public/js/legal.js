@@ -2,18 +2,6 @@
 import { ICONS } from "./core/icons.js";
 import { icon } from "./core/ui.js";
 
-// The panel's drift runs only on screen in a visible tab, as site.js does for the landing's.
-const panel = document.querySelector(".panel");
-if (panel) {
-  let on = true;
-  const pause = () => panel.classList.toggle("is-paused", !on || document.hidden);
-  // A batch can hold an enter and a leave; the last entry is the current state.
-  new IntersectionObserver((es) => {
-    for (const e of es) on = e.isIntersecting;
-    pause();
-  }).observe(panel);
-  addEventListener("visibilitychange", pause);
-}
 const copied = document.getElementById("copied");
 for (const a of document.querySelectorAll(".legal-text a.num")) a.prepend(icon(ICONS.link));
 

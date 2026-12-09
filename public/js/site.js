@@ -21,7 +21,7 @@ if (location.hash) addEventListener("load", () => setTimeout(dropHash));
 else if (kept) addEventListener("load", () => scrollTo(0, kept));
 else scrollTo(0, 0);
 
-// The sheen and the drifts run only on screen in a visible tab.
+// The sheen runs only on screen in a visible tab.
 const shown = new Map();
 const pause = () => {
   for (const [el, on] of shown) el.classList.toggle("is-paused", !on || document.hidden);
@@ -30,7 +30,7 @@ const watch = new IntersectionObserver((es) => {
   for (const e of es) shown.set(e.target, e.isIntersecting);
   pause();
 });
-for (const el of document.querySelectorAll(".sheen,.frag,.panel,.close-panel")) watch.observe(el);
+for (const el of document.querySelectorAll(".sheen")) watch.observe(el);
 addEventListener("visibilitychange", pause);
 
 // Each why word's index, for its slice of the fill (site.css).
@@ -39,11 +39,6 @@ for (const [i, w] of words.entries()) {
   w.style.setProperty("--i", `${i}`);
   w.style.setProperty("--n", `${words.length}`);
 }
-
-document.querySelector(".frag-list")?.addEventListener("click", (e) => {
-  const row = e.target instanceof Element && e.target.closest("[aria-pressed]");
-  if (row) row.setAttribute("aria-pressed", `${row.getAttribute("aria-pressed") === "false"}`);
-});
 
 // A link closes the sheet over its jump; Safari 15, 16 keep the attribute but lack the method.
 const menu = document.getElementById("nav-links");

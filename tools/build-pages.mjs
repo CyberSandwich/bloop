@@ -451,7 +451,7 @@ function tableHtml(t, caption, where) {
   for (const c of t.header) plainTokens(c, "column head", where);
   const heads = t.header.map((c) => c.text);
   const cell = (/** @type {string} */ head, /** @type {string} */ raw) =>
-    head === "Status" ? `<span class="status${raw === "Live" ? " on" : ""}">${esc(raw)}</span>` : inline(raw);
+    head === "Status" ? `<span class="chip${raw === "Live" ? " mint" : ""}">${esc(raw)}</span>` : inline(raw);
   // A stacked row (legal.css, under 640) shows each value under its column's name as real text, the label span,
   // rather than `content: attr()`, which can drop the name's spaces.
   const rows = t.rows.map((row) => {

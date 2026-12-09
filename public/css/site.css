@@ -31,7 +31,7 @@ html:has(.page-site) {
   position: fixed;
   top: 14px;
   left: 50%;
-  z-index: 40;
+  z-index: var(--z-nav);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -139,8 +139,8 @@ html:has(.page-site) {
 .nav-links:popover-open ~ .nav-menu .menu-close {
   display: block;
 }
-/* Up to 760: below it the two pills met. */
-@media (max-width: 759.98px) {
+/* Below 768 the two pills met, so the links fold into the menu. */
+@media (max-width: 767.98px) {
   .nav {
     top: 10px;
     justify-content: space-between;
@@ -156,10 +156,10 @@ html:has(.page-site) {
     gap: 0;
     width: auto;
     margin: 0;
-    padding: 8px;
+    padding: var(--list-pad);
     border: 0;
     border-radius: var(--r-bar);
-    box-shadow: var(--glass-edge), var(--sh-pill);
+    box-shadow: var(--sh-glass);
     transform-origin: 100% 0;
     transition:
       opacity var(--dur-out) var(--ease-out),
@@ -174,10 +174,11 @@ html:has(.page-site) {
   .nav-links:popover-open::backdrop {
     background: var(--scrim);
   }
+  /* The menu's shape (components.css .menu): items concentric with the list. */
   .nav-links:popover-open a {
-    padding: 0 14px;
-    border-radius: var(--r-field);
-    font-size: var(--fs-17);
+    padding: 0 var(--space-4);
+    border-radius: calc(var(--r-bar) - var(--list-pad));
+    font-size: var(--fs-16);
   }
   .nav-menu {
     display: grid;
@@ -185,7 +186,7 @@ html:has(.page-site) {
 }
 /* No popover. A pill filter would contain the fixed row; the inset is from .nav (its translate contains it). */
 @supports not selector(:popover-open) {
-  @media (max-width: 759.98px) {
+  @media (max-width: 767.98px) {
     .nav-menu {
       display: none;
     }
@@ -456,50 +457,26 @@ h3 {
   text-wrap: balance;
 }
 
-/* The warm backdrop (design.md section 4); paper without color-mix. */
+/* Solid pastels, never a gradient: the tint is the card's and the glass sits on it. */
 .frag,
 .panel,
 .close-panel,
 .band {
   position: relative;
-  z-index: 0;
+  isolation: isolate;
   overflow: hidden;
-  background: var(--paper);
+  background: var(--amber);
 }
-.frag::before,
-.panel::before,
-.close-panel::before,
-.band::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -25%;
-  background:
-    radial-gradient(ellipse at 25% 25%, color-mix(in srgb, var(--robin-deep) 70%, transparent), transparent 58%),
-    radial-gradient(ellipse at 80% 20%, var(--robin), transparent 62%),
-    radial-gradient(ellipse at 70% 85%, color-mix(in srgb, var(--amber) 70%, var(--robin)), transparent 60%),
-    radial-gradient(ellipse at 15% 80%, color-mix(in srgb, var(--rose) 70%, var(--robin-deep)), transparent 58%),
-    color-mix(in srgb, var(--robin) 16%, var(--surface));
+.step:nth-child(2) .frag,
+.cell:nth-child(3n + 2) .band {
+  background: var(--mint);
 }
-.step:nth-child(2) .frag::before {
-  scale: -1 1;
+.step:nth-child(3) .frag,
+.cell:nth-child(3n) .band {
+  background: var(--rose);
 }
-.step:nth-child(3) .frag::before {
-  scale: 1 -1;
-}
-.panel::before {
-  scale: -1 -1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .frag::before,
-  .panel::before,
-  .close-panel::before {
-    animation: drift 40s ease-in-out infinite alternate;
-  }
-}
-/* Off screen or hidden tab: instant, nobody sees it. After every animated rule, which it outranks. */
-.is-paused,
-.is-paused::before {
+/* Off screen or hidden tab: nobody sees the sheen move. After its animated rule, which it outranks. */
+.is-paused {
   animation-play-state: paused;
 }
 /* Keyboard focus in the hero (2.2.2; a mouse click is not focus-visible) stops the band while it fades to ink, so
@@ -512,14 +489,6 @@ h3 {
   .still .sheen:hover {
     color: var(--ink);
     animation-play-state: paused;
-  }
-}
-@keyframes drift {
-  from {
-    translate: -10% -6%;
-  }
-  to {
-    translate: 10% 6%;
   }
 }
 /* Liquid glass. Ink only: --muted fails 4.5:1 here. */
@@ -598,6 +567,7 @@ h3 {
   color: var(--ink-2);
 }
 .frag {
+  container-type: inline-size;
   display: grid;
   align-content: center;
   gap: 4px;
@@ -609,45 +579,37 @@ h3 {
 .step h2 + p {
   margin-bottom: 24px;
 }
+/* The illustration is the app's parts drawn inert: the row face, selected as a tint with the tick on the thumbnail
+   (components.css .row), and the controls bar. */
 .frag-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: calc(var(--r-field) - 8px);
-  background: none;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: 6px;
+  border-radius: var(--r-chip);
   font-size: var(--fs-15);
   font-weight: 600;
-  text-align: left;
-  cursor: pointer;
 }
-/* Off: never by opacity or a lighter ink. */
-.frag-row[aria-pressed="false"] {
-  font-weight: 400;
+.frag-row.is-sel {
+  background: var(--sel);
 }
-.frag-row[aria-pressed="false"] .frag-tile {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--hairline);
+.frag-row.is-sel:has(+ .is-sel) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0 2px var(--sel);
 }
-.frag-row[aria-pressed="false"] .frag-tick {
-  visibility: hidden;
-}
-.frag-row:active {
-  background: var(--wash);
-}
-@media (hover: hover) {
-  .frag-row:hover {
-    background: var(--wash);
-  }
+.frag-row.is-sel + .is-sel {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 -2px var(--sel);
 }
 .frag-tile {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   overflow: hidden;
   border-radius: var(--r-chip);
   background: var(--surface);
@@ -660,51 +622,49 @@ h3 {
 .frag-tile .fit {
   object-fit: contain;
 }
-.frag-pill {
+/* Two classes: it outranks the liquid glass's position. */
+.frag-row > .frag-tick {
+  position: absolute;
+  left: 24px;
+  top: calc(50% - 4px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--glass-solid);
+  box-shadow: var(--sh-glass);
+}
+.frag-row > .frag-tick .icon {
+  width: 14px;
+  height: 14px;
+}
+.frag-controls {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-2);
   max-width: 100%;
-  padding: 6px;
-  border-radius: var(--r-bar);
+  padding: var(--space-2);
+  border-radius: var(--r-panel);
   justify-self: center;
-  font-size: var(--fs-15);
-  font-weight: 600;
-  white-space: nowrap;
+}
+.frag-controls .btn {
+  padding: 0 var(--space-4);
 }
 .frag-count {
-  padding: 0 10px;
-  color: var(--ink-2);
-  font-size: var(--fs-14);
-  font-weight: 400;
+  padding: 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-15);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-@media (max-width: 359.98px) {
+/* The bar's own width, not the window's: the count goes before a button does. */
+@container (max-width: 300px) {
   .frag-count {
     display: none;
   }
-}
-.frag-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 44px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--wash);
-  cursor: pointer;
-  transition: transform var(--dur-quick) var(--ease-ui);
-}
-.frag-btn:active {
-  transform: scale(0.97);
-}
-.frag-btn.ink {
-  background: var(--ink);
-  color: var(--paper);
-}
-.frag-tick {
-  margin-left: auto;
 }
 .frag-qr {
   scale: 1;
@@ -718,8 +678,8 @@ h3 {
 }
 .frag-list {
   display: grid;
-  gap: 4px;
-  padding: 8px;
+  gap: 2px;
+  padding: var(--space-2);
   border-radius: var(--r-field);
 }
 
@@ -753,7 +713,6 @@ h3 {
   border-radius: var(--r-content);
   background: var(--paper);
 }
-/* Still: six drifting bands would repaint for decoration. */
 .band {
   display: flex;
   align-items: center;
@@ -762,15 +721,6 @@ h3 {
   margin: -24px -24px 0;
   padding-inline: 24px;
   border-radius: var(--r-content) var(--r-content) 0 0;
-}
-.cell:nth-child(2n) .band::before {
-  scale: -1 1;
-}
-.cell:nth-child(n + 4) .band::before {
-  rotate: 180deg;
-}
-.cell:nth-child(3n) .band::before {
-  translate: 12%;
 }
 .band-tile {
   display: grid;
@@ -861,11 +811,10 @@ h3 {
 .rows li + li {
   box-shadow: 0 -1px 0 var(--hairline);
 }
-.status {
+.group-head .chip {
   flex: none;
   margin-left: auto;
-  padding: 6px 12px;
-  border-radius: var(--r-pill);
+  padding-block: 6px;
   font-size: var(--fs-14);
 }
 .rows .yes,
@@ -968,6 +917,8 @@ h3 {
   color: var(--muted);
 }
 .footer-about strong {
+  display: block;
+  margin-bottom: 4px;
   color: var(--ink);
   font-weight: 600;
 }
@@ -982,6 +933,7 @@ h3 {
 .footer-links a {
   display: inline-flex;
   align-items: center;
+  min-width: 44px;
   min-height: 44px;
   color: var(--muted);
   text-decoration: none;
@@ -1040,8 +992,7 @@ h3 {
   :is(.nav-links:popover-open),
   .group,
   .btn,
-  .status,
-  .frag-btn {
+  .chip {
     border: 1px solid;
   }
 }
