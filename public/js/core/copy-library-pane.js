@@ -41,15 +41,13 @@ export const V = {
     damaged: "The file looks damaged: open and save it again, then upload.",
     corrupt: "The file looks damaged: open and save it again, then upload.",
     unsupported: "bloop can't present this type of file on the web.",
-    start_failed: "bloop couldn't start preparing this file for the web. Retry in a moment.",
+    start_failed: "bloop couldn't prepare this file to present here. Retry, or download it and present it from your device.",
   }),
   /** A conversion held to the next UTC day heals itself, so it has no Retry; busy has no line. */
   heldWhy: /** @type {Record<string, string>} */ ({
     daily_limit: HELD,
     daily_budget: HELD,
   }),
-  stillDownloads:
-    "Only presenting it on the web is affected. The file itself is fine: download it here, or on any screen you present to.",
   retryingPct: (/** @type {number} */ p) => `Retrying ${p}%`,
   retried: (/** @type {number} */ n) => `Retried ${n === 1 ? "once" : `${n} times`}, with the same result.`,
   retryFailed: (/** @type {string} */ name) => `Still can't present “${name}” on the web`,

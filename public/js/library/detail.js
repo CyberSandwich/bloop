@@ -100,7 +100,6 @@ export function failCard(it, sheet = false) {
       el("p", { class: "fm-fail" }, [F.failed]),
       ...(tries ? [el("p", { class: "small fm-tried" }, [V.retried(tries)])] : []),
       el("p", { class: "small" }, [failLine(it)]),
-      el("p", { class: "small" }, [V.stillDownloads]),
     ]),
     el("div", { class: "fm-fixb" }, sheet ? [help, retry] : [download, retry, help]),
   ]);

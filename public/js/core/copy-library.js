@@ -39,7 +39,7 @@ export const F = {
   more: "More",
   converting: "Converting",
   pct: (/** @type {number} */ n) => `${n}%`,
-  failed: "Can't Present on the Web",
+  failed: "Download Only",
   notLoaded: "Your Library Didn't Load",
   tryAgain: "Try Again",
   /** What a command is called where it is shown (a menu, a tooltip, a bar). */

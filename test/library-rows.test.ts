@@ -90,7 +90,7 @@ describe("a failed file's card", () => {
   it.each([
     ["password", "Protected by a password"],
     ["unsupported", "can't present this type"],
-    ["start_failed", "couldn't start preparing"],
+    ["start_failed", "couldn't prepare this file"],
     ["service_down", "Something went wrong on our side"],
     ["", "Something went wrong on our side"],
   ])("code %s reads as its fix, a converter that failed to start as its own line, any other as ours", (code, line) => {
