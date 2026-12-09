@@ -1,4 +1,4 @@
-// Every user-facing string of /signin, /invite and /admin (rules: internal/design-copy.md): headings and buttons in
+// Every user-facing string of /signin, /invite, /restricted and /admin (rules: internal/design-copy.md): headings and buttons in
 // Title Case with no period, lines as sentences.
 import { OFFLINE_LINE } from "../shared/errors.js";
 
@@ -9,6 +9,8 @@ export const COPY = {
   cont: "Continue",
   cancel: "Cancel",
   signInTitle: "Sign In",
+  restrictedTitle: "Access Restricted",
+  restrictedLine: "If you've been granted early access, sign in.",
   codeTitle: "Check Your Email",
   inviteTrouble: "Can't Check This Invite",
   tryAgain: "Try Again",

@@ -96,6 +96,19 @@ async function missing(env: PageEnv, request: Request, plain: Response): Promise
     : plain;
 }
 
+/** The page's own file, never served at its own address (`servePath`): it answers a member page in its place. */
+const RESTRICTED = "/restricted";
+
+/**
+ * What a browser navigation to a member page gets in preview when no member is behind it: the sign-in prompt, with a
+ * 403 (not 401, which promises a WWW-Authenticate challenge) that no cache keeps. Any other request keeps the 404.
+ */
+async function restricted(env: PageEnv, request: Request): Promise<Response> {
+  const page = await fetchAs(env, request, RESTRICTED, wholeFile(request).headers);
+  if (page.status !== 200) return notFound(env, request);
+  return noindex(privateCopy(new Response(page.body, { status: 403, headers: page.headers })));
+}
+
 /** The build output path of a variant's open file: `/` is `/open`, because `/open/` would be redirected. */
 const openAsset = (path: string): string => (path === "/" ? "/open" : `/open${path}`);
 
@@ -244,7 +257,7 @@ async function servePath(
     return missing(env, request, await notFound(env, request));
   }
   // The local dev loop's trees look missing unless DEV_LOCAL is on for this request.
-  if (!dev && DEV_TREES.test(path)) return missing(env, request, await notFound(env, request));
+  if (!dev && (DEV_TREES.test(path) || key === RESTRICTED)) return missing(env, request, await notFound(env, request));
   // An open-only page has no file of its own in `public/`, so its `.html` forms redirect here, as the asset layer does for the rest.
   const bare = path.replace(/(\/index)?\.html$/, "");
   if (bare !== path && variants.some((v) => v.kind === "open-only" && v.path === bare)) {
@@ -263,9 +276,13 @@ async function servePath(
     // A gallery state shows a member page's shell with no session; its API calls are stubbed, and the real ones still need auth.
     if (dev && stateName(request)) return privateCopy(await asset(env, request, path));
     const config = configFor(env);
-    return config.ok && (await memberVisible(request, env, config.config, key === "/admin"))
-      ? privateCopy(await asset(env, request, path))
-      : notFound(env, request);
+    if (config.ok && (await memberVisible(request, env, config.config, key === "/admin"))) {
+      return privateCopy(await asset(env, request, path));
+    }
+    // /admin never reveals itself; the others ask a browser to sign in (the lockout's and an Entra user's refusals too:
+    // a refused session is told nothing a signed-out one is not).
+    const navigating = (request.headers.get("Accept") ?? "").includes("text/html");
+    return key !== "/admin" && navigating ? restricted(env, request) : notFound(env, request);
   }
   if (!variant) return asset(env, request, path);
   const viewing = state.mode !== "open" && (await adminViewing(request, env));

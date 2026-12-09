@@ -53,6 +53,7 @@ const listed = (/** @type {object[]} */ invites) => ({
 const NEW_INVITE = [typed("#invite-email", "ada@example.test"), { click: "#send" }];
 
 export const AUTH_STATES = [
+  { ...signin("auth-restricted", "Access restricted: sign in to continue", {}), surface: "restricted" },
   signin("auth-signin-email", "Sign in: email", {}),
   signin(
     "auth-signin-checking",

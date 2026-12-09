@@ -608,6 +608,20 @@ describe("MODE-01 gate", () => {
       }
       expect((await page(base, "A".repeat(43))).status, base).toBe(404);
     }
+    // A browser navigation to a member page is asked to sign in, uncached; /admin and the prompt's own file stay unknown.
+    const browser = { headers: { Accept: "text/html" } };
+    for (const base of ["/library", "/account"]) {
+      const res = await page(base, undefined, browser);
+      expect([res.status, res.headers.get("Cache-Control"), res.body], base).toEqual([
+        403,
+        "private, no-store",
+        expect.stringContaining("Access Restricted"),
+      ]);
+    }
+    for (const path of ["/admin", "/restricted"]) {
+      const res = await page(path, undefined, browser);
+      expect([res.status, res.body], path).toEqual([404, unknown.body]);
+    }
     await setLaunchMode("open");
     expect((await page("/library")).status).toBe(200);
   });

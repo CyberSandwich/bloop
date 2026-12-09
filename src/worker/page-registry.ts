@@ -35,5 +35,8 @@ export const VARIANTS: readonly Variant[] = Object.freeze([
 
 /** Served and linked in open; in preview served unlinked and noindex, so test accounts reach them on the real host. */
 export const AUTH_SHELLS: readonly string[] = Object.freeze(["/signin", "/invite"]);
-/** Need a session: in preview a signed-out request, or one the lockout refuses, gets the 404 any unknown path gets. */
+/**
+ * Need a session: in preview a signed-out request, or one the lockout refuses, gets the 404 any unknown path gets; a
+ * browser navigation to any but /admin gets the sign-in prompt instead (pages.ts, `restricted`).
+ */
 export const MEMBER_PAGES: readonly string[] = Object.freeze(["/library", "/account", "/admin"]);
