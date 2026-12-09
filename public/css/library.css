@@ -633,12 +633,6 @@ button.fm-add {
     padding: 0 var(--inset);
   }
 }
-/* last, Help gives way to the room the phone's four buttons need */
-@container app (max-width: 359.98px) {
-  #fm-help {
-    display: none;
-  }
-}
 /* phone: no header or columns; a second line per row; the corner badge is the folder's only chevron (hover included) */
 .fm-main[data-layout="phone"] {
   .fm-head,

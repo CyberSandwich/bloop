@@ -112,21 +112,20 @@ export function entries({ id, go, reset, phone = false }) {
   ];
 }
 
-/** Swaps the Help link for the Mode button and answers the chords. @param {{id: string, search?: string}} state */
+/** Puts the Mode button before Account and answers the chords. @param {{id: string, search?: string}} state */
 export async function mount(state) {
   if (document.readyState === "loading") await new Promise((done) => addEventListener("DOMContentLoaded", done));
-  const help = document.getElementById("fm-help");
-  if (!help) return;
-  // The id stays: the header's phone rules (Help gives way at the narrowest width) name it.
+  const account = document.getElementById("fm-account");
+  if (!account) return;
   const button = Object.assign(document.createElement("button"), {
     className: "framed",
-    id: "fm-help",
+    id: "fm-mode",
     type: "button",
     textContent: "Mode",
     title: chordLabel(CHORDS.open),
   });
   button.setAttribute("aria-keyshortcuts", "Alt+Shift+M");
-  help.replaceWith(button);
+  account.before(button);
   const go = (/** @type {string} */ id) => location.assign(addressOf(location.href, id, state.search));
   const reset = () => {
     resetLayout(localStorage);
