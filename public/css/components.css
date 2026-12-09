@@ -612,9 +612,10 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
     display: none;
   }
 }
-/* A row of the library (.item): a 40 px tile, the words, the action at the end, every step concentric. The glass is
-   --r-bar; the tile steps in 8 px, the 44 px button 6 px (a -2 px margin in the 8 px padding), so each corner follows. */
-:is(.toast, .up-pill) {
+/* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
+   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own glass shape beside the words (.toast-act),
+   as the library's bar groups its buttons; the pill keeps its button inside (a -2 px margin in its 8 px padding). */
+:is(.toast-face, .toast-act, .up-pill) {
   display: flex;
   gap: var(--space-3);
   align-items: center;
@@ -622,6 +623,8 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   border-radius: var(--r-bar);
   box-shadow: var(--sh-glass);
   color: inherit;
+}
+:is(.toast, .up-pill) {
   animation: toast-in var(--dur-in) var(--ease-out) both;
 }
 :is(.toast, .up-pill).out {
@@ -632,16 +635,26 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 }
 :is(.toast, .up-pill) .btn {
   min-height: 44px;
-  margin: -2px -2px -2px 0;
   padding-inline: var(--space-4);
   border-radius: calc(var(--r-bar) - 6px);
 }
+.up-pill .btn {
+  margin: -2px -2px -2px 0;
+}
 .toast {
+  display: flex;
+  gap: var(--space-2);
   width: fit-content;
   max-width: min(calc(100% - 2 * var(--pad)), 480px);
 }
-.toast:not(:has(.btn)) {
+.toast-face {
+  flex: 0 1 auto;
+  min-width: 0;
   padding-right: var(--space-4);
+}
+.toast-act {
+  flex: none;
+  padding: 6px;
 }
 .toast-text {
   display: flex;
@@ -665,13 +678,13 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   color: var(--muted);
   font-size: var(--fs-13);
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
 .toast-text > span:empty {
   display: none;
 }
-/* Tones tint the glass and the tile with the chip colors. info is the plain white glass. The reduced-transparency
-   surface keeps the tint. */
+/* Tones tint the words' glass and the tile with the chip colors; the action's glass stays plain. info is the plain white
+   glass. The reduced-transparency surface keeps the tint. */
 .toast[data-tone="success"] {
   --tone: var(--mint);
   --tone-ink: var(--mint-ink);
@@ -684,7 +697,7 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   --tone: var(--rose);
   --tone-ink: var(--rose-ink);
 }
-.toast[data-tone]:not([data-tone="info"]) {
+.toast[data-tone]:not([data-tone="info"]) > .toast-face {
   --glass: color-mix(in srgb, var(--tone) 40%, var(--glass-plain));
   --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid));
 }
@@ -694,7 +707,7 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   box-shadow: none;
 }
 @media (prefers-reduced-transparency: reduce) {
-  .toast[data-tone]:not([data-tone="info"]) {
+  .toast[data-tone]:not([data-tone="info"]) > .toast-face {
     background: color-mix(in srgb, var(--tone) 40%, var(--surface));
   }
 }

@@ -97,7 +97,7 @@ export function toast(t) {
   const tone = t.tone ?? "info";
   const make = (/** @type {string} */ tag) => g.document.createElement(tag);
   const made = make("div");
-  made.className = "toast glass";
+  made.className = "toast";
   made.setAttribute("data-tone", tone);
   if (t.label) made.setAttribute("aria-label", t.label);
   const tile = make("span");
@@ -110,13 +110,19 @@ export function toast(t) {
   const words = make("span");
   words.className = "toast-text";
   words.append(head, line);
-  made.append(tile, words);
+  const face = make("div");
+  face.className = "toast-face glass";
+  face.append(tile, words);
+  made.append(face);
   if (action) {
     const button = make("button");
     button.className = "btn primary";
     button.textContent = action.label;
     button.addEventListener("click", action.run);
-    made.append(button);
+    const act = make("div");
+    act.className = "toast-act glass";
+    act.append(button);
+    made.append(act);
   }
   const ms = t.ms ?? (action ? ACTION_MS : PLAIN_MS);
   /** @type {ReturnType<typeof setTimeout> | undefined} */
