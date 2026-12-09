@@ -111,19 +111,21 @@ export async function walk(steps) {
     // Toasts held with no timer (the stack holds three): "tones" is a success, a warning and an error over the upload pill
     // mid-progress; "info" is the plain one and one with Undo.
     if (step.toasts && (await appears("#side [data-act]"))) {
-      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }] = await Promise.all([
+      // The words come from the copy owners, so the gallery shows what the app says.
+      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }, { W }] = await Promise.all([
         import("../js/core/toast.js"),
         import("../js/core/pill.js"),
         import("../js/core/icons.js"),
         import("../js/library/chrome-icons.js"),
         import("../js/core/lazy.js"),
+        import("../js/core/copy-library-writes.js"),
       ]);
       const held = { ms: 0, body: "" };
       if (step.toasts === "info") {
         toast({ ...held, title: "Link Copied" });
         toast({
           ...held,
-          title: "dataset.zip Moved to Trash",
+          title: W.movedToTrash(W.copiedWhat(["dataset.zip"])),
           icon: CHROME_ICONS["trash-2"],
           action: { label: "Undo", run: () => {} },
         });
@@ -139,8 +141,8 @@ export async function walk(steps) {
           slot: [],
         });
         toast({ ...held, title: "5 Files Uploaded", tone: "success", icon: CHROME_ICONS.upload });
-        toast({ ...held, title: "Library Offline", body: "Changes will wait for a connection.", tone: "warning" });
-        toast({ ...held, title: "Not Saved", body: "Check your connection.", tone: "error" });
+        toast({ ...held, title: W.offline, body: W.offlineLine, tone: "warning", icon: CHROME_ICONS["wifi-off"] });
+        toast({ ...held, title: W.notSaved, body: W.checkConnection, tone: "error" });
       }
     }
     if (step.dblclick)
