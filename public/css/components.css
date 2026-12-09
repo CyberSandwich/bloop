@@ -624,10 +624,12 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   box-shadow: var(--sh-glass);
   color: inherit;
 }
-:is(.toast, .up-pill) {
+/* The glass parts move, never the .toast holding them: an animated opacity on a parent makes it the backdrop root, and
+   the glass inside would blur nothing. */
+:is(.toast > *, .up-pill) {
   animation: toast-in var(--dur-in) var(--ease-out) both;
 }
-:is(.toast, .up-pill).out {
+:is(.toast.out > *, .up-pill.out) {
   animation: toast-out var(--dur-out) var(--ease-out) both;
 }
 :is(.toast, .up-pill) :is(.thumb, .up-tile) {
@@ -651,7 +653,7 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   padding-right: var(--space-4);
 }
 .toast-act {
-  --glass: color-mix(in srgb, var(--ink) 80%, transparent);
+  --glass: color-mix(in srgb, var(--ink) 70%, transparent);
   --glass-solid: var(--ink);
   flex: none;
   min-height: 56px;
@@ -702,7 +704,8 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   --tone-ink: var(--rose-ink);
 }
 .toast[data-tone]:not([data-tone="info"]) > .toast-face {
-  --glass: color-mix(in srgb, var(--tone) 40%, var(--glass-plain));
+  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white */
+  --glass: rgb(from color-mix(in srgb, var(--tone) 40%, white) r g b / 0.62);
   --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid));
 }
 .toast[data-tone]:not([data-tone="info"]) .thumb {

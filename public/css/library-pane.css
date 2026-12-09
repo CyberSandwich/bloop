@@ -78,6 +78,10 @@
   box-shadow: var(--sh-nav);
   outline: none;
 }
+/* nothing to show (the last selected item went to the trash): no empty card */
+.fm-pane:empty {
+  display: none;
+}
 /* a link's underline reaches every word inside it and no child can take it off: words in the box (a post) need it off here */
 a.fm-media {
   color: inherit;
