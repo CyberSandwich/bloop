@@ -26,10 +26,10 @@
   color: var(--ink);
 }
 
-/* a folder taking a drop (a move, files from the computer) */
+/* a folder taking a drop (a move, files from the computer): the selection's tint, so the orange carries through the
+   drag instead of switching to an ink ring */
 [data-drop].is-drop {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
+  background: var(--sel);
 }
 
 /* the row's drag image: the tile and name only, as wide as the name, capped at the row's width (dnd.js stackImage) */
