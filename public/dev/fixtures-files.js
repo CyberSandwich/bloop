@@ -465,7 +465,7 @@ const PORTED =
     keys: { steps: [{ act: "help" }] },
     link: { steps: [{ act: "add-link" }] },
     // The header's menu opens where a right-click a little under a heading would.
-    "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
+    "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"] .fm-hl', 4, 4] }] },
     "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },
     // Moves into Archive, as a drop of the selection there does: each name Archive already holds asks first.
     dialog: { steps: moveToArchive(["p1"]) },

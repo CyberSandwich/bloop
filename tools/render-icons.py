@@ -64,6 +64,7 @@ CHROME_USED = {
     # the writes' and uploads' toasts (library/writes.js, upload.js)
     'wifi-off': 'wifi-off',
     'undo-2': 'undo-2',
+    'redo-2': 'redo-2',
 }
 MENU_OUT = ROOT / 'public' / 'js' / 'library' / 'menu-icons.js'
 # What the lazy menus draw beyond the sets above.
@@ -82,6 +83,12 @@ MENU_USED = {
     'arrow-left': 'arrow-left',
     'arrow-right': 'arrow-right',
     'share': 'share',
+    # the columns menu's glyphs (presentation is in the core set)
+    'calendar-clock': 'calendar-clock',
+    'calendar-plus': 'calendar-plus',
+    'hard-drive': 'hard-drive',
+    'shapes': 'shapes',
+    'gallery-horizontal-end': 'gallery-horizontal-end',
 }
 
 

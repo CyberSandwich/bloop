@@ -1208,8 +1208,13 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   opacity: 0.38;
   cursor: default;
 }
-.menu-item[aria-checked="false"] .icon {
+.menu-item[aria-checked="false"]:not(.has-glyph) .icon,
+.menu-item.has-glyph[aria-checked="false"] .icon:last-child {
   visibility: hidden;
+}
+/* a glyph leads, so the tick is the last icon, at the end */
+.menu-item.has-glyph[aria-checked] .icon:last-child {
+  margin-left: auto;
 }
 .menu-item:focus-visible {
   outline: 2px solid var(--ink);

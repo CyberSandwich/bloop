@@ -15,6 +15,7 @@ export const F = {
     yesterday: (/** @type {string} */ clock) => `Yesterday, ${clock}`,
   },
   days: (/** @type {number} */ n) => `${n} Days`,
+  resetCols: "Reset Columns",
   col: {
     name: "Name",
     mod: "Modified",

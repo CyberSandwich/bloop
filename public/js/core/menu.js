@@ -11,6 +11,7 @@ import { el, icon, linger } from "./ui.js";
  * @property {string} label
  * @property {() => void} run runs after the menu has closed
  * @property {import("../types.js").IconPart[]} [icon]
+ * @property {import("../types.js").IconPart[]} [glyph] leads the item; `icon` (the tick) then trails at its end
  * @property {boolean} [checked] makes the item a radio: the one in force
  * @property {boolean} [toggle] with `checked`, a checkbox instead: each item is on or off by itself
  * @property {boolean} [danger] the rose item (a trash, a delete)
@@ -34,7 +35,7 @@ export function menuNodes(list) {
     el(
       "button",
       {
-        class: `menu-item${item.danger ? " danger" : ""}`,
+        class: `menu-item${item.danger ? " danger" : ""}${item.glyph ? " has-glyph" : ""}`,
         type: "button",
         role: item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio",
         ...(item.checked === undefined ? {} : { "aria-checked": String(item.checked) }),
@@ -43,12 +44,13 @@ export function menuNodes(list) {
         tabindex: "-1",
       },
       [
-        ...(item.icon ? [icon(item.icon)] : []),
+        ...(item.glyph ? [icon(item.glyph)] : item.icon ? [icon(item.icon)] : []),
         ...(item.level === undefined
           ? []
           : [el("span", { class: "menu-level", "aria-hidden": "true" }, [String(item.level)])]),
         el("span", {}, [item.label]),
         ...(item.key ? [el("kbd", {}, [item.key])] : []),
+        ...(item.glyph && item.icon ? [icon(item.icon)] : []),
       ],
     ),
   );

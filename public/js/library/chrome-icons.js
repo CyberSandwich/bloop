@@ -32,4 +32,5 @@ export const CHROME_ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
     "m2 2 20 20",
   ],
   "undo-2": ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"],
+  "redo-2": ["m15 14 5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"],
 });
