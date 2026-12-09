@@ -7,7 +7,7 @@ import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { toast } from "../core/toast.js";
-import { el } from "../core/ui.js";
+import { el, icon } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { sizeLabel } from "../shared/units.js";
 import { register } from "./commands.js";
@@ -83,7 +83,9 @@ function retryBar(it) {
  * @param {Item} it @param {boolean} [sheet]
  */
 export function failCard(it, sheet = false) {
+  // The row menu's Get Help glyph (support mails a person), so the command looks the same everywhere.
   const help = el("button", { class: "btn secondary", type: "button", "data-act": "support", "data-arg": it.id }, [
+    icon(MENU_ICONS.mail),
     V.getHelp,
   ]);
   const running = retries.running.has(it.id);
