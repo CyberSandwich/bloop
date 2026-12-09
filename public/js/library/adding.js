@@ -8,8 +8,8 @@ import { openMenu } from "../core/menu.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
 import { register } from "./commands.js";
-import { ready } from "./pending.js";
 import { LIBRARY_ICONS } from "./icons.js";
+import { ready } from "./pending.js";
 import { ACCEPT } from "./preflight.js";
 import { store } from "./state.js";
 
@@ -45,11 +45,12 @@ function canAdd() {
   const answer = store.get().answer;
   if (!answer) return false;
   const { used, reserved, limit } = answer.quota;
+  /** @type {import("../core/toast.js").Toast | null} */
   const why =
     answer.switches?.uploads !== "on"
-      ? { title: C.up.paused, body: C.up.pausedBody }
+      ? { title: C.up.paused, body: C.up.pausedBody, tone: "warning" }
       : used + reserved >= limit
-        ? { title: C.up.full, body: C.up.fullBody, error: true }
+        ? { title: C.up.full, body: C.up.fullBody, tone: "error" }
         : null;
   if (why) toast(why);
   return why === null;

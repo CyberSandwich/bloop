@@ -360,6 +360,8 @@ const MODES = /** @type {const} */ ([
   ["clash-folder", "Folder Clash, Merge"],
   ["clash-folder-same", "Folder Clash, Replace"],
   ["undo", "Undo Toast"],
+  ["toasts", "Toasts: Tones and the Upload Pill"],
+  ["toasts-info", "Toasts: Plain and Undo"],
   ["deep", "Deep Folder (Path Fits)"],
   ["deepest", "Deepest Folder (Path Folds)"],
   ["converting", "Converting"],
@@ -478,6 +480,8 @@ const PORTED =
       ],
     },
     undo: { steps: [{ act: "trash", arg: "o1" }] },
+    toasts: { steps: [{ toasts: "tones" }] },
+    "toasts-info": { steps: [{ toasts: "info" }] },
     rename: { steps: [{ ...sel("p1"), act: "rename", arg: "p1" }] },
     // A Windows device name, saved: the field (or the phone's dialog) stays, ringed, with the reason in a toast.
     "rename-refused": {

@@ -36,6 +36,6 @@ export const refused = (/** @type {string} */ title) => (/** @type {ErrorCode} *
         : code === "offline"
           ? OFFLINE_LINE
           : "Try again in a moment.",
-    error: true,
+    tone: "error",
   });
 };

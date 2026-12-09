@@ -228,11 +228,11 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
 .fm-large.is-stacked .dots {
   padding: 6px 0;
 }
-/* a toast over the large view stands 8 px above its controls (their 44 px buttons in 8 px of bar), not the hidden dock;
-   stacked at the side, the controls leave the bottom center free. Set on the toast: the dock writes body's own. */
-body:has(.fm-large[open]) .toast {
+/* the toasts over the large view stand 8 px above its controls (their 44 px buttons in 8 px of bar), not the hidden dock;
+   stacked at the side, the controls leave the bottom center free. Set on the stack: the dock writes body's own. */
+body:has(.fm-large[open]) .toast-stack {
   --toast-lift: calc(var(--inset) + 44px + 2 * 8px + 8px);
 }
-body:has(.fm-large[open].is-stacked) .toast {
+body:has(.fm-large[open].is-stacked) .toast-stack {
   --toast-lift: 0px;
 }

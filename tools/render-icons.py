@@ -30,12 +30,18 @@ USED = {
     'arrow-up-right': 'arrow-up-right',
     'chevron-up': 'chevron-up',
     'ellipsis': 'ellipsis',
+    # core/toast.js: each tone's own glyph.
+    'info': 'info',
+    'circle-check': 'circle-check',
+    'triangle-alert': 'triangle-alert',
+    'circle-x': 'circle-x',
+    # auth/stepup.js's pill
+    'shield-check': 'shield-check',
 }
 FILES_OUT = ROOT / 'public' / 'js' / 'library' / 'icons.js'
 # Only glyphs the library page draws that USED does not hold.
 FILES_USED = {
     'folder': 'folder',
-    'triangle-alert': 'triangle-alert',
     'arrow-up': 'arrow-up',
     'arrow-down': 'arrow-down',
     'chevron-right': 'chevron-right',
@@ -55,6 +61,9 @@ CHROME_USED = {
     'folder-plus': 'folder-plus',
     'square-check': 'square-check',
     'folder-input': 'folder-input',
+    # the writes' and uploads' toasts (library/writes.js, upload.js)
+    'wifi-off': 'wifi-off',
+    'undo-2': 'undo-2',
 }
 MENU_OUT = ROOT / 'public' / 'js' / 'library' / 'menu-icons.js'
 # What the lazy menus draw beyond the sets above.
@@ -72,6 +81,7 @@ MENU_USED = {
     'arrow-up-down': 'arrow-up-down',
     'arrow-left': 'arrow-left',
     'arrow-right': 'arrow-right',
+    'share': 'share',
 }
 
 

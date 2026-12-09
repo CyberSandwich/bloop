@@ -103,12 +103,12 @@ export function screen(files, { accept, free, maxFileBytes }) {
 export function refusedToast(refused, maxMB) {
   const said = refused.map((r) => codeToast(r.name, r.code, maxMB));
   const [first] = said;
-  if (refused.length === 1 && first) return { ...first, error: true };
+  if (refused.length === 1 && first) return { ...first, tone: "error" };
   const reasons = [...new Set(said.map((s) => s.title))].join(", ");
   return {
     title: `${refused.length} Files Not Added`,
     body: reasons,
-    error: true,
+    tone: "error",
     label: `${refused.length} Files Not Added: ${refused.map((r) => r.name).join(", ")}. ${reasons}`,
   };
 }

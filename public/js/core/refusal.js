@@ -15,15 +15,15 @@ const FILE_KINDS = [...new Set(Object.values(FORMATS).map((f) => GLYPH_WORD[f.gl
  * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load". Online, the cause is a
  * deploy that replaced the build this page came from, so it offers Reload; offline it says to check the connection.
  * @param {string} thing Title Case, no period
- * @returns {{title: string, body: string, error: true, action?: {label: string, run: () => void}}}
+ * @returns {{title: string, body: string, tone: "error", action?: {label: string, run: () => void}}}
  */
 export const didntLoad = (thing) =>
   globalThis.navigator?.onLine === false
-    ? { title: `${thing} Didn't Load`, body: OFFLINE_LINE, error: true }
+    ? { title: `${thing} Didn't Load`, body: OFFLINE_LINE, tone: "error" }
     : {
         title: `${thing} Didn't Load`,
         body: "Reload to try again.",
-        error: true,
+        tone: "error",
         action: { label: "Reload", run: () => globalThis.location.reload() },
       };
 
@@ -49,7 +49,7 @@ function videoTime(maxMB) {
  * What the phone can name before sending. The cap is the server's (`dropMaxBytes`).
  * @param {Problem} problem
  * @param {{demo: boolean, maxMB: number, video?: boolean}} f `video`: the file too large is a video
- * @returns {{title: string, body: string, error: true}}
+ * @returns {{title: string, body: string, tone: "error"}}
  */
 export function refusalToast(problem, f) {
   const takes = f.demo ? "The demo takes" : "bloop takes";
@@ -65,7 +65,7 @@ export function refusalToast(problem, f) {
     video: ["This Video Can't Be Sent", "bloop couldn't remove its location. Try another video."],
   };
   const [title, body] = all[problem];
-  return { title, body, error: true };
+  return { title, body, tone: "error" };
 }
 
 /** @param {string} name "Talk.pptm" @returns {string} the extension of its macro-free twin, ".pptx" */

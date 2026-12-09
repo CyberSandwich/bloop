@@ -45,10 +45,6 @@
 .captcha:empty {
   display: none;
 }
-.up-pill .up-tile:empty {
-  display: none;
-}
-
 .column.admin {
   max-width: 880px;
   justify-content: flex-start;

@@ -123,7 +123,7 @@ it.each([
 
 it("UP-15 what is not added is told once: one file keeps its own toast, several make one counted toast", () => {
   const one = refusedToast([{ name: "run.exe", code: "bad_type" }], 500);
-  expect(one).toMatchObject({ title: "This File Type Isn't Supported", error: true });
+  expect(one).toMatchObject({ title: "This File Type Isn't Supported", tone: "error" });
   const refused = [
     { name: "a.zip", code: "bad_type" },
     { name: "b.exe", code: "bad_type" },

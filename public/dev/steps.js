@@ -20,7 +20,7 @@ const carried = (named) => {
 /**
  * @param {{wait?: string, sel?: string[], click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
- *   contextmenu?: [string, number, number], style?: [string, string, string], key?: [string, string]}[]} steps
+ *   contextmenu?: [string, number, number], toasts?: "tones" | "info", style?: [string, string, string], key?: [string, string]}[]} steps
  *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; key: a
  *   key pressed in the element (a typed name saved with Enter); style: a custom property set on an element
  *   (a pane dragged wide, which the page keeps in no store yet)
@@ -107,6 +107,41 @@ export async function walk(steps) {
     if (step.style) {
       const [selector, name, value] = step.style;
       /** @type {HTMLElement | null} */ (await appears(selector))?.style.setProperty(name, value);
+    }
+    // Toasts held with no timer (the stack holds three): "tones" is a success, a warning and an error over the upload pill
+    // mid-progress; "info" is the plain one and one with Undo.
+    if (step.toasts && (await appears("#side [data-act]"))) {
+      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }] = await Promise.all([
+        import("../js/core/toast.js"),
+        import("../js/core/pill.js"),
+        import("../js/core/icons.js"),
+        import("../js/library/chrome-icons.js"),
+        import("../js/core/lazy.js"),
+      ]);
+      const held = { ms: 0, body: "" };
+      if (step.toasts === "info") {
+        toast({ ...held, title: "Link Copied" });
+        toast({
+          ...held,
+          title: "dataset.zip Moved to Trash",
+          icon: CHROME_ICONS["trash-2"],
+          action: { label: "Undo", run: () => {} },
+        });
+      } else {
+        await styled("/css/upload.css");
+        pill({
+          title: "Lecture 5.pptx",
+          line: "2.1 of 4.8 MB",
+          fill: 0.43,
+          label: "Uploading Lecture 5.pptx",
+          glyph: ICONS["file-text"],
+          sheen: true,
+          slot: [],
+        });
+        toast({ ...held, title: "5 Files Uploaded", tone: "success", icon: CHROME_ICONS.upload });
+        toast({ ...held, title: "Library Offline", body: "Changes will wait for a connection.", tone: "warning" });
+        toast({ ...held, title: "Not Saved", body: "Check your connection.", tone: "error" });
+      }
     }
     if (step.dblclick)
       /** @type {HTMLElement | null} */ (await appears(step.dblclick))?.dispatchEvent(

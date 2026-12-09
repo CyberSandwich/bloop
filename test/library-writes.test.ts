@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
-vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => ({ done: Promise.resolve(), cancel() {} }), glide: vi.fn() }));
+vi.mock("../public/js/core/motion.js", () => ({
+  fade: vi.fn(),
+  fold: () => ({ done: Promise.resolve(), cancel() {} }),
+  glide: vi.fn(),
+}));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
 vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));
@@ -442,7 +446,7 @@ describe("the write path", () => {
     expect(await moving).toBe(true);
     // One toast says the rest did not move, and still offers Undo for what did.
     expect(toast.mock.calls).toHaveLength(1);
-    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Item Couldn't Be Changed", error: true });
+    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Item Couldn't Be Changed", tone: "warning" });
     toast.mock.calls.at(-1)?.[0].action.run();
     await tick();
     expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
@@ -695,6 +699,6 @@ describe("LINK-06 the write path for links", () => {
     const sent = network();
     expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);
     expect(sent).toEqual([]);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", error: true }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", tone: "error" }));
   });
 });

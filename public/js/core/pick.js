@@ -11,7 +11,7 @@ export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
 export const SLOW = "Still approving. Keep this page open.";
 /** @type {Toast} */
-const OFFLINE = { title: OFFLINE_TITLE, body: OFFLINE_LINE, error: true };
+const OFFLINE = { title: OFFLINE_TITLE, body: OFFLINE_LINE, tone: "error" };
 
 /**
  * @typedef {{ok: true, value: MatchResponse} | {ok: false, error: ErrorCode, code?: unknown}} Answer

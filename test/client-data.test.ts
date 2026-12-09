@@ -127,7 +127,7 @@ describe("what a refused file says", () => {
     expect(toast).toMatchObject({
       title: "Length Didn't Load",
       body: "Reload to try again.",
-      error: true,
+      tone: "error",
       action: { label: "Reload" },
     });
     toast.action?.run();
@@ -140,7 +140,7 @@ describe("what a refused file says", () => {
     expect(didntLoad("Length")).toEqual({
       title: "Length Didn't Load",
       body: "Check your connection, then try again.",
-      error: true,
+      tone: "error",
     });
     vi.unstubAllGlobals();
   });

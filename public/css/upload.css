@@ -1,28 +1,53 @@
-/* The upload pill (core/pill.js), loaded with it. Its shape, place and stacking with the toast are components.css's. */
+/* The upload pill (core/pill.js), loaded with it. Its row, place and stacking with the toasts are components.css's. */
 .up-pill {
-  z-index: var(--z-float);
-  display: flex;
+  position: relative;
   flex-flow: wrap;
-  align-items: center;
-  gap: var(--space-3);
   width: fit-content;
-  min-width: 240px;
+  min-width: min(calc(100% - 2 * var(--pad)), 280px);
   max-width: min(calc(100% - 2 * var(--pad)), 360px);
-  padding: 6px;
-  overflow: hidden;
 }
-/* The loader is the pill's ground; the sheen sweeps only while bytes move. */
-.up-pill .loader {
+/* The progress is a ring round the tile, 2 px off it and 2 px wide (--r-bar - 4 px, concentric with the pill); while bytes
+   move and the length is unknown, an arc turns instead. */
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.up-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+.up-ring::before {
+  content: "";
   position: absolute;
-  z-index: var(--z-under);
-  inset: 0;
-  border-radius: inherit;
+  inset: -4px;
+  padding: 2px;
+  border-radius: calc(var(--r-bar) - 4px);
+  background: conic-gradient(
+    var(--ink) calc(var(--progress, 0) * 1turn),
+    color-mix(in srgb, var(--ink) 12%, transparent) 0
+  );
+  -webkit-mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(black 0 0) content-box exclude,
+    linear-gradient(black 0 0);
+  pointer-events: none;
 }
-.up-pill:not(.moving) .loader::after {
-  content: none;
+.up-pill.moving .up-ring:not([aria-valuenow])::before {
+  background: conic-gradient(from var(--turn), var(--ink) 0 90deg, color-mix(in srgb, var(--ink) 12%, transparent) 0);
+  animation: ring-turn 1.2s linear infinite;
 }
-.up-tile {
-  border-radius: var(--r-card);
+@keyframes ring-turn {
+  to {
+    --turn: 360deg;
+  }
+}
+.up-ring:has(.up-tile:empty) {
+  display: none;
 }
 .up-text {
   display: flex;
@@ -66,7 +91,7 @@
   .up-pill.wrap {
     padding-left: 22px;
   }
-  .up-pill.wrap .up-tile {
+  .up-pill.wrap .up-ring {
     display: none;
   }
   .up-pill.wrap .up-title {
@@ -95,6 +120,7 @@
   position: relative;
   display: flex;
   flex: none;
+  gap: var(--space-3);
   align-items: center;
 }
 .up-pill .close {
@@ -103,7 +129,7 @@
 /* The press fills the pill, so the pill's radius is its own. */
 .up-press {
   border: 0;
-  border-radius: var(--r-card);
+  border-radius: inherit;
   background: none;
   color: var(--ink);
   cursor: pointer;

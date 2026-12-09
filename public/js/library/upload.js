@@ -18,10 +18,12 @@ import { el } from "../core/ui.js";
 import { createUploader } from "../core/upload.js";
 import { FORMATS } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
+import { CHROME_ICONS } from "./chrome-icons.js";
 import { register } from "./commands.js";
 import { resolveClashes } from "./dialogs.js";
 import { move } from "./list.js";
 import { paintUp } from "./media.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "./preflight.js";
 import { store } from "./state.js";
 import { fileItem } from "./tree.js";
@@ -190,7 +192,7 @@ export function start({ engine, post = makeFolder } = {}) {
       const said = codeToast(f.name, f.error ?? "", maxMB);
       toast({
         ...said,
-        error: true,
+        tone: "error",
         ...(f.retry ? { action: { label: V.retry, run: () => up.retry(f.id) } } : {}),
       });
     } else if (f.state === "duplicate") {
@@ -198,6 +200,8 @@ export function start({ engine, post = makeFolder } = {}) {
       toast({
         title: V.already(f.name),
         body: "",
+        tone: "warning",
+        icon: MENU_ICONS.copy,
         action: { label: V.keepBoth, run: () => up.keepBoth(f.id) },
         tappedAway: () => up.skip(f.id),
       });
@@ -209,7 +213,13 @@ export function start({ engine, post = makeFolder } = {}) {
     const saved = b.files.filter((f) => HELD.has(f.state) && !told.has(`${f.id}:done`));
     for (const f of saved) told.add(`${f.id}:done`);
     const [one] = saved;
-    if (one) toast({ title: saved.length === 1 ? V.uploaded(one.name) : V.uploadedMany(saved.length), body: "" });
+    if (one)
+      toast({
+        title: saved.length === 1 ? V.uploaded(one.name) : V.uploadedMany(saved.length),
+        body: "",
+        tone: "success",
+        icon: CHROME_ICONS.upload,
+      });
   }
 
   /** The selection follows a row the create renamed. @param {Map<string, string>} renamed */
@@ -266,7 +276,8 @@ export function start({ engine, post = makeFolder } = {}) {
     const s = store.get();
     const answer = s.answer;
     if (!answer) return;
-    if (answer.switches?.uploads !== "on") return void toast({ title: C.up.paused, body: C.up.pausedBody });
+    if (answer.switches?.uploads !== "on")
+      return void toast({ title: C.up.paused, body: C.up.pausedBody, tone: "warning" });
     const all = await walk(sources);
     const { limit, used, reserved } = answer.quota;
     const { maxFileBytes, folderDepth } = answer.limits;

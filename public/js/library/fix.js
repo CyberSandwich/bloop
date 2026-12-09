@@ -74,7 +74,7 @@ function watch() {
       retries.running.delete(id);
       began.delete(id);
       const shown = document.querySelector(`.fm-fix [data-act="retry"][data-arg="${CSS.escape(id)}"]`);
-      if (it?.status === "failed" && !shown) toast({ title: V.retryFailed(it.name), body: "", error: true });
+      if (it?.status === "failed" && !shown) toast({ title: V.retryFailed(it.name), body: "", tone: "error" });
     }
   });
 }
@@ -94,7 +94,7 @@ register([
       if (!answer.ok) {
         retries.running.delete(it.id);
         retries.tried.set(it.id, (retries.tried.get(it.id) ?? 1) - 1);
-        toast({ title: V.retryRefused, body: V.retryLater, error: true });
+        toast({ title: V.retryRefused, body: V.retryLater, tone: "error" });
       }
       host.load();
     },

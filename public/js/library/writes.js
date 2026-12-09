@@ -5,20 +5,24 @@
 /** @import {State} from "./state.js" */
 /** @import {Host} from "./commands.js" */
 /** @import {Wire, Move, Clash} from "./edits.js" */
+/** @import {IconPart} from "../types.js" */
+/** @import {Toast} from "../core/toast.js" */
 import { createApi } from "../core/api.js";
 import { choose } from "../core/choose.js";
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { W } from "../core/copy-library-writes.js";
+import { ICONS } from "../core/icons.js";
 import { fade, fold, glide, timing } from "../core/motion.js";
 import { still } from "../core/still.js";
 import { toast } from "../core/toast.js";
 import { cleanLink } from "../shared/links.js";
+import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register } from "./commands.js";
 import { askLink, resolveClashes } from "./dialogs.js";
 import * as E from "./edits.js";
 import { dropsOn } from "./gesture.js";
-import { LIBRARY_ICONS } from "./icons.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { askName, mountRename } from "./rename.js";
 import { searching, store } from "./state.js";
 import { build, isLink, orderOf } from "./tree.js";
@@ -254,21 +258,22 @@ export async function write({ edit, send, patch = {}, says = false }, host) {
   mine.after = store.get().reads;
   const refused = /** @type {{code?: string}[]} */ (reply.value?.refused ?? []);
   if (refused.some((r) => r.code === "folder_changed")) changed();
-  else if (refused.length) toast({ title: W.someLeft(refused.length), body: W.someLeftLine, error: true });
+  else if (refused.length) toast({ title: W.someLeft(refused.length), body: W.someLeftLine, tone: "warning" });
   host.load();
   return { value: reply.value, edit: mine, refused };
 }
 
 /** An Undo that trashes a folder found more in it than its write had put there. */
-const changed = () => toast({ title: W.folderChanged, body: W.folderChangedLine, error: true });
+const changed = () => toast({ title: W.folderChanged, body: W.folderChangedLine, tone: "warning" });
 
 /** Says why a write was refused; a library changed elsewhere is read again. @param {Reply} reply @param {Host} host */
 function refuse(reply, host) {
   if (reply.ok) return;
   const code = String(reply.code ?? reply.error);
-  if (reply.error === "offline") return toast({ title: W.offline, body: W.offlineLine });
+  if (reply.error === "offline")
+    return toast({ title: W.offline, body: W.offlineLine, tone: "warning", icon: CHROME_ICONS["wifi-off"] });
   if (code === "not_found") {
-    toast({ title: W.gone, body: W.goneLine });
+    toast({ title: W.gone, body: W.goneLine, tone: "warning" });
     return host.load();
   }
   if (code === "folder_changed") {
@@ -276,8 +281,8 @@ function refuse(reply, host) {
     return host.load();
   }
   if (code === "quota_exceeded" || code === "library_full" || code === "storage_full")
-    return toast({ title: W.noSpace, body: W.noSpaceLine, error: true });
-  toast({ title: W.notSaved, body: W.checkConnection, error: true });
+    return toast({ title: W.noSpace, body: W.noSpaceLine, tone: "error" });
+  toast({ title: W.notSaved, body: W.checkConnection, tone: "error" });
 }
 
 /** Whether a write took: it is not a `Failed`. @param {Written | Failed} r @returns {r is Written} */
@@ -301,29 +306,31 @@ function remember(ids, run, { restores = false } = {}) {
  * A write some of whose items were refused says that instead, and leaves no Undo. Any write that took ends the Undo of an
  * earlier one on the ids it wrote, whether or not it has an Undo of its own (a merge has none).
  * @param {Written | Failed} result @param {string} title
- * @param {Undo | null} undo
+ * @param {Undo | null} undo @param {IconPart[]} glyph the toast's tile
  */
-export function done(result, title, undo) {
-  if (landed(result)) announce(result.refused, title, undo);
+export function done(result, title, undo, glyph) {
+  if (landed(result)) announce(result.refused, title, undo, 0, glyph);
 }
 
 /**
  * What a write that took, or the groups of one that half took, says and offers. `left`: items of the half-taken write
  * that did not move (its title then says so, still with the Undo).
  * @param {readonly unknown[]} refusals @param {string} title @param {Undo | null} undo
- * @param {number} [left]
+ * @param {number} [left] @param {IconPart[]} [glyph]
  */
-function announce(refusals, title, undo, left = 0) {
+function announce(refusals, title, undo, left = 0, glyph) {
   const refused = /** @type {{id?: string}[]} */ (refusals).map((r) => r.id);
   const refusing = refusals.length > 0;
   const written = (undo?.ids ?? []).filter((id) => !refused.includes(id));
   const step = undo?.run && (!refusing || left) ? remember(undo.ids, undo.run, undo) : null;
   if (!step) drop(written);
   if (refusing && !left) return;
+  /** @type {Toast} */
   const made = {
     title: left ? W.someLeft(left) : title,
     body: left ? W.someLeftLine : "",
-    ...(left ? { error: true } : {}),
+    tone: left ? "warning" : "success",
+    ...(glyph && !left ? { icon: glyph } : {}),
     ...(step
       ? {
           action: {
@@ -350,7 +357,7 @@ async function undoStep(id) {
     if (landed(result) || result.failed !== "transient") undos = undos.filter((s) => s !== step);
     return landed(result) && result.refused.length === 0;
   });
-  if (ran) toast({ title: W.undone, body: "", ms: 3000 });
+  if (ran) toast({ title: W.undone, body: "", tone: "success", icon: CHROME_ICONS["undo-2"], ms: 3000 });
 }
 
 /** Cmd+Z: the latest change. */
@@ -388,7 +395,12 @@ async function trashHeld(free, host, within, known = /** @type {Wire} */ (shown)
     },
     host,
   );
-  done(ok, W.movedToTrash(W.what(names)), { ids: free, run: () => putBack(before, free, host), restores: true });
+  done(
+    ok,
+    W.movedToTrash(W.what(names)),
+    { ids: free, run: () => putBack(before, free, host), restores: true },
+    CHROME_ICONS["trash-2"],
+  );
   return ok;
 }
 
@@ -418,10 +430,12 @@ const restore = (ids, host) =>
     );
     // A Restore of more than the server names (`within` left out) has no Undo.
     const within = landed(ok) ? ok.value?.within : undefined;
-    done(ok, W.restored(W.what(names)), {
-      ids: free,
-      ...(within && { run: () => trashHeld(free, host, within, before, names) }),
-    });
+    done(
+      ok,
+      W.restored(W.what(names)),
+      { ids: free, ...(within && { run: () => trashHeld(free, host, within, before, names) }) },
+      MENU_ICONS["rotate-ccw"],
+    );
   });
 
 /**
@@ -435,7 +449,7 @@ const purge = (ids, host) =>
     const names = all ? [] : free.map(nameOf);
     const answer = await choose({
       tone: "danger",
-      mark: LIBRARY_ICONS["triangle-alert"],
+      mark: ICONS["triangle-alert"],
       title: all ? W.emptyTrashTitle : W.deleteTitle(W.what(names)),
       line: W.cantUndo,
       buttons: [
@@ -461,7 +475,7 @@ const purge = (ids, host) =>
     drop(gone);
     if (all) undos = undos.filter((s) => !s.restores);
     if (store.get().view === "trash" && !store.get().tree?.trash.length) go("files", null);
-    done(ok, all ? W.trashEmptied : W.deleted(W.what(names)), null);
+    done(ok, all ? W.trashEmptied : W.deleted(W.what(names)), null, CHROME_ICONS["trash-2"]);
   });
 
 /**
@@ -523,6 +537,7 @@ export async function moveTo(ids, to, copy, host) {
         ...(merged.length ? {} : { run: () => moveBack(before, moves, replaced, host) }),
       },
       whole ? 0 : list.length - ids.length,
+      CHROME_ICONS["folder-input"],
     );
     return true;
   });
@@ -582,7 +597,7 @@ export function renameRequest(w, id, name) {
 const pickedFrom = ({ files, folders }) => ({ files, folders });
 
 /** Links are never copied (an address is added again): Copy, Paste and a copy by drag say so. */
-const noLinkCopy = () => toast({ title: W.noLinkCopy, body: W.noLinkCopyLine, error: true });
+const noLinkCopy = () => toast({ title: W.noLinkCopy, body: W.noLinkCopyLine, tone: "error" });
 
 /** Copies into `to`, each under the name a copy takes there; Undo sends the copies to the trash (Finder). @param {string[]} ids @param {string | null} to @param {Host} host */
 async function copyInto(ids, to, host) {
@@ -616,6 +631,7 @@ async function copyInto(ids, to, host) {
     W.copiedTo(what, nameOf(to)),
     // A copy of more than the server names (`within` left out) has no Undo.
     made.length && ok.value.within ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
+    MENU_ICONS.copy,
   );
   return true;
 }
@@ -716,7 +732,7 @@ async function addLink(host) {
   const made = ok.value;
   ok.edit.edit = (w) => E.withLink(w, made);
   paint({ sel: new Set([made.id]), focus: made.id });
-  done(ok, W.linkAdded(site), { ids: [made.id], run: () => trashHeld([made.id], host) });
+  done(ok, W.linkAdded(site), { ids: [made.id], run: () => trashHeld([made.id], host) }, ICONS.link);
 }
 
 /** A typed name's refusal, worded (copy-library-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
@@ -734,7 +750,7 @@ async function rename(id, typed, host) {
   const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
   const named = (/** @type {string} */ to) =>
     write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
-  done(await named(name), W.renamedTo(name), { ids: [id], run: () => named(old) });
+  done(await named(name), W.renamedTo(name), { ids: [id], run: () => named(old) }, MENU_ICONS.pencil);
 }
 
 /** The commands whose stand-ins pending.js keeps, each taking over its own id. @type {Record<string, (arg: string | undefined, host: Host) => unknown>} */
@@ -762,7 +778,7 @@ const RUN = {
     const names = items.map((it) => it.name);
     const text = items.map((it) => (isLink(it) ? it.url : it.name));
     void navigator.clipboard?.writeText(text.join("\n")).catch(() => {});
-    toast({ title: W.copied(W.copiedWhat(names)), body: "", ms: 2000 });
+    toast({ title: W.copied(W.copiedWhat(names)), body: "", tone: "success", icon: MENU_ICONS.copy, ms: 2000 });
   },
   paste: (_arg, host) => void exclusive(clip, (free) => copyInto(free, destOf(store.get()), host)),
   undo: () => undoLast(),

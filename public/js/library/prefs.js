@@ -19,7 +19,7 @@ export async function savePrefs(patch, was = held(patch)) {
   const reply = await api.call("PUT", "/api/me/prefs", { body: patch });
   if (reply.ok) return;
   store.set(was);
-  toast({ title: C.prefsLost.title, body: C.prefsLost.body, error: true });
+  toast({ title: C.prefsLost.title, body: C.prefsLost.body, tone: "error" });
 }
 
 /** What the page holds now of what `patch` changes. @param {Prefs} patch @returns {Prefs} */

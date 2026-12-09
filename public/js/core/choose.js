@@ -96,7 +96,7 @@ export function choose({ title, line, tone, mark, buttons, all, list, field }) {
     const takes = () => {
       const why = field?.check?.(input.value.trim()) ?? null;
       input.classList.toggle("is-bad", why !== null);
-      if (why !== null) toast({ title: why, body: "", error: true });
+      if (why !== null) toast({ title: why, body: "", tone: "error" });
       return why === null;
     };
     input.addEventListener("input", () => input.classList.remove("is-bad"));

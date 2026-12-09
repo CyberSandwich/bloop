@@ -227,7 +227,7 @@ async function changeEmail() {
       return again;
     },
     done: () => {
-      toast({ title: T.emailChanged, body: T.emailChangedLine });
+      toast({ title: T.emailChanged, body: T.emailChangedLine, tone: "success" });
       load();
     },
   });
@@ -262,7 +262,7 @@ async function restore() {
   const res = await api.post("/api/me/restore", {});
   if (res.ok) await load();
   else if (/** @type {string} */ (res.error) === "restore_too_late")
-    toast({ title: COPY.failTitle, body: T.restoreLate, error: true });
+    toast({ title: COPY.failTitle, body: T.restoreLate, tone: "error" });
   else failed(res);
 }
 
@@ -270,8 +270,8 @@ async function restore() {
 const connected = /^#connect=(ok|failed)$/.exec(location.hash)?.[1];
 if (connected) {
   history.replaceState(null, "", location.pathname + location.search);
-  if (connected === "ok") toast({ title: T.connected, body: T.connectedLine });
-  else toast({ title: COPY.failTitle, body: T.connectFailed, error: true });
+  if (connected === "ok") toast({ title: T.connected, body: T.connectedLine, tone: "success" });
+  else toast({ title: COPY.failTitle, body: T.connectFailed, tone: "error" });
 }
 
 focusTitle(byId("title"));

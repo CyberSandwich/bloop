@@ -15,6 +15,7 @@ import { bytesOf, infoRows } from "./info.js";
 import { linkRows } from "./link-info.js";
 import { picture } from "./list.js";
 import { bigTile, hasPic, mediaOf } from "./media.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { isLink } from "./tree.js";
 
 /** @param {string} shown @param {string} [full] */
@@ -29,8 +30,8 @@ register([
     when: (_s, arg) => arg !== undefined,
     run: (arg) =>
       void navigator.clipboard.writeText(arg ?? "").then(
-        () => toast({ title: V.copied, body: "" }),
-        () => toast({ title: V.copyFailed, body: "", error: true }),
+        () => toast({ title: V.copied, body: "", tone: "success", icon: MENU_ICONS.copy }),
+        () => toast({ title: V.copyFailed, body: "", tone: "error" }),
       ),
   },
 ]);

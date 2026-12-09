@@ -1,17 +1,34 @@
 // LINK-02, loaded with the remote: a tap on a link row asks the screen to open it, by id, instead of opening it on the
 // phone. The screen's answer comes back in the view, and is toasted once.
 /** @import {PhoneView} from "../../../src/shared/protocol.ts" */
+/** @import {Toast} from "./toast.js" */
 import { createApi } from "./api.js";
 import { toast } from "./toast.js";
 
 const api = createApi();
-const OPENED = { title: "Opened on the Screen", body: "This phone can't control that tab." };
-const BLOCKED = { title: "Tap Open on the Screen", body: "" };
-const REFUSED = { title: "The Screen Can't Open It", body: "", error: true };
-const CLOSED = { title: "The Screen Can't Open It", body: "The session is not open.", error: true };
-const SILENT = { title: "The Screen Didn't Answer", body: "Check it and try again.", error: true };
+const OPENED = /** @satisfies {Toast} */ ({
+  title: "Opened on the Screen",
+  body: "This phone can't control that tab.",
+  tone: "success",
+});
+const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Screen", body: "", tone: "warning" });
+const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
+const CLOSED = /** @satisfies {Toast} */ ({
+  title: "The Screen Can't Open It",
+  body: "The session is not open.",
+  tone: "error",
+});
+const SILENT = /** @satisfies {Toast} */ ({
+  title: "The Screen Didn't Answer",
+  body: "Check it and try again.",
+  tone: "error",
+});
 const WAIT_MS = 8000;
-const FAILED = { title: "The Screen Didn't Open It", body: "Try again in a moment.", error: true };
+const FAILED = /** @satisfies {Toast} */ ({
+  title: "The Screen Didn't Open It",
+  body: "Try again in a moment.",
+  tone: "error",
+});
 
 /**
  * @param {{view: PhoneView | null, pid: string | null}} c

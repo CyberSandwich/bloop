@@ -118,10 +118,18 @@ const page = {
   body: new Node(),
   activeElement: null as Node | null,
   createElement: () => new Node(),
+  createElementNS: () => new Node(),
   querySelector: () => null,
 };
 
-const shown = () => page.body.children.find((n) => n.className.startsWith("toast "));
+const stackOf = () => page.body.children.find((n) => n.className === "toast-stack");
+const toasts = () => stackOf()?.children.filter((n) => n.className.startsWith("toast ")) ?? [];
+const shown = () => toasts()[0];
+/** Lets every toast go, so the module's stack is gone for the next test. */
+const drain = () => {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(10_000);
+  vi.useRealTimers();
+};
 
 describe("toast", async () => {
   vi.stubGlobal("document", page);
@@ -131,7 +139,7 @@ describe("toast", async () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
-    vi.useRealTimers();
+    drain();
     for (const n of [...page.body.children]) n.remove();
   });
 
@@ -184,6 +192,20 @@ describe("toast", async () => {
     expect(page.activeElement).toBe(opener);
   });
 
+  it("toasts stack, newest last and nearest the edge, three at most: the oldest gives way", () => {
+    for (const title of ["a", "b", "c", "d"]) toast({ title, body: "" });
+    vi.advanceTimersByTime(200);
+    expect(toasts().map((n) => n.children[1]?.children[0]?.textContent)).toEqual(["b", "c", "d"]);
+  });
+
+  it("each toast keeps its own clock", () => {
+    toast({ title: "a", body: "" });
+    vi.advanceTimersByTime(3000);
+    toast({ title: "b", body: "" });
+    vi.advanceTimersByTime(2200);
+    expect(toasts().map((n) => n.children[1]?.children[0]?.textContent)).toEqual(["b"]);
+  });
+
   it("focus that was never inside the toast is left where it is", () => {
     const field = new Node();
     page.body.append(field);
@@ -200,7 +222,7 @@ describe("a refused sign-in request", async () => {
   const { isTransport } = await import("../public/js/auth/rules.js");
 
   afterEach(() => {
-    vi.useRealTimers();
+    drain();
     for (const n of [...page.body.children]) n.remove();
   });
 
@@ -213,7 +235,7 @@ describe("a refused sign-in request", async () => {
     vi.useFakeTimers();
     failed({ error }, "Something on this network blocked sign-in.");
     const t = shown() as Node;
-    expect([t.children[0]?.textContent, t.children[1]?.textContent]).toEqual(["Not Done", body]);
+    expect(t.children[1]?.children.map((n) => n.textContent)).toEqual(["Not Done", body]);
   });
 
   it("only the network, the limit and the service are transport; a wrong code is not", () => {

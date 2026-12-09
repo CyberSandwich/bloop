@@ -73,34 +73,7 @@ export function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-const SVG = "http://www.w3.org/2000/svg";
-
-/** A Lucide glyph (24 viewBox, stroke 2) from its child elements in icons.js, as the pages inline it. @param {import("../types.js").IconPart[]} parts @param {boolean} [dir] an arrow or chevron: drawn a step larger */
-export function icon(parts, dir = false) {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [k, v] of Object.entries({
-    viewBox: "0 0 24 24",
-    width: "24",
-    height: "24",
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": "2",
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-    "aria-hidden": "true",
-    focusable: "false",
-    class: dir ? "icon dir" : "icon",
-  })) {
-    svg.setAttribute(k, v);
-  }
-  for (const part of parts) {
-    const [tag, attrs] = typeof part === "string" ? ["path", { d: part }] : part;
-    const child = document.createElementNS(SVG, tag);
-    for (const [k, v] of Object.entries(attrs)) child.setAttribute(k, v);
-    svg.append(child);
-  }
-  return svg;
-}
+export { icon } from "./svg.js";
 
 /** Runs `fn` at most once per animation frame. */
 export function frameThrottle(/** @type {() => void} */ fn) {

@@ -10,6 +10,7 @@ import { TYPES } from "../shared/prefs.js";
 import { intake } from "./adding.js";
 import { perform, select } from "./commands.js";
 import { dropsOn, edgeSpeed, reorder } from "./gesture.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { walk } from "./preflight.js";
 import { savePrefs } from "./prefs.js";
 import { liveItem, typesHeld } from "./side.js";
@@ -152,6 +153,8 @@ function pinInto(ids, at) {
     toast({
       title: C.pinnedItems(added),
       body: "",
+      tone: "success",
+      icon: MENU_ICONS.pin,
       action: { label: M.cmd.undo, run: () => void savePrefs({ pins: before }) },
     });
 }

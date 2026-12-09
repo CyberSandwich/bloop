@@ -8,6 +8,7 @@ import { V } from "../core/copy-library-pane.js";
 import { toast } from "../core/toast.js";
 import { register } from "./commands.js";
 import { download, linkOf } from "./links.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { downloadable } from "./source.js";
 import { store } from "./state.js";
 
@@ -38,7 +39,12 @@ export async function shareFile(it, nav = navigator) {
     nav.share(data).catch((/** @type {unknown} */ e) => {
       // The tap's permission ran out while the file was fetched: one more tap shares it.
       if (e instanceof DOMException && e.name === "NotAllowedError")
-        toast({ title: V.shareReady(it.name), body: "", action: { label: V.share, run: () => void share() } });
+        toast({
+          title: V.shareReady(it.name),
+          body: "",
+          icon: MENU_ICONS.share,
+          action: { label: V.share, run: () => void share() },
+        });
     });
   return share();
 }
