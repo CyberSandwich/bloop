@@ -205,28 +205,13 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
     transition: none;
   }
 }
-/* the screen's order (count, Present, Download, no icons) in the bottom bar's shape, floating over the item */
+/* the shared bar (components.css) floating over the item */
 .fm-controls {
   position: fixed;
   z-index: calc(var(--z-lift) + 1);
   left: 50%;
   bottom: calc(var(--inset) * 2);
   translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--r-card-lg);
-  box-shadow: var(--sh-glass);
-}
-/* the page count: one line that keeps its width (the viewer's .dots is not loaded here) */
-.fm-controls .dots {
-  padding: 0 var(--space-2);
-  white-space: nowrap;
-  font-size: var(--fs-15);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 .fm-controls .dots:first-child {
   padding: 0 8px 0 10px;

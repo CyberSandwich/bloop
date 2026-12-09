@@ -124,7 +124,7 @@ export function createPaint({ viewer, launcher }) {
 
     const mode = MODE[/** @type {keyof typeof MODE} */ (key)] ?? "busy";
     dom.main.dataset.mode = mode;
-    dom.controls.classList.toggle("glass", mode === "viewer");
+    for (const c of ["glass", "fm-controls"]) dom.controls.classList.toggle(c, mode === "viewer");
     dom.qrPanel.classList.toggle("is-scanned", mode === "scanned");
     const code = v?.code && mode === "waiting" ? v.code : null;
     if (code) drawCode(code);
@@ -154,24 +154,28 @@ export function createPaint({ viewer, launcher }) {
     if (code) for (const b of [buttons.here, buttons.phone]) b.setAttribute("href", `/a?c=${code.code}`);
     show(buttons.waitlist, has("waitlist"));
     document.body.classList.add("is-ready");
-    show(buttons.open, has("open") || f.click);
+    const opens = has("open") || f.click;
+    show(buttons.open, opens);
     setText(buttons.open, key === "files_waiting" ? "Show" : "Open");
     const viewing = key === "demo_open";
+    const presents = viewing && (f.presentable || f.arriving);
     // The viewer's Download is the item's; a click before the first fetch opens the session waits for it (screen-boot.js).
     const download = viewing ? item?.kind === "file" : has("download");
     show(buttons.download, f.mintable && download);
     show(dom.dlNote, !f.demo && f.mintable && download);
-    // Until PowerPoint has failed, Download is the way out beside the launch: secondary to Open.
+    // Until PowerPoint has failed, Download is the way out beside the launch.
     const instead = !viewing && key !== "open_fallback";
     setText(buttons.download, instead ? "Download It Instead" : "Download");
-    buttons.download.classList.toggle("secondary", instead);
-    buttons.download.classList.toggle("primary", !instead);
+    // One primary per bar: Open or Present leads; Download takes it only when it is the bar's one action.
+    const lead = opens || presents;
+    buttons.download.classList.toggle("secondary", lead);
+    buttons.download.classList.toggle("primary", !lead);
     show(buttons.pdf, f.mintable && has("pdf") && hasPdf(v));
     // Only where a report can name the file on stage: a live viewer, never the demo; the pill is hidden while presenting.
     show(reportLink, viewing && !f.demo && !!s.sid && item?.kind === "file");
     if (s.sid) reportLink.setAttribute("href", `/report?s=${refOf(s.sid)}`);
     // A photo on its way holds Present's place, disabled, so the pill keeps one shape.
-    show(buttons.present, viewing && (f.presentable || f.arriving));
+    show(buttons.present, presents);
     buttons.present.toggleAttribute("disabled", !f.presentable);
     // With the sidebar showing, the h1 is visually hidden: focus lands on the selected row instead. With no heading
     // (an unregistered room) there is no title to land on; the stage's live region announces the line.

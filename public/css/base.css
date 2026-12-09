@@ -119,7 +119,8 @@
   --r-panel: calc(var(--r-card) + var(--space-2));
   --r-surface: calc(var(--r-bar) + var(--list-pad));
   --list-pad: 8px;
-  --display: clamp(44px, 5.5vw, 96px);
+  /* Steps down with a short window too (a phone on its side), never below the page title's 34. */
+  --display: min(clamp(44px, 5.5vw, 96px), max(34px, 11vh));
   --inset: 10px;
   --frame-h: 56px;
 

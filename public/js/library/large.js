@@ -150,19 +150,16 @@ function place() {
 /** The bar's buttons for the item shown. @param {Item} it @param {number} n pages @param {boolean} phone */
 function controlsOf(it, n, phone) {
   const dots = n > 1 ? [el("span", { class: "dots" }, [`${pageOf(it) + 1} / ${n}`])] : [];
+  // One primary per bar: Present leads where the bar has it, else the item's own action.
+  const leads = !phone && store.get().view !== "trash" && !isLink(it);
+  const tone = phone || leads ? "secondary" : "primary";
   // A link has nothing to download: its bar leads to its site.
   const act = isLink(it)
-    ? el(
-        "button",
-        { class: `btn ${phone ? "secondary" : "primary"}`, type: "button", "data-act": "open-tab", "data-arg": it.id },
-        [M.cmd.openTab],
-      )
-    : el("button", { class: `btn ${phone ? "secondary" : "primary"}`, type: "button", "data-act": "large-download" }, [
-        V.download,
-      ]);
-  const present = el("button", { class: "btn secondary", type: "button", "data-act": "present" }, [V.present]);
+    ? el("button", { class: `btn ${tone}`, type: "button", "data-act": "open-tab", "data-arg": it.id }, [M.cmd.openTab])
+    : el("button", { class: `btn ${tone}`, type: "button", "data-act": "large-download" }, [V.download]);
+  const present = el("button", { class: "btn primary", type: "button", "data-act": "present" }, [V.present]);
   if (phone) return [...dots, act, el("button", { class: "btn primary", type: "button", "data-close": "" }, [V.done])];
-  return [...dots, ...(store.get().view === "trash" || isLink(it) ? [] : [present]), act];
+  return [...dots, ...(leads ? [present] : []), act];
 }
 
 /** What each bar was last drawn for. @type {WeakMap<HTMLElement, string>} */

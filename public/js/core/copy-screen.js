@@ -33,7 +33,8 @@ export function screenCopy(key, f) {
   const base = { line: "", controls: f.inSession ? END : [], alert: false };
   switch (key) {
     case "waiting":
-      return { ...base, heading: f.room, controls: f.demo ? ["here"] : [] };
+      // The room's name stays for screen readers (screen.css).
+      return { ...base, heading: "Scan to Present", line: f.room, controls: f.demo ? ["here"] : [] };
     case "scanned":
     case "choosing":
       return {

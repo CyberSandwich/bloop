@@ -180,8 +180,6 @@ export function mount(c, onView) {
     ahead.disabled = !pages || (at.page === pages.length && step === steps);
     present.disabled = !canPresent(item, v);
     setText(present, at.present ? "Stop" : "Present");
-    present.classList.toggle("primary", at.present);
-    present.classList.toggle("secondary", !at.present);
   }
 
   list.addEventListener("click", (e) => {

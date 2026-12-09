@@ -78,9 +78,9 @@ const revokeActions = (/** @type {PhoneFacts} */ f) =>
 /** What the room PC still holds, from what this session handed it; nothing for a file only the screen's page showed. */
 const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
   left?.ppt && left.download
-    ? "Close PowerPoint on the room PC and delete any download there."
+    ? "Close the file on the room PC and delete any download there."
     : left?.ppt
-      ? "Close PowerPoint on the room PC."
+      ? "Close the file on the room PC."
       : left?.download
         ? "Delete the download on the room PC."
         : "";
