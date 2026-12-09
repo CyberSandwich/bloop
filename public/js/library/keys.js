@@ -48,6 +48,7 @@ const HELP = [
   [
     { name: M.help.copyPaste, ids: ["copy", "paste"] },
     { name: M.cmd.undo, ids: ["undo"] },
+    { name: M.cmd.redo, ids: ["redo"] },
   ],
   [{ name: C.act.moveToTrash, ids: ["trash"] }],
   [{ name: M.help.thisList, ids: ["help"] }],

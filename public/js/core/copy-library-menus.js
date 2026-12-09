@@ -14,6 +14,7 @@ export const M = {
     copy: "Copy",
     paste: "Paste",
     undo: "Undo",
+    redo: "Redo",
     large: "Large View",
     download: "Download",
     retry: "Retry",

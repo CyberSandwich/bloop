@@ -103,6 +103,10 @@ register(
     // Nothing is copied, nor done, before the writes are in: their own `when` takes over (writes.js).
     writes("paste", M.cmd.paste, () => false, [{ key: "v", mod: true }]),
     writes("undo", M.cmd.undo, () => false, [{ key: "z", mod: true }]),
+    writes("redo", M.cmd.redo, () => false, [
+      { key: "z", mod: true, shift: true },
+      { key: "y", mod: true, only: "other" },
+    ]),
     loads("large", M.cmd.large, target, [{ key: " " }], "large"),
     // Everything but a file still uploading.
     loads(

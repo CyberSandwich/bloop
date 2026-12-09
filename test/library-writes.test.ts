@@ -309,6 +309,53 @@ describe("the write path", () => {
     await tick();
   });
 
+  describe("Redo", () => {
+    const answered = async (sent: ReturnType<typeof network>) => {
+      sent.at(-1)?.answer(200, { done: ["notes"], refused: [] });
+      await tick();
+    };
+    const trashAndUndo = async (sent: ReturnType<typeof network>) => {
+      perform("trash", "notes", host);
+      await tick();
+      await answered(sent);
+      perform("undo", undefined, host);
+      await tick();
+      await answered(sent);
+    };
+
+    it("sends the change again after an Undo, and Undo then takes it back again", async () => {
+      const sent = network();
+      await trashAndUndo(sent);
+      perform("redo", undefined, host);
+      await tick();
+      await answered(sent);
+      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("notes");
+      expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Redone", tone: "success" });
+      perform("undo", undefined, host);
+      await tick();
+      await answered(sent);
+      expect(sent.map((s) => s.url)).toEqual([
+        "/api/library/trash",
+        "/api/library/restore",
+        "/api/library/trash",
+        "/api/library/restore",
+      ]);
+      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).not.toContain("notes");
+    });
+
+    it("is cleared by a new change", async () => {
+      const sent = network();
+      await trashAndUndo(sent);
+      perform("trash", "talk", host);
+      await tick();
+      sent.at(-1)?.answer(200, { done: ["talk"], refused: [] });
+      await tick();
+      perform("redo", undefined, host);
+      await tick();
+      expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/trash"]);
+    });
+  });
+
   it.each([
     ["a 5xx keeps its step for the next tap", 503, 3],
     ["a 4xx drops its step", 400, 2],

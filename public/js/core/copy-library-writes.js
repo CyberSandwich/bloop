@@ -24,6 +24,7 @@ export const W = {
   mergedInto: (/** @type {string} */ where) => `Merged into ${where}`,
   copied: "Copied",
   undone: "Undone",
+  redone: "Redone",
   notALink: "That Isn't a Link",
   linkAdded: "Link Added",
   noLinkCopy: "Couldn't Copy Link",
