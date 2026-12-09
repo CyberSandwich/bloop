@@ -114,7 +114,10 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
     linger(menu, () => menu.remove());
     opener?.setAttribute("aria-expanded", "false");
     closed?.();
-    if (restore && from instanceof HTMLElement && from.isConnected) from.focus();
+    // toggle fires after the item ran: focus goes back only if that run left it nowhere (Rename's field keeps it).
+    const at = document.activeElement;
+    const loose = !at || at === document.body || menu.contains(at);
+    if (restore && loose && from instanceof HTMLElement && from.isConnected) from.focus();
   });
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
