@@ -96,7 +96,8 @@ function giveBack(made) {
 
 /** @param {Toast} t */
 export function toast(t) {
-  if (shown.some((s) => s.t === t || (!t.action && !s.t.action && s.t.title === t.title && s.t.body === t.body))) return;
+  if (shown.some((s) => s.t === t || (!t.action && !s.t.action && s.t.title === t.title && s.t.body === t.body)))
+    return;
   const { title, body, action } = t;
   const tone = t.tone ?? "info";
   const make = (/** @type {string} */ tag) => g.document.createElement(tag);
@@ -113,7 +114,10 @@ export function toast(t) {
   if (t.named) {
     line.className = "named";
     const [head, tail] = splitName(body);
-    for (const [cls, text] of [["head", head], ["tail", tail]]) {
+    for (const [cls, text] of [
+      ["head", head],
+      ["tail", tail],
+    ]) {
       const part = make("span");
       part.className = cls;
       part.textContent = text;

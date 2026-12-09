@@ -717,7 +717,7 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 }
 .toast[data-tone]:not([data-tone="info"]) > .toast-face {
   /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white */
-  --glass: rgb(from color-mix(in srgb, var(--tone) 40%, white) r g b / 0.62);
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--tone) 40%, white) 62%, transparent);
   --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid));
 }
 .toast[data-tone]:not([data-tone="info"]) .thumb {

@@ -477,7 +477,12 @@ const purge = (ids, host) =>
     drop(gone);
     if (all) undos = undos.filter((s) => !s.restores);
     if (store.get().view === "trash" && !store.get().tree?.trash.length) go("files", null);
-    done(ok, all ? { title: W.trashEmptied, body: "", named: false } : said(W.deleted, names), null, CHROME_ICONS["trash-2"]);
+    done(
+      ok,
+      all ? { title: W.trashEmptied, body: "", named: false } : said(W.deleted, names),
+      null,
+      CHROME_ICONS["trash-2"],
+    );
   });
 
 /**
@@ -629,7 +634,10 @@ async function copyInto(ids, to, host) {
   paint();
   done(
     ok,
-    said(W.copiedTo(nameOf(to)), ids.map((id) => E.nameIn(before, id))),
+    said(
+      W.copiedTo(nameOf(to)),
+      ids.map((id) => E.nameIn(before, id)),
+    ),
     // A copy of more than the server names (`within` left out) has no Undo.
     made.length && ok.value.within ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
     MENU_ICONS.copy,
@@ -733,7 +741,12 @@ async function addLink(host) {
   const made = ok.value;
   ok.edit.edit = (w) => E.withLink(w, made);
   paint({ sel: new Set([made.id]), focus: made.id });
-  done(ok, { title: W.linkAdded, body: site, named: true }, { ids: [made.id], run: () => trashHeld([made.id], host) }, ICONS.link);
+  done(
+    ok,
+    { title: W.linkAdded, body: site, named: true },
+    { ids: [made.id], run: () => trashHeld([made.id], host) },
+    ICONS.link,
+  );
 }
 
 /** A typed name's refusal, worded (copy-library-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
@@ -751,7 +764,12 @@ async function rename(id, typed, host) {
   const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
   const named = (/** @type {string} */ to) =>
     write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
-  done(await named(name), { title: W.renamed, body: name, named: true }, { ids: [id], run: () => named(old) }, MENU_ICONS.pencil);
+  done(
+    await named(name),
+    { title: W.renamed, body: name, named: true },
+    { ids: [id], run: () => named(old) },
+    MENU_ICONS.pencil,
+  );
 }
 
 /** The commands whose stand-ins pending.js keeps, each taking over its own id. @type {Record<string, (arg: string | undefined, host: Host) => unknown>} */
