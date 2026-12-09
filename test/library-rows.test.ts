@@ -76,6 +76,12 @@ describe("upload rows", () => {
     ]);
   });
 
+  it("a Replace's newcomer takes the old file's place: the two never stand side by side", () => {
+    const old = fileItem(wire("Lecture 5.pptx", { state: "none" }) as never, 0);
+    const merged = withRows(tree([old]), [row("up:2")], new Set(["f1"]));
+    expect([merged.all.map((i) => i.id), merged.kids.get(null)?.map((i) => i.id)]).toEqual([["up:2"], ["up:2"]]);
+  });
+
   it("a row whose folder the library does not hold lands at the top", () => {
     const inside = { ...row("up:2"), parent: "gone" };
     expect(withRows(tree([]), [inside]).all[0]?.parent).toBeNull();
