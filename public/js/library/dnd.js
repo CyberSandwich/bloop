@@ -25,6 +25,8 @@ const FOLDER_MIDDLE = [0.25, 0.75];
 const GHOST_PAD = 14;
 /** Where files from the computer may land: the list, and the folder targets of the sidebar and the path dock. */
 const DESK_ZONES = "#files, #side, #dock";
+/** The list's card: files let go on it land in the folder in view; the strip of #files below it is not the list. */
+const LIST_CARD = "#list > .list";
 const EDGE_PX = 64;
 const EDGE_MAX_PX = 18;
 /** The commands a drag asks for take no host. */
@@ -309,7 +311,7 @@ function deskOver(e) {
   // a file's row in an open folder: that folder takes it (Finder), its row ringed
   const t = /** @type {HTMLElement | null} */ (target?.closest("[data-drop]") ?? (kids ? rowEl(kids) : null));
   const into = t?.dataset.drop === TRASH || !t?.closest(DESK_ZONES) ? null : t;
-  const here = !t && !!target?.closest("#files");
+  const here = !t && !!target?.closest(LIST_CARD);
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = into || here ? "copy" : "none";
   markDrop(into);
@@ -362,7 +364,7 @@ function onDrop(e) {
     // Files from the computer land in the folder marked under them, else in the one in view; the entries are read inside
     // the event, whose items are gone once it ends.
     const on = dropEl?.dataset.drop;
-    const here = e.target instanceof Element && e.target.closest("#files");
+    const here = e.target instanceof Element && e.target.closest(LIST_CARD);
     const items = [...(e.dataTransfer?.items ?? [])];
     const sources = items.flatMap((i) => i.webkitGetAsEntry?.() ?? i.getAsFile() ?? []);
     const s = store.get();
