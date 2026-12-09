@@ -601,7 +601,9 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   row-gap: var(--space-1);
-  width: min(calc(100% - 2 * var(--pad)), 360px);
+  width: fit-content;
+  min-width: min(calc(100% - 2 * var(--pad)), 280px);
+  max-width: min(calc(100% - 2 * var(--pad)), 480px);
   padding: var(--space-3) var(--space-4);
   overflow: visible;
 }
@@ -611,6 +613,14 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 .toast > :not(.btn) {
   grid-column: 1;
 }
+/* A long file name ends in an ellipsis; .toast-live still reads the whole line. */
+.toast strong {
+  overflow: hidden;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .toast span {
   color: var(--muted);
   font-size: var(--fs-15);
@@ -618,10 +628,13 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 .toast span:empty {
   display: none;
 }
+/* 44 not the 52 text button: the toast stays one 56 px line. */
 .toast > .btn {
   grid-column: 2;
   grid-row: 1 / span 2;
+  min-height: 44px;
   margin-left: var(--space-3);
+  padding-inline: var(--space-4);
 }
 .toast-live {
   position: fixed;
