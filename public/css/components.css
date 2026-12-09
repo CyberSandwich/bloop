@@ -362,11 +362,15 @@ img.thumb.loading {
 .row.upload {
   isolation: isolate;
 }
+/* No track of its own and an ink wash for the fill, so the row's own ground (the selection's orange, a hover) shows
+   through instead of a grey block over the rows. */
 .row.upload > .loader {
+  --tint: var(--ink-a08);
   position: absolute;
   z-index: var(--z-under);
   inset: -2px;
   border-radius: inherit;
+  background: none;
 }
 /* An added file's own buttons sit at the row's right edge, beside the row and never inside it. A refused or failed
    row's name is muted (its tile is its status and stays whole), and its line says why. */
