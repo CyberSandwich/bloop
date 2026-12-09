@@ -64,11 +64,3 @@ button.row {
     grid-area: preview;
   }
 }
-/* The row the screen shows: the sidebar's selected fill. */
-.row[aria-current] {
-  background: var(--g-select);
-}
-button.row:focus-visible {
-  outline: none;
-  border-color: var(--ink);
-}

@@ -333,7 +333,7 @@
   background: none;
 }
 .item:focus-visible,
-a.row:focus-visible {
+:is(a, button).row:focus-visible {
   outline: none;
   border-color: var(--ink);
 }
@@ -369,7 +369,7 @@ img.thumb.loading {
   border-radius: inherit;
 }
 /* An added file's own buttons sit at the row's right edge, beside the row and never inside it. A refused or failed
-   row is dimmed, and its line says why. */
+   row's name is muted (its tile is its status and stays whole), and its line says why. */
 li.has-tools {
   position: relative;
 }
@@ -409,9 +409,8 @@ li.has-tools {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
-.row.is-off .thumb,
 .row.is-off .row-name {
-  opacity: 0.55;
+  color: var(--muted);
 }
 .row-text .small {
   overflow: hidden;
@@ -457,9 +456,6 @@ li.has-tools {
   box-shadow: inset 0 1px var(--hairline);
 }
 /* Selected and hover are a light fill, never ink: a link row is never selected, only hovered. */
-.item[aria-current] {
-  background: var(--g-select);
-}
 @media (hover: hover) and (pointer: fine) {
   .item:not([aria-current]):hover,
   :is(label, button, a).row:hover {
@@ -468,6 +464,27 @@ li.has-tools {
 }
 :is(.item, a.row) > .icon:last-of-type {
   color: var(--muted);
+}
+/* The selected tint, after the hover wash so it holds under a pointer. A run of ticked rows reads as one block: inner
+   corners square, the 2 px gap filled (the library's joins, by neighbour). */
+:is(.item, .row)[aria-current],
+.row:has(> input:checked) {
+  background: var(--sel);
+}
+li:has(> .row > input:checked) + li > .row:has(> input:checked) {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 -2px var(--sel);
+}
+li:has(> .row > input:checked):has(+ li > .row > input:checked) > .row {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0 2px var(--sel);
+}
+li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(> input:checked) {
+  box-shadow:
+    0 2px var(--sel),
+    0 -2px var(--sel);
 }
 /* One page title step; a short window steps it down so the field and the actions keep their place. */
 .title {
@@ -654,10 +671,24 @@ li.has-tools {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
+/* The tick is a glass circle on the thumbnail's bottom right corner (the row's 2 px border and 6 padding, then the 40 px
+   thumbnail, centered), so no slot is reserved at the row's end. */
 .tick {
-  flex: none;
+  position: absolute;
+  left: 26px;
+  top: calc(50% - 4px);
   display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--glass-solid);
+  box-shadow: var(--sh-glass);
   visibility: hidden;
+}
+.tick .icon {
+  width: 14px;
+  height: 14px;
 }
 .row:has(input:checked) .tick {
   visibility: visible;
