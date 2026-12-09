@@ -38,6 +38,9 @@ export const M = {
   folder: "Folder",
   uploadFiles: "Upload Files…",
   uploadFolder: "Upload Folder…",
+  /** The Upload button's own menu: the button already says Upload. */
+  pickFiles: "Files…",
+  pickFolder: "Folder…",
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
   /** The shortcuts list's names that no one command is called. */
   help: {

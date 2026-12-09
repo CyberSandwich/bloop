@@ -9,6 +9,7 @@ import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
 import { register } from "./commands.js";
 import { ready } from "./pending.js";
+import { LIBRARY_ICONS } from "./icons.js";
 import { ACCEPT } from "./preflight.js";
 import { store } from "./state.js";
 
@@ -73,8 +74,8 @@ function ask(to, opener) {
     label: C.act.upload,
     look: "fm-menu",
     items: [
-      { label: M.uploadFiles, run: () => pick("files", to) },
-      { label: M.uploadFolder, run: () => pick("folder", to) },
+      { label: M.pickFiles, icon: LIBRARY_ICONS.file, run: () => pick("files", to) },
+      { label: M.pickFolder, icon: LIBRARY_ICONS.folder, run: () => pick("folder", to) },
     ],
   });
 }
