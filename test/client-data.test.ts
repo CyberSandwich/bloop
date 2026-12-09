@@ -95,8 +95,9 @@ describe("the controls' placement", () => {
 describe("what a refused file says", () => {
   it("names the macro-free twin of a macro file", () => {
     expect(codeToast("Talk.pptm", "macro_content", undefined)).toEqual({
-      title: "Talk.pptm Can't Be Added",
+      title: "Not Added",
       body: "It has macros, save a copy without them as .pptx",
+      label: "Talk.pptm can't be added. It has macros, save a copy without them as .pptx",
     });
   });
 
@@ -105,10 +106,11 @@ describe("what a refused file says", () => {
     expect(codeToast("a.pdf", "too_large", undefined).body).toBe("This file is over bloop's size limit");
   });
 
-  it("an unknown code reads as the plain Can't Be Added", () => {
+  it("an unknown code reads as the plain Not Added", () => {
     expect(codeToast("a.pdf", "constructor", undefined)).toEqual({
-      title: "a.pdf Can't Be Added",
+      title: "Not Added",
       body: "Try again in a moment",
+      label: "a.pdf can't be added. Try again in a moment",
     });
   });
 

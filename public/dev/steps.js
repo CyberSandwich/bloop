@@ -122,10 +122,12 @@ export async function walk(steps) {
       ]);
       const held = { ms: 0, body: "" };
       if (step.toasts === "info") {
-        toast({ ...held, title: "Link Copied" });
+        toast({ ...held, title: W.copied, body: "Lecture 5.pptx", named: true });
         toast({
           ...held,
-          title: W.movedToTrash(W.copiedWhat(["dataset.zip"])),
+          title: W.movedToTrash,
+          body: W.what(["dataset.zip"]),
+          named: true,
           icon: CHROME_ICONS["trash-2"],
           action: { label: "Undo", run: () => {} },
         });
@@ -140,7 +142,7 @@ export async function walk(steps) {
           sheen: true,
           slot: [],
         });
-        toast({ ...held, title: "5 Files Uploaded", tone: "success", icon: CHROME_ICONS.upload });
+        toast({ ...held, title: "Uploaded", body: "5 files", tone: "success", icon: CHROME_ICONS.upload });
         toast({ ...held, title: W.offline, body: W.offlineLine, tone: "warning", icon: CHROME_ICONS["wifi-off"] });
         toast({ ...held, title: W.notSaved, body: W.checkConnection, tone: "error" });
       }

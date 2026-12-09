@@ -198,8 +198,9 @@ export function start({ engine, post = makeFolder } = {}) {
     } else if (f.state === "duplicate") {
       told.add(key);
       toast({
-        title: V.already(f.name),
-        body: "",
+        title: V.already,
+        body: f.name,
+        named: true,
         tone: "warning",
         icon: MENU_ICONS.copy,
         action: { label: V.keepBoth, run: () => up.keepBoth(f.id) },
@@ -215,8 +216,9 @@ export function start({ engine, post = makeFolder } = {}) {
     const [one] = saved;
     if (one)
       toast({
-        title: saved.length === 1 ? V.uploaded(one.name) : V.uploadedMany(saved.length),
-        body: "",
+        title: V.uploaded,
+        body: saved.length === 1 ? one.name : V.uploadedMany(saved.length),
+        named: saved.length === 1,
         tone: "success",
         icon: CHROME_ICONS.upload,
       });

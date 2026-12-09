@@ -200,6 +200,14 @@ describe("toast", async () => {
     expect(toasts().map((n) => wordsOf(n)?.children[0]?.textContent)).toEqual(["b", "c", "d"]);
   });
 
+  it("a plain toast matching one showing is not stacked again; one with an action is", () => {
+    toast({ title: "Copied", body: "2 items" });
+    toast({ title: "Copied", body: "2 items" });
+    expect(toasts()).toHaveLength(1);
+    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => {} } });
+    expect(toasts()).toHaveLength(2);
+  });
+
   it("each toast keeps its own clock", () => {
     toast({ title: "a", body: "" });
     vi.advanceTimersByTime(3000);

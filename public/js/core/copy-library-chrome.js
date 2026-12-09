@@ -73,7 +73,8 @@ export const C = {
     up: "Go Up a Folder",
     jump: "Jump to a Name",
   },
-  pinnedItems: (/** @type {number} */ n) => `${plural(n, "Item")} Pinned`,
+  pinnedTitle: "Pinned",
+  pinnedItems: (/** @type {number} */ n) => plural(n, "item"),
   /** Why nothing can be added now. */
   up: {
     paused: "Uploads Are Paused",
@@ -81,6 +82,6 @@ export const C = {
     full: "Not Enough Space",
     fullBody: "Delete files or empty the trash to add more",
   },
-  prefsLost: { title: "Change Not Saved", body: "Try again in a moment" },
+  prefsLost: { title: "Not Saved", body: "Try again in a moment" },
   help: { title: "Keyboard Shortcuts" },
 };

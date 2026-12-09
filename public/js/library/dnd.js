@@ -151,8 +151,8 @@ function pinInto(ids, at) {
   const added = next.filter((id) => !shown.includes(id)).length;
   if (added)
     toast({
-      title: C.pinnedItems(added),
-      body: "",
+      title: C.pinnedTitle,
+      body: C.pinnedItems(added),
       tone: "success",
       icon: MENU_ICONS.pin,
       action: { label: M.cmd.undo, run: () => void savePrefs({ pins: before }) },

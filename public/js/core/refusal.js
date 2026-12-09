@@ -72,7 +72,7 @@ export function refusalToast(problem, f) {
 const plain = (name) => `.${/\.(\w{3})m$/i.exec(name)?.[1] ?? "ppt"}x`;
 
 const FEW_MINUTES = "Try again in a few minutes";
-const BLOOP_PROBLEM = "bloop has a problem, try again in a few minutes";
+const BLOOP_PROBLEM = "Something went wrong, try again in a few minutes";
 /** Refusals with a title of their own: the title, then the line. @type {Record<string, [string, string]>} */
 const OWN = {
   bad_type: [TYPE_TITLE, "Try a deck, document, PDF, sheet, photo or video"],
@@ -83,31 +83,31 @@ const OWN = {
   service_busy: ["bloop Is Busy Right Now", FEW_MINUTES],
   auth_required: ["Sign In to Add Files", "Sign in again, then add the file"],
 };
-/** Refusals titled "{name} Can't Be Added": the line, or a function of the name. @type {Record<string, string | ((name: string) => string)>} */
+/** Refusals titled "Not Added": the line, or a function of the name (the toast's label names the file). @type {Record<string, string | ((name: string) => string)>} */
 const CANT = {
   internal: BLOOP_PROBLEM,
   unauthorized: "Pair this phone again, then add the file",
   forbidden_origin: "Reload this page and try again",
-  unsupported_media_type: "bloop couldn't read it as sent, add it again",
+  unsupported_media_type: "Couldn't read it as sent, add it again",
   service_down: BLOOP_PROBLEM,
   upload_busy: "Still finishing this upload, try again shortly",
   upload_gone: "This upload ended early, add the file again",
   upload_aborted: "The upload was stopped, add the file again",
   size_mismatch: "The file changed while adding, add it again",
-  length_required: "bloop couldn't read its size, choose it again",
-  bad_request: "bloop couldn't take it as sent, add it again",
-  not_found: "bloop can't find this upload, add the file again",
+  length_required: "Couldn't read its size, choose it again",
+  bad_request: "Couldn't take it as sent, add it again",
+  not_found: "Can't find this upload, add the file again",
   macro_content: (name) => `It has macros, save a copy without them as ${plain(name)}`,
   encrypted: "Remove its password, then add it again",
   bad_structure: "It's damaged, open it and save it again",
 };
 
 /**
- * The toast for a file the server refused, by its error code. A code with no string reads as the plain "Can't Be Added".
+ * The toast for a file the server refused, by its error code. A code with no string reads as the plain "Not Added".
  * @param {string} name
  * @param {string} code
  * @param {number | undefined} maxMB the library's file cap, from the API
- * @returns {{title: string, body: string}}
+ * @returns {{title: string, body: string, label?: string}}
  */
 export function codeToast(name, code, maxMB) {
   if (code === "too_large")
@@ -120,5 +120,6 @@ export function codeToast(name, code, maxMB) {
     return { title, body };
   }
   const line = (Object.hasOwn(CANT, code) && CANT[code]) || "Try again in a moment";
-  return { title: `${name} Can't Be Added`, body: typeof line === "function" ? line(name) : line };
+  const body = typeof line === "function" ? line(name) : line;
+  return { title: "Not Added", body, label: `${name} can't be added. ${body}` };
 }

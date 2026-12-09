@@ -2,10 +2,13 @@
 // row: a glyph tile, a title and a line, and one action at the end. A plain one goes after 5 s, one with an action after
 // 8 s (or `ms`), or on a tap; the pointer or focus resting on it pauses its clock, and when it leaves with focus inside
 // (an action was pressed, or its time came while focus rested there), focus goes back to where it was before it entered.
-// A toast showing, passed again, stays as it is. One live region that outlives every toast announces it; an error
+// A toast showing, passed again, stays as it is; so does one with no action whose title and line match one showing.
+// The title is the event; the line says what (a count, or the one item's name, which ellipsizes in the middle) or the
+// fix. One live region that outlives every toast announces it; an error
 // interrupts. The upload pill (pill.js) joins the same stack.
 /** @import {IconPart} from "../types.js" */
 import { ICONS } from "./icons.js";
+import { splitName } from "../shared/formats.js";
 import { icon } from "./svg.js";
 
 const PLAIN_MS = 5000;
@@ -24,8 +27,9 @@ const TONE_ICON = /** @satisfies {Record<string, keyof typeof ICONS>} */ ({
 
 /**
  * `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. `label` is its accessible
- * name when the words on it are not all it says. `icon` is the tile's glyph, from the icon modules.
- * @typedef {{title: string, body: string, tone?: keyof typeof TONE_ICON, icon?: IconPart[], label?: string, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast
+ * name when the words on it are not all it says. `icon` is the tile's glyph, from the icon modules. `named`: the line is
+ * a file name, so a long one ends in its extension and gives way in the middle.
+ * @typedef {{title: string, body: string, named?: boolean, tone?: keyof typeof TONE_ICON, icon?: IconPart[], label?: string, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast
  */
 
 /** The page's document; this file is type-checked without the DOM library, as the tests import its types. @type {any} */
@@ -92,7 +96,7 @@ function giveBack(made) {
 
 /** @param {Toast} t */
 export function toast(t) {
-  if (shown.some((s) => s.t === t)) return;
+  if (shown.some((s) => s.t === t || (!t.action && !s.t.action && s.t.title === t.title && s.t.body === t.body))) return;
   const { title, body, action } = t;
   const tone = t.tone ?? "info";
   const make = (/** @type {string} */ tag) => g.document.createElement(tag);
@@ -106,7 +110,16 @@ export function toast(t) {
   const head = make("strong");
   head.textContent = title;
   const line = make("span");
-  line.textContent = body;
+  if (t.named) {
+    line.className = "named";
+    const [head, tail] = splitName(body);
+    for (const [cls, text] of [["head", head], ["tail", tail]]) {
+      const part = make("span");
+      part.className = cls;
+      part.textContent = text;
+      line.append(part);
+    }
+  } else line.textContent = body;
   const words = make("span");
   words.className = "toast-text";
   words.append(head, line);

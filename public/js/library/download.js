@@ -40,8 +40,9 @@ export async function shareFile(it, nav = navigator) {
       // The tap's permission ran out while the file was fetched: one more tap shares it.
       if (e instanceof DOMException && e.name === "NotAllowedError")
         toast({
-          title: V.shareReady(it.name),
-          body: "",
+          title: V.shareReady,
+          body: it.name,
+          named: true,
           icon: MENU_ICONS.share,
           action: { label: V.share, run: () => void share() },
         });

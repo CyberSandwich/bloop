@@ -33,6 +33,9 @@ const api = createApi();
 const TRASH_DAYS = 30;
 
 /** @typedef {import("../core/api.js").Reply<any>} Reply */
+/** @typedef {{title: string, body: string, named: boolean}} Words a write's toast: the event, then what it acted on */
+/** The toast words for an event on items: their names, or how many. @param {string} title @param {readonly string[]} names @returns {Words} */
+const said = (title, names) => ({ title, body: W.what(names), named: true });
 /**
  * @typedef {{edit: (w: Wire) => Wire, after: number | null}} Edit a write's change, kept over the server's answer until a
  *   read sent after the write finished has it (`after`: how many reads had been sent when it finished; null while it is in flight)
@@ -258,7 +261,7 @@ export async function write({ edit, send, patch = {}, says = false }, host) {
   mine.after = store.get().reads;
   const refused = /** @type {{code?: string}[]} */ (reply.value?.refused ?? []);
   if (refused.some((r) => r.code === "folder_changed")) changed();
-  else if (refused.length) toast({ title: W.someLeft(refused.length), body: W.someLeftLine, tone: "warning" });
+  else if (refused.length) toast({ title: W.someLeft, body: W.someLeftLine(refused.length), tone: "warning" });
   host.load();
   return { value: reply.value, edit: mine, refused };
 }
@@ -305,20 +308,20 @@ function remember(ids, run, { restores = false } = {}) {
  * A write that finished: its toast says so and offers Undo (which takes back this change alone; Cmd+Z takes the latest).
  * A write some of whose items were refused says that instead, and leaves no Undo. Any write that took ends the Undo of an
  * earlier one on the ids it wrote, whether or not it has an Undo of its own (a merge has none).
- * @param {Written | Failed} result @param {string} title
+ * @param {Written | Failed} result @param {Words} words
  * @param {Undo | null} undo @param {IconPart[]} glyph the toast's tile
  */
-export function done(result, title, undo, glyph) {
-  if (landed(result)) announce(result.refused, title, undo, 0, glyph);
+export function done(result, words, undo, glyph) {
+  if (landed(result)) announce(result.refused, words, undo, 0, glyph);
 }
 
 /**
  * What a write that took, or the groups of one that half took, says and offers. `left`: items of the half-taken write
  * that did not move (its title then says so, still with the Undo).
- * @param {readonly unknown[]} refusals @param {string} title @param {Undo | null} undo
+ * @param {readonly unknown[]} refusals @param {Words} words @param {Undo | null} undo
  * @param {number} [left] @param {IconPart[]} [glyph]
  */
-function announce(refusals, title, undo, left = 0, glyph) {
+function announce(refusals, words, undo, left = 0, glyph) {
   const refused = /** @type {{id?: string}[]} */ (refusals).map((r) => r.id);
   const refusing = refusals.length > 0;
   const written = (undo?.ids ?? []).filter((id) => !refused.includes(id));
@@ -327,8 +330,7 @@ function announce(refusals, title, undo, left = 0, glyph) {
   if (refusing && !left) return;
   /** @type {Toast} */
   const made = {
-    title: left ? W.someLeft(left) : title,
-    body: left ? W.someLeftLine : "",
+    ...(left ? { title: W.someLeft, body: W.someLeftLine(left) } : words),
     tone: left ? "warning" : "success",
     ...(glyph && !left ? { icon: glyph } : {}),
     ...(step
@@ -397,7 +399,7 @@ async function trashHeld(free, host, within, known = /** @type {Wire} */ (shown)
   );
   done(
     ok,
-    W.movedToTrash(W.what(names)),
+    said(W.movedToTrash, names),
     { ids: free, run: () => putBack(before, free, host), restores: true },
     CHROME_ICONS["trash-2"],
   );
@@ -432,7 +434,7 @@ const restore = (ids, host) =>
     const within = landed(ok) ? ok.value?.within : undefined;
     done(
       ok,
-      W.restored(W.what(names)),
+      said(W.restored, names),
       { ids: free, ...(within && { run: () => trashHeld(free, host, within, before, names) }) },
       MENU_ICONS["rotate-ccw"],
     );
@@ -450,7 +452,7 @@ const purge = (ids, host) =>
     const answer = await choose({
       tone: "danger",
       mark: ICONS["triangle-alert"],
-      title: all ? W.emptyTrashTitle : W.deleteTitle(W.what(names)),
+      title: all ? W.emptyTrashTitle : W.deleteTitle(W.whatTitle(names)),
       line: W.cantUndo,
       buttons: [
         { value: "cancel", label: C.act.cancel },
@@ -475,7 +477,7 @@ const purge = (ids, host) =>
     drop(gone);
     if (all) undos = undos.filter((s) => !s.restores);
     if (store.get().view === "trash" && !store.get().tree?.trash.length) go("files", null);
-    done(ok, all ? W.trashEmptied : W.deleted(W.what(names)), null, CHROME_ICONS["trash-2"]);
+    done(ok, all ? { title: W.trashEmptied, body: "", named: false } : said(W.deleted, names), null, CHROME_ICONS["trash-2"]);
   });
 
 /**
@@ -525,12 +527,12 @@ export async function moveTo(ids, to, copy, host) {
     // What the groups that did not land hold is unknown: no older Undo on it stands.
     if (!whole) drop(list);
     if (!ids.length) return false;
-    const what = W.what(ids.map((id) => E.nameIn(before, id)));
+    const named = ids.map((id) => E.nameIn(before, id));
     // Undo brings back what the server says it trashed, not what was planned.
     const replaced = /** @type {string[]} */ (took.replaced ?? []);
     announce(
       took.refused ?? [],
-      merged.length === ids.length ? W.mergedInto(what, where) : W.moved(what, where),
+      said(merged.length === ids.length ? W.mergedInto(where) : W.moved(where), named),
       {
         ids: [...ids, ...replaced],
         restores: replaced.length > 0,
@@ -625,10 +627,9 @@ async function copyInto(ids, to, host) {
       (id) => ok.value?.copies?.find((/** @type {{id: string}} */ c) => c.id === id)?.copy ?? stand(id),
     );
   paint();
-  const what = W.what(ids.map((id) => E.nameIn(before, id)));
   done(
     ok,
-    W.copiedTo(what, nameOf(to)),
+    said(W.copiedTo(nameOf(to)), ids.map((id) => E.nameIn(before, id))),
     // A copy of more than the server names (`within` left out) has no Undo.
     made.length && ok.value.within ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
     MENU_ICONS.copy,
@@ -732,7 +733,7 @@ async function addLink(host) {
   const made = ok.value;
   ok.edit.edit = (w) => E.withLink(w, made);
   paint({ sel: new Set([made.id]), focus: made.id });
-  done(ok, W.linkAdded(site), { ids: [made.id], run: () => trashHeld([made.id], host) }, ICONS.link);
+  done(ok, { title: W.linkAdded, body: site, named: true }, { ids: [made.id], run: () => trashHeld([made.id], host) }, ICONS.link);
 }
 
 /** A typed name's refusal, worded (copy-library-writes.js). @param {import("./tree.js").Item} it @param {string} typed */
@@ -750,7 +751,7 @@ async function rename(id, typed, host) {
   const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
   const named = (/** @type {string} */ to) =>
     write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
-  done(await named(name), W.renamedTo(name), { ids: [id], run: () => named(old) }, MENU_ICONS.pencil);
+  done(await named(name), { title: W.renamed, body: name, named: true }, { ids: [id], run: () => named(old) }, MENU_ICONS.pencil);
 }
 
 /** The commands whose stand-ins pending.js keeps, each taking over its own id. @type {Record<string, (arg: string | undefined, host: Host) => unknown>} */
@@ -778,7 +779,7 @@ const RUN = {
     const names = items.map((it) => it.name);
     const text = items.map((it) => (isLink(it) ? it.url : it.name));
     void navigator.clipboard?.writeText(text.join("\n")).catch(() => {});
-    toast({ title: W.copied(W.copiedWhat(names)), body: "", tone: "success", icon: MENU_ICONS.copy, ms: 2000 });
+    toast({ ...said(W.copied, names), tone: "success", icon: MENU_ICONS.copy, ms: 2000 });
   },
   paste: (_arg, host) => void exclusive(clip, (free) => copyInto(free, destOf(store.get()), host)),
   undo: () => undoLast(),

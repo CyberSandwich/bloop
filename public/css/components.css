@@ -689,6 +689,18 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 .toast-text > span:empty {
   display: none;
 }
+/* A file name gives way in the middle (core/toast.js splitName): the head ellipsizes, the end and extension stay. */
+.toast-text > .named {
+  display: flex;
+}
+.toast-text > .named .head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-text > .named .tail {
+  white-space: pre;
+}
 /* Tones tint the words' glass and the tile with the chip colors; the action's glass stays plain. info is the plain white
    glass. The reduced-transparency surface keeps the tint. */
 .toast[data-tone="success"] {

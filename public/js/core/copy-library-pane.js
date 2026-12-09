@@ -37,11 +37,11 @@ export const V = {
   failWhy: /** @type {Record<string, string>} */ ({
     password: "Protected by a password: remove it, then upload again",
     encrypted: "Protected by a password: remove it, then upload again",
-    macros: "It has macros bloop can't run: save a copy without them, then upload again",
+    macros: "It has macros that can't run: save a copy without them, then upload again",
     damaged: "The file looks damaged: open and save it again, then upload",
     corrupt: "The file looks damaged: open and save it again, then upload",
-    unsupported: "bloop can't present this type of file on the web",
-    start_failed: "bloop couldn't prepare this file to present here, retry or download it and present it from your device",
+    unsupported: "Can't present this type of file on the web",
+    start_failed: "Couldn't prepare it to present here, retry or download it",
   }),
   /** A conversion held to the next UTC day heals itself, so it has no Retry; busy has no line. */
   heldWhy: /** @type {Record<string, string>} */ ({
@@ -83,11 +83,11 @@ export const V = {
   chooseFile: "Choose File",
   /** A paused upload's kind, so its row's second line says what it waits for. */
   paused: "Paused, Choose the File Again",
-  uploaded: (/** @type {string} */ name) => `“${name}” Uploaded`,
-  uploadedMany: (/** @type {number} */ n) => `${plural(n, "File")} Uploaded`,
-  already: (/** @type {string} */ name) => `“${name}” Is Already in Your Library`,
+  uploaded: "Uploaded",
+  uploadedMany: (/** @type {number} */ n) => plural(n, "file"),
+  already: "Already in Your Library",
   keepBoth: "Keep Both",
-  shareReady: (/** @type {string} */ name) => `“${name}” Is Ready`,
+  shareReady: "Ready to Share",
   share: "Share",
   textFailed: "Couldn't show this file, it still downloads",
   /** The information rows' names. */
