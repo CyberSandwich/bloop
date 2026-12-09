@@ -23,6 +23,8 @@ const PIN_PAD = 8;
 /** A pinned folder takes a drop in its middle half; above and below it the drop is a place among the pins. */
 const FOLDER_MIDDLE = [0.25, 0.75];
 const GHOST_PAD = 14;
+/** Where files from the computer may land: the list, and the folder targets of the sidebar and the path dock. */
+const DESK_ZONES = "#files, #side, #dock";
 const EDGE_PX = 64;
 const EDGE_MAX_PX = 18;
 /** The commands a drag asks for take no host. */
@@ -297,8 +299,8 @@ function deskEdge(on) {
  * Files from the computer over the page land where a move would: a folder under the pointer (a row, a pin, All Files, an
  * empty folder's Add Files) takes them, ringed as for a move; anywhere else in the list they go to the folder in view,
  * which the list card's dashed edge marks. Nothing greys or covers the rows. Trash takes none. Elsewhere (the top bar,
- * the pane, the room between) they are refused, so letting go there cancels; still `preventDefault`, or the browser
- * opens the file itself.
+ * the pane, the margins, the sidebar outside its folders) they are refused, so letting go there cancels; still
+ * `preventDefault`, or the browser opens the file itself.
  * @param {DragEvent} e
  */
 function deskOver(e) {
@@ -306,7 +308,7 @@ function deskOver(e) {
   const kids = /** @type {HTMLElement | null} */ (target?.closest(".fm-kids"))?.dataset.kids;
   // a file's row in an open folder: that folder takes it (Finder), its row ringed
   const t = /** @type {HTMLElement | null} */ (target?.closest("[data-drop]") ?? (kids ? rowEl(kids) : null));
-  const into = t?.dataset.drop === TRASH ? null : t;
+  const into = t?.dataset.drop === TRASH || !t?.closest(DESK_ZONES) ? null : t;
   const here = !t && !!target?.closest("#files");
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = into || here ? "copy" : "none";

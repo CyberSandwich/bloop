@@ -40,6 +40,8 @@ async function makeFolder(name, parent) {
 const MOVING = new Set(["queued", "fingerprinting", "starting", "uploading", "waiting", "checking", "user-paused"]);
 /** The server holds the file: its row stands until the list read again has it. */
 const HELD = new Set(["saved", "unsettled"]);
+/** Refusals of the service, not of the file: told once per batch by `done`, never per file by `tell`. */
+const SERVICE = new Set(["service_busy", "start_failed"]);
 /** While anything converts or is checked, the list is read again after this, then twice as long each time up to the cap. */
 const POLL_FIRST_MS = 2_000;
 const POLL_MAX_MS = 30_000;
@@ -101,6 +103,29 @@ export const serverOwns = (row, tree) => tree.byId.has(row.id) && !row.paused;
 
 /** The row's id: the server's file id once the create answered, else the engine's own. @param {FileSnap} f */
 export const rowId = (f) => f.fileId ?? `up:${f.id}`;
+
+/**
+ * One toast per kind for the files the service refused: with every byte sent the upload held and only preparing failed
+ * ("Couldn't Prepare"); otherwise the bytes were not stored ("Couldn't Upload"). Retry asks again for all of a toast's files.
+ * @param {FileSnap[]} files @param {(f: FileSnap) => void} retry
+ * @returns {import("../core/toast.js").Toast[]}
+ */
+export function serviceToasts(files, retry) {
+  return [
+    { title: V.couldntPrepare, group: files.filter((f) => f.loaded >= f.size) },
+    { title: V.couldntUpload, group: files.filter((f) => f.loaded < f.size) },
+  ].flatMap(({ title, group }) => {
+    const [one] = group;
+    if (!one) return [];
+    return {
+      title,
+      body: group.length === 1 ? one.name : V.uploadedMany(group.length),
+      named: group.length === 1,
+      tone: /** @type {const} */ ("error"),
+      action: { label: V.retry, run: () => group.forEach(retry) },
+    };
+  });
+}
 
 /**
  * Binds an engine to the store. `deps` are the engine's fakes and the page's API, for the unit tests.
@@ -186,6 +211,7 @@ export function start({ engine, post = makeFolder } = {}) {
   function tell(f) {
     const key = `${f.id}:${f.state}`;
     if (told.has(key)) return;
+    if (f.state === "refused" && SERVICE.has(f.error ?? "")) return;
     if (f.state === "refused") {
       told.add(key);
       const maxMB = Math.floor((store.get().answer?.limits?.maxFileBytes ?? 0) / MIB) || undefined;
@@ -209,8 +235,26 @@ export function start({ engine, post = makeFolder } = {}) {
     }
   }
 
+  /**
+   * The files the service refused, one toast per kind: with every byte sent the upload held and only preparing failed.
+   * Retry asks again for all of that toast's files.
+   * @param {Batch} b
+   */
+  function refusedByService(b) {
+    const mine = b.files.filter(
+      (f) => f.state === "refused" && SERVICE.has(f.error ?? "") && !told.has(`${f.id}:refused`),
+    );
+    for (const f of mine) told.add(`${f.id}:refused`);
+    for (const t of serviceToasts(mine, (f) => {
+      told.delete(`${f.id}:refused`);
+      up.retry(f.id);
+    }))
+      toast(t);
+  }
+
   /** The files a batch saved, told once it ends. @param {Batch} b */
   function done(b) {
+    refusedByService(b);
     const saved = b.files.filter((f) => HELD.has(f.state) && !told.has(`${f.id}:done`));
     for (const f of saved) told.add(`${f.id}:done`);
     const [one] = saved;

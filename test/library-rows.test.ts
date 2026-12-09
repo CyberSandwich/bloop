@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("addEventListener", () => {});
 const { sourceOf } = await import("../public/js/library/source.js");
 const { fileItem } = await import("../public/js/library/tree.js");
-const { rowId, serverOwns, upItem, withRows } = await import("../public/js/library/upload.js");
+const { rowId, serverOwns, serviceToasts, upItem, withRows } = await import("../public/js/library/upload.js");
 const { failLine } = await import("../public/js/library/detail.js");
 const { failCode } = await import("../public/js/library/fix.js");
 
@@ -101,6 +101,27 @@ describe("a failed file's card", () => {
     expect([failCode({ code: "password" } as never), failCode({ code: "weird" } as never)]).toEqual([
       "convert_password",
       "convert_internal",
+    ]);
+  });
+});
+
+describe("files the service refused are told once per kind", () => {
+  const snap = (id: number, name: string, loaded: number) => ({ id, name, size: 10, loaded }) as never;
+  it("sent in full: one Couldn't Prepare toast, the count, Retry asks again for every file", () => {
+    const retried: number[] = [];
+    const toasts = serviceToasts([snap(1, "a.pdf", 10), snap(2, "b.pdf", 10), snap(3, "c.pdf", 10)], (f) =>
+      retried.push(f.id),
+    );
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ title: "Couldn't Prepare", body: "3 files", tone: "error" });
+    toasts[0]?.action?.run();
+    expect(retried).toEqual([1, 2, 3]);
+  });
+  it("one file is named; bytes not stored is a separate Couldn't Upload toast", () => {
+    const toasts = serviceToasts([snap(1, "a.pdf", 10), snap(2, "b.pdf", 4)], () => {});
+    expect(toasts.map((t) => [t.title, t.body, t.named])).toEqual([
+      ["Couldn't Prepare", "a.pdf", true],
+      ["Couldn't Upload", "b.pdf", true],
     ]);
   });
 });

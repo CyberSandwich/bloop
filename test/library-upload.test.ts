@@ -130,9 +130,11 @@ it("UP-15 what is not added is told once: one file keeps its own toast, several 
     { name: "c.pptx", code: "quota_exceeded" },
   ];
   const many = refusedToast(refused, 500);
-  expect(many.title).toBe("3 Files Not Added");
+  // The event is the title, the count the line; each name and reason stays in the label for a screen reader.
+  expect(many.title).toBe("Not Added");
+  expect(many.body).toBe("3 files");
   expect(many.label).toContain("a.zip, b.exe, c.pptx");
-  expect(many.body).toBe("This File Type Isn't Supported, Not Enough Space");
+  expect(many.label).toContain("This File Type Isn't Supported, Not Enough Space");
 });
 
 it("the picker accepts exactly every format the validators know", () => {

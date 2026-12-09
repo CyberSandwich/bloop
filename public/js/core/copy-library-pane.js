@@ -85,6 +85,8 @@ export const V = {
   paused: "Paused, Choose the File Again",
   uploaded: "Uploaded",
   uploadedMany: (/** @type {number} */ n) => plural(n, "file"),
+  couldntPrepare: "Couldn't Prepare",
+  couldntUpload: "Couldn't Upload",
   already: "Already in Your Library",
   keepBoth: "Keep Both",
   shareReady: "Ready to Share",
