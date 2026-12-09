@@ -7,8 +7,9 @@
 // fix. One live region that outlives every toast announces it; an error
 // interrupts. The upload pill (pill.js) joins the same stack.
 /** @import {IconPart} from "../types.js" */
-import { ICONS } from "./icons.js";
+
 import { splitName } from "../shared/formats.js";
+import { ICONS } from "./icons.js";
 import { icon } from "./svg.js";
 
 const PLAIN_MS = 5000;
