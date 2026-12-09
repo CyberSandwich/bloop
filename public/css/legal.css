@@ -363,15 +363,16 @@ h2 > a.num::after {
   }
 }
 
-/* Empty, it fades below the view: never visibility or display, so the status region stays in the a11y tree. */
+/* The toast's glass shape and place (components.css, which the doc pages do not load). Empty, it fades below the view:
+   never visibility or display, so the status region stays in the a11y tree. */
 .copied {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
   left: 50%;
-  z-index: 30;
-  padding: 10px 18px;
-  border-radius: var(--r-pill);
-  box-shadow: var(--glass-edge), var(--sh-pill);
+  z-index: var(--z-toast);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
   color: var(--ink);
   font-size: var(--fs-15);
   font-weight: 600;

@@ -1,10 +1,21 @@
 // One question in a dialog: a title, a line, optionally one text field, Cancel and the action (rose when it destroys
-// something). Resolves with the typed text ("" when there is no field), or null when canceled. The same `.leave` card
-// as the screen's End Session question; needs /css/components.css on the page. Every confirm is this with `rose`; every
-// rename is this with a `field` holding the current name, selected, so typing replaces it.
+// something). Resolves with the typed text ("" when there is no field), or null when canceled. The `.fm-dialog` of
+// components.css, the simple form of core/choose.js; needs /css/components.css on the page. Every confirm is this with
+// `rose`; every rename is this with a `field` holding the current name, selected, so typing replaces it.
 import { COPY } from "./copy-auth.js";
 import { openModal } from "./modal.js";
-import { el } from "./ui.js";
+import { el, icon } from "./ui.js";
+
+/**
+ * The dialog's message card, which also labels it: its title, a line, and a tone's icon.
+ * @param {{title: string, line?: string, tone?: "warn" | "danger", mark?: import("../types.js").IconPart[]}} o
+ */
+export const messageCard = ({ title, line, tone, mark }) =>
+  el("div", { class: `fm-msg${tone ? ` is-${tone}` : ""}` }, [
+    ...(tone && mark ? [icon(mark)] : []),
+    el("h2", { id: "ask-title" }, [title]),
+    ...(line ? [el("p", {}, [line])] : []),
+  ]);
 
 /**
  * @param {object} o
@@ -30,14 +41,15 @@ export function ask({ title, line, action, rose = false, field, signal }) {
         })
       : null;
     if (input) input.value = field?.value ?? "";
-    const go = el("button", { class: `btn ${rose ? "rose" : "primary"}`, type: "submit", "data-feature": "ask-go" }, [
-      action,
-    ]);
-    const stop = el("button", { class: "btn secondary", type: "button", "data-feature": "ask-cancel" }, [COPY.cancel]);
-    const form = el("form", { class: "buttons", method: "dialog" }, [stop, go]);
-    const dialog = el("dialog", { class: "leave glass glass-pane", "aria-labelledby": "ask-title" }, [
-      el("h2", { id: "ask-title" }, [title]),
-      ...(line ? [el("p", {}, [line])] : []),
+    const go = el(
+      "button",
+      { class: `framed ${rose ? "rose" : "fm-ink"}`, type: "submit", "data-feature": "ask-go" },
+      [action],
+    );
+    const stop = el("button", { class: "framed", type: "button", "data-feature": "ask-cancel" }, [COPY.cancel]);
+    const form = el("form", { class: "fm-btns", method: "dialog" }, [stop, go]);
+    const dialog = el("dialog", { class: "fm-dialog glass", "aria-labelledby": "ask-title" }, [
+      messageCard({ title, line, tone: rose ? "danger" : undefined }),
       ...(input ? [input] : []),
       form,
     ]);

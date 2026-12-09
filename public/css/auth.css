@@ -45,13 +45,6 @@
 .captcha:empty {
   display: none;
 }
-.leave .code-step {
-  margin-block: var(--space-4);
-}
-.leave .field {
-  margin-top: var(--space-4);
-  text-align: center;
-}
 .up-pill .up-tile:empty {
   display: none;
 }

@@ -362,10 +362,6 @@
   opacity: 1;
   color: var(--muted);
 }
-.fm-ink.framed {
-  background: var(--ink);
-  color: var(--paper);
-}
 
 /* the fit steps: the sidebar floats over the list (it fades in and out with core/motion.js slide), the storage meter and
    the bar shrink to the window */

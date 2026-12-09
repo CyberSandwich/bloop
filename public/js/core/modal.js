@@ -1,7 +1,7 @@
 // The one modal dialog (WAI-ARIA APG, Dialog (Modal)): a native `<dialog>` the caller labels (aria-labelledby its h2, or
 // aria-label), opened with showModal(). It closes on Escape, on a tap outside its box (unless `light` is off) and on
 // any [data-close], and returns focus to what opened it. A toast showing is lifted into or out of it, so no caller does.
-// Its sheet is components.css's `.sheet` holding one `.sheet-bubble`; the one close button is `closeButton`.
+// Its sheet is components.css's `.sheet` holding one `.sheet-card` and a `.sheet-foot` bar; the one close button is `closeButton`.
 import { ICONS } from "./icons.js";
 import { liftToast } from "./toast.js";
 import { el, icon, linger } from "./ui.js";

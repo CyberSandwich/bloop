@@ -57,21 +57,23 @@
       </fieldset>
     </template>
     <dialog class="sheet" id="length" aria-labelledby="length-h">
-      <form class="sheet-bubble glass glass-pane">
-        <div class="sheet-card">
+      <form class="sheet-card glass" id="length-form">
+        <div class="sheet-head">
           <h2 id="length-h" tabindex="-1">Set Session Expiry <span id="length-shown" aria-hidden="true"></span></h2>
           <label class="sr" for="length-at">Expires At</label>
           <input class="field" id="length-at" type="time" required aria-describedby="length-hint">
-          <p class="sheet-hint" id="length-hint" hidden></p>
         </div>
+        <p class="sheet-hint" id="length-hint" hidden></p>
         <fieldset class="chips">
           <legend class="sr">End the Session In</legend>
           <button type="button" data-minutes="30" aria-label="30 minutes">30m</button>
           <button type="button" data-minutes="60" aria-label="1 hour">1h</button>
           <button type="button" data-minutes="120" aria-label="2 hours">2h</button>
         </fieldset>
-        <button class="btn primary" type="submit" aria-describedby="length-hint">Set</button>
       </form>
+      <div class="sheet-foot glass">
+        <button class="btn primary" type="submit" form="length-form" aria-describedby="length-hint">Set</button>
+      </div>
     </dialog>
   </body>
 </html>

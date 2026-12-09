@@ -1,6 +1,7 @@
 // The code step every sign-in path shares (sign-in, invite, reauth, email change): one field, digits only, shown in two
 // groups of 3. The 6th digit or a pasted code submits; there is no button. The line under it counts down to a new code.
 
+import { messageCard } from "../core/ask.js";
 import { COPY } from "../core/copy-auth.js";
 import { openModal } from "../core/modal.js";
 import { ariaFlag, el, icon, setText } from "../core/ui.js";
@@ -133,9 +134,9 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
  * @param {(res: any) => void} o.done runs once, after the dialog is gone
  */
 export function codeDialog({ title, submit, resend, done }) {
-  const cancel = el("button", { class: "btn secondary", type: "button", "data-feature": "code-cancel" }, [COPY.cancel]);
+  const cancel = el("button", { class: "framed", type: "button", "data-feature": "code-cancel" }, [COPY.cancel]);
   const dialog = /** @type {HTMLDialogElement} */ (
-    el("dialog", { class: "leave glass glass-pane", "aria-labelledby": "code-title" }, [])
+    el("dialog", { class: "fm-dialog glass", "aria-labelledby": "ask-title" }, [])
   );
   /** The accepted answer, handed on once the dialog has closed. @type {any} */
   let accepted;
@@ -147,7 +148,7 @@ export function codeDialog({ title, submit, resend, done }) {
       dialog.close();
     },
   });
-  dialog.append(el("h2", { id: "code-title" }, [title]), code.node, cancel);
+  dialog.append(messageCard({ title }), code.node, el("div", { class: "fm-btns" }, [cancel]));
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
     code.destroy();

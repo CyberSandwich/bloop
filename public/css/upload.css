@@ -1,9 +1,6 @@
-/* The upload pill (core/pill.js), loaded with it. The pill sits where the toast does; a toast that arrives meanwhile stacks above it. */
+/* The upload pill (core/pill.js), loaded with it. Its shape, place and stacking with the toast are components.css's. */
 .up-pill {
-  position: fixed;
   z-index: var(--z-float);
-  inset-inline: 0;
-  bottom: calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
   display: flex;
   flex-flow: wrap;
   align-items: center;
@@ -11,25 +8,8 @@
   width: fit-content;
   min-width: 240px;
   max-width: min(calc(100% - 2 * var(--pad)), 360px);
-  margin: 0 auto;
-  padding: var(--space-2);
+  padding: 6px;
   overflow: hidden;
-  border-radius: var(--r-bar);
-  box-shadow: var(--glass-edge), var(--sh-pill);
-  animation: toast-in var(--dur-in) var(--ease-out) both;
-}
-.up-pill.out {
-  animation: toast-out var(--dur-out) var(--ease-out) both;
-}
-:root:has(.up-pill) .toast {
-  bottom: calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px) + 64px);
-}
-/* A short landscape screen has no room under the page's centered column: the stack moves to its right edge. */
-@media (max-height: 500px) {
-  .up-pill,
-  :root .toast {
-    margin-inline: auto var(--pad);
-  }
 }
 /* The loader is the pill's ground; the sheen sweeps only while bytes move. */
 .up-pill .loader {
