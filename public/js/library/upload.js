@@ -415,12 +415,8 @@ export function start({ engine, post = makeFolder } = {}) {
   handOver();
 
   return {
-    /** @param {Iterable<File>} files @param {string | null} to @param {Host} page */
-    take(files, to, page) {
-      host = page;
-      return take(files, to);
-    },
-    /** @param {Host} page */
+    take,
+    /** The page's own host, the one that reads the library again; chrome.js binds it as the page starts. @param {Host} page */
     bind(page) {
       host = page;
     },

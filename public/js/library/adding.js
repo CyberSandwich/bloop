@@ -1,7 +1,6 @@
 // Adding files to /library: Upload and Add Files open the pickers, a paste of files and a drop from the computer (dnd.js
 // hands its walked files to `intake.take`) go the same way. A picker opens in the tap itself (Safari refuses one a lazy
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
-/** @import {Host} from "./commands.js" */
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { openMenu } from "../core/menu.js";
@@ -13,13 +12,10 @@ import { ready } from "./pending.js";
 import { ACCEPT } from "./preflight.js";
 import { store } from "./state.js";
 
-/** @type {Host} */
-let host = { load() {}, ready: Promise.resolve() };
-
 /** Files from the computer, walked to their files, and the folder they land in (null: the top). */
 export const intake = {
   take: (/** @type {File[]} */ files, /** @type {string | null} */ to) =>
-    void ready("upload", C.act.upload).then((up) => up?.take(files, to, host)),
+    void ready("upload", C.act.upload).then((up) => up?.take(files, to)),
 };
 
 const pickFiles = /** @type {HTMLInputElement} */ (byId("pick"));
@@ -101,8 +97,7 @@ register([
     keys: [],
     when: () => true,
     part: "upload",
-    run(arg, page) {
-      host = page;
+    run(arg) {
       if (arg === "files" || arg === "folder") pick(arg, here());
       else ask(here(), opener("upload"));
     },
@@ -114,8 +109,7 @@ register([
     keys: [],
     when: () => true,
     part: "upload",
-    run(arg, page) {
-      host = page;
+    run(arg) {
       const to = !arg || arg === "root" ? null : arg;
       ask(to, opener("upload-to"));
     },
