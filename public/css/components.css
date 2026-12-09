@@ -638,7 +638,6 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 }
 .toast {
   width: fit-content;
-  min-width: min(calc(100% - 2 * var(--pad)), 280px);
   max-width: min(calc(100% - 2 * var(--pad)), 480px);
 }
 .toast:not(:has(.btn)) {
