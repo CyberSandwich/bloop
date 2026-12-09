@@ -44,7 +44,7 @@ const said = (title, names) => ({ title, body: W.what(names), named: true });
  * @typedef {{failed: "transient" | "refused" | "nothing", part?: Landed}} Failed a write that did not land: `transient`
  *   (offline, a 5xx, or some of its requests had landed: `part` says what they did) may succeed if tried again; `refused`
  *   (a 4xx) will not; `nothing` sent nothing
- * @typedef {{id: number, ids: readonly string[], run: () => Promise<Written | Failed>, restores: boolean}} Step one change
+ * @typedef {{id: number, ids: readonly string[], run: () => Promise<Written | Failed>, restores: boolean, said?: Toast}} Step one change
  *   Undo can take back, with the items it acts on (Undo holds them like any write; a purge of one drops the step).
  *   `restores`: Undo brings items back from the trash
  * @typedef {{ids: readonly string[], run?: Step["run"]} & Pick<Partial<Step>, "restores">} Undo what a write acts on
@@ -344,6 +344,7 @@ function announce(refusals, words, undo, left = 0, glyph) {
         }
       : {}),
   };
+  if (step) step.said = made;
   toast(made);
 }
 
@@ -359,7 +360,8 @@ async function undoStep(id) {
     if (landed(result) || result.failed !== "transient") undos = undos.filter((s) => s !== step);
     return landed(result) && result.refused.length === 0;
   });
-  if (ran) toast({ title: W.undone, body: "", tone: "success", icon: CHROME_ICONS["undo-2"], ms: 3000 });
+  if (ran)
+    toast({ title: W.undone, body: "", tone: "success", icon: CHROME_ICONS["undo-2"], ms: 3000, replaces: step.said });
 }
 
 /** Cmd+Z: the latest change. */

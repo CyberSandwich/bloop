@@ -693,10 +693,11 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 .toast-text > .named {
   display: flex;
 }
+/* pre, not nowrap: a space where the name splits ("02 Quarterly |Report.pdf") ends the head, and nowrap drops it */
 .toast-text > .named .head {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 .toast-text > .named .tail {
   white-space: pre;

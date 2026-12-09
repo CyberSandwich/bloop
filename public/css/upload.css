@@ -61,11 +61,12 @@
   font-weight: 600;
   line-height: 1.3;
 }
-/* overflow: hidden already drops the flex item's automatic minimum width, so the head gives way first. */
+/* overflow: hidden already drops the flex item's automatic minimum width, so the head gives way first. pre keeps a
+   space that ends the head (nowrap drops it). */
 .up-title .head {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 .up-title .tail {
   white-space: pre;

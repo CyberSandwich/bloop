@@ -28,8 +28,9 @@ const TONE_ICON = /** @satisfies {Record<string, keyof typeof ICONS>} */ ({
 /**
  * `tappedAway` runs when a tap dismisses it, never when it times out or another takes its place. `label` is its accessible
  * name when the words on it are not all it says. `icon` is the tile's glyph, from the icon modules. `named`: the line is
- * a file name, so a long one ends in its extension and gives way in the middle.
- * @typedef {{title: string, body: string, named?: boolean, tone?: keyof typeof TONE_ICON, icon?: IconPart[], label?: string, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void}} Toast
+ * a file name, so a long one ends in its extension and gives way in the middle. `replaces`: the toast this one answers
+ * (Undone answers its Moved to Trash), which leaves as this one comes, so the two never stand together.
+ * @typedef {{title: string, body: string, named?: boolean, tone?: keyof typeof TONE_ICON, icon?: IconPart[], label?: string, ms?: number, action?: {label: string, run: () => void}, tappedAway?: () => void, replaces?: object}} Toast
  */
 
 /** The page's document; this file is type-checked without the DOM library, as the tests import its types. @type {any} */
@@ -96,6 +97,7 @@ function giveBack(made) {
 
 /** @param {Toast} t */
 export function toast(t) {
+  if (t.replaces) shown.find((s) => s.t === t.replaces)?.leave();
   if (shown.some((s) => s.t === t || (!t.action && !s.t.action && s.t.title === t.title && s.t.body === t.body)))
     return;
   const { title, body, action } = t;
