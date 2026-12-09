@@ -250,7 +250,12 @@ function columnsMenu(at, column) {
       ? [{ label: M.moveRight, icon: ICONS["arrow-right"], run: () => perform("col-move", `${column}:1`, host) }]
       : []),
   ];
-  show({ label: M.columns, at, titled: true, items: [...swaps, ...(moves.length ? /** @type {const} */ (["-"]) : []), ...moves] });
+  show({
+    label: M.columns,
+    at,
+    titled: true,
+    items: [...swaps, ...(moves.length ? /** @type {const} */ (["-"]) : []), ...moves],
+  });
 }
 
 /** The phone bar's More: what the bar leaves out. */
@@ -366,12 +371,14 @@ export function mountMenus(page) {
       e.preventDefault();
       return rowMenu(row.dataset.id ?? "", at);
     }
-    // The header: its columns, to show, hide or move; Trash's are fixed.
+    // The header: its columns, to show, hide or move; Trash's are fixed. A title itself (its words or sort arrow) opens
+    // that column's menu; the room around the titles opens the whole list, so adding or removing a column never needs
+    // a title hit first.
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest(".fm-head")) {
       e.preventDefault();
-      if (s.view !== "trash")
-        columnsMenu(at, /** @type {HTMLElement | null} */ (target.closest("[data-c]"))?.dataset.c);
+      const title = /** @type {HTMLElement | null} */ (target.closest("[data-c] > *")?.parentElement ?? null);
+      if (s.view !== "trash") columnsMenu(at, title?.dataset.c);
       return;
     }
     // Outside the rows, the add menu: not in Trash, over the free room or the list's card but not its header.
