@@ -58,8 +58,8 @@ export const M = {
     mergeBtn: "Merge",
     replaceBtn: "Replace",
     keepBtn: "Keep Both",
-    merge: (/** @type {string} */ where) => `Merge adds the items it lacks; Replace overwrites the folder in ${where}.`,
+    merge: (/** @type {string} */ where) => `Merge adds the items it lacks; Replace overwrites the folder in ${where}`,
     replace: (/** @type {string} */ what, /** @type {string} */ where) =>
-      `Replacing it overwrites the ${what} in ${where}.`,
+      `Replacing it overwrites the ${what} in ${where}`,
   },
 };

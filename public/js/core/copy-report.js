@@ -3,8 +3,8 @@
 
 export const COPY = {
   title: "Report a File",
-  line: "Say what is wrong, where you saw it and when. You don't need an account.",
-  lineScreen: "You're reporting the file on this Screen. Say what is wrong.",
+  line: "Say what is wrong, where you saw it and when, you don't need an account",
+  lineScreen: "You're reporting the file on this Screen, say what is wrong",
   categories: /** @type {[string, string][]} */ ([
     ["illegal_content", "Illegal Content"],
     ["child_safety", "Child Safety"],
@@ -12,13 +12,13 @@ export const COPY = {
     ["copyright", "Copyright"],
     ["other", "Something Else"],
   ]),
-  childSafety: "If a child is in danger now, call 999. Don't download, copy or forward the file.",
+  childSafety: "If a child is in danger now, call 999, don't download, copy or forward the file",
   detail: "What, where and when",
   email: "Your email (optional, only to reply)",
   send: "Send Report",
   sending: "Sending…",
-  blocked: "Something on this network blocked the report.",
+  blocked: "Something on this network blocked the report",
   sentTitle: "Report Received",
-  sent: "Thank you. bloop reviews every report without undue delay.",
-  sentChild: "Thank you. bloop reviews it first and reports it to the National Crime Agency where the law requires.",
+  sent: "Thank you, bloop reviews every report without undue delay",
+  sentChild: "Thank you, bloop reviews it first and reports it to the National Crime Agency where the law requires",
 };

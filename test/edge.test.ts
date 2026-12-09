@@ -770,9 +770,9 @@ describe("the sign-in pages' client rules", () => {
   });
 
   it.each([
-    [1, 0, "That code didn't match. Try again."],
-    [5, 0, "Too many tries. Ask for a new code."],
-    [1, -1, "That code expired. Ask for a new one."],
+    [1, 0, "That code didn't match, try again"],
+    [5, 0, "Too many tries, ask for a new code"],
+    [1, -1, "That code expired, ask for a new one"],
   ])("AUTH-10 one server answer, on try %i with %i ms left, reads as %j", (tries, left, line) => {
     const now = Date.now();
     expect(codeFailure({ tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);

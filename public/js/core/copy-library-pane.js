@@ -29,19 +29,19 @@ export const V = {
   selected: (/** @type {string} */ what) => `${what} Selected`,
   inTotal: (/** @type {string} */ size) => `${size} in total`,
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
-  failedOurs: "Something went wrong on our side. Retry, or contact support if it happens again.",
+  failedOurs: "Something went wrong on our side, retry or contact support if it happens again",
   /**
    * A failure the user can fix names the fix, and a type bloop never shows says so, by the converter's or the validator's
    * code; a converter that failed to start says so, and any other (cut short or not stored included) is ours; Retry fits both.
    */
   failWhy: /** @type {Record<string, string>} */ ({
-    password: "Protected by a password: remove it, then upload again.",
-    encrypted: "Protected by a password: remove it, then upload again.",
-    macros: "It has macros bloop can't run: save a copy without them, then upload again.",
-    damaged: "The file looks damaged: open and save it again, then upload.",
-    corrupt: "The file looks damaged: open and save it again, then upload.",
-    unsupported: "bloop can't present this type of file on the web.",
-    start_failed: "bloop couldn't prepare this file to present here. Retry, or download it and present it from your device.",
+    password: "Protected by a password: remove it, then upload again",
+    encrypted: "Protected by a password: remove it, then upload again",
+    macros: "It has macros bloop can't run: save a copy without them, then upload again",
+    damaged: "The file looks damaged: open and save it again, then upload",
+    corrupt: "The file looks damaged: open and save it again, then upload",
+    unsupported: "bloop can't present this type of file on the web",
+    start_failed: "bloop couldn't prepare this file to present here, retry or download it and present it from your device",
   }),
   /** A conversion held to the next UTC day heals itself, so it has no Retry; busy has no line. */
   heldWhy: /** @type {Record<string, string>} */ ({
@@ -49,10 +49,10 @@ export const V = {
     daily_budget: HELD,
   }),
   retryingPct: (/** @type {number} */ p) => `Retrying ${p}%`,
-  retried: (/** @type {number} */ n) => `Retried ${n === 1 ? "once" : `${n} times`}, with the same result.`,
+  retried: (/** @type {number} */ n) => `Retried ${n === 1 ? "once" : `${n} times`}, with the same result`,
   retryFailed: (/** @type {string} */ name) => `Still can't present “${name}” on the web`,
   retryRefused: "Couldn't Retry",
-  retryLater: "Try again in a moment.",
+  retryLater: "Try again in a moment",
   /** The support mail of a failed file: what the user saw and tried, then what support needs to find it; never the file. */
   supportSubject: (/** @type {string} */ name, /** @type {string} */ code) =>
     `Can't Present on the Web: ${name} (${code})`,
@@ -89,7 +89,7 @@ export const V = {
   keepBoth: "Keep Both",
   shareReady: (/** @type {string} */ name) => `“${name}” Is Ready`,
   share: "Share",
-  textFailed: "Couldn't Show This File. It Still Downloads.",
+  textFailed: "Couldn't show this file, it still downloads",
   /** The information rows' names. */
   row: {
     items: "Items",

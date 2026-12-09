@@ -98,12 +98,12 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
 
   it.each([
     ["nothing handed over", [], ""],
-    ["PowerPoint launched", ["protocol"], "Close PowerPoint on the room PC."],
-    ["a download minted", ["download"], "Delete the download on the room PC."],
+    ["PowerPoint launched", ["protocol"], "Close the file on the room PC"],
+    ["a download minted", ["download"], "Delete the download on the room PC"],
     [
       "PowerPoint, then its fallback download",
       ["protocol", "download"],
-      "Close PowerPoint on the room PC and delete any download there.",
+      "Close the file on the room PC and delete any download there",
     ],
   ])("Session Ended names only what the room PC was handed: %s", (_name, modes, line) => {
     const c = { pid: null, view: null, skew: 0, left: { ppt: false, download: false } };

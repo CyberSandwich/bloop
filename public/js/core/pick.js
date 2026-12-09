@@ -9,7 +9,7 @@ const SLOW_MS = 4000;
 /** a.html's legend holds the same words before this loads (pinned in client-match.test.ts). */
 export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
-export const SLOW = "Still approving. Keep this page open.";
+export const SLOW = "Still approving, keep this page open";
 /** @type {Toast} */
 const OFFLINE = { title: OFFLINE_TITLE, body: OFFLINE_LINE, tone: "error" };
 

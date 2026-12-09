@@ -27,7 +27,7 @@ function words(key) {
     return {
       ...expired,
       title: "Early Access Only",
-      body: "Sign in to present your own files. No invite yet? You can still send one file to this screen.",
+      body: "Sign in to present your own files, or send one file to this screen with no invite",
       actions: EARLY,
     };
   if (key === "rescan")
@@ -35,8 +35,8 @@ function words(key) {
       ...expired,
       title: "Scan the Screen Again",
       body: signedIn
-        ? "The code changed while you signed in. You're signed in now, so one scan is all it takes."
-        : "The code on the screen changed while you were away. One scan picks it up again.",
+        ? "The code changed while you signed in, one scan is all it takes"
+        : "The code on the screen changed while you were away, one scan picks it up again",
     };
   return null;
 }

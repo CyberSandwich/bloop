@@ -96,26 +96,26 @@ describe("what a refused file says", () => {
   it("names the macro-free twin of a macro file", () => {
     expect(codeToast("Talk.pptm", "macro_content", undefined)).toEqual({
       title: "Talk.pptm Can't Be Added",
-      body: "This file has macros. Save a copy without them as .pptx.",
+      body: "It has macros, save a copy without them as .pptx",
     });
   });
 
   it("gives the library's cap when the API names one, and none when it does not", () => {
-    expect(codeToast("a.pdf", "too_large", 100).body).toBe("bloop takes files up to 100 MB.");
-    expect(codeToast("a.pdf", "too_large", undefined).body).toBe("This file is over bloop's size limit.");
+    expect(codeToast("a.pdf", "too_large", 100).body).toBe("bloop takes files up to 100 MB");
+    expect(codeToast("a.pdf", "too_large", undefined).body).toBe("This file is over bloop's size limit");
   });
 
   it("an unknown code reads as the plain Can't Be Added", () => {
     expect(codeToast("a.pdf", "constructor", undefined)).toEqual({
       title: "a.pdf Can't Be Added",
-      body: "Try again in a moment.",
+      body: "Try again in a moment",
     });
   });
 
   it("the phone's pre-send video refusal says the recording time", () => {
     expect(refusalToast("large", { demo: false, maxMB: 300, video: true })).toMatchObject({
       title: "Video Too Long",
-      body: "bloop takes videos up to about 5 minutes (300 MB). Trim it and try again.",
+      body: "bloop takes videos up to about 5 minutes (300 MB)",
     });
   });
 
@@ -126,7 +126,7 @@ describe("what a refused file says", () => {
     const toast = didntLoad("Length");
     expect(toast).toMatchObject({
       title: "Length Didn't Load",
-      body: "Reload to try again.",
+      body: "Reload to try again",
       tone: "error",
       action: { label: "Reload" },
     });
@@ -139,7 +139,7 @@ describe("what a refused file says", () => {
     vi.stubGlobal("navigator", { onLine: false });
     expect(didntLoad("Length")).toEqual({
       title: "Length Didn't Load",
-      body: "Check your connection, then try again.",
+      body: "Check your connection, then try again",
       tone: "error",
     });
     vi.unstubAllGlobals();

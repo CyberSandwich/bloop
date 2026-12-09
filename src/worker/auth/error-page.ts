@@ -25,12 +25,12 @@ const WORDS: Readonly<Record<SignInError, Words>> = {
   exchange: DEFAULT,
   consent_declined: {
     title: "bloop wasn't given access.",
-    body: "bloop can't read your slides without it. Scan the code on the screen to try again.",
+    body: "bloop can't read your slides without it, scan the code on the screen to try again",
     retry: true,
   },
   admin_consent_required: {
     title: "Your organization needs to approve bloop.",
-    body: "Ask your IT team to approve it, then scan again.",
+    body: "Ask your IT team to approve it, then scan again",
     retry: false,
   },
 };

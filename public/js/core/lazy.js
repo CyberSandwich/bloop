@@ -32,10 +32,10 @@ export const refused = (/** @type {string} */ title) => (/** @type {ErrorCode} *
     title,
     body:
       code === "rate_limited"
-        ? "Too many changes at once. Wait a minute, then try again."
+        ? "Too many changes, wait a minute and try again"
         : code === "offline"
           ? OFFLINE_LINE
-          : "Try again in a moment.",
+          : "Try again in a moment",
     tone: "error",
   });
 };

@@ -229,13 +229,13 @@ describe("a refused sign-in request", async () => {
   });
 
   it.each([
-    ["offline", "Check your connection, then try again."],
-    ["rate_limited", "Too many tries. Wait a minute."],
-    ["service_down", "bloop is unavailable. Try again in a moment."],
-    ["network_blocked", "Something on this network blocked sign-in."],
+    ["offline", "Check your connection, then try again"],
+    ["rate_limited", "Too many tries, wait a minute"],
+    ["service_down", "bloop is unavailable, try again in a moment"],
+    ["network_blocked", "Something on this network blocked sign-in"],
   ])("a %s failure is a toast reading %j, not a line under the field", (error, body) => {
     vi.useFakeTimers();
-    failed({ error }, "Something on this network blocked sign-in.");
+    failed({ error }, "Something on this network blocked sign-in");
     const t = shown() as Node;
     expect(wordsOf(t)?.children.map((n) => n.textContent)).toEqual(["Not Done", body]);
   });
