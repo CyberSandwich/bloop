@@ -66,7 +66,18 @@ const code = (line) =>
 const git = (args) => gitIn(args).out;
 // The venture folder sits beside the main checkout.
 const VENTURE = `${MAIN}/../context`;
-const DECISIONS = `${VENTURE}/repo-decisions.md`;
+// The repo's decisions: a folder of .md files (nested), joined for the checks; null where the folder is absent.
+const DECISIONS = `${MAIN}/../../../../../0-system/context/work/projects/primary/bloop/product/repo-decisions`;
+/** @returns {string | null} */
+const decisionsText = () =>
+  existsSync(DECISIONS)
+    ? readdirSync(DECISIONS, { recursive: true })
+        .map(String)
+        .filter((f) => f.endsWith(".md"))
+        .sort()
+        .map((f) => readFileSync(`${DECISIONS}/${f}`, "utf8"))
+        .join("\n")
+    : null;
 const lines = (/** @type {string} */ s) => (s ? s.split("\n") : []);
 const bin = (/** @type {string} */ name) => `${ROOT}node_modules/.bin/${name}`;
 
@@ -152,10 +163,9 @@ function budgets() {
 function refs() {
   const listed = (/** @type {string} */ dir) => (existsSync(`${ROOT}${dir}`) ? readdirSync(`${ROOT}${dir}`) : []);
   /** @type {{ label: string, file: string, priv: boolean }[]} */
-  const docs = [
-    { label: "CLAUDE.md", file: `${ROOT}CLAUDE.md`, priv: false },
-    { label: "context/repo-decisions.md", file: DECISIONS, priv: false },
-  ];
+  const docs = [{ label: "CLAUDE.md", file: `${ROOT}CLAUDE.md`, priv: false }];
+  const decisions = decisionsText();
+  const decisionDocs = decisions === null ? [] : [{ label: "repo-decisions", text: decisions, priv: false }];
   for (const f of listed("internal"))
     if (f.endsWith(".md")) docs.push({ label: `internal/${f}`, file: `${ROOT}internal/${f}`, priv: true });
   // Tracked and unignored files, plus the gitignored internal/ and tasks/ the docs also name.
@@ -166,7 +176,8 @@ function refs() {
   const { bad, seams } = checkRefs(
     docs
       .filter((d) => existsSync(d.file))
-      .map((d) => ({ label: d.label, text: readFileSync(d.file, "utf8"), priv: d.priv })),
+      .map((d) => ({ label: d.label, text: readFileSync(d.file, "utf8"), priv: d.priv }))
+      .concat(decisionDocs),
     {
       known,
       top: new Set(listed("")),
@@ -264,13 +275,13 @@ function threatIds() {
 
 /** A runtime dependency needs a line in the repo's decisions file, read only where that folder exists. */
 function dependencies() {
-  if (!existsSync(DECISIONS)) return Promise.resolve({ code: 0, out: "" });
-  const decisions = readFileSync(DECISIONS, "utf8");
+  const decisions = decisionsText();
+  if (decisions === null) return Promise.resolve({ code: 0, out: "" });
   const deps = Object.keys(JSON.parse(readFileSync(`${ROOT}package.json`, "utf8")).dependencies ?? {});
   const bad = deps.filter((d) => !decisions.includes(d));
   return Promise.resolve({
     code: bad.length ? 1 : 0,
-    out: bad.map((d) => `runtime dependency ${d} has no line in the venture's context/repo-decisions.md`).join("\n"),
+    out: bad.map((d) => `runtime dependency ${d} has no line in the venture's repo-decisions`).join("\n"),
   });
 }
 
