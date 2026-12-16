@@ -193,12 +193,6 @@ html:has(.page-site) {
     display: grid;
   }
 }
-/* Too narrow for both pills: the logo keeps only its mark, as the library's does. */
-@media (max-width: 359.98px) {
-  .nav-logo img + img {
-    display: none;
-  }
-}
 /* No popover. A pill filter would contain the fixed row; the inset is from .nav (its translate contains it). */
 @supports not selector(:popover-open) {
   @media (max-width: 759.98px) {

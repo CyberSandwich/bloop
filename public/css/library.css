@@ -608,15 +608,6 @@ button.fm-add {
     padding: 0 var(--icon-pad);
   }
 }
-@container app (max-width: 760px) {
-  #b-home .fm-word {
-    display: none;
-  }
-  #b-home {
-    width: var(--frame-h);
-    padding: 0;
-  }
-}
 @container app (max-width: 560px) {
   .fm-top .fm-lbl {
     display: none;

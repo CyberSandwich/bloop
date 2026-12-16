@@ -64,7 +64,6 @@
   padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
 }
 #b-home {
-  gap: 3px;
   padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
 }
 .framed.square {
