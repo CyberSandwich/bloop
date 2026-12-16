@@ -45,7 +45,7 @@ html:has(.page-site) {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-3);
   width: min(100% - 32px, 1136px);
   pointer-events: none;
   translate: -50% 0;
