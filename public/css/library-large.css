@@ -64,9 +64,8 @@
 }
 .fm-logo {
   justify-self: start;
-  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
-  font-size: var(--wordmark);
-  letter-spacing: -0.03em;
+  gap: 3px;
+  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
 }
 .fm-logo svg {
   width: var(--mark);

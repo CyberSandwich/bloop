@@ -4,16 +4,11 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 3px;
   min-height: 44px;
-  font-size: var(--wordmark);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
   text-decoration: none;
 }
 .brand img {
-  width: var(--mark);
   height: var(--mark);
 }
 
@@ -66,7 +61,7 @@ html:has(.page-site) {
     box-shadow var(--dur-in) var(--ease-out);
 }
 .nav-logo {
-  padding: 0 20px 0 12px;
+  padding: 0 12px;
 }
 .nav-pill {
   display: flex;
@@ -196,6 +191,12 @@ html:has(.page-site) {
   }
   .nav-menu {
     display: grid;
+  }
+}
+/* Too narrow for both pills: the logo keeps only its mark, as the library's does. */
+@media (max-width: 359.98px) {
+  .nav-logo img + img {
+    display: none;
   }
 }
 /* No popover. A pill filter would contain the fixed row; the inset is from .nav (its translate contains it). */

@@ -64,9 +64,8 @@
   padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
 }
 #b-home {
-  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
-  font-size: var(--wordmark);
-  letter-spacing: -0.03em;
+  gap: 3px;
+  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
 }
 .framed.square {
   padding: 0;
