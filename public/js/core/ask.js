@@ -41,11 +41,9 @@ export function ask({ title, line, action, rose = false, field, signal }) {
         })
       : null;
     if (input) input.value = field?.value ?? "";
-    const go = el(
-      "button",
-      { class: `framed ${rose ? "rose" : "fm-ink"}`, type: "submit", "data-feature": "ask-go" },
-      [action],
-    );
+    const go = el("button", { class: `framed ${rose ? "rose" : "fm-ink"}`, type: "submit", "data-feature": "ask-go" }, [
+      action,
+    ]);
     const stop = el("button", { class: "framed", type: "button", "data-feature": "ask-cancel" }, [COPY.cancel]);
     const form = el("form", { class: "fm-btns", method: "dialog" }, [stop, go]);
     const dialog = el("dialog", { class: "fm-dialog glass", "aria-labelledby": "ask-title" }, [

@@ -107,7 +107,6 @@
   --glass-clear: rgba(255, 255, 255, 0.42);
   --glass-clear-filter: blur(20px) saturate(1.8) brightness(1.05);
   --nav-h: 56px;
-  --wordmark: 22px;
   --mark: 32px;
   --glyph: 0.8;
   --glyph-dir: 0.88;
@@ -353,29 +352,24 @@ h1[tabindex="-1"]:focus {
     text-decoration: underline;
   }
 }
-/* The logo pill: .framed.logo in a corner bar, .logo.glass in the landing nav. A slot's fit step drops its wordmark.
-   footer.html still writes .brand for the same mark. */
+/* The logo: .framed.logo in a corner bar and .logo.glass in the landing nav hold the mark alone; the footer's .brand
+   adds the name. */
 .logo,
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 3px;
   min-height: 44px;
-  font-size: var(--wordmark);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1;
   text-decoration: none;
 }
 .logo img,
 .brand img {
-  width: var(--mark);
   height: var(--mark);
   pointer-events: none;
 }
 .framed.logo,
 .fm-logo {
-  padding-left: calc((var(--frame-h) - var(--mark)) / 2);
+  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
 }
 /* The chip: a pastel with its own ink. */
 .chip,

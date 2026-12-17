@@ -8,6 +8,7 @@
   "invite": "accept retry signout terms",
   "passkey": "save skip",
   "report": "link send",
+  "restricted": "signin",
   "signin": "email google microsoft passkey",
   "stepup": "act close"
 }

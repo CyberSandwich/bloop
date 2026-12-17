@@ -11,6 +11,7 @@ const PATH = {
   library: "/library",
   signin: "/signin",
   invite: "/invite",
+  restricted: "/restricted",
   admin: "/admin",
   account: "/account",
   report: "/report",

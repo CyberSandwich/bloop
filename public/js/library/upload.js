@@ -205,7 +205,7 @@ export function start({ engine, post = makeFolder } = {}) {
       }
       tell(f);
     }
-    // A newcomer that will not land (refused, cancelled, skipped) leaves the file it was to replace in its place.
+    // A newcomer that will not land (refused, canceled, skipped) leaves the file it was to replace in its place.
     const failed = [...replaced].filter(([, n]) => {
       const state = b.files.find((f) => f.id === n)?.state;
       return state !== undefined && !MOVING.has(state) && !HELD.has(state) && state !== "paused";

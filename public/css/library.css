@@ -583,7 +583,7 @@ button.fm-add {
 .fm-main:not([data-layout="wide"]) .fm-side:empty {
   display: none;
 }
-/* the top bar: Account is text only until its first step turns it into its icon; then the wordmark goes, the labels, and
+/* the top bar: Account is text only until its first step turns it into its icon; then the labels go, and
    last Home */
 #fm-account > .icon {
   display: none;
@@ -598,15 +598,6 @@ button.fm-add {
   #fm-account {
     width: var(--frame-h);
     padding: 0 var(--icon-pad);
-  }
-}
-@container app (max-width: 760px) {
-  #b-home .fm-word {
-    display: none;
-  }
-  #b-home {
-    width: var(--frame-h);
-    padding: 0;
   }
 }
 @container app (max-width: 560px) {

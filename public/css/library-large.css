@@ -65,17 +65,6 @@
 .fm-logo {
   justify-self: start;
 }
-/* the top bar's own step (760): narrow, the logo drops its wordmark for the title. A dialog sits outside the app's
-   container, so the window's width stands in */
-@media (max-width: 760px) {
-  .fm-logo .fm-word {
-    display: none;
-  }
-  .fm-logo {
-    width: var(--frame-h);
-    padding: 0;
-  }
-}
 .fm-stage {
   container-type: size;
   display: grid;
