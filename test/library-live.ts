@@ -10,7 +10,7 @@ import {
   claim,
   cookie,
   d1,
-  type Links,
+  links,
   member,
   pick,
   type Reply,
@@ -93,7 +93,7 @@ export const fetchOnLibrary = (url: string): Promise<Response> =>
 
 /** The https URL of the link the screen mints for approved item `index`; `download` needs the session opened first. */
 export async function linkUrl(sid: string, index: number, purpose: "protocol" | "download" = "protocol") {
-  const minted = await api<{ links: Links }>("/api/screen/link", { body: { purpose, item: index }, auth: sid });
+  const minted = await links(sid, purpose, index);
   expect(minted.status, JSON.stringify(minted.body)).toBe(200);
   return purpose === "download" ? (minted.body.links.download ?? "") : urlOf(minted.body.links);
 }
@@ -153,10 +153,7 @@ export async function presentedDeck(notes: string[] = []) {
   await converted(m.id, file, 2, notes);
   await listed(pid, m.sid);
   expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-  const minted = await api<{ links: { bundle?: string } }>("/api/screen/link", {
-    body: { purpose: "bundle", item: 0 },
-    auth: scr.sid,
-  });
+  const minted = await links(scr.sid, "bundle", 0);
   expect(minted.status, JSON.stringify(minted.body)).toBe(200);
   return { m, scr, pid, file, bundle: minted.body.links.bundle ?? "" };
 }

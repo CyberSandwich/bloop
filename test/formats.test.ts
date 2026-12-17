@@ -6,7 +6,7 @@ import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/for
 import { typeOfName } from "../public/js/shared/names.js";
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
-import { api, call, cookie, d1, type Links, member, screenSocket, type View } from "./harness.ts";
+import { api, call, cookie, d1, type Links, links, member, screenSocket, type View } from "./harness.ts";
 import {
   approveAs,
   fetchOnLibrary,
@@ -135,10 +135,7 @@ describe("each present route on a live screen", () => {
       await convertedTo(m.id, file, RENDITIONS[route] ?? {});
       expect(await ids()).toEqual([file.ref]);
       expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-      const minted = await api<{ links: Links }>("/api/screen/link", {
-        body: { purpose: "protocol", item: 0 },
-        auth: scr.sid,
-      });
+      const minted = await links(scr.sid, "protocol", 0);
       const url = (minted.body.links[link] ?? "").replace("ms-powerpoint:ofv|u|", "");
       const res = await fetchOnLibrary(url);
       expect([res.status, res.headers.get("Content-Type"), await textOf(res)]).toEqual([200, type, body]);
@@ -152,10 +149,7 @@ describe("each present route on a live screen", () => {
     await convertedTo(m.id, file, RENDITIONS.image ?? {});
     await listed(pid, m.sid);
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-    const minted = await api<{ links: Links }>("/api/screen/link", {
-      body: { purpose: "protocol", item: 0 },
-      auth: scr.sid,
-    });
+    const minted = await links(scr.sid, "protocol", 0);
     const served = async (url: string) => {
       const res = await fetchOnLibrary(url);
       return [res.status, res.headers.get("Content-Type"), await textOf(res)];

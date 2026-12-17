@@ -561,11 +561,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     sid: string,
     mode: LinkPurpose,
     item: number | null,
-    approvedAt: number | null,
+    approvedAt: number,
   ): Promise<Result<LinkResponse>> {
     const auth = await this.screenAuth(sid);
     if (!auth.ok) return auth;
-    if (approvedAt !== null && approvedAt !== this.m?.session?.approvedAt) return fail("link_revoked");
+    if (approvedAt !== this.m?.session?.approvedAt) return fail("link_revoked");
     const maxMints = this.config().links.maxMints;
     const applied = await this.apply({ e: "fallback", now: Date.now(), mode, item, maxMints });
     if (!applied.ok) return applied;

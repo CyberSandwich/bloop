@@ -16,6 +16,7 @@ import {
   claim,
   d1,
   hex,
+  links,
   member,
   pair,
   r2Has,
@@ -351,10 +352,7 @@ describe("Add a File", () => {
       );
       expect(await d1("SELECT count(*) AS n FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ n: 1 }]);
       // Break: /b/ served library files only, so the screen's reads of a staged deck's pages were 404s and it drew the card.
-      const link = await api<{ links: { bundle?: string } }>("/api/screen/link", {
-        body: { purpose: "bundle", item: 0 },
-        auth: scr.sid,
-      });
+      const link = await links(scr.sid, "bundle", 0);
       const read = await call(new Request(`${link.body.links.bundle}slides.json`));
       expect([read.status, read.headers.get("content-type")]).toEqual([200, "application/json"]);
     },

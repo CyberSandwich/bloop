@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("the demo and live round trips", () => {
-  it("RES-01 demo round trip: claim, list, approve, open, fetch, state open; the screen's End answers Clear-Site-Data, the link is 410 link_revoked and a later mint 409", async () => {
+  it("RES-01 demo round trip: claim, list, approve, open, fetch, state open; the screen's End answers Clear-Site-Data, the link and a later mint are 410 link_revoked", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     // A phone holding a forged account cookie is ignored: the demo never reads it.
@@ -87,7 +87,7 @@ describe("the demo and live round trips", () => {
     await sock.stateWhere((v) => v.state === "ended");
     const gone = await fetchLink(url);
     expect([gone.status, (await problemOf(gone)).code]).toEqual([410, "link_revoked"]);
-    expect((await links(scr.sid, "download")).status).toBe(409);
+    expect((await links(scr.sid, "download")).status).toBe(410);
     sock.close();
   });
 
@@ -210,7 +210,7 @@ describe("OPEN-01 link-life", () => {
     sock.close();
   });
 
-  it("PAIR-11 a link request made for session A and landing after session B is approved is link_revoked; B's, and one naming no session, mint", async () => {
+  it("PAIR-11 a link request made for session A and landing after session B is approved is link_revoked; B's mints; one naming no session is refused", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const approvedAt = async (code: string) => {
@@ -235,7 +235,7 @@ describe("OPEN-01 link-life", () => {
     expect(b.at).not.toBe(a.at);
     expect((await mint(a.at)).body).toMatchObject({ code: "link_revoked" });
     expect((await mint(b.at)).status).toBe(200);
-    expect((await mint()).status).toBe(200);
+    expect((await mint()).status).toBe(400);
     sock.close();
   });
 });
@@ -466,7 +466,7 @@ describe("a converted deck from the file origin", () => {
     }
     expect((await onHost(`${FILE_HOST}/f/${bundle.split("/b/")[1]}`)).status).toBe(404);
     for (let i = 0; i < 8; i++) {
-      const again = await api("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+      const again = await links(scr.sid, "bundle", 0);
       expect(again.status, String(i)).toBe(200);
     }
     const token = (await linkUrl(scr.sid, 0)).split("/f/")[1]?.split("/")[0] ?? "";
@@ -604,8 +604,7 @@ describe("a converted deck from the file origin", () => {
     const file = await libraryFile(m.id);
     await listed(pid, m.sid);
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-    const bundle = () =>
-      api<{ links: { bundle?: string } }>("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+    const bundle = () => links(scr.sid, "bundle", 0);
     expect((await bundle()).body).toMatchObject({ code: "wrong_state" });
     const screens = await api<View>("/api/me/screens", as(m.sid));
     expect(screens.body.screens).toMatchObject([{ fileIds: [file.id], label: "a screen" }]);

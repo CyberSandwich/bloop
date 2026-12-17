@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANIMATED_MAX_BYTES } from "../src/worker/config/library.ts";
-import { api, call, d1, member, ORIGIN, problemOf } from "./harness.ts";
+import { call, d1, links, member, ORIGIN, problemOf } from "./harness.ts";
 import { approveAs, converted, LIBRARY, type LibraryFile, libraryFile, listed, pairedMember } from "./library-live.ts";
 
 const HOST = "https://files.example.test";
@@ -146,10 +146,7 @@ async function deck(o: Setup = {}) {
   await listed(pid, m.sid);
   const approved = await approveAs(pid, m.sid, [file.ref]);
   expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-  const minted = await api<{ links: { bundle?: string } }>("/api/screen/link", {
-    body: { purpose: "bundle", item: 0 },
-    auth: scr.sid,
-  });
+  const minted = await links(scr.sid, "bundle", 0);
   expect(minted.status, JSON.stringify(minted.body)).toBe(200);
   const base = minted.body.links.bundle ?? "";
   const vars = o.admin ? { ADMIN_EMAILS: m.email } : {};
