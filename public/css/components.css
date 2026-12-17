@@ -599,6 +599,12 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 .toast-stack > * {
   pointer-events: auto;
 }
+/* Under 640 a sheet sits at the foot, so its toast goes to the top: it never covers the field it speaks of. */
+@media (max-width: 639.98px) {
+  dialog > .toast-stack {
+    inset: calc(var(--inset) + env(safe-area-inset-top)) 0 auto;
+  }
+}
 @media (max-height: 500px) {
   .toast-stack {
     flex-flow: row;

@@ -295,6 +295,8 @@ a.fm-media {
 .fm-text table {
   border-collapse: collapse;
   font-size: var(--fs-13);
+  /* words stay whole; a wide table scrolls in its box */
+  overflow-wrap: normal;
 }
 .fm-text :is(th, td) {
   padding: 4px 8px;

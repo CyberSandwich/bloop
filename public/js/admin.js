@@ -139,6 +139,8 @@ function select(id, focus = false) {
     byId(name).hidden = name !== id;
   }
   if (focus) byId(`tab-${id}`).focus();
+  // On a phone the strip is wider than the screen: the open tab is always in sight.
+  byId(`tab-${id}`).scrollIntoView({ block: "nearest", inline: "center" });
   history.replaceState(null, "", `#${id}`);
   MODULES[id]?.().then((tab) => tab.mount(byId(id)));
 }

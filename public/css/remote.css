@@ -54,6 +54,13 @@ button.row {
   width: 52px;
   padding: 0;
 }
+/* A phone held landscape: the slide gives way so the file's row above it stays whole (276 is one row, the panel and the
+   gaps). */
+@media (max-width: 899.98px) and (max-height: 431px) {
+  .preview {
+    width: calc((100dvh - 276px) * 16 / 9);
+  }
+}
 /* Two columns: the preview and the notes (notes.css) under the flow, over the buttons. */
 @media (min-width: 900px) {
   .column:has(> .list):has(> :is(.preview, .notes)) {
