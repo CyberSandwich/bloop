@@ -328,7 +328,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
   const HTML_HEADERS = {
     "Content-Type": "text/html",
     ETag: '"v1"',
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; upgrade-insecure-requests",
     "X-Frame-Options": "DENY",
   };
   const FILES: Record<string, [string, string]> = {
@@ -360,7 +360,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     "SITE-10 %s: pages keep DENY and 'none', ?proto= adds nothing, /dev and /proto answer 404",
     async (_name, vars, client) => {
       const page = await serve("/plain?proto=both", vars, client);
-      const csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+      const csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; upgrade-insecure-requests";
       expectHas(page, { "Content-Security-Policy": csp, "X-Frame-Options": "DENY" });
       expect(await page.text()).toBe(PAGE);
       const staged = await serve("/plain?state=x", vars, client);
