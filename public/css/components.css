@@ -440,6 +440,8 @@ li.has-tools {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   overflow: hidden;
+  /* a name with no spaces (an email) must break to earn its ellipsis */
+  overflow-wrap: anywhere;
   font-size: var(--fs-15);
   font-weight: 600;
   line-height: 1.3;
