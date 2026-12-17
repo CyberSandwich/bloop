@@ -474,7 +474,7 @@ export class JobRunner {
         await this.releaseAttempt(j);
         return { skip: taken.reason === "cap_hit" ? "daily_budget" : "busy" };
       }
-      j.secondsTicket = taken.ticket;
+      j.secondsTicket = { ...taken.ticket, meter: "container_seconds" };
       j.secondsTaken = units;
       j.takenAt = this.d.now();
       j.deadline = j.takenAt + secToMs(seconds);
