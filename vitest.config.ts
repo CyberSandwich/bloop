@@ -59,6 +59,15 @@ const GRAPH_VARS = {
   CAP_EMAIL_DAY: "100000",
 };
 
+/** The files each workerd project runs. Every other test file runs in `node`, so none can be left out of all projects. */
+const WORKERD = {
+  worker:
+    "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-tree,library-batch,library-duplicate,library-convert,library-frames,library-links,formats}.test.ts",
+  graph: "test/{auth,oidc}.test.ts",
+  sockets: "test/{flow,pairing-abuse,animated-serve}.test.ts",
+  strict: "test/guest-drop-off.test.ts",
+};
+
 const worker = (name: string, include: string[], vars: Record<string, unknown> = {}, test: object = {}) => ({
   plugins: [
     cloudflareTest({
@@ -78,59 +87,19 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          include: [
-            "test/upload-engine.test.ts",
-            "test/library-upload.test.ts",
-            "test/machine.property.test.ts",
-            "test/dev-build.test.ts",
-            "test/build-prefix.test.ts",
-            "test/gate-citations.test.ts",
-            "test/ci-wait.test.ts",
-            "test/live-check.test.ts",
-            "test/gate-refs.test.ts",
-            "test/pdf-scan.test.ts",
-            "test/dev-vars.test.ts",
-            "test/framed.test.ts",
-            "test/viewer-client.test.ts",
-            "test/copy-pair.test.ts",
-            "test/remote-command.test.ts",
-            "test/client-data.test.ts",
-            "test/library-client.test.ts",
-            "test/library-lazy.test.ts",
-            "test/library-present.test.ts",
-            "test/library-handover.test.ts",
-            "test/library-stuck.test.ts",
-            "test/library-menus.test.ts",
-            "test/dev-modes.test.ts",
-            "test/library-pane.test.ts",
-            "test/motion.test.ts",
-            "test/animated-client.test.ts",
-            "test/animated-screen.test.ts",
-            "test/builds.test.ts",
-            "test/library-search.test.ts",
-            "test/library-gestures.test.ts",
-            "test/library-writes.test.ts",
-            "test/library-fold.test.ts",
-            "test/library-read.test.ts",
-            "test/library-rows.test.ts",
-            "test/names-rule.test.ts",
-            "test/link-fetch.test.ts",
-            "test/ui-primitives.test.ts",
-            "test/pptx2html-vendor.test.ts",
-          ],
+          include: ["test/*.test.ts"],
+          exclude: Object.values(WORKERD),
         },
       },
-      worker("worker", [
-        "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-tree,library-batch,library-duplicate,library-convert,library-frames,library-links,formats}.test.ts",
-      ]),
-      worker("graph", ["test/{auth,oidc}.test.ts"], GRAPH_VARS),
+      worker("worker", [WORKERD.worker]),
+      worker("graph", [WORKERD.graph], GRAPH_VARS),
       worker(
         "sockets",
-        ["test/{flow,pairing-abuse,animated-serve}.test.ts"],
+        [WORKERD.sockets],
         { LINK_BINDING_DEFAULT: "enforce", FILE_ORIGIN: "https://files.example.test" },
         { isolate: false, maxWorkers: 1, fileParallelism: false, sequence: { groupOrder: 1 } },
       ),
-      worker("strict", ["test/guest-drop-off.test.ts"], { GUEST_DROP: "off" }),
+      worker("strict", [WORKERD.strict], { GUEST_DROP: "off" }),
     ],
   },
 });
