@@ -22,8 +22,13 @@
   padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
     calc(var(--inset) + env(safe-area-inset-left));
 }
+/* --k, the waiting screen's scale on a large display (fitQr sets it and clears it once the card goes). */
+.page-screen .bar,
+:is([data-mode="waiting"], [data-mode="scanned"]) :is(#stage, .hint, .code-row, #controls) {
+  zoom: var(--k, 1);
+}
 .page-screen main {
-  --top: calc(var(--inset) + env(safe-area-inset-top) + var(--frame-h) + 16px);
+  --top: calc((var(--inset) + var(--frame-h) + 16px) * var(--k, 1) + env(safe-area-inset-top));
   flex: 1;
   min-height: 0;
   display: grid;
@@ -63,8 +68,10 @@
 .line:empty {
   display: none;
 }
+/* No width cap: fitQr bounds the card by the height, and a capped pane would stack it on a wide screen. */
 :is([data-mode="waiting"], [data-mode="scanned"]) .pane {
-  gap: var(--space-5);
+  gap: calc(var(--space-5) * var(--k, 1));
+  max-width: none;
 }
 /* Unseen but announced: with the list showing, while presenting (pure black leaves the heading no contrast), and
    under a claim, which shows the match number alone. */
@@ -82,7 +89,7 @@ main:has(> .side:not([hidden])) #stage,
 .qr-card {
   grid-area: qr;
   position: relative;
-  border-radius: var(--r-stage);
+  border-radius: calc(var(--r-stage) * var(--k, 1));
   background: var(--surface);
   box-shadow: var(--sh-frame);
   line-height: 0;
@@ -116,7 +123,7 @@ main:has(> .side:not([hidden])) #stage,
 .ring rect {
   fill: none;
   stroke: var(--robin-deep);
-  stroke-width: 6;
+  stroke-width: calc(6px * var(--k, 1));
   stroke-linecap: round;
   transition: stroke-dasharray 1s linear;
 }
@@ -173,7 +180,7 @@ main:has(> .side:not([hidden])) #stage,
 }
 /* The longest line (about 23 em) holds one line within the QR card (fitQr sets --qr). */
 .hint {
-  font-size: clamp(13px, calc(var(--qr, 360px) / 24), 15px);
+  font-size: clamp(13px, calc(var(--qr, 360px) / 24 / var(--k, 1)), var(--fs-19));
   color: var(--muted);
 }
 [data-mode="idle"] .pane,
@@ -200,10 +207,10 @@ main:has(> .side:not([hidden])) #stage,
    with a short window, so a phone held on its side keeps the title, the lines and the code row beside the card. Each
    item starts the column at its own width, so the code row and Continue's row sit on its left edge. */
 .is-beside .pane {
-  grid-template: 1fr auto auto auto 1fr / auto fit-content(600px);
+  grid-template: 1fr auto auto auto 1fr / auto fit-content(calc(720px * var(--k, 1)));
   grid-template-areas: "qr ." "qr stage" "qr hint" "qr code" "qr .";
-  column-gap: clamp(48px, 6vw, 112px);
-  row-gap: min(var(--space-5), 3vh);
+  column-gap: calc(clamp(48px, 6vw, 112px) * var(--k, 1));
+  row-gap: min(var(--space-5) * var(--k, 1), 3vh);
   justify-content: center;
   justify-items: start;
   text-align: left;

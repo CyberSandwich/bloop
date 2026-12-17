@@ -14,7 +14,13 @@ const sizeQr = (/** @type {number} */ n) => ["width", "height"].map((k) => dom.q
  */
 export function fitQr() {
   const { main, pane, qrPanel, ringRect } = dom;
-  if (!qrPanel.offsetParent) return main.classList.remove("is-beside");
+  if (!qrPanel.offsetParent) {
+    document.body.style.removeProperty("--k");
+    return main.classList.remove("is-beside");
+  }
+  // A large screen is read from further away: past 720 by 900 everything grows with the room, at most twice (screen.css).
+  const k = Math.min(2, Math.max(1, Math.min(main.clientWidth / 720, main.clientHeight / 900)));
+  document.body.style.setProperty("--k", String(k));
   sizeQr(0);
   main.classList.add("is-beside");
   const side = 2 * qrPanel.offsetLeft;
