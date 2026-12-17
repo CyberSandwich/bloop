@@ -299,7 +299,7 @@ describe("the write path", () => {
       sent.at(-1)?.answer(200, { done: [id], refused: [] });
       await tick();
     }
-    const first = toast.mock.calls.find(([t]: [{ title: string }]) => t.body.includes("Notes"))?.[0];
+    const first = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     first.action.run();
     first.action.run();
     await tick();
@@ -404,7 +404,7 @@ describe("the write path", () => {
     await tick();
     sent[0]?.answer(200, { done: ["notes"], refused: [] });
     await tick();
-    const trashed = toast.mock.calls.find(([t]: [{ title: string }]) => t.body.includes("Notes"))?.[0];
+    const trashed = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     store.set({ view: "trash" });
     perform("restore", "notes", host);
     await tick();
