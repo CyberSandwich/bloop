@@ -416,7 +416,9 @@ export function mountDock(state) {
     const left = room().clientWidth - insetPx() - col.offsetWidth;
     const footLeft = foot ? left + foot.getBoundingClientRect().left - col.getBoundingClientRect().left : Infinity;
     // Each part's height above the dock's foot by layout offsets: a bar rising in is still moving.
-    const under = [...dock.children].filter((c) => [...c.children].some((n) => n.getBoundingClientRect().right > footLeft));
+    const under = [...dock.children].filter((c) =>
+      [...c.children].some((n) => n.getBoundingClientRect().right > footLeft),
+    );
     const rise = Math.max(0, ...under.map((c) => height - /** @type {HTMLElement} */ (c).offsetTop));
     return rise ? `calc(${rise}px + 2 * var(--inset) + env(safe-area-inset-bottom))` : "var(--inset)";
   }
@@ -460,4 +462,6 @@ export function mountDock(state) {
   // The strip's room and the dock's own height follow the window and the dock's size.
   fit.add(room(), () => paint(state.get(), true));
   fit.add(dock, settle);
+  // Dragging the pane wider moves its foot under a bar: the list gives up that width.
+  fit.add(byId("files"), settle);
 }
