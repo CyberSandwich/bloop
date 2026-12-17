@@ -184,7 +184,13 @@ export async function runEffects(
         deps.push(fx.to);
         break;
       case "mint":
-        minted = (await deps.seams.mint(fx.purpose, fx.item)) ?? minted;
+        // The machine has already committed, so a failed mint must not skip the approval's audit row, the member's
+        // screen row or the alarm: the screen asks for the link again.
+        try {
+          minted = (await deps.seams.mint(fx.purpose, fx.item)) ?? minted;
+        } catch {
+          console.error("mint_failed");
+        }
         break;
       case "revokeLinks":
         await deps.seams.revokeLinks();

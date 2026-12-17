@@ -4,6 +4,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import { LinkLedger } from "../src/worker/do/ledger.ts";
 import { userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -53,7 +54,7 @@ afterEach(() => {
 });
 
 describe("the demo and live round trips", () => {
-  it("RES-01 demo round trip: claim, list, approve, open, fetch, state open; the screen's End answers Clear-Site-Data, the link is 410 link_revoked and a later mint 409", async () => {
+  it("RES-01 demo round trip: claim, list, approve, open, fetch, state open; the screen's End answers Clear-Site-Data, the link and a later mint are 410 link_revoked", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     // A phone holding a forged account cookie is ignored: the demo never reads it.
@@ -86,7 +87,7 @@ describe("the demo and live round trips", () => {
     await sock.stateWhere((v) => v.state === "ended");
     const gone = await fetchLink(url);
     expect([gone.status, (await problemOf(gone)).code]).toEqual([410, "link_revoked"]);
-    expect((await links(scr.sid, "download")).status).toBe(409);
+    expect((await links(scr.sid, "download")).status).toBe(410);
     sock.close();
   });
 
@@ -209,7 +210,7 @@ describe("OPEN-01 link-life", () => {
     sock.close();
   });
 
-  it("PAIR-11 a link request made for session A and landing after session B is approved is link_revoked; B's, and one naming no session, mint", async () => {
+  it("PAIR-11 a link request made for session A and landing after session B is approved is link_revoked; B's mints; one naming no session is refused", async () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const approvedAt = async (code: string) => {
@@ -234,7 +235,7 @@ describe("OPEN-01 link-life", () => {
     expect(b.at).not.toBe(a.at);
     expect((await mint(a.at)).body).toMatchObject({ code: "link_revoked" });
     expect((await mint(b.at)).status).toBe(200);
-    expect((await mint()).status).toBe(200);
+    expect((await mint()).status).toBe(400);
     sock.close();
   });
 });
@@ -465,11 +466,29 @@ describe("a converted deck from the file origin", () => {
     }
     expect((await onHost(`${FILE_HOST}/f/${bundle.split("/b/")[1]}`)).status).toBe(404);
     for (let i = 0; i < 8; i++) {
-      const again = await api("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+      const again = await links(scr.sid, "bundle", 0);
       expect(again.status, String(i)).toBe(200);
     }
     const token = (await linkUrl(scr.sid, 0)).split("/f/")[1]?.split("/")[0] ?? "";
     expect((await onHost(`${FILE_HOST}/b/${token}/t.webp`)).status).toBe(404);
+  });
+
+  it("PAIR-11 a link that fails to mint at approval leaves the approval whole: answered, audited and on the member's list of screens; the screen's next request mints", async () => {
+    const { m, scr, pid } = await pairedMember();
+    const file = await libraryFile(m.id, { ext: "pdf", name: "Plan.pdf" });
+    await listed(pid, m.sid);
+    const add = vi.spyOn(LinkLedger.prototype, "add").mockImplementationOnce(() => {
+      throw new Error("storage");
+    });
+    const approved = await approveAs(pid, m.sid, [file.ref]);
+    expect(add).toHaveBeenCalledOnce();
+    add.mockRestore();
+    expect(approved.status).toBe(200);
+    const audited =
+      "SELECT a.type FROM audit_event a JOIN session s ON s.id = a.session_id WHERE s.screen_ref = ? AND a.type = 'approved'";
+    expect(await d1(audited, scr.ref)).toEqual([{ type: "approved" }]);
+    expect((await api<View>("/api/me/screens", as(m.sid))).body.screens).toMatchObject([{ fileIds: [file.id] }]);
+    expect((await links(scr.sid, "protocol")).status).toBe(200);
   });
 
   it("REL-16 a library deck approved for the page mints no protocol link and stays approved until its first bundle read, which opens the session; an app launch is not opened by one", async () => {
@@ -585,8 +604,7 @@ describe("a converted deck from the file origin", () => {
     const file = await libraryFile(m.id);
     await listed(pid, m.sid);
     expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-    const bundle = () =>
-      api<{ links: { bundle?: string } }>("/api/screen/link", { body: { purpose: "bundle", item: 0 }, auth: scr.sid });
+    const bundle = () => links(scr.sid, "bundle", 0);
     expect((await bundle()).body).toMatchObject({ code: "wrong_state" });
     const screens = await api<View>("/api/me/screens", as(m.sid));
     expect(screens.body.screens).toMatchObject([{ fileIds: [file.id], label: "a screen" }]);

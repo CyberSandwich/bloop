@@ -354,7 +354,7 @@ export const METERS = {
 export type MeterName = keyof typeof METERS;
 export const isMeter = (name: string): name is MeterName => Object.hasOwn(METERS, name);
 /** The meters whose take hands back a refund ticket: the work a caller can start and then not do. */
-export const REFUNDABLE_METERS = [
+const REFUNDABLE_METERS = [
   "container_seconds",
   "upload_user",
   "upload_user_bytes",

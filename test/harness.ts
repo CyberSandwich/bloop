@@ -232,15 +232,21 @@ export interface Links {
   download: string | null;
   pdf: string | null;
   view: string | null;
+  bundle?: string;
 }
 
 /** The https URL inside the protocol link (or the PDF link) a screen was given. */
 export const urlOf = (links: Partial<Links>): string =>
   (links.protocol ?? links.pdf ?? "").replace(PROTOCOL_PREFIX, "");
 
-/** The poll path's mint: `POST /api/screen/link`. */
-export const links = (sid: string, purpose: string, item?: number) =>
-  api<{ links: Links }>("/api/screen/link", { body: { purpose, ...(item === undefined ? {} : { item }) }, auth: sid });
+/** The poll path's mint, `POST /api/screen/link`, for the session the screen's view shows (none: 0, no session's). */
+export async function links(sid: string, purpose: string, item?: number) {
+  const { approvedAt } = (await api<{ approvedAt: number | null }>("/api/screen/state", { auth: sid })).body;
+  return api<{ links: Links }>("/api/screen/link", {
+    body: { purpose, ...(item === undefined ? {} : { item }), approvedAt: approvedAt ?? 0 },
+    auth: sid,
+  });
+}
 
 /** A demo screen and phone paired and `ids` approved over the poll path: no socket anywhere. */
 export async function approvePolled(ids = [DEMO_ITEMS.deck.id]) {
