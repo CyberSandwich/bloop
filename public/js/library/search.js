@@ -86,7 +86,7 @@ function wordScore(q, words, mode) {
 }
 
 /** Easter Sunday of a year (the anonymous Gregorian computus) as [month index, day]. @param {number} y @returns {[number, number]} */
-export function easter(y) {
+function easter(y) {
   const [a, b, c] = [y % 19, Math.floor(y / 100), y % 100];
   const [d, e, f] = [Math.floor(b / 4), b % 4, Math.floor((b + 8) / 25)];
   const g = Math.floor((b - f + 1) / 3);
