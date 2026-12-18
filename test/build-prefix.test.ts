@@ -64,6 +64,17 @@ describe("the build folder", () => {
         `<link rel="modulepreload" href="/js/vendor/lib-00000000/u.js">\n` +
         `<script type="module" src="/v/${id}/js/a.js"></script>\n`,
     );
+    expect([...out.keys()].some((k) => k.endsWith(".d.ts"))).toBe(false);
+    expect(buildFolder([...out.keys()])).toBe(id);
+    expect(buildFolder(["a.html"])).toBeUndefined();
+    expect(() => buildFolder(["v/0123456789ab/js/a.js", "v/ba9876543210/js/a.js"])).toThrow(/more than one/);
+    // build() hashes a vendored unit's bytes into its name: drop the unit, as the tree has no real one.
+    const { "js/vendor/lib-00000000/u.js": _unit, ...plain } = TREE;
+    const root = site({ ...plain, "js/a.js": "export const a=1;\n" });
+    build(root, [], new Map(), true);
+    const files = readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" });
+    expect(files.filter((f) => /^(js|css)\//.test(f))).toEqual([]);
+    expect(files.some((f) => /^v\/[0-9a-f]{12}\/js\/a\.js$/.test(f))).toBe(true);
   });
 
   it("keeps its name for the same bytes and takes a new one when any file of it changes", () => {
@@ -82,28 +93,9 @@ describe("the build folder", () => {
     expect(out.get("dev/page.js")).toContain(`from"/v/${id}/js/b.js"`);
   });
 
-  it("does not ship type declarations", () => {
-    expect([...built(TREE).keys()].some((k) => k.endsWith(".d.ts"))).toBe(false);
-  });
-
   it("refuses a lazy import of a non-literal and an absolute specifier inside the tree", () => {
     expect(() => built({ ...TREE, "js/c.js": "export const c=(x)=>import(x);\n" })).toThrow(/non-literal/);
     expect(() => built({ ...TREE, "js/c.js": 'import{b}from"/js/b.js";export const c=b;\n' })).toThrow(/absolute/);
-  });
-
-  it("names one folder, none for a site without scripts, and fails on two", () => {
-    expect(buildFolder(["v/0123456789ab/js/a.js", "v/0123456789ab/css/x.css", "a.html"])).toBe("0123456789ab");
-    expect(buildFolder(["a.html"])).toBeUndefined();
-    expect(() => buildFolder(["v/0123456789ab/js/a.js", "v/ba9876543210/js/a.js"])).toThrow(/more than one/);
-  });
-
-  it("writes dist/ without the unprefixed tree", () => {
-    const { "js/vendor/lib-00000000/u.js": _unit, ...plain } = TREE;
-    const root = site({ ...plain, "js/a.js": "export const a=1;\n" });
-    build(root, [], new Map(), true);
-    const files = readdirSync(join(root, "dist"), { recursive: true, encoding: "utf8" });
-    expect(files.filter((f) => /^(js|css)\//.test(f))).toEqual([]);
-    expect(files.some((f) => /^v\/[0-9a-f]{12}\/js\/a\.js$/.test(f))).toBe(true);
   });
 });
 

@@ -49,14 +49,14 @@ const SECTIONS = /** @type {const} */ ([
 ]);
 
 /** Alt+Shift, by physical key: Alt rewrites a letter on a Mac, and Shift a bracket. Nothing in library/ answers Alt+Shift. */
-export const CHORDS = {
+const CHORDS = {
   open: { key: "M", alt: true, shift: true, code: "KeyM" },
   prev: { key: "[", alt: true, shift: true, code: "BracketLeft" },
   next: { key: "]", alt: true, shift: true, code: "BracketRight" },
 };
 
 /** @param {KeyboardEvent} e @returns {keyof typeof CHORDS | undefined} */
-export const chordOf = (e) =>
+const chordOf = (e) =>
   /** @type {(keyof typeof CHORDS)[]} */ (Object.keys(CHORDS)).find(
     (name) => e.code === CHORDS[name].code && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey,
   );
@@ -64,14 +64,14 @@ export const chordOf = (e) =>
 const ORDER = SECTIONS.flat().map(([id]) => `l-${id}`);
 
 /** The mode `dir` away, wrapping at either end; from a state outside the list, its first or last. @param {string} id @param {1 | -1} dir */
-export const modeBeside = (id, dir) => {
+const modeBeside = (id, dir) => {
   const at = ORDER.indexOf(id);
   if (at < 0) return (dir > 0 ? ORDER[0] : ORDER.at(-1)) ?? "";
   return ORDER[(at + dir + ORDER.length) % ORDER.length] ?? "";
 };
 
 /** The address of another state: the query kept, less what the current state's own address part put there. @param {string} href @param {string} next @param {string} [owned] */
-export function addressOf(href, next, owned = "") {
+function addressOf(href, next, owned = "") {
   const url = new URL(href);
   for (const key of new URLSearchParams(owned).keys()) url.searchParams.delete(key);
   url.searchParams.set("state", next);
@@ -79,12 +79,12 @@ export function addressOf(href, next, owned = "") {
 }
 
 /** Clears what the page saved on this device: its `fm.` and `fm:` keys. @param {Storage} area */
-export function resetLayout(area) {
+function resetLayout(area) {
   for (const key of Object.keys(area)) if (/^fm[.:]/.test(key)) area.removeItem(key);
 }
 
 /** The menu's entries; `go` switches state, `phone` leaves the chords off (a touch has no keys). @param {{id: string, go: (id: string) => void, reset: () => void, phone?: boolean}} o @returns {(MenuItem | "-")[]} */
-export function entries({ id, go, reset, phone = false }) {
+function entries({ id, go, reset, phone = false }) {
   // An icon on each, so the labels line up with the ticked states above them.
   /** @param {string} label @param {import("../js/types.js").IconPart[]} icon @param {() => void} run @param {keyof typeof CHORDS} [chord] @returns {MenuItem} */
   const tool = (label, icon, run, chord) => ({
