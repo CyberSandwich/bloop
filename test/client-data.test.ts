@@ -2,8 +2,9 @@
 // controls' placement, the refusal words and the format-table readers. Project `node`.
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../public/js/core/api.js";
+import { didntLoad } from "../public/js/core/did-not-load.js";
 import { placeControls } from "../public/js/core/placement.js";
-import { codeToast, didntLoad, refusalToast } from "../public/js/core/refusal.js";
+import { codeToast, refusalToast } from "../public/js/core/refusal.js";
 import { linkAddress } from "../public/js/library/columns.js";
 import { clockLabel } from "../public/js/shared/date.js";
 import { cleanLink, playerOf } from "../public/js/shared/links.js";

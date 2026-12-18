@@ -4,10 +4,10 @@
 // Approve sends, is read from them: the files among them the server knows, a ticked folder standing for its files.
 /** @import {Tree} from "../library/tree.js" */
 import { addedRows } from "../core/add-rows.js";
+import { addLine, CHOOSER } from "../core/copy-chooser.js";
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
-import { addLine, CHOOSER } from "../core/copy-phone.js";
 import { styled } from "../core/lazy.js";
 import { openFileMenu } from "../core/menu-sheet.js";
 import { fit, layoutFor } from "../core/placement.js";

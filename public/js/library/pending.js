@@ -5,7 +5,7 @@
 /** @import {Command} from "./commands.js" */
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
-import { didntLoad } from "../core/refusal.js";
+import { didntLoad } from "../core/did-not-load.js";
 import { toast } from "../core/toast.js";
 import { commandById, perform, register } from "./commands.js";
 import { dropsOn } from "./gesture.js";

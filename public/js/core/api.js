@@ -2,7 +2,6 @@
 // The browser adds Origin and Sec-Fetch-Site; every write declares application/json, which is what
 // the Worker's CSRF check (PAIR-06) looks for.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
-import { ERRORS } from "../shared/errors.js";
 import { FETCH_TIMEOUT_MS } from "./timing.js";
 
 /**
@@ -13,12 +12,14 @@ import { FETCH_TIMEOUT_MS } from "./timing.js";
  */
 
 /**
+ * The table of codes loads on the first failure, not with the page: a read that works never needs it.
  * @param {unknown} code
  * @param {object} [extra] another page's own table of codes (the account pages': errors-app.js)
- * @returns {code is ErrorCode}
+ * @returns {Promise<boolean>} rejects when the table did not load (offline), which the caller reports as such
  */
-const isErrorCode = (code, extra) =>
-  typeof code === "string" && (Object.hasOwn(ERRORS, code) || (extra !== undefined && Object.hasOwn(extra, code)));
+const isErrorCode = async (code, extra) =>
+  typeof code === "string" &&
+  (Object.hasOwn(extra ?? {}, code) || Object.hasOwn((await import("../shared/errors.js")).ERRORS, code));
 
 /**
  * @param {{fetch?: typeof fetch, extra?: object}} [deps]
@@ -93,8 +94,10 @@ export function createApi(deps = {}) {
     const code = body?.code;
     // Retry-After in whole seconds (an HTTP date is not honored).
     const after = Number(res.headers.get("Retry-After"));
-    const error = isErrorCode(code, deps.extra)
-      ? code
+    const known = await isErrorCode(code, deps.extra).catch(() => null);
+    if (known === null) return { ok: false, error: "offline" };
+    const error = known
+      ? /** @type {ErrorCode} */ (code)
       : res.status >= 500 || body === null
         ? "service_down"
         : "bad_request";

@@ -1,7 +1,7 @@
 // How a file reaches the phone page: the picker, a drop anywhere on it, and a row's own buttons. Each feeds core/add.js,
 // asked for at the first tap so it loads while the picker is open; a failed load asks again.
 
-import { didntLoad } from "../core/refusal.js";
+import { didntLoad } from "../core/did-not-load.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
 import { c } from "./page.js";

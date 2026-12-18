@@ -2,7 +2,7 @@
 // them (library/list.js `picture`), as many as the pill holds, then "+X" for the rest, or "No Files Selected".
 // Nothing in the Library shows a selection as pictures, so this part is the phone's own.
 /** @import {createStore} from "../library/state.js" */
-import { CHOOSER } from "../core/copy-phone.js";
+import { CHOOSER } from "../core/copy-chooser.js";
 import { fit } from "../core/placement.js";
 import { setRing } from "../core/tiles.js";
 import { el } from "../core/ui.js";
