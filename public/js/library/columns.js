@@ -97,11 +97,19 @@ export function measureColumns(files, tree, cols, now) {
  */
 export function spreadColumns(files) {
   files.style.setProperty("--spread", "0px");
+  for (const c of files.querySelectorAll(".is-fit-off")) c.classList.remove("is-fit-off");
   const rows = [...files.querySelectorAll(".fm-row")];
   const shown = [...(rows[0]?.querySelectorAll(".fm-cols > .fm-c") ?? [])].filter(
     (c) => /** @type {HTMLElement} */ (c).offsetWidth,
   );
   if (shown.length === 0) return;
+  // The name holds `--name-min` in the header and the rows; the last columns go while that overflows a line. Offsets,
+  // not rects: a rect carries a dragged column's translate.
+  const lines = [files.querySelector(".fm-head"), rows[0]].filter((l) => l instanceof HTMLElement);
+  while (shown.length > 1 && lines.some((l) => l.scrollWidth > l.clientWidth)) {
+    const off = /** @type {HTMLElement} */ (shown.pop()).dataset.c;
+    for (const c of files.querySelectorAll(`.fm-c[data-c="${off}"]`)) c.classList.add("is-fit-off");
+  }
   const own = getComputedStyle(files);
   const need = Math.max(
     ...rows.map((r) => {

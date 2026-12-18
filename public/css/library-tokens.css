@@ -56,6 +56,8 @@
   --fit-slack: 4px;
   --spread-max: 120px;
   --name-gap: 24px;
+  /* the least a name keeps, in the header and every row alike; columns past it are hidden (columns.js) */
+  --name-min: 16ch;
   /* font size: the folder's item count on its tile, the converting percentage */
   --fs-count: 11px;
   --fs-count-folder: 16px;

@@ -4,6 +4,7 @@
 import { glide, timing } from "../core/motion.js";
 import { byId, el } from "../core/ui.js";
 import { movable, moved, placed } from "./col-order.js";
+import { spreadColumns } from "./columns.js";
 import { select } from "./commands.js";
 import { columnAt, covered, gestureOf, paneSize, sideSize } from "./gesture.js";
 import { rowMenu } from "./menus.js";
@@ -208,6 +209,7 @@ function dragHead(e, cell) {
           /** @type {HTMLElement} */ (n).style.removeProperty("translate");
           n.classList.remove("is-dragged");
         }
+        spreadColumns(files);
       });
       const now = store.get().cols;
       if (now.join() !== before.join()) void savePrefs({ cols: now }, { cols: before });

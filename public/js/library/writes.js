@@ -279,7 +279,7 @@ function refuse(reply, host) {
   if (reply.ok) return;
   const code = String(reply.code ?? reply.error);
   if (reply.error === "offline")
-    return toast({ title: W.offline, body: W.offlineLine, tone: "warning", icon: CHROME_ICONS["wifi-off"] });
+    return toast({ title: W.offline, body: "", tone: "warning", icon: CHROME_ICONS["wifi-off"] });
   if (code === "not_found") {
     toast({ title: W.gone, body: W.goneLine, tone: "warning" });
     return host.load();

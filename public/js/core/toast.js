@@ -2,7 +2,8 @@
 // row: a glyph tile, a title and a line, and one action at the end. A plain one goes after 5 s, one with an action after
 // 8 s (or `ms`), or on a tap; the pointer or focus resting on it pauses its clock, and when it leaves with focus inside
 // (an action was pressed, or its time came while focus rested there), focus goes back to where it was before it entered.
-// A toast showing, passed again, stays as it is; so does one with no action whose title and line match one showing.
+// A toast showing, passed again, stays as it is; so does one matching one showing in title, line, tone and action's label
+// (its new action is the one pressed, and its clock starts over). Three at most, two on a phone.
 // The title is the event; the line says what (a count, or the one item's name, which ellipsizes in the middle) or the
 // fix. One live region that outlives every toast announces it; an error
 // interrupts. The upload pill (pill.js) joins the same stack.
@@ -14,7 +15,9 @@ import { icon } from "./svg.js";
 
 const PLAIN_MS = 5000;
 const ACTION_MS = 8000;
-const MAX = 3;
+const PHONE = "(max-width: 639px)";
+/** Three at most, two on a phone (the rest would stand off the screen's edge, unseen and still running). */
+const max = () => (g.matchMedia?.(PHONE).matches ? 2 : 3);
 /** The exit animation's length: base.css --dur-out (a test pins them equal; reading the token costs every page). */
 const OUT_MS = 200;
 
@@ -39,7 +42,7 @@ const g = globalThis;
 
 /** @type {any} */
 let stack = null;
-/** The toasts showing, oldest first. @type {{t: Toast, leave: () => void}[]} */
+/** The toasts showing, oldest first; `run` (re)starts the clock unless the pointer or focus rests on it. @type {{t: Toast, hovered: boolean, focused: boolean, run: () => void, leave: () => void}[]} */
 const shown = [];
 /** @type {any} */
 let live;
@@ -55,6 +58,19 @@ export function liftToast() {
   // append moves the node, and a move hides a shown popover, so showPopover goes after it.
   home().append(stack);
   stack.showPopover();
+  // The move drops focus (no focusout is promised) and the pointer's enter is not sent again, so a clock paused by either
+  // would never restart.
+  for (const s of shown) {
+    s.hovered = s.focused = false;
+    s.run();
+  }
+  // On a phone the sheet sits at the foot: the stack stands 8 px above it. Set on the dialog, so a rule on the stack itself
+  // (library-large.css's) still wins.
+  const dialog = g.document.querySelector("dialog[open]");
+  if (!dialog) return;
+  if (g.matchMedia?.(PHONE).matches)
+    dialog.style.setProperty("--toast-lift", `${dialog.getBoundingClientRect().height + 8}px`);
+  else dialog.style.removeProperty("--toast-lift");
 }
 
 function lane() {
@@ -96,11 +112,12 @@ function giveBack(made) {
   back = null;
 }
 
-/** @param {Toast} t */
-export function toast(t) {
-  if (t.replaces) shown.find((s) => s.t === t.replaces)?.leave();
-  if (shown.some((s) => s.t === t || (!t.action && !s.t.action && s.t.title === t.title && s.t.body === t.body)))
-    return;
+/**
+ * One toast's row, as the stack draws it; no clock, no handlers (the dev gallery lays every toast out with it). The action
+ * runs through `current()`, so a repeat that swaps the action in is the one pressed.
+ * @param {Toast} t @param {() => Toast} [current]
+ */
+export function rowOf(t, current = () => t) {
   const { title, body, action } = t;
   const tone = t.tone ?? "info";
   const make = (/** @type {string} */ tag) => g.document.createElement(tag);
@@ -138,18 +155,41 @@ export function toast(t) {
     const button = make("button");
     button.className = "btn toast-act glass";
     button.textContent = action.label;
-    button.addEventListener("click", action.run);
+    button.addEventListener("click", () => current().action?.run());
     made.append(button);
   }
+  return made;
+}
+
+/** What makes two toasts the same one. @param {Toast} t */
+const keyOf = (t) => JSON.stringify([t.title, t.body, t.tone ?? "info", t.action?.label]);
+
+/** @param {Toast} t */
+export function toast(t) {
+  if (t.replaces) shown.find((s) => s.t === t.replaces)?.leave();
+  const same = shown.find((s) => s.t === t || keyOf(s.t) === keyOf(t));
+  if (same) {
+    // The one showing stays; the new action is the one it runs, and its life starts over.
+    same.t = t;
+    same.run();
+    return;
+  }
+  const { title, body, action } = t;
+  const tone = t.tone ?? "info";
+  const made = rowOf(t, () => entry.t);
   const ms = t.ms ?? (action ? ACTION_MS : PLAIN_MS);
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   let gone = false;
-  // The clock runs only while neither the pointer nor focus rests on the toast.
-  let hovered = false;
-  let focused = false;
   const entry = {
     t,
+    // The clock runs only while neither the pointer nor focus rests on the toast.
+    hovered: false,
+    focused: false,
+    run() {
+      clearTimeout(timer);
+      if (ms && !gone && !entry.hovered && !entry.focused) timer = setTimeout(entry.leave, ms);
+    },
     leave() {
       if (gone) return;
       gone = true;
@@ -160,35 +200,34 @@ export function toast(t) {
       setTimeout(() => leaveStack(made), OUT_MS);
     },
   };
-  const run = () => {
-    clearTimeout(timer);
-    if (ms && !gone && !hovered && !focused) timer = setTimeout(entry.leave, ms);
-  };
   made.addEventListener("click", () => {
     entry.leave();
-    t.tappedAway?.();
+    entry.t.tappedAway?.();
   });
-  made.addEventListener("pointerenter", () => {
-    hovered = true;
-    run();
+  // Only a mouse rests on a toast: a touch's enter has no leave until the next tap elsewhere.
+  made.addEventListener("pointerenter", (/** @type {any} */ e) => {
+    if (e.pointerType !== "mouse") return;
+    entry.hovered = true;
+    entry.run();
   });
-  made.addEventListener("pointerleave", () => {
-    hovered = false;
-    run();
+  made.addEventListener("pointerleave", (/** @type {any} */ e) => {
+    if (e.pointerType !== "mouse") return;
+    entry.hovered = false;
+    entry.run();
   });
   made.addEventListener("focusin", (/** @type {any} */ e) => {
     if (!stack?.contains(e.relatedTarget)) back = e.relatedTarget;
-    focused = true;
-    run();
+    entry.focused = true;
+    entry.run();
   });
   made.addEventListener("focusout", (/** @type {any} */ e) => {
     if (made.contains(e.relatedTarget)) return;
-    focused = false;
-    run();
+    entry.focused = false;
+    entry.run();
   });
-  while (shown.length >= MAX) shown[0]?.leave();
+  while (shown.length >= max()) shown[0]?.leave();
   shown.push(entry);
   lane().append(made);
-  run();
+  entry.run();
   announce(t.label ?? [title, body].filter(Boolean).join(". "), tone === "error");
 }

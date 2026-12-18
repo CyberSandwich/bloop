@@ -82,6 +82,7 @@ function cell(c, text) {
 /** One row's face, its parts fixed by `it` and the view's columns; the selection is painted over it later. @param {Item} it @param {number} depth @param {boolean} open @param {State} s @param {string[]} cols */
 function rowFace(it, depth, open, s, cols) {
   const [head, tail] = splitName(it.name);
+  const tree = it.isFolder && s.view !== "trash";
   const cls = [
     "row fm-row",
     it.status !== "ready" && "is-off",
@@ -98,7 +99,7 @@ function rowFace(it, depth, open, s, cols) {
       "aria-selected": "false",
       tabindex: "-1",
       title: it.name,
-      ...(it.isFolder ? { "aria-expanded": String(open), "data-drop": it.id } : {}),
+      ...(it.isFolder ? { ...(tree ? { "aria-expanded": String(open) } : {}), "data-drop": it.id } : {}),
     },
     [
       ...(it.status === "uploading" ? [loader(it.name, null)] : []),
@@ -114,7 +115,7 @@ function rowFace(it, depth, open, s, cols) {
         },
         [
           ...picture(it),
-          ...(it.isFolder
+          ...(tree
             ? [glyph("chevron-right", "fm-chev"), el("span", { class: "fm-mark" }, [glyph("chevron-right")])]
             : []),
           el("span", { class: "fm-box" }, [glyph("check")]),

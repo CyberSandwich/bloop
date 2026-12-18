@@ -236,6 +236,8 @@ function columnsMenu(at, column) {
     label: name(c),
     checked,
     toggle: true,
+    // The whole list's menu stays open to tick several; one column's is a single pick.
+    keep: i < 0,
     glyph: ICONS[COLUMN_GLYPH[c] ?? "file"],
     icon: ICONS.check,
     run: () => perform(id, arg, host),
@@ -251,7 +253,9 @@ function columnsMenu(at, column) {
         {
           label: F.resetCols,
           glyph: ICONS["rotate-ccw"],
-          disabled: s.cols.join() === initialState().cols.join(),
+          get disabled() {
+            return store.get().cols.join() === initialState().cols.join();
+          },
           run: () => perform("col-reset", undefined, host),
         },
       ],

@@ -14,8 +14,8 @@
   --on-ink-sheen: color-mix(in srgb, var(--surface) 28%, transparent);
   /* relative: monospace reads larger than Inter at one size, and follows its text's size (pane 14, large view 16) */
   --fs-mono: 0.9em;
-  /* the pane's folder count (35% of the box's short side) and an unknown file's extension on its big tile */
-  --fs-count-big: 14cqmin;
+  /* the pane's folder count (32% of the folder, which is 28% of the box's short side) and an unknown file's extension on its big tile */
+  --fs-count-big: 9cqmin;
   --fs-ext-big: 22px;
 }
 
@@ -430,10 +430,10 @@ a.fm-media {
 .fm-big > * {
   grid-area: 1 / 1;
 }
-/* down into the folder's body by a share of the icon (.fm-big .icon: 44% of the smaller side); a % margin would follow
+/* down into the folder's body by a share of the icon (.fm-big .icon: 28% of the smaller side); a % margin would follow
    the box's width alone, so a wide pane dropped the count low */
 .fm-big > .fm-fc {
-  margin-top: calc(min(44cqw, 44cqh) * 0.09);
+  margin-top: calc(min(28cqw, 28cqh) * 0.09);
   font-size: var(--fs-count-big);
 }
 .fm-big .fm-ring-pct {
@@ -443,8 +443,8 @@ a.fm-media {
   font-size: var(--fs-ext-big);
 }
 .fm-big .icon {
-  width: 44%;
-  height: 44%;
+  width: 28%;
+  height: 28%;
 }
 /* the pane's big kind tile is clear glass over its palette, not the row's tint (a site's icon keeps its own ground) */
 @supports (backdrop-filter: blur(1px)) {
