@@ -4,14 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { codeFailure, landing, withStepUp } from "../public/js/auth/rules.js";
 import { TURNSTILE_SCRIPT, turnstileUrl } from "../public/js/core/tt.js";
 import { create, get } from "../public/js/core/webauthn.js";
-import { linkFileName, slugBase } from "../public/js/shared/names.js";
+import { linkFileName } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { safeNext } from "../src/worker/auth/signin.ts";
 import { configFor } from "../src/worker/config.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
-import { MAX_LINK_CHARS, mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
+import { mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
 import foreignHost from "./fixtures/graph/item-foreign-host.json";
 import thumb from "./fixtures/media/yt-thumb.jpg";
 import {
@@ -204,7 +204,7 @@ describe("the /f/ path", () => {
     const names = fc.string({ unit: "binary", maxLength: 300 });
     fc.assert(
       fc.property(names, (name) => {
-        expect(slugBase(name)).toMatch(/^[A-Za-z0-9-]{1,60}$/);
+        expect(linkFileName(name, "pdf")).toMatch(/^[A-Za-z0-9-]{1,60}\.pdf$/);
       }),
       { numRuns: 200 },
     );
@@ -217,8 +217,7 @@ describe("the /f/ path", () => {
         purpose,
         origin,
       );
-      expect(link.url.length).toBeLessThanOrEqual(MAX_LINK_CHARS);
-      expect(MAX_LINK_CHARS).toBe(200);
+      expect(link.url.length).toBeLessThanOrEqual(200);
       expect(protocolUri(link.url).length).toBeLessThanOrEqual(256);
     }
   });
@@ -302,7 +301,7 @@ describe("a member's preview on the file origin", () => {
 });
 
 describe("guards on the test relaxations", () => {
-  it("a deployed PUBLIC_ORIGIN refuses TEST_TIMING, DEV_MAILBOX and DEV_LOCAL, and a deployed request relaxes no limit", () => {
+  it("SITE-10 a deployed PUBLIC_ORIGIN refuses TEST_TIMING, DEV_MAILBOX and DEV_LOCAL, and a deployed request relaxes no limit", () => {
     for (const flag of ["TEST_TIMING", "DEV_MAILBOX", "DEV_LOCAL"]) {
       const parsed = configFor({ ...env, PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "", [flag]: "1" });
       expect(parsed.ok, flag).toBe(false);
@@ -373,23 +372,6 @@ describe("the local dev loop (DEV_LOCAL)", () => {
 
   const STAGE = '<script type="module" src="/dev/stage.js"></script>';
 
-  it("SITE-10 on and local: ?state= puts the stage script first in the head under its own ETag, from the whole file", async () => {
-    seen.length = 0;
-    const page = await serve(
-      "/plain?state=s-open",
-      { DEV_LOCAL: "1" },
-      { Range: "bytes=0-9", "If-None-Match": '"v1"' },
-    );
-    expect(await page.text()).toBe(`<html><head>${STAGE}<title>t</title></head><body>b</body></html>`);
-    expectHas(page, { status: 200, ETag: '"v1-state-s-open"', "Cache-Control": "private, no-cache" });
-    expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
-    const both = await serve("/plain?state=a&proto=both", { DEV_LOCAL: "1" });
-    expect(await both.text()).toBe(
-      `<html><head>${STAGE}<title>t</title><link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script></head><body>b</body></html>`,
-    );
-    expect(both.headers.get("ETag")).toBe('"v1-proto-both-state-a"');
-  });
-
   it.each([
     ...["", "X", "a_b", "../x", "x.css", "x%2Fy"].map((id) => `/plain?state=${encodeURIComponent(id)}`),
     ...["", "X", "a_b", "../x", "x.css", "x%2Fy", "none"].map((name) => `/plain?proto=${encodeURIComponent(name)}`),
@@ -441,29 +423,27 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
   });
 
+  const BOTH = '<link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script>';
   it.each([
-    ["a stylesheet", "x", '<link rel="stylesheet" href="/proto/x.css">'],
+    ["?state= puts the stage script first in the head", "state=s-open", STAGE, "", '"v1-state-s-open"'],
     [
-      "a stylesheet and a module",
-      "both",
-      '<link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script>',
+      "?proto= adds a stylesheet before </head>",
+      "proto=x",
+      "",
+      '<link rel="stylesheet" href="/proto/x.css">',
+      '"v1-proto-x"',
     ],
-  ])(
-    "SITE-10 on and local: ?proto= adds %s before </head> under its own ETag, from the whole file",
-    async (_n, name, tags) => {
-      seen.length = 0;
-      const page = await serve(
-        `/plain?proto=${name}`,
-        { DEV_LOCAL: "1" },
-        { Range: "bytes=0-9", "If-None-Match": '"v1"' },
-      );
-      expect(await page.text()).toBe(`<html><head><title>t</title>${tags}</head><body>b</body></html>`);
-      expectHas(page, { status: 200, ETag: `"v1-proto-${name}"`, "Cache-Control": "private, no-cache" });
-      expectHas(page, { "Content-Length": null });
-      expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
-      expect((await serve(`/plain?proto=${name}`, { DEV_LOCAL: "1" }, {}, "HEAD")).body).toBeNull();
-    },
-  );
+    ["?proto= adds a stylesheet and a module before </head>", "proto=both", "", BOTH, '"v1-proto-both"'],
+    ["?state= and ?proto= add both", "state=a&proto=both", STAGE, BOTH, '"v1-proto-both-state-a"'],
+  ])("SITE-10 on and local: %s under its own ETag, from the whole file", async (_n, query, head, tail, etag) => {
+    seen.length = 0;
+    const url = `/plain?${query}`;
+    const page = await serve(url, { DEV_LOCAL: "1" }, { Range: "bytes=0-9", "If-None-Match": '"v1"' });
+    expect(await page.text()).toBe(`<html><head>${head}<title>t</title>${tail}</head><body>b</body></html>`);
+    expectHas(page, { status: 200, ETag: etag, "Cache-Control": "private, no-cache", "Content-Length": null });
+    expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
+    expect((await serve(url, { DEV_LOCAL: "1" }, {}, "HEAD")).body).toBeNull();
+  });
 });
 
 describe("logs, export and the deploy token", () => {

@@ -2,6 +2,19 @@
 // fixture copies the catalog, actions, names, metadata and cross-reference form its producer writes; the content is
 // made up. Bodies are Latin-1 strings, so a byte such as `\xae` (the registered sign in Office's producer) is one byte.
 import { deflateSync } from "node:zlib";
+import { scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
+
+/** A chunk source over `bytes` in windows of `size`. */
+export const chunked = (bytes: Uint8Array, size: number) => {
+  let at = 0;
+  return () => {
+    const chunk = at >= bytes.length ? null : bytes.slice(at, at + size);
+    at += size;
+    return Promise.resolve(chunk);
+  };
+};
+/** One buffer scanned whole: the file as a single chunk. */
+export const scanPdf = (pdf: Uint8Array) => scanPdfChunks(chunked(pdf, Math.max(pdf.length, 1)));
 
 export interface StreamObj {
   /** The dictionary entries without `<<`, `>>` and `/Length`. */

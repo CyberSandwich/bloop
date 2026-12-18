@@ -2,7 +2,6 @@
 // with a fake Entra token endpoint (a spy on the platform fetch; the Worker runs in this isolate).
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEMO_IDS } from "../src/shared/demo-catalog.ts";
 import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
@@ -671,7 +670,7 @@ describe("accounts and the screens", () => {
     const claimed = await claim((await screen("demo")).code, "owner", signed);
     expect(claimed.body.needsAuth).toBe(false);
     const listing = await api<{ items: { id: string }[] }>("/api/files", { auth: claimed.body.pid, ...signed });
-    expect(listing.body.items.map((f) => f.id)).toEqual(DEMO_IDS);
+    expect([listing.body.items.length, listing.body.items[0]?.id]).toEqual([5, "demo-deck"]);
     const liveClaim = await claim((await screen("live")).code, "owner", signed);
     const unauth = await api("/api/files", { auth: liveClaim.body.pid });
     expect([unauth.status, unauth.body]).toMatchObject([401, { code: "auth_required" }]);

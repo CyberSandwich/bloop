@@ -3,7 +3,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DECK_PAGES, DEMO_FOLDER, DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import { DEMO_FOLDER, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { parseConfig, problemVars } from "../src/worker/config.ts";
 import { holdBinding } from "../src/worker/do/sockets.ts";
 import { allowedLink } from "../src/worker/items.ts";
@@ -15,6 +15,7 @@ import {
   approveDemo,
   approvePolled,
   claim,
+  DEMO_IDS,
   d1,
   fetchLink,
   files,
@@ -70,11 +71,13 @@ const cmd = (item: string, page = 1, present = false, seq = ++clock) => ({
   present,
   seq,
 });
-const shown = (item: string, page = 1, present = false) => ({
-  item,
-  page,
-  present,
-});
+const shown = (item: string, page = 1, present = false) => ({ item, page, present });
+const post =
+  (path: string) =>
+  <T = Record<string, unknown>>(auth: string | undefined, body: unknown) =>
+    api<T>(path, { body, ...(auth ? { auth } : {}) });
+const control = post("/api/control");
+const shownBy = post("/api/screen/shown");
 
 describe("the code and the claim", () => {
   it("PAIR-01 a code claims inside TTL plus grace and is code_expired after; a rotated code works only for the grace", async () => {
@@ -374,37 +377,23 @@ describe("what a credential allows", () => {
       [scr.sid, "pairing_invalid"],
       [undefined, "unauthorized"],
     ]) {
-      expect(
-        codeOf(
-          await api("/api/control", {
-            body: cmd(slot),
-            ...(auth ? { auth } : {}),
-          }),
-        ),
-      ).toBe(code);
+      expect(codeOf(await control(auth, cmd(slot)))).toBe(code);
     }
     const other = await approvePolled();
-    expect((await api("/api/control", { body: cmd(slot), auth: other.pid })).status).toBe(200);
+    expect((await control(other.pid, cmd(slot))).status).toBe(200);
     expect((await api<{ shown: unknown }>("/api/pair/state", { auth: pid })).body.shown).toBeNull();
 
     const phone = await phoneSocket(pid);
     const want = shown(slot, 2, true);
-    expect((await api<View>("/api/control", { body: cmd(slot, 2, true), auth: pid })).body.shown).toEqual(want);
+    expect((await control<View>(pid, cmd(slot, 2, true))).body.shown).toEqual(want);
     await phone.stateWhere((v) => JSON.stringify(v.shown) === JSON.stringify(want));
     expect((await api<View>("/api/screen/state", { auth: scr.sid })).body.shown).toEqual(want);
     phone.close();
 
     for (const auth of [pid, forged(scr.sid), undefined]) {
-      const res = await api("/api/screen/shown", {
-        body: cmd(slot),
-        ...(auth ? { auth } : {}),
-      });
-      expect(codeOf(res), auth).toBe("unauthorized");
+      expect(codeOf(await shownBy(auth, cmd(slot))), auth).toBe("unauthorized");
     }
-    const tap = await api<{ shown: unknown }>("/api/screen/shown", {
-      body: cmd(slot, 3),
-      auth: scr.sid,
-    });
+    const tap = await shownBy<{ shown: unknown }>(scr.sid, cmd(slot, 3));
     expect(tap.body.shown).toEqual(shown(slot, 3));
 
     // A missing rate-limit binding outside TEST_TIMING is the config-invalid 500.
@@ -419,12 +408,11 @@ describe("what a credential allows", () => {
     });
     expect([res.status, res.body]).toEqual([500, { type: "about:blank", status: 500, code: "internal" }]);
 
-    const control = (body: unknown) => api("/api/control", { body, auth: pid });
-    expect(codeOf(await control(cmd(LINK.slot)))).toBe("file_not_found");
-    for (const item of ["i9", "0", DECK.id]) expect(codeOf(await control(cmd(item))), item).toBe("file_not_found");
-    expect(codeOf(await control(cmd(DECK.slot, DECK_PAGES + 1)))).toBe("bad_request");
-    expect((await control(cmd(DECK.slot, DECK_PAGES))).status).toBe(200);
-    expect(codeOf(await control(cmd(PHOTO.slot, 2)))).toBe("bad_request");
+    expect(codeOf(await control(pid, cmd(LINK.slot)))).toBe("file_not_found");
+    for (const item of ["i9", "0", DECK.id]) expect(codeOf(await control(pid, cmd(item))), item).toBe("file_not_found");
+    expect(codeOf(await control(pid, cmd(DECK.slot, 6)))).toBe("bad_request");
+    expect((await control(pid, cmd(DECK.slot, 5))).status).toBe(200);
+    expect(codeOf(await control(pid, cmd(PHOTO.slot, 2)))).toBe("bad_request");
     for (const body of [
       { item: DECK.slot, page: 1, present: false },
       { ...cmd(DECK.slot), seq: 0 },
@@ -435,40 +423,29 @@ describe("what a credential allows", () => {
       { ...cmd(DECK.slot), item: "i".repeat(33) },
       { ...cmd(DECK.slot), extra: 1 },
     ]) {
-      expect(codeOf(await control(body)), JSON.stringify(body)).toBe("bad_request");
+      expect(codeOf(await control(pid, body)), JSON.stringify(body)).toBe("bad_request");
     }
     const claimed = (await claim((await screen("demo")).code)).body.pid;
-    expect(codeOf(await api("/api/control", { body: cmd(DECK.slot), auth: claimed }))).toBe("wrong_state");
+    expect(codeOf(await control(claimed, cmd(DECK.slot)))).toBe("wrong_state");
     await api("/api/end", { body: {}, auth: pid });
-    expect(codeOf(await control(cmd(DECK.slot)))).toBe("wrong_state");
+    expect(codeOf(await control(pid, cmd(DECK.slot)))).toBe("wrong_state");
   });
 
   it("PAIR-13 a replayed or older command changes nothing and pushes nothing; a seq a day ahead is bad_request; v grows per applied change only", async () => {
     const { scr, pid } = await approvePolled(DEMO_IDS);
     const phone = await phoneSocket(pid);
     const slot = DECK.slot;
-    const control = async (page: number, seq: number) =>
-      (
-        await api<View>("/api/control", {
-          body: cmd(slot, page, false, seq),
-          auth: pid,
-        })
-      ).body;
+    const turn = async (page: number, seq: number) => (await control<View>(pid, cmd(slot, page, false, seq))).body;
     const v0 = (await api<View>("/api/pair/state", { auth: pid })).body.v;
-    const first = await control(2, 100);
+    const first = await turn(2, 100);
     expect(first.v).toBeGreaterThan(v0);
     await phone.stateWhere((v) => v.v === first.v);
     const seen = phone.frames.length;
-    expect((await control(2, 100)).v).toBe(first.v);
-    const stale = await control(1, 99);
+    expect((await turn(2, 100)).v).toBe(first.v);
+    const stale = await turn(1, 99);
     expect([stale.shown, stale.seq, stale.v]).toEqual([shown(slot, 2), 100, first.v]);
     expect(phone.frames.length).toBe(seen);
-    const tap = (
-      await api<View>("/api/screen/shown", {
-        body: cmd(slot, 1, false, 1),
-        auth: scr.sid,
-      })
-    ).body;
+    const tap = (await shownBy<View>(scr.sid, cmd(slot, 1, false, 1))).body;
     expect(tap.seq).toBe(1);
     expect(tap.v).toBeGreaterThan(first.v);
     const length = (
@@ -478,7 +455,7 @@ describe("what a credential allows", () => {
       })
     ).body;
     expect(length.v).toBeGreaterThan(tap.v);
-    expect((await control(2, Date.now() + 3 * 86_400_000)).code).toBe("bad_request");
+    expect((await turn(2, Date.now() + 3 * 86_400_000)).code).toBe("bad_request");
     expect((await api<View>("/api/pair/state", { auth: pid })).body.v).toBe(length.v);
     phone.close();
   });
@@ -487,15 +464,8 @@ describe("what a credential allows", () => {
     const { scr, pid } = await approvePolled(DEMO_IDS);
     const slot = DECK.slot;
     const phone = (extra: object, page = 2, seq = ++clock) =>
-      api<View>("/api/control", {
-        body: { ...cmd(slot, page, false, seq), ...extra },
-        auth: pid,
-      });
-    const screen = (extra: object, page = 2) =>
-      api<View>("/api/screen/shown", {
-        body: { ...cmd(slot, page), ...extra },
-        auth: scr.sid,
-      });
+      control<View>(pid, { ...cmd(slot, page, false, seq), ...extra });
+    const screen = (extra: object, page = 2) => shownBy<View>(scr.sid, { ...cmd(slot, page), ...extra });
 
     expect((await phone({ step: 1 })).body.shown).toEqual({
       ...shown(slot, 2),
@@ -568,12 +538,8 @@ describe("what a credential allows", () => {
   it("PAIR-13 `step` is -1 to 99 and `steps` 0 to 99, whole numbers, from either sender", async () => {
     const { scr, pid } = await approvePolled(DEMO_IDS);
     const slot = DECK.slot;
-    const phone = (extra: object) => api("/api/control", { body: { ...cmd(slot, 2), ...extra }, auth: pid });
-    const screen = (extra: object) =>
-      api("/api/screen/shown", {
-        body: { ...cmd(slot, 2), ...extra },
-        auth: scr.sid,
-      });
+    const phone = (extra: object) => control(pid, { ...cmd(slot, 2), ...extra });
+    const screen = (extra: object) => shownBy(scr.sid, { ...cmd(slot, 2), ...extra });
     for (const step of [-2, 100, 1.5, "1", null])
       expect(codeOf(await phone({ step })), String(step)).toBe("bad_request");
     for (const step of [-1, 99]) expect((await phone({ step })).status, String(step)).toBe(200);

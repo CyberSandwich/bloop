@@ -8,6 +8,8 @@ import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import worker from "../src/worker/index.ts";
 import { screenStub } from "../src/worker/stubs.ts";
 
+/** The demo account's ids in list order. */
+export const DEMO_IDS = Object.values(DEMO_ITEMS).map((i) => i.id);
 export const ORIGIN = "http://localhost:8787";
 export const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 

@@ -12,7 +12,7 @@ import type { FileRef } from "../../machine.ts";
 const SECRET_CHARS = 32;
 const TOKEN = /^([A-Za-z0-9_-]{22})([A-Za-z0-9_-]{32})$/;
 /** A link is at most this long; the Office URI adds 20 and stays far under its 256 cap. */
-export const MAX_LINK_CHARS = 200;
+const MAX_LINK_CHARS = 200;
 const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 
 export interface MintedLink {
