@@ -56,11 +56,12 @@ export async function addFile(
         f.folderId,
         f.fingerprint ?? null,
       ),
+    // Only for the row this call made: two tries of one staged file share its id (from-stage.ts), never its time.
     db
       .prepare(
-        "UPDATE app_user SET used_bytes = used_bytes + ?2 WHERE id = ?1 AND EXISTS (SELECT 1 FROM library_file WHERE id = ?3 AND user_id = ?1 AND status = 'checking')",
+        "UPDATE app_user SET used_bytes = used_bytes + ?2 WHERE id = ?1 AND EXISTS (SELECT 1 FROM library_file WHERE id = ?3 AND user_id = ?1 AND status = 'checking' AND created_at = ?4)",
       )
-      .bind(userId, f.bytes, f.id),
+      .bind(userId, f.bytes, f.id, now),
   ]);
   if (!inserted || inserted.meta.changes === 0) {
     const count = await db
