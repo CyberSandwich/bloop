@@ -413,16 +413,15 @@ describe("present from the library", () => {
     expect(await run(done.id)).toEqual({ status: "done", run_id: "old-run" });
   });
 
-  it("SRC-02 the list is capped by config, and a session holds twelve items, no more", async () => {
+  it("SRC-02 the library lists whole, past the recents cap, up to the member's row cap; a session holds twelve items, no more", async () => {
     const { m, pid } = await pairedMember();
     const made = [];
     for (let i = 0; i < 13; i++) made.push(await libraryFile(m.id, { updated_at: 1000 + i }));
-    const capped = await api<{ items: unknown[] }>("/api/files", {
-      ...as(m.sid, { auth: pid }),
-      vars: { ...LIBRARY, FILE_LIST_LIMIT: "2" },
-    });
-    expect(capped.body.items).toHaveLength(2);
-    expect((await listed(pid, m.sid)).body.items).toHaveLength(13);
+    const listedWith = async (vars: Record<string, string>) =>
+      (await api<{ items: unknown[] }>("/api/files", { ...as(m.sid, { auth: pid }), vars: { ...LIBRARY, ...vars } }))
+        .body.items;
+    expect(await listedWith({ LIBRARY_MAX_FILES: "2" })).toHaveLength(2);
+    expect(await listedWith({ FILE_LIST_LIMIT: "2" })).toHaveLength(13);
     const refs = made.map((f) => f.ref);
     expect((await approveAs(pid, m.sid, refs)).body).toMatchObject({ code: "bad_request" });
     expect((await approveAs(pid, m.sid, refs.slice(0, 12))).status).toBe(200);

@@ -94,6 +94,8 @@ export interface Servable {
   sha256: string | null;
   crc32: number | null;
   updatedAt: number;
+  /** The folder it sits in; null at the root. */
+  folderId: string | null;
 }
 
 interface ServableRow {
@@ -106,9 +108,11 @@ interface ServableRow {
   sha256: string | null;
   crc32: number | null;
   updated_at: number;
+  folder_id: string | null;
 }
 
-const SERVABLE_COLUMNS = "f.id, f.version, f.name, f.ext, f.bytes, f.r2_key, f.sha256, f.crc32, f.updated_at";
+const SERVABLE_COLUMNS =
+  "f.id, f.version, f.name, f.ext, f.bytes, f.r2_key, f.sha256, f.crc32, f.updated_at, f.folder_id";
 const servableOf = (r: ServableRow): Servable => ({
   id: r.id,
   version: r.version,
@@ -119,6 +123,7 @@ const servableOf = (r: ServableRow): Servable => ({
   sha256: r.sha256,
   crc32: r.crc32,
   updatedAt: r.updated_at,
+  folderId: r.folder_id,
 });
 
 const pinnedSql = (pinned: Pinned | null) => (pinned ? ` AND ${PINNED_SQL}` : "");

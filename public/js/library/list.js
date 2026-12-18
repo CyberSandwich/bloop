@@ -4,9 +4,8 @@
 /** @import {State} from "./state.js" */
 /** @import {Item, Node} from "./tree.js" */
 import { F } from "../core/copy-library.js";
-import { loader } from "../core/loader.js";
-import { fileRow, stubRow as fileStub, joinRuns } from "../core/rows.js";
-import { failedTile, kindTile, pictureOr, ringTile } from "../core/tiles.js";
+import { fileRow, stubRow as fileStub, joinRuns } from "../core/file-rows.js";
+import { failedTile, kindTile, pictureOr, ringTile, setRing } from "../core/tiles.js";
 import { byId, el } from "../core/ui.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
 import { glyph } from "./glyph.js";
@@ -17,15 +16,28 @@ import { isLink, listing, orderOf } from "./tree.js";
 const COUNT_MAX = 99;
 const SKELETON_ROWS = 8;
 
-/** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it */
+/** What a row's picture is: a folder with its count, the ring (converting or uploading), the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it */
 export function picture(it) {
   if (it.isFolder) {
     const count = it.count > COUNT_MAX ? `${COUNT_MAX}+` : String(it.count);
     return [glyph("folder", "fm-folder"), el("span", { class: "fm-folder fm-fc", "aria-hidden": "true" }, [count])];
   }
   if (it.status === "converting") return [ringTile(it.progress, F.converting)];
+  // How far an upload is comes from `sent` (paintUp), in place.
+  if (it.status === "uploading") return [ringTile(0, F.uploading)];
   if (it.status === "failed") return [failedTile("thumb", F.failed)];
-  return [pictureOr(it.status === "uploading" ? null : it.thumb, () => kindTile(it))];
+  return [pictureOr(it.thumb, () => kindTile(it))];
+}
+
+/**
+ * An upload's ring (a row's, or the pane's) moved to how far its file is.
+ * @param {ParentNode} root @param {Readonly<Record<string, number>>} [sent]
+ */
+export function paintUp(root, sent) {
+  for (const row of root.querySelectorAll(".fm-row.upload"))
+    setRing(row.querySelector(".fm-conv") ?? row, sent?.[/** @type {HTMLElement} */ (row).dataset.id ?? ""] ?? 0);
+  for (const box of root.querySelectorAll("[data-up]"))
+    setRing(box, sent?.[/** @type {HTMLElement} */ (box).dataset.up ?? ""] ?? 0);
 }
 
 /** A cell of `column`, as wide as the column is (`--w-<column>`, set by columns.js). @param {string} c @param {string} text */
@@ -34,6 +46,16 @@ function cell(c, text) {
   node.style.setProperty("--w", `var(--w-${c})`);
   return node;
 }
+
+/** Whether a row has its "more" button: every row's in the Library, a chooser's own added rows alone. @param {Item} it @param {State} s */
+const hasMore = (it, s) => !s.chooser || s.mine.has(it.id);
+
+/**
+ * Why a failed row failed, in words, where the list has them: a chooser's add carries its own (phone/feed.js passes the
+ * add's reason as its code); a Library file's code is worded by the pane (detail.js failLine), so its row has none.
+ * @param {Item} it @param {State} s
+ */
+const reasonOf = (it, s) => (it.status === "failed" && s.chooser ? (it.code ?? "") : "");
 
 /** One row's face, its parts fixed by `it` and the view's columns; the selection is painted over it later. @param {Item} it @param {number} depth @param {boolean} open @param {State} s @param {string[]} cols */
 function rowFace(it, depth, open, s, cols) {
@@ -49,38 +71,43 @@ function rowFace(it, depth, open, s, cols) {
       title: it.name,
       ...(it.isFolder ? { ...(tree ? { "aria-expanded": String(open) } : {}), "data-drop": it.id } : {}),
     },
-    lead: [
-      ...(it.status === "uploading" ? [loader(it.name, null)] : []),
-      ...(depth ? [el("span", { class: "fm-indent" })] : []),
-    ],
+    lead: depth ? [el("span", { class: "fm-indent" })] : [],
     pic: { role: "checkbox", "aria-checked": "false", "aria-label": F.selectItem(it.name), "data-act": "pic" },
     picture: [
       ...picture(it),
       ...(tree ? [glyph("chevron-right", "fm-chev"), el("span", { class: "fm-mark" }, [glyph("chevron-right")])] : []),
     ],
     name: it.name,
-    line: el("span", { class: "small fm-line2" }, [lineTwo(it, s.view, cols, s.now)]),
+    line: reasonOf(it, s)
+      ? el("span", { class: "small fm-line2 fm-reason" }, [reasonOf(it, s)])
+      : el("span", { class: "small fm-line2" }, [lineTwo(it, s.view, cols, s.now)]),
     end: [
       el(
         "span",
         { class: "fm-cols" },
         cols.map((c) => cell(c, COLS[c]?.value(it, s.now) ?? "")),
       ),
-      el("span", { class: "fm-act" }, [
-        el(
-          "button",
-          {
-            class: "row-act fm-more",
-            type: "button",
-            "data-act": "more",
-            "data-id": it.id,
-            tabindex: "-1",
-            "aria-label": F.moreFor(it.name),
-            title: F.more,
-          },
-          [glyph("ellipsis")],
-        ),
-      ]),
+      el(
+        "span",
+        { class: "fm-act" },
+        hasMore(it, s)
+          ? [
+              el(
+                "button",
+                {
+                  class: "row-act fm-more",
+                  type: "button",
+                  "data-act": "more",
+                  "data-id": it.id,
+                  tabindex: "-1",
+                  "aria-label": F.moreFor(it.name),
+                  title: F.more,
+                },
+                [glyph("ellipsis")],
+              ),
+            ]
+          : [],
+      ),
     ],
   });
   row.style.setProperty("--depth", String(depth));
@@ -106,13 +133,25 @@ const addRow = (dest, depth = 0) =>
     depth,
   );
 
+/**
+ * An empty folder's one row: Add Files in the Library. A chooser adds from the device into the pick, never into a
+ * folder, so its empty list offers the same Add Files (its add-file command) and an empty folder in it a plain row.
+ * @param {State} s @param {string | null} dest @param {number} [depth]
+ */
+const emptyRow = (s, dest, depth = 0) =>
+  !s.chooser
+    ? addRow(dest, depth)
+    : dest
+      ? stubRow("div", {}, "minus", F.none, undefined, depth)
+      : stubRow("button", { type: "button", "data-act": "add-file" }, "plus", F.addFiles);
+
 /** The order the header marks: Recents' Last Used, a view's own sort, none while searching. @param {State} s */
 const sortShown = (s) =>
   s.view === "recents" ? { key: "used", dir: -1 } : searching(s) ? null : s.view === "trash" ? s.trashSort : s.sort;
 
 /**
  * The header: the sidebar's toggle, a button per heading (Recents and a search have their one order, so their headings are
- * labels), the preview pane's toggle.
+ * labels), the preview pane's toggle. A chooser has no sidebar and keeps its pane, so it has neither toggle.
  * @param {State} s @param {string[]} cols
  */
 function header(s, cols) {
@@ -135,34 +174,44 @@ function header(s, cols) {
     return node;
   };
   return el("div", { class: "fm-head", "data-head": "" }, [
-    el(
-      "button",
-      {
-        class: "row-act fm-head-side",
-        type: "button",
-        "data-act": "side",
-      },
-      [glyph("panel-left")],
-    ),
+    ...(s.chooser
+      ? []
+      : [
+          el(
+            "button",
+            {
+              class: "row-act fm-head-side",
+              type: "button",
+              "data-act": "side",
+            },
+            [glyph("panel-left")],
+          ),
+        ]),
     heading("name", F.col.name),
     el(
       "span",
       { class: "fm-cols" },
       cols.map((c) => heading(c, COLS[c]?.label ?? "")),
     ),
-    el("span", { class: "fm-act" }, [
-      el(
-        "button",
-        {
-          class: "row-act",
-          type: "button",
-          "data-act": "pane",
-          "aria-label": F.previewPane,
-          title: F.previewPaneKey,
-        },
-        [glyph("panel-right")],
-      ),
-    ]),
+    el(
+      "span",
+      { class: "fm-act" },
+      s.chooser
+        ? []
+        : [
+            el(
+              "button",
+              {
+                class: "row-act",
+                type: "button",
+                "data-act": "pane",
+                "aria-label": F.previewPane,
+                title: F.previewPaneKey,
+              },
+              [glyph("panel-right")],
+            ),
+          ],
+    ),
   ]);
 }
 
@@ -187,7 +236,7 @@ export const move = {
  */
 export function mountList(store) {
   const [list, files] = [byId("list"), byId("files")];
-  const card = el("div", { class: "list" });
+  const card = el("div", { class: "list fm-card" });
   list.append(card);
   /** The header in the card, and what its structure was made from. @type {HTMLElement | null} */
   let head = null;
@@ -200,7 +249,7 @@ export function mountList(store) {
   /** @param {Node} node @param {number} depth @param {State} s @param {string[]} cols @returns {HTMLElement[]} */
   function rowsOf({ item, kids }, depth, s, cols) {
     const open = kids !== null;
-    const sig = JSON.stringify([item, depth, open, s.view, cols]);
+    const sig = JSON.stringify([item, depth, open, s.view, cols, hasMore(item, s)]);
     let held = drawn.get(item.id);
     if (held?.sig !== sig) {
       held = { sig, node: rowFace(item, depth, open, s, cols) };
@@ -209,7 +258,7 @@ export function mountList(store) {
     if (!kids) return [held.node];
     const inner = el("div", {}, kids.length ? kids.flatMap((k) => rowsOf(k, depth + 1, s, cols)) : []);
     inner.style.setProperty("--depth", String(depth));
-    if (!kids.length) inner.append(addRow(item.id, depth + 1));
+    if (!kids.length) inner.append(emptyRow(s, item.id, depth + 1));
     return [held.node, el("div", { class: "fm-kids", role: "group", "data-kids": item.id }, [inner])];
   }
 
@@ -222,7 +271,7 @@ export function mountList(store) {
       return;
     }
     const cols = colsOf(s.view, s.cols);
-    const sig = JSON.stringify([s.view, sortShown(s), searching(s), cols]);
+    const sig = JSON.stringify([s.view, sortShown(s), searching(s), cols, s.chooser]);
     if (!head || sig !== headSig) {
       const held = head?.contains(document.activeElement) ? document.activeElement?.getAttribute("data-c") : null;
       const next = header(s, cols);
@@ -260,7 +309,7 @@ export function mountList(store) {
       } else {
         const tree = el("div", { role: "tree", "aria-label": labelOf(s) });
         if (nodes.length === 0) {
-          tree.append(addRow(s.folder));
+          tree.append(emptyRow(s, s.folder));
         } else {
           tree.setAttribute("aria-multiselectable", "true");
           tree.append(...nodes.flatMap((n) => rowsOf(n, 0, s, cols)));
@@ -279,7 +328,7 @@ export function mountList(store) {
       /** @type {HTMLElement | null} */ (files.querySelector(`.fm-row[data-id="${CSS.escape(held)}"]`))?.focus();
   }
 
-  /** Selection, focus and the ticks over the rows drawn: a run of selected rows joins into one block. @param {State} s */
+  /** Selection, focus and the ticks over the rows drawn (and a chooser's previewed row): a run of selected rows joins into one block. @param {State} s */
   function paintSelection(s) {
     const ticks = picking(s);
     const first = orderOf(s)[0];
@@ -288,6 +337,7 @@ export function mountList(store) {
       const row = /** @type {HTMLElement} */ (r);
       const on = s.sel.has(row.dataset.id ?? "");
       row.classList.toggle("is-sel", on);
+      row.classList.toggle("is-peek", s.chooser && row.dataset.id === s.peek);
       row.setAttribute("aria-selected", String(on));
       row.querySelector(".fm-pic")?.setAttribute("aria-checked", String(on && ticks));
       row.tabIndex = row.dataset.id === (s.focus ?? first) ? 0 : -1;
@@ -298,13 +348,28 @@ export function mountList(store) {
   }
 
   store.on(
-    ["error", "view", "found", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn"],
+    ["error", "view", "found", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn", "chooser"],
     paintHead,
   );
-  store.on(["tree", "loading", "error", "view", "folder", "group", "found", "sort", "trashSort", "cols", "open"], (s) =>
-    move.rows(s, () => paintRows(store.get())),
+  store.on(
+    [
+      "tree",
+      "loading",
+      "error",
+      "view",
+      "folder",
+      "group",
+      "found",
+      "sort",
+      "trashSort",
+      "cols",
+      "open",
+      "chooser",
+      "mine",
+    ],
+    (s) => move.rows(s, () => paintRows(store.get())),
   );
-  store.on(["sel", "focus", "multi", "selmode"], (s) => move.pick(() => paintSelection(s)));
+  store.on(["sel", "focus", "multi", "selmode", "chooser", "peek"], (s) => move.pick(() => paintSelection(s)));
   // The store starts loading, so nothing changes to bring the header and skeleton: they are drawn now.
   paintHead(store.get());
   paintRows(store.get());

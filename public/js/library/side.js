@@ -1,4 +1,4 @@
-// The sidebar: the search field, the places, what the account pinned, the types the library holds, and the add actions the
+// The sidebar: the search field (its query shared with the pulled one, pull.js), the places, what the account pinned, the types the library holds, and the add actions the
 // room allows (the dock holds the rest). It repaints on the keys it reads, keeps each row until its own face changes,
 // and decides which add actions it holds (`docked`), which the dock leaves out.
 /** @import {State} from "./state.js" */
@@ -17,7 +17,7 @@ import { device } from "./device.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
 import { savePrefs } from "./prefs.js";
-import { need, warm } from "./regions.js";
+import { mountPull, searchField } from "./pull.js";
 import { insetPx, room } from "./room.js";
 import { searching, sideFloating, sideShown, store } from "./state.js";
 
@@ -181,92 +181,14 @@ function current(s, place) {
 /** A pin's picture: a folder's glyph, or a file's own small tile. @param {Item} it */
 const pinPic = (it) => (it.isFolder ? glyph("folder") : el("span", { class: "fm-pin-pic" }, [kindTile(it)]));
 
-const searchField = () =>
-  el("label", { class: "fm-search" }, [
-    glyph("search"),
-    el("input", { type: "search", "data-q": "", placeholder: C.search, "aria-label": C.search }),
-    el(
-      "button",
-      { type: "button", class: "fm-clear", "data-act": "clear-q", "aria-label": C.clearSearch, title: C.clearSearch },
-      [glyph("x")],
-    ),
-  ]);
-
-/** A pull down of this many px past the top, or a wheel up of this many, opens the phone's field. */
-const PULL_PX = 50;
-const WHEEL_UP = -20;
-
 /**
- * The two search fields (the sidebar's and the phone's, pulled down above the list) hold the one query; the phone's field
- * opens with a pull gesture, `/` or Cmd K, or while it holds a query.
- * @param {ReturnType<typeof import("./state.js").createStore>} state
- * @param {HTMLInputElement[]} inputs @param {HTMLElement} pull
- */
-function searchFields(state, inputs, pull) {
-  /** What the fields hold; any typed letter loads search.js, which keeps the finds in step from then on. @param {string} q */
-  function search(q) {
-    const { sel } = state.get();
-    state.set({ q, sel: sel.size ? new Set() : sel });
-    if (q) void need("search").then((m) => m?.mountSearch(state));
-  }
-  for (const input of inputs) {
-    input.addEventListener("focus", () => warm("search"));
-    input.addEventListener("input", () => search(input.value));
-    input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
-  }
-  state.on(["q"], (s) => {
-    for (const input of inputs) if (input.value !== s.q) input.value = s.q;
-  });
-  state.on(["pull", "q"], (s) => pull.classList.toggle("is-open", s.pull || s.q !== ""));
-  const reveal = () => {
-    const s = state.get();
-    if (!s.pull && s.layout === "phone" && scrollY <= 0) state.set({ pull: true });
-  };
-  let touchY = -1;
-  addEventListener("touchstart", (e) => (touchY = e.touches[0]?.clientY ?? -1), { passive: true });
-  addEventListener("touchmove", (e) => (e.touches[0]?.clientY ?? 0) - touchY > PULL_PX && reveal(), { passive: true });
-  addEventListener("wheel", (e) => e.deltaY < WHEEL_UP && reveal(), { passive: true });
-
-  /** Focuses the field in sight: the pulled one on the phone, else the sidebar's, shown first when it is hidden. @param {import("./commands.js").Host} host */
-  function focusField(host) {
-    const phone = state.get().layout === "phone";
-    if (phone) state.set({ pull: true });
-    else if (!sideShown(state.get())) perform("side", undefined, host);
-    state.flush();
-    inputs[phone ? 1 : 0]?.focus();
-  }
-  register([
-    {
-      // "/" as Drive has it, Cmd or Ctrl K as most web apps do.
-      id: "find",
-      label: C.search,
-      keys: [{ key: "/" }, { key: "k", mod: true }],
-      when: () => true,
-      run: (_arg, host) => focusField(host),
-    },
-    {
-      id: "clear-q",
-      label: C.clearSearch,
-      keys: [],
-      when: () => true,
-      run(_arg, host) {
-        search("");
-        focusField(host);
-      },
-    },
-  ]);
-}
-
-/**
- * Mounts the sidebar into #side, and the phone's second search field into #pull. The sidebar's field is built once and
- * never replaced, so what is typed in it keeps its caret.
+ * Mounts the sidebar into #side, and the phone's second search field into #pull (pull.js). The sidebar's field is built
+ * once and never replaced, so what is typed in it keeps its caret.
  * @param {ReturnType<typeof import("./state.js").createStore>} state
  */
 export function mountSide(state) {
-  const [side, app, files, pull] = [byId("side"), byId("app"), byId("files"), byId("pull")];
-  const [field, pulled] = [searchField(), searchField()];
-  pull.replaceChildren(pulled);
-  const inputs = [field, pulled].map((f) => /** @type {HTMLInputElement} */ (f.querySelector("input")));
+  const [side, app, files] = [byId("side"), byId("app"), byId("files")];
+  const field = searchField();
   const places = el("div", { class: "list" });
   const addCard = el("div", { class: "list" });
   const scrim = el("div", { class: "fm-scrim", "data-act": "side-close" });
@@ -478,7 +400,12 @@ export function mountSide(state) {
   // The first paint takes the state as it is: nothing slides on load.
   side.hidden = !sideShown(state.get());
   paint(state.get());
-  searchFields(state, inputs, pull);
+  mountPull(state, byId("pull"), {
+    input: /** @type {HTMLInputElement} */ (field.querySelector("input")),
+    show(host) {
+      if (!sideShown(state.get())) perform("side", undefined, host);
+    },
+  });
   // The add rows are measured against the window's room and the list's height, so a change of either re-decides them.
   fit.add(room(), fitAdd);
   fit.add(files, fitAdd);

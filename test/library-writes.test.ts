@@ -493,7 +493,7 @@ describe("the write path", () => {
     expect(await moving).toBe(true);
     // One toast says the rest did not move, and still offers Undo for what did.
     expect(toast.mock.calls).toHaveLength(1);
-    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "Some Not Changed", tone: "warning" });
+    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Unchanged", tone: "warning" });
     toast.mock.calls.at(-1)?.[0].action.run();
     await tick();
     expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
@@ -746,6 +746,6 @@ describe("LINK-06 the write path for links", () => {
     const sent = network();
     expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);
     expect(sent).toEqual([]);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't Copy Link", tone: "error" }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", tone: "error" }));
   });
 });

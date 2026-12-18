@@ -75,7 +75,7 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
       clearTimeout(timer);
       return done(res);
     }
-    if (isTransport(res.error ?? "")) failed(res, COPY.down);
+    if (isTransport(res.error ?? "")) failed(res, COPY.fail.service_down);
     else {
       tries += 1;
       showError(codeFailure({ tries, expiresAt, now: Date.now() }));
@@ -105,7 +105,7 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     again.disabled = true;
     const sent = await resend();
     again.disabled = false;
-    if (!sent.ok) return failed(sent, COPY.down);
+    if (!sent.ok) return failed(sent, COPY.fail.service_down);
     expiresAt = Date.now() + TTL_MS;
     tries = 0;
     readyAt = Date.now() + WAIT_MS;

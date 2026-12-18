@@ -11,7 +11,7 @@
  *   shut: ReadonlySet<string>, docked: ReadonlySet<string>, q: string, found: readonly string[] | null, pull: boolean,
  *   slide: Readonly<Record<string, number>>, large: string | null, carrying?: boolean,
  *   moving?: {ids: readonly string[], from: string | null} | null, reads: number, read: number,
- *   sent?: Readonly<Record<string, number>>}} State
+ *   sent?: Readonly<Record<string, number>>, chooser: boolean, peek: string | null, mine: ReadonlySet<string>}} State
  *   `reads`: how many reads of the library have been sent; `read`: the number of the one `answer` is from (a write's edit
  *   stays drawn until a read sent after the write finished has come in);
  *   `carrying`: rows are being dragged, so the sidebar shows Pinned and Trash to drop them on (unset until a drag);
@@ -22,7 +22,10 @@
  *   the default order); `shut`: the sidebar sections folded away; `docked`: the add actions the sidebar holds, so the
  *   dock leaves them out; `q`: what the search field holds; `found`: the ids it finds, best first (null while not
  *   searching, which is also while search.js is not yet in); `pull`: the phone's search field is pulled down; `slide`:
- *   the page each paged item shows (0-based, by id; none is the first); `large`: the item the large view shows
+ *   the page each paged item shows (0-based, by id; none is the first); `large`: the item the large view shows;
+ *   `chooser`: the list is another page's file chooser (the phone's): `sel` is its ticks, always shown, and the page owns
+ *   the address and history; `peek`: the row the chooser's pane previews, apart from the ticks; `mine`: the rows the
+ *   chooser's page added itself, the only ones with a "more" button there
  */
 
 /** @returns {State} what a new account sees, and what a saved preference falls back to */
@@ -59,6 +62,9 @@ export const initialState = () => ({
   pull: false,
   slide: {},
   large: null,
+  chooser: false,
+  peek: null,
+  mine: new Set(),
 });
 
 /** A pass that sets state again gets another, up to this many: a region that never settles is a bug, not a loop. */
@@ -111,8 +117,8 @@ export function createStore(initial) {
 
 export const store = createStore(initialState());
 
-/** Tick boxes and the selection bar show only while picking: a tick, Cmd or Shift, a marquee, or the phone's Select. @param {State} s */
-export const picking = (s) => s.selmode || (s.multi && s.sel.size > 0);
+/** Tick boxes and the selection bar show only while picking: a tick, Cmd or Shift, a marquee, the phone's Select, or always in a chooser. @param {State} s */
+export const picking = (s) => s.chooser || s.selmode || (s.multi && s.sel.size > 0);
 
 /** Search results are in front of the list: one order (best first), no folder opens in place. @param {State} s */
 export const searching = (s) => s.found !== null;

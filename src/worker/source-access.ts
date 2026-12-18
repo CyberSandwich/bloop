@@ -1,6 +1,6 @@
 // Which FileSource serves a screen, and for whom (seam: file source). The source is decided here from the screen's
 // mode (fixed at creation, read from the Screen object) and FILE_SOURCE, never from anything the client sends (SRC-04).
-import type { Entry, LinkEntry, Mode, SourceError } from "../shared/protocol.ts";
+import type { Entry, LinkEntry, ListFolder, Mode, SourceError } from "../shared/protocol.ts";
 import { readCookie, SESSION_COOKIE } from "./auth/cookies.ts";
 import { refresher } from "./auth/oauth.ts";
 import { servicesFor } from "./auth/services.ts";
@@ -14,6 +14,12 @@ import { DEMO_LINKS, demoSource } from "./seams/file-source/demo.ts";
 import { GraphFileSource } from "./seams/file-source/graph.ts";
 import type { FileSource, SourceContext } from "./seams/file-source/index.ts";
 import { LibraryFileSource } from "./seams/file-source/library.ts";
+
+/**
+ * The most rows a library list holds, whatever LIBRARY_MAX_FILES allows: the Screen object keeps every listed ref until
+ * approve, and the phone gets them all in one answer. A member holding more sees Up Next, then the newest.
+ */
+const LIBRARY_LIST_MAX = 2000;
 
 /** `links`: the account's web links. Only the demo account has any; Graph and the library offer none. */
 export type Access =
@@ -75,7 +81,8 @@ export async function accessForUser(env: Env, config: Config, mode: Mode, who: W
       source: new LibraryFileSource({ DB: libDbOf(env.DB), LIBRARY: bucketOf(env.LIBRARY) }),
       ctx: { mode, userId: who.userId, folderId: null, accessToken: noToken, pinned },
       links: [],
-      listLimit,
+      // The whole library up to the cap, not the recents: the phone browses it by folder.
+      listLimit: Math.min(config.library.maxFiles, LIBRARY_LIST_MAX),
     };
   }
   if (!config.graph) return { ok: false, response: fail("auth_required") };
@@ -98,14 +105,18 @@ export async function accessForUser(env: Env, config: Config, mode: Mode, who: W
 
 const noToken: SourceContext["accessToken"] = async () => ({ ok: false, error: "auth_required" });
 
-/** The phone's list: the recent files, then every link `allowedLink` accepts, as the URL it normalized (LINK-01). */
+/**
+ * The phone's list: the source's files (the library's whole, the others' recent), then every link `allowedLink`
+ * accepts, as the URL it normalized (LINK-01). `folders` is display data only, never an entry.
+ */
 export async function listEntries(
   access: Extract<Access, { ok: true }>,
-): Promise<{ ok: true; entries: Entry[] } | { ok: false; error: SourceError }> {
+): Promise<{ ok: true; entries: Entry[]; folders?: ListFolder[] } | { ok: false; error: SourceError }> {
   const listed = await access.source.listRecent(access.ctx, access.listLimit);
   if (!listed.ok) return listed;
   return {
     ok: true,
+    ...(listed.folders ? { folders: listed.folders } : {}),
     entries: [
       ...listed.files,
       ...access.links.flatMap((l) => {
@@ -116,16 +127,21 @@ export async function listEntries(
   };
 }
 
-/** The server's own record of the entries the phone named by id: each must be in the current list (SRC-02). */
+/**
+ * The server's own record of the entries the phone named by id: each must be in the current list (SRC-02), which for
+ * the library is any servable file of the pinned owner, read by id: the Screen object holds what it was shown. A
+ * folder id is never an entry, so it is file_not_found.
+ */
 export async function resolveListed(
   access: Extract<Access, { ok: true }>,
   ids: readonly string[],
 ): Promise<{ ok: true; items: ItemDraft[] } | { ok: false; error: SourceError }> {
-  const listed = await listEntries(access);
+  const { source } = access;
+  const listed = source instanceof LibraryFileSource ? await source.named(access.ctx, ids) : await listEntries(access);
   if (!listed.ok) return listed;
   const items: ItemDraft[] = [];
   for (const id of ids) {
-    const entry = listed.entries.find((e) => e.id === id);
+    const entry: Entry | undefined = listed.entries.find((e) => e.id === id);
     if (!entry) return { ok: false, error: "file_not_found" };
     items.push(
       entry.kind === "link"

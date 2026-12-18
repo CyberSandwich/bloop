@@ -113,13 +113,13 @@ describe("a failed file's card", () => {
 
 describe("files the service refused are told once per kind", () => {
   const snap = (id: number, name: string, loaded: number) => ({ id, name, size: 10, loaded }) as never;
-  it("sent in full: one Couldn't Prepare toast, the count, Retry asks again for every file", () => {
+  it("sent in full: one counted Failed to Prepare toast, Try Again asks again for every file", () => {
     const retried: number[] = [];
     const toasts = serviceToasts([snap(1, "a.pdf", 10), snap(2, "b.pdf", 10), snap(3, "c.pdf", 10)], (f) =>
       retried.push(f.id),
     );
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ title: "Couldn't Prepare", body: "3 files", tone: "error" });
+    expect(toasts[0]).toMatchObject({ title: "3 Failed to Prepare", body: "", tone: "error" });
     toasts[0]?.action?.run();
     expect(retried).toEqual([1, 2, 3]);
   });

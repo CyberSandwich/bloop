@@ -146,7 +146,11 @@ export function createUploader({ onChange, deps, guest = null }) {
       }
       if (res.status !== 200) return failed(r, res);
       if (b?.state === "refused") return refuse(r, b.file?.refusal ?? "bad_structure");
-      finishRec(r, "saved", { fileId: b?.file?.id ?? r.fileId, fileStatus: b?.file?.status ?? b?.state });
+      finishRec(r, "saved", {
+        fileId: b?.file?.id ?? r.fileId,
+        fileStatus: b?.file?.status ?? b?.state,
+        ...(b?.library ? { library: b.library } : {}),
+      });
       d.vibrate?.(12);
       return true;
     }

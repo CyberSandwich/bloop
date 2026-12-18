@@ -22,6 +22,26 @@ export function setBusy(panel, on, label) {
   else if (!on) had?.remove();
 }
 
+/**
+ * A button held while its work runs (components.css .is-held): its own progress bar, the loader's fill under `label`,
+ * the share in its name (a button's inner parts are not read out, so the progressbar's own value would be lost). Made
+ * once, then moved in place, so the fill glides; the caller lets it go by setting the button's words again.
+ * @param {HTMLElement} button @param {string} label @param {number} fraction 0 to 1
+ */
+export function holdButton(button, label, fraction) {
+  let bar = /** @type {HTMLElement | null} */ (button.querySelector(":scope > .loader"));
+  if (!bar) {
+    bar = loader(label, null);
+    button.replaceChildren(bar, el("span", {}), el("span", { class: "sr" }));
+  }
+  setProgress(bar, fraction);
+  const [words, share] = [bar.nextElementSibling, bar.nextElementSibling?.nextElementSibling];
+  if (words) words.textContent = label;
+  if (share) share.textContent = ` ${bar.getAttribute("aria-valuenow")}%`;
+  button.classList.add("is-held");
+  button.setAttribute("aria-disabled", "true");
+}
+
 /** @param {HTMLElement} part @param {number | null} fraction 0 to 1, or null while the length is unknown */
 export function setProgress(part, fraction) {
   if (fraction === null) {

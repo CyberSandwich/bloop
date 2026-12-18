@@ -30,7 +30,7 @@
       "linter": { "rules": { "style": { "noHexColors": "off" } } }
     },
     {
-      "includes": ["public/css/library-tokens.css"],
+      "includes": ["public/css/library-tokens.css", "public/css/files.css"],
       "linter": { "rules": { "style": { "noHexColors": "off" } } }
     },
     {

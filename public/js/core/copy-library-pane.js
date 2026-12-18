@@ -1,6 +1,6 @@
 // Every string the file manager's preview pane, information sheet and large view show: the regions that load on intent,
 // so first paint does not carry them. The list's own words are in copy-library.js, the menus' in copy-library-menus.js.
-import { HELD } from "../shared/errors.js";
+import { HELD, TRY_LATER } from "../shared/errors.js";
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -14,7 +14,7 @@ export const V = {
   stopPresenting: "Stop Presenting",
   done: "Done",
   download: "Download",
-  retry: "Retry",
+  retry: "Try Again",
   getHelp: "Get Help",
   newFolderWith: "New Folder with Selection",
   copy: "Copy",
@@ -25,8 +25,9 @@ export const V = {
   slideOf: (/** @type {number} */ i, /** @type {number} */ n) => `Slide ${i} of ${n}`,
   prevSlide: "Previous Slide",
   nextSlide: "Next Slide",
-  uploadingPct: (/** @type {number} */ p) => `Uploading ${p}%`,
   selected: (/** @type {string} */ what) => `${what} Selected`,
+  /** A chooser's pane with nothing to preview (an empty list). */
+  noneSelected: "No Files Selected",
   inTotal: (/** @type {string} */ size) => `${size} in total`,
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
   failedOurs: "Something went wrong on our side, retry or contact support if it happens again",
@@ -52,7 +53,7 @@ export const V = {
   retried: (/** @type {number} */ n) => `Retried ${n === 1 ? "once" : `${n} times`}, with the same result`,
   retryFailed: "Still Can't Present",
   retryRefused: "Couldn't Retry",
-  retryLater: "Try again in a moment",
+  retryLater: TRY_LATER,
   /** The support mail of a failed file: what the user saw and tried, then what support needs to find it; never the file. */
   supportSubject: (/** @type {string} */ name, /** @type {string} */ code) =>
     `Can't Present on the Web: ${name} (${code})`,
@@ -80,14 +81,18 @@ export const V = {
       "",
       "",
     ].join("\n"),
-  chooseFile: "Choose File",
+  /** A paused upload's button: it opens the file picker, and the same file carries on where the upload stopped. */
+  resume: "Resume",
   /** A paused upload's kind, so its row's second line says what it waits for. */
-  paused: "Paused, Choose the File Again",
+  paused: "Upload Interrupted",
   uploaded: "Uploaded",
-  uploadedMany: (/** @type {number} */ n) => plural(n, "file"),
+  /** Two or more files put the count in the title, as a write's toast does. */
+  uploadedMany: (/** @type {number} */ n) => `${n} Uploaded`,
   couldntPrepare: "Couldn't Prepare",
   couldntUpload: "Couldn't Upload",
-  already: "Already in Your Library",
+  failedPrepare: (/** @type {number} */ n) => `${n} Failed to Prepare`,
+  failedUpload: (/** @type {number} */ n) => `${n} Failed to Upload`,
+  already: "Already in Library",
   keepBoth: "Keep Both",
   shareReady: "Ready to Share",
   share: "Share",

@@ -299,11 +299,15 @@
   width: 16px;
   color: var(--muted);
 }
-/* text only; a fit step that drops the label shows the icon instead (the bar is components.css's) */
+/* text only; a fit step that drops the label shows the icon instead (the bar is components.css's). A top row button
+   with a step class hides its icon the way dock.css does for the bar; those steps come after and show it again */
+.fm-top :is(.fm-s0, .fm-s1, .fm-s2, .fm-s3, .fm-s4, .fm-s5) > .icon {
+  display: none;
+}
 .fm-s0 .fm-lbl {
   display: none;
 }
-.fm-bar .fm-s0 > .icon {
+:is(.fm-bar, .fm-top) .fm-s0 > .icon {
   display: block;
 }
 .fm-s0.framed {
@@ -342,55 +346,24 @@
     display: inline;
   }
 }
-/* bar fit steps, one button at a time where it can: all labeled; the sidebar, Sort and Trash icon-only; then Add Link and
-   Move; then New Folder; then Select, Select All and Upload (its black fill still marks it); last the bar scales down. Icon-only: width of the frame, --icon-pad both sides. */
-@container app (max-width: 639.98px) {
-  .fm-s1 .fm-lbl {
-    display: none;
-  }
-  .fm-bar .fm-s1 > .icon {
-    display: block;
-  }
-  .fm-s1.framed {
-    width: var(--frame-h);
-    padding: 0 var(--icon-pad);
-  }
+/* The fit ladder (library/bar-button.js fitSteps): a row of bar parts that overflows steps down, measured, one step at a
+   time, the row carrying fm-fitN. The dock's bars: the sidebar, Sort and Trash icon-only; then Add Link and Move; then
+   New Folder; then Select, Select All and Upload (its black fill still marks it). The chooser's top row: the logo goes,
+   then the ticked strip, then Add Link and Add File to their icons, then Back to its arrow. A button from its step
+   (fm-sN) is its icon alone, the frame's width with --icon-pad both sides; a part with nothing smaller to be (fm-gN)
+   goes. Last, the bar scales down (below). */
+:is(.fm-fit1 .fm-s1, .fm-fit2 .fm-s2, .fm-fit3 .fm-s3, .fm-fit4 .fm-s4, .fm-fit5 .fm-s5).framed {
+  width: var(--frame-h);
+  padding: 0 var(--icon-pad);
 }
-@container app (max-width: 579.98px) {
-  .fm-s2 .fm-lbl {
-    display: none;
-  }
-  .fm-bar .fm-s2 > .icon {
-    display: block;
-  }
-  .fm-s2.framed {
-    width: var(--frame-h);
-    padding: 0 var(--icon-pad);
-  }
+:is(.fm-fit1 .fm-s1, .fm-fit2 .fm-s2, .fm-fit3 .fm-s3, .fm-fit4 .fm-s4, .fm-fit5 .fm-s5).framed > .fm-lbl {
+  display: none;
 }
-@container app (max-width: 519.98px) {
-  .fm-s3 .fm-lbl {
-    display: none;
-  }
-  .fm-bar .fm-s3 > .icon {
-    display: block;
-  }
-  .fm-s3.framed {
-    width: var(--frame-h);
-    padding: 0 var(--icon-pad);
-  }
+:is(.fm-fit1 .fm-s1, .fm-fit2 .fm-s2, .fm-fit3 .fm-s3, .fm-fit4 .fm-s4, .fm-fit5 .fm-s5).framed > .icon {
+  display: block;
 }
-@container app (max-width: 319.98px) {
-  .fm-s4 .fm-lbl {
-    display: none;
-  }
-  .fm-bar .fm-s4 > .icon {
-    display: block;
-  }
-  .fm-s4.framed {
-    width: var(--frame-h);
-    padding: 0 var(--icon-pad);
-  }
+:is(.fm-fit1 .fm-g1, .fm-fit2 .fm-g2) {
+  display: none;
 }
 /* last, the buttons shrink with the window (44 px down to 36): the phone's four share what the insets and the bars' 40 px
    of padding and gaps leave */

@@ -68,6 +68,13 @@ export const down = (/** @type {string} */ retry) =>
 // The one offline wording: a title where there is one, the line alone where there is not.
 export const OFFLINE_TITLE = "You're Offline";
 export const OFFLINE_LINE = "Check your connection, then try again";
+/** The one offline toast, on every page: amber (the person only has to reconnect), no line. */
+export const OFFLINE_TOAST = /** @type {const} */ ({ title: OFFLINE_TITLE, body: "", tone: "warning" });
+/** Out of space, in the library's toasts and a refused file's. */
+export const NO_SPACE_TITLE = "Not Enough Space";
+export const NO_SPACE_LINE = "Delete files or empty the trash";
+/** The line of a failure that is the service's, not the person's. */
+export const TRY_LATER = "Try again in a moment";
 /** The one string that names the session (design.md section 3). */
 export const SESSION_ENDED = "Session Ended";
 /** A 200 that is not bloop's: the network is the problem, and who can fix it is named. */

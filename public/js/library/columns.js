@@ -103,9 +103,12 @@ export function spreadColumns(files) {
     (c) => /** @type {HTMLElement} */ (c).offsetWidth,
   );
   if (shown.length === 0) return;
-  // The name holds `--name-min` in the header and the rows; the last columns go while that overflows a line. Offsets,
-  // not rects or scrollWidth: both count a dragged or gliding column's translate. Each line is its cells' offsetParent.
-  const lines = [files.querySelector(".fm-head"), rows[0]].filter((l) => l instanceof HTMLElement);
+  // The name holds `--name-min` in the header and the rows; the last columns go while that overflows a line: the header,
+  // and the deepest row, whose indent leaves its name the least. Offsets, not rects or scrollWidth: both count a dragged
+  // or gliding column's translate. Each line is its cells' offsetParent.
+  const depth = (/** @type {Element} */ r) => Number(/** @type {HTMLElement} */ (r).style.getPropertyValue("--depth"));
+  const deepest = rows.reduce((a, r) => (depth(r) > depth(a) ? r : a));
+  const lines = [files.querySelector(".fm-head"), deepest].filter((l) => l instanceof HTMLElement);
   const over = (/** @type {HTMLElement} */ l) => {
     const end = l.clientWidth - Number.parseFloat(getComputedStyle(l).paddingRight);
     return [...l.querySelectorAll(":scope > *, :scope > .fm-cols > *")].some(

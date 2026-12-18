@@ -10,8 +10,12 @@ const TYPING = "input, textarea, select, [contenteditable]";
 /** A letter or digit typed with no chord held: it jumps to the name that starts with it. @param {KeyboardEvent} e */
 const typed = (e) => /^\S$/u.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey;
 
-/** @param {import("./commands.js").Host} host */
-export function listen(host) {
+/**
+ * @param {import("./commands.js").Host} host
+ * @param {{history?: boolean}} [o] `history`: Back and Forward restore the views go() recorded; off where the page owns
+ *   its history (a chooser's)
+ */
+export function listen(host, { history: restores = true } = {}) {
   let loaded = false;
   void host.ready.then(() => {
     loaded = true;
@@ -50,5 +54,5 @@ export function listen(host) {
       if (press(e)) e.preventDefault();
     } else void host.ready.then(() => press(e));
   });
-  addEventListener("popstate", (e) => restore(e.state));
+  if (restores) addEventListener("popstate", (e) => restore(e.state));
 }

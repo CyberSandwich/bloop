@@ -71,7 +71,7 @@ function retryBar(it) {
   const p = Math.round((it.status === "converting" ? it.progress : 0) * 100);
   const fill = loader(it.name, null);
   setProgress(fill, p / 100);
-  return el("button", { class: "btn primary fm-retrying", type: "button", "aria-disabled": "true" }, [
+  return el("button", { class: "btn primary is-held", type: "button", "aria-disabled": "true" }, [
     fill,
     el("span", {}, [V.retryingPct(p)]),
   ]);

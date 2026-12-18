@@ -1,9 +1,9 @@
-// The phone page's bottom panel: the state's buttons, what each does (approve, cancel, revoke, retry, disconnect), the
+// The phone page's actions, in the dock while choosing or the bottom panel in a session: the state's buttons, what each does (approve, cancel, revoke, retry, disconnect), the
 // "Ends in" button and its countdown, and the support mail link.
 /** @import {ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
 import { MAIL_SUBJECT } from "../core/copy-phone.js";
 import { countdown } from "../core/format.js";
-import { setBusy } from "../core/loader.js";
+import { holdButton, setBusy } from "../core/loader.js";
 import { didntLoad } from "../core/refusal.js";
 import { leave, liveClaim, retryStep } from "../core/states.js";
 import { toast } from "../core/toast.js";
@@ -19,7 +19,7 @@ const io = {
 
 /**
  * @param {{render: () => void, fail: (code: ErrorCode, retry?: (() => void) | null) => void, setView: (view: PhoneView) => void}} page
- * @param {{drop: {pickFile: () => void, stop: () => void}, list: {isStaged: (id: string) => boolean, holding: () => number, listFiles: () => void}, letGo: () => void}} parts
+ * @param {{drop: {pickFile: () => void, stop: () => void}, list: {isStaged: (id: string) => boolean, holding: () => number, heldShare: () => number, listFiles: () => void}, letGo: () => void}} parts
  */
 export function createActions({ render, fail, setView }, { drop: files, list, letGo }) {
   const back = byId("back");
@@ -27,43 +27,72 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   const endsText = byId("ends-text");
   const actionsEl = byId("actions");
   const panel = /** @type {HTMLElement} */ (actionsEl.parentElement);
+  const dock = byId("dock");
+  const dockBar = byId("dock-bar");
   /** The open Revoke question, so a second tap adds none and an end pushed meanwhile can close it. @type {AbortController | null} */
   let asking = null;
   let offline = false;
   /** Whether this panel has put its loader up; a render that changes nothing leaves another's alone. */
   let loaderUp = false;
 
-  /** Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. */
-  function renderActions(/** @type {import("../types.js").PhoneAction[]} */ actions, /** @type {boolean} */ loading) {
-    const ids = actions.map((a) => a.id).join();
+  /** A button's classes: the panel's pill roles, or in the dock the library's framed buttons, the primary ink. @param {import("../types.js").PhoneAction} a @param {boolean} docked */
+  const classOf = (a, docked) =>
+    docked ? `framed${a.kind === "primary" ? " fm-ink" : a.kind === "rose" ? " rose" : ""}` : `btn ${a.kind}`;
+
+  /**
+   * Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. `docked`:
+   * the chooser's states (the number step to approving) hold theirs in the dock, the library's bar; a session keeps the
+   * panel, with "Ends in" and the remote, until it is rebuilt on the dock too.
+   */
+  function renderActions(
+    /** @type {import("../types.js").PhoneAction[]} */ actions,
+    /** @type {boolean} */ loading,
+    /** @type {boolean} */ docked,
+  ) {
+    const holder = docked ? dockBar : panel;
+    const ids = `${docked}:${actions.map((a) => a.id).join()}`;
     if (ids !== c.actionIds) {
       c.actionIds = ids;
-      // "Ends in" (a.html) leads the row, left of Revoke, and is never detached, so it keeps focus too.
+      // "Ends in" (a.html) leads the panel's row, left of Revoke, and is never detached, so it keeps focus too.
       while (ends.nextSibling) ends.nextSibling.remove();
-      ends.after(
-        ...actions.map((a) => {
-          const attrs = {
-            class: `btn ${a.kind}`,
-            "data-action": a.id,
-            ...(a.waitlist ? { "data-waitlist": "" } : {}),
-          };
-          return a.href ? el("a", { ...attrs, href: a.href }) : el("button", { ...attrs, type: "button" });
-        }),
-      );
-      // A row of none takes no gap in the panel (the pick's state has none).
-      actionsEl.hidden = !actions.length;
+      const nodes = actions.map((a) => {
+        const attrs = {
+          class: classOf(a, docked),
+          "data-action": a.id,
+          ...(a.waitlist ? { "data-waitlist": "" } : {}),
+        };
+        return a.href ? el("a", { ...attrs, href: a.href }) : el("button", { ...attrs, type: "button" });
+      });
+      if (docked) dockBar.replaceChildren(...nodes);
+      else {
+        dockBar.replaceChildren();
+        ends.after(...nodes);
+      }
+      // A row of none takes no gap in the panel, and an empty dock does not show.
+      actionsEl.hidden = docked || !actions.length;
+      dock.hidden = !docked || !actions.length;
+      setBusy(docked ? panel : dockBar, false, "");
+      loaderUp = !!holder.querySelector(":scope > .loader");
       fillMail();
     }
     if (loading !== loaderUp) {
       loaderUp = loading;
-      setBusy(panel, loading, "Approval");
+      setBusy(holder, loading, "Approval");
     }
+    const shown = docked ? [...dockBar.querySelectorAll(":scope > [data-action]")] : [...actionsEl.children].slice(1);
     for (const [i, a] of actions.entries()) {
-      const node = actionsEl.children[i + 1];
+      const node = shown[i];
       if (!node) continue;
       const busy = loading && a.id === "approve";
-      node.textContent = a.label;
-      if (node instanceof HTMLButtonElement) node.disabled = loading || !!a.disabled;
+      // Approve waiting on its uploads stays in reach, its fill how far they are; anything else is its words.
+      const held = a.id === "approve" && !loading && list.holding() > 0;
+      if (held) holdButton(/** @type {HTMLElement} */ (node), a.label, list.heldShare());
+      else {
+        node.textContent = a.label;
+        node.classList.remove("is-held");
+        node.removeAttribute("aria-disabled");
+      }
+      if (node instanceof HTMLButtonElement) node.disabled = !held && (loading || !!a.disabled);
       ariaFlag(node, "aria-busy", busy);
     }
   }
@@ -90,7 +119,7 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   // Fills the support mail's facts (shared/support.js) as its link shows, and again on the way to it; if they cannot
   // load, the plain link stands.
   function fillMail() {
-    const a = actionsEl.querySelector("[data-action='mail']");
+    const a = actionsEl.querySelector("[data-action='mail']") ?? dockBar.querySelector("[data-action='mail']");
     if (a)
       import("../shared/support.js").then(
         (m) =>
@@ -184,7 +213,8 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     ),
   );
 
-  actionsEl.addEventListener("click", (e) => {
+  /** @param {Event} e */
+  const act = (e) => {
     const target = e.target instanceof Element ? e.target.closest("[data-action]") : null;
     const id = target?.getAttribute("data-action");
     if (id === "approve") approve();
@@ -195,8 +225,11 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     else if (id === "connect") location.assign("/auth/start");
     else if (id === "disconnect") disconnect();
     else if (id === "send-file") files.pickFile();
-  });
-  for (const type of ["pointerdown", "focusin"]) actionsEl.addEventListener(type, fillMail);
+  };
+  for (const holder of [actionsEl, dockBar]) {
+    holder.addEventListener("click", act);
+    for (const type of ["pointerdown", "focusin"]) holder.addEventListener(type, fillMail);
+  }
 
   return {
     renderActions,

@@ -1,6 +1,7 @@
 // A file's run as the engine keeps it (`Rec`), what the page is told of it (`FileSnap`, `Batch`) and the questions both
 // sides ask of a state. No behavior of its own.
 /** @import {Xhr} from "../../types.js" */
+/** @typedef {"saved" | "already" | "refused"} Kept */
 /** @import {Eta} from "./eta.js" */
 import { etaLeft } from "./eta.js";
 
@@ -10,7 +11,9 @@ import { etaLeft } from "./eta.js";
  * "paused" is a file the page lost (reloaded: choose it again); "user-paused" is one the person stopped, which Resume goes on with.
  * "duplicate" is a file the owner already has saved (its `fileId` is that one): Skip ends it as "skipped", Keep Both stores it as a second file.
  * @typedef {{id: number, name: string, size: number, state: State, loaded: number, fraction: number,
- *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number, twinFolder?: string}} FileSnap
+ *   error?: string, fileId?: string, fileStatus?: string, uploadId?: string, retry?: boolean, etaMs?: number, twinFolder?: string,
+ *   library?: Kept}} FileSnap
+ * `library` is a guest complete's answer on whether a signed-in owner's added file was also kept in their Library.
  * `retry` is set on a refused file that asking again can save; `etaMs` is this file's own time left, once it is known
  * (the batch's is `Batch.etaMs`). `fileId` is the server's staged or library file, from the create's answer on.
  * @typedef {{files: FileSnap[], active: boolean, total: number, loaded: number, fraction: number,
@@ -40,6 +43,7 @@ import { etaLeft } from "./eta.js";
  * @property {string} [fileId]
  * @property {string} [twinFolder] the folder the saved twin of a duplicate sits in ("" is the top level)
  * @property {string} [fileStatus]
+ * @property {Kept} [library] what the guest complete said of keeping the file in the Library
  * @property {"direct" | "proxy"} mode
  * @property {[number, number][]} plan
  * @property {Set<number>} done parts the server confirmed
@@ -110,6 +114,7 @@ export function snap(r, now) {
   if (r.fileId !== undefined) out.fileId = r.fileId;
   if (r.twinFolder !== undefined) out.twinFolder = r.twinFolder;
   if (r.fileStatus !== undefined) out.fileStatus = r.fileStatus;
+  if (r.library !== undefined) out.library = r.library;
   if (r.uploadId !== undefined) out.uploadId = r.uploadId;
   const left = r.state === "uploading" ? etaLeft(r.eta, now) : null;
   if (left !== null) out.etaMs = left;

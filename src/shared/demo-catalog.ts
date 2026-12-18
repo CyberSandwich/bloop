@@ -34,4 +34,9 @@ export const DEMO_ITEMS = {
 };
 /** The ids in list order. */
 export const DEMO_IDS = Object.values(DEMO_ITEMS).map((i) => i.id);
+/**
+ * The demo's one folder, holding the two photos. Display data only: never a listed id, so approve refuses it; list
+ * order ignores folders, so it moves no slot. Its id is outside `demoId`'s `demo-` namespace, so no file can share it.
+ */
+export const DEMO_FOLDER = { id: "folder-photos", parentId: null, name: "Photos" };
 export { DECK_PAGES };

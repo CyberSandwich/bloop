@@ -39,7 +39,7 @@ export const F = {
   moreFor: (/** @type {string} */ name) => `More for ${name}`,
   more: "More",
   converting: "Converting",
-  pct: (/** @type {number} */ n) => `${n}%`,
+  uploading: "Uploading",
   failed: "Download Only",
   notLoaded: "Your Library Didn't Load",
   tryAgain: "Try Again",

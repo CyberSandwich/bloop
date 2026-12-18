@@ -8,6 +8,8 @@ import { el } from "../core/ui.js";
 
 /** The answers that have a line of their own; any other failure reads as the tab's generic one. @type {Record<string, string>} */
 const LINES = { reauth_required: T.passkeyFirst, gate_incomplete: T.openGate };
+/** The toast of an answer that has a line of its own: its title, then that line. @type {Record<string, string>} */
+const TITLES = { reauth_required: T.passkeyNeeded, gate_incomplete: T.gateTitle };
 
 export { read } from "../auth/net.js";
 
@@ -39,7 +41,10 @@ export async function change({
   const typed = await ask({ title, line, action, rose, field: { label, max } });
   if (typed === null) return false;
   const res = await withProof(() => api.call(method, path, { body: { ...body, [key]: typed } }));
-  if (!res.ok) failed(res, LINES[res.error ?? ""] ?? COPY.actionFailed);
+  if (!res.ok) {
+    const own = TITLES[res.error ?? ""];
+    failed(res, own ? [own, LINES[res.error ?? ""] ?? ""] : COPY.failOther);
+  }
   return res.ok;
 }
 

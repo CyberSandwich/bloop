@@ -331,6 +331,18 @@ describe("the upload engine", () => {
     },
   );
 
+  // Break: the engine drops the complete answer's `library`, so the phone never learns the file was kept (no toast).
+  it("DROP-09 a guest complete's `library` answer reaches the file's snapshot", async () => {
+    const world = makeWorld({ root: "/api/stage" });
+    world.intercept.push((c) =>
+      c.path.endsWith("/complete")
+        ? world.json(200, { state: "ready", file: { id: "f1", status: "ready" }, library: "saved" })
+        : undefined,
+    );
+    await begin(world, 50, { pid: "pid-1" });
+    expect(fileOf(world)).toMatchObject({ state: "saved", library: "saved" });
+  });
+
   it("UP-10 a file's time left is its own: the file near its end reads seconds while the batch behind it reads hours", async () => {
     const world = makeWorld({ mode: "proxy" });
     world.onPut = () => {};

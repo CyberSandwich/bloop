@@ -17,7 +17,7 @@ export const M = {
     redo: "Redo",
     large: "Large View",
     download: "Download",
-    retry: "Retry",
+    retry: "Try Again",
     support: "Get Help",
     folderWith: (/** @type {number} */ n) => `New Folder with Selection (${plural(n, "Item")})`,
     openLink: "Open Link",

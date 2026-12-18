@@ -70,7 +70,7 @@ export function mount(c, onView) {
     view: () => c.view,
     post: (command) => api.post("/api/control", command, c.pid, true),
     adopt: onView,
-    refused: refused("The Screen Didn't Change"),
+    refused: refused("Screen Unchanged"),
     paint,
   });
 

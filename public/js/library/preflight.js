@@ -106,8 +106,8 @@ export function refusedToast(refused, maxMB) {
   if (refused.length === 1 && first) return { ...first, tone: "error" };
   const reasons = [...new Set(said.map((s) => s.title))].join(", ");
   return {
-    title: "Not Added",
-    body: `${refused.length} files`,
+    title: `${refused.length} Not Added`,
+    body: "",
     tone: "error",
     label: `${refused.length} files not added: ${refused.map((r) => r.name).join(", ")}. ${reasons}`,
   };

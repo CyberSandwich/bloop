@@ -157,6 +157,40 @@ export function build(wire, now) {
   return { all, kids, trash, byId: new Map([...all, ...trash].map((i) => [i.id, i])) };
 }
 
+/** An item and everything inside it, at any depth: what a folder's tick covers. @param {Tree} tree @param {string} id @returns {string[]} */
+export function closure(tree, id) {
+  const ids = [id];
+  for (let i = 0; i < ids.length; i++) for (const kid of tree.kids.get(ids[i] ?? null) ?? []) ids.push(kid.id);
+  return ids;
+}
+
+/** The folders from the top down to `id`. @param {Tree | null} tree @param {string} id @returns {string[]} */
+export function pathOf(tree, id) {
+  /** @type {string[]} */
+  const path = [];
+  for (let at = tree?.byId.get(id); at; at = at.parent ? tree?.byId.get(at.parent) : undefined) path.unshift(at.id);
+  return path;
+}
+
+/** The files among the ticks, in the library's order: what a chooser sends (a ticked folder stands for its files). @param {Tree} tree @param {ReadonlySet<string>} sel @returns {string[]} */
+export const leaves = (tree, sel) => tree.all.filter((i) => !i.isFolder && sel.has(i.id)).map((i) => i.id);
+
+/**
+ * The ticks after one row's tick is flipped: a folder takes everything inside it along, and taking a tick away takes it
+ * from every folder above too, so a ticked folder always means all of it.
+ * @param {Tree} tree @param {ReadonlySet<string>} sel @param {string} id @returns {Set<string>}
+ */
+export function ticked(tree, sel, id) {
+  const next = new Set(sel);
+  const on = !sel.has(id);
+  for (const k of closure(tree, id)) {
+    if (on) next.add(k);
+    else next.delete(k);
+  }
+  if (!on) for (let up = tree.byId.get(id)?.parent; up; up = tree.byId.get(up)?.parent) next.delete(up);
+  return next;
+}
+
 /** When the user last did anything with a file: what Recents orders by. @param {Item} item */
 export const usedAt = (item) => Math.max(item.mod, item.openedAt, item.shownAt);
 
@@ -170,6 +204,7 @@ const SORT_VALUE = {
   presented: (i) => i.shownAt,
   mod: (i) => i.mod,
   created: (i) => i.created,
+  used: usedAt,
 };
 
 /** @param {Item[]} list @param {Sort} sort */

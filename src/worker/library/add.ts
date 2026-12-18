@@ -15,6 +15,8 @@ export interface NewFile {
   crc32: number;
   /** The folder it lands in; null, or one that is not the owner's live folder by then: the root. */
   folderId: string | null;
+  /** The upload's fingerprint, so a later add of the same file finds it saved (`findSaved`); absent for a server-made copy. */
+  fingerprint?: string;
 }
 
 export type AddOutcome = { ok: true } | { ok: false; error: "quota_exceeded" | "library_full" };
@@ -33,9 +35,10 @@ export async function addFile(
   const [inserted] = await db.batch([
     db
       .prepare(
-        `INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32, folder_id)
+        `INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32, folder_id, fingerprint)
          SELECT ?2, ?1, ?3, ?11, ?4, ?5, 1, ?6, 'checking', ?7, ?7, ?8,
-           CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?12 AND user_id = ?1 AND trashed_at IS NULL) THEN ?12 END
+           CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?12 AND user_id = ?1 AND trashed_at IS NULL) THEN ?12 END,
+           ?13
          FROM app_user WHERE ${slotGuard({ user: 1, bytes: 4, now: 7, quota: 9, max: 10 })}`,
       )
       .bind(
@@ -51,6 +54,7 @@ export async function addFile(
         limits.maxFiles,
         f.ext,
         f.folderId,
+        f.fingerprint ?? null,
       ),
     db
       .prepare(

@@ -168,7 +168,7 @@ export async function completeGuest(d: Deps, row: store.UploadRow): Promise<Out<
     if (!(await close())) return no("upload_gone");
     return yes({ state: "refused", file: { id: row.fileId, status: "refused", refusal: checked.error } });
   }
-  const ready = { sha256: checked.sha256, type: checked.type };
+  const ready = { sha256: checked.sha256, type: checked.type, crc32: checked.crc32 };
   if (!(await settleGuest(d.db, row, claimToken, ready, d.now()))) {
     // A purge closed the upload while the object was joining: nothing else can settle it, so the object is ours to delete.
     if ((await store.get(d.db, row.id))?.abortedAt != null) await d.guestMp.delete(row.r2Key).catch(() => {});

@@ -171,10 +171,20 @@ const OWN_FILES = [
   entry({ ...PDF, id: "e2", name: "Budget.pdf" }, 1.1 * MB, 26 * 60 * MIN),
   entry({ ...HORIZONTAL, id: "e3", name: "Site Photo.jpg" }, 3 * MB, 5 * 24 * 60 * MIN),
 ];
+/** The demo's one folder, as GET /api/files answers it (src/shared/demo-catalog.ts DEMO_FOLDER): it holds the two photos. */
+const DEMO_FOLDER = { id: "folder-photos", parentId: null, name: "Photos" };
+/** The demo files' sizes as the server lists them (its bundled files' bytes, src/worker/seams/file-source/mock.ts); a link has none. */
+const DEMO_SIZES = new Map([
+  [DECK, 263_748],
+  [HORIZONTAL, 237_233],
+  [VERTICAL, 227_225],
+  [CLIP, 3.1 * MB],
+]);
 const DEMO_FILES = [DECK, HORIZONTAL, VERTICAL, CLIP, LINK].map((i) => ({
   ...i,
-  size: null,
+  size: DEMO_SIZES.get(i) ?? null,
   modifiedAt: 0,
+  ...(i === HORIZONTAL || i === VERTICAL ? { folderId: DEMO_FOLDER.id } : {}),
 }));
 const PID = "gallery.phone-secret";
 
@@ -194,7 +204,7 @@ function phone(id, title, view, o = {}) {
     local: { "bloop.pid": PID },
     api: {
       "GET /api/pair/state": () => ok(make()),
-      "GET /api/files": () => ok({ items: files }),
+      "GET /api/files": () => ok({ items: files, ...(view.mode === "demo" ? { folders: [DEMO_FOLDER] } : {}) }),
       "GET /api/me": () => ok({ source: "mock", signedIn: false }),
       "GET /api/notes": () => ok({ notes: o.notes ?? [] }),
       ...o.api,
@@ -335,11 +345,12 @@ export const STATES = [
   phone("p-approve-unregistered", "Live: unregistered room", phoneView({ room: { registered: false } })),
   phone("p-approve-demo", "Demo: all items ticked", phoneView({ ...demo })),
   phone("p-choose-demo", "Demo: nothing ticked", phoneView({ ...demo }), {
-    steps: [{ clickAll: "input[name=item]:checked" }],
+    steps: [{ clickAll: "#list .fm-row.is-sel > .fm-pic" }],
   }),
-  phone("p-approving", "Approving", phoneView({}), {
+  // The demo, so every item is ticked and Approve has something to send.
+  phone("p-approving", "Approving", phoneView({ ...demo }), {
     api: { "POST /api/approve": () => HANG },
-    steps: [{ click: "[data-action=approve]" }],
+    steps: [{ click: "[data-action=approve]:enabled" }],
   }),
   phone("p-guest-add", "Guest: add a file", phoneView({ kind: "guest" })),
   // Phone: a session (Revoke, the remote)

@@ -2,6 +2,7 @@
 // table (its label, its key, whether it applies), so the buttons, the menus and the keyboard never disagree. The strip
 // folds its oldest folders into "…" for room, and the dock tells the page how much room to keep below the list.
 /** @import {State} from "./state.js" */
+/** @import {Button} from "./bar-button.js" */
 
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
@@ -9,7 +10,7 @@ import { settleDock } from "../core/dock.js";
 import { fade, glide, timing } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
-import { keyLabel } from "./chords.js";
+import { buttonEl, faceOf, fitSteps } from "./bar-button.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register, select } from "./commands.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
@@ -21,11 +22,6 @@ import { orderOf } from "./tree.js";
 
 const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
 
-/**
- * @typedef {{id: string, icon?: string, step?: number, apart?: boolean, tone?: "ink" | "rose", only?: "phone" | "desktop"}} Button
- *   `step`: the fit step (1 to 4) from which it shows its glyph in place of its label, 0 always; `apart`: its own bubble;
- *   `only`: where it shows (the phone has no column header or hover to hold what a desktop's buttons do)
- */
 /** The bars: the list's view and what adds to it, the selection's, Trash's and a ticked Trash's. @type {Record<string, Button[]>} */
 const BARS = {
   files: [
@@ -196,58 +192,6 @@ function buttonsOf(s) {
   );
 }
 
-/** Everything a button is made from, so it is made again only when one of these changes. @param {Button} b @param {State} s */
-function faceOf(b, s) {
-  // With every row selected, Select All becomes the way to let them go.
-  const every = b.id === "select-all" && orderOf(s).length > 0 && orderOf(s).every((id) => s.sel.has(id));
-  const command = commandById(every ? "clear-selection" : b.id);
-  const moving = s.moving?.ids ?? [];
-  const name =
-    b.id === "side"
-      ? sideShown(s)
-        ? F.hideSidebar
-        : F.showSidebar
-      : b.id === "n"
-        ? C.moving(
-            moving.length,
-            moving.some((id) => s.tree?.byId.get(id)?.isFolder),
-          )
-        : (command?.label ?? "");
-  return {
-    ...b,
-    act: command?.id ?? b.id,
-    name,
-    tip: C.tip(b.id === "trash" ? C.act.moveToTrash : name, keyLabel(commandById(b.id))),
-    off: !command?.when(s, undefined),
-    expanded: b.id === "side" ? sideShown(s) : null,
-  };
-}
-
-/** @param {ReturnType<typeof faceOf>} f */
-function buttonEl(f) {
-  if (f.id === "n") return el("span", { class: "fm-n" }, [f.name]);
-  const classes = [
-    "framed",
-    f.tone === "ink" && "fm-ink",
-    f.tone === "rose" && "rose",
-    f.apart && "fm-apart",
-    f.step !== undefined && `fm-s${f.step}`,
-  ];
-  return el(
-    "button",
-    {
-      type: "button",
-      class: classes.filter(Boolean).join(" "),
-      "data-act": f.act,
-      "aria-label": f.name,
-      title: f.tip,
-      ...(f.off ? { disabled: "" } : {}),
-      ...(f.expanded === null ? {} : { "aria-expanded": String(f.expanded) }),
-    },
-    [el("span", { class: "fm-lbl" }, [f.name]), ...(f.icon ? [glyph(f.icon)] : [])],
-  );
-}
-
 /** The scale a bar's button grows in from and fades out to. */
 const BAR_POP = 0.85;
 
@@ -377,6 +321,8 @@ export function mountDock(state) {
     bubbles.apply(bars, nodes);
     buttons.done();
     bubbles.done();
+    // The buttons' steps for the room there is, before a move reads where they end.
+    fitSteps(bars);
     if (was) morphBar(dock, was);
   }
 

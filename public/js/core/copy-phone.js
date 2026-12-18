@@ -27,9 +27,9 @@ export function countLabel({ noun, page, total, step, steps }) {
 }
 
 /**
- * An added file's second line until it is ready (design-surfaces.md, Phone: Add a File): what the phone does to it
- * first, then the share sent (rounded as the loader's aria-valuenow, but never 100 before the server answers); a
- * failed or refused one says why. A ready file keeps the type and size line.
+ * Where an added file is until it is ready (design-surfaces.md, Phone: Add a File), the head of its row's ⋯ menu: what
+ * the phone does to it first, then that it sends (its ring shows how much) and finishes; a failed or refused one says
+ * why.
  * @param {import("../types.js").AddRec} a
  */
 export function addLine(a) {
@@ -37,13 +37,32 @@ export function addLine(a) {
   if (state === "waiting") return "Waiting for Network";
   if (state === "checking") return "Checking";
   // Staged on the server, no bytes here after a reload: choosing the same file again resumes it (D22).
-  if (state === "paused") return "Paused, Choose the File Again";
+  if (state === "paused") return "Upload Interrupted";
   if (state === "failed" || state === "refused") return a.reason;
   if (state === "preparing")
     return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Uploading";
-  if (!fraction) return "Uploading";
-  return fraction >= 1 ? "Finishing" : `${Math.min(99, Math.round(fraction * 100))}% sent`;
+  // The ring on the row's tile shows the share sent: the line says only what is happening.
+  return fraction && fraction >= 1 ? "Finishing" : "Uploading";
 }
+
+/** The chooser's own words (phone/choose.js, phone/picked.js): its top row, an added file's ⋯ menu, the ticked pill. */
+export const CHOOSER = {
+  addFile: "Add File",
+  addLink: "Add Link",
+  retry: "Try Again",
+  resume: "Resume",
+  cancel: "Cancel",
+  remove: "Remove",
+  none: "No Files Selected",
+  /** The held Approve while a ticked add still sends (its fill is the progress). */
+  uploading: "Uploading",
+  /** A signed-in owner's added file, kept in their Library past the session (once, on the first saved). */
+  saved: "Saved to Your Library",
+  /** The pill's name with some ticked. @param {number} n */
+  picked: (n) => `${n} Selected`,
+  /** The ticked files past what the pill shows. @param {number} n */
+  over: (n) => `+${n}`,
+};
 
 /** The list's own closing row. */
 const SEND_FILE = { id: "send-file", label: "Add a File", kind: /** @type {const} */ ("text") };
@@ -85,6 +104,9 @@ const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
         ? "Delete the download on the room PC"
         : "";
 
+/** A live room screen that is not registered, said from the list on (the choose and approve steps). */
+const UNREGISTERED = "This screen isn't registered, only approve if you can see it in front of you";
+
 /**
  * Actions run in reading order side by side, the primary last (Cancel then Approve); stacked, app.css puts the
  * primary on top.
@@ -108,12 +130,12 @@ export function phoneCopy(key, f) {
   };
   const file = f.file ?? "your file";
   const disconnect = f.account ? [DISCONNECT] : [];
-  // Held while a ticked file still uploads: it says how many are left and never half-approves (D10).
+  // Held while a ticked file still uploads: the button fills as they send (phone/actions.js) and never half-approves (D10).
   const held = f.holding ?? 0;
   const APPROVE = held
     ? {
         id: "approve",
-        label: `${held} Still Uploading`,
+        label: CHOOSER.uploading,
         kind: /** @type {const} */ ("primary"),
         disabled: true,
       }
@@ -136,7 +158,13 @@ export function phoneCopy(key, f) {
     case "checking":
       return { ...base, body: "Checking the code" };
     case "pick":
-      return { ...room, files: "none", add: false, body: "Tap the screen's number, then choose your files" };
+      return {
+        ...room,
+        files: "none",
+        add: false,
+        // The tiles alone: their legend (core/pick.js LEGEND) says what to do, for a screen reader.
+        actions: [CANCEL],
+      };
     case "match_wrong":
       return {
         ...base,
@@ -146,9 +174,15 @@ export function phoneCopy(key, f) {
       };
     case "match":
       return { ...room, files: "skeleton", add: false };
+    case "empty":
     case "choose":
-      // Approve shows from the first list, disabled until a row is ticked, so the panel never changes shape.
-      return { ...room, actions: [...disconnect, CANCEL, { ...APPROVE, disabled: true }] };
+      // Approve shows from the first list, disabled until a row is ticked, so the panel never changes shape. An empty
+      // library is the same chooser: its list's one row is the Library's Add Files.
+      return {
+        ...room,
+        ...(f.unregistered ? { warn: UNREGISTERED } : {}),
+        actions: [...disconnect, CANCEL, { ...APPROVE, disabled: true }],
+      };
     case "approve":
       return { ...room, scope: accountLine, actions: [...disconnect, CANCEL, APPROVE] };
     case "approve_demo":
@@ -156,7 +190,7 @@ export function phoneCopy(key, f) {
     case "unregistered":
       return {
         ...room,
-        warn: "This screen isn't registered, only approve if you can see it in front of you",
+        warn: UNREGISTERED,
         scope: accountLine,
         actions: [...disconnect, CANCEL, APPROVE],
       };
@@ -183,13 +217,6 @@ export function phoneCopy(key, f) {
         title: "Your IT Must Approve bloop",
         body: "Ask your IT team to approve it, then scan again",
         actions: [DONE],
-      };
-    case "empty":
-      return {
-        ...base,
-        title: "No Files Found",
-        body: "Save a file to OneDrive, then scan again",
-        actions: [SEND_FILE, DONE],
       };
     case "guest_add":
       // A guest has no list and no Approve: its files wait for the screen's tap.

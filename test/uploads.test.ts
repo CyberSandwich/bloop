@@ -410,6 +410,8 @@ describe("SRC-05 the Graph listing", () => {
     const res = await source.listRecent(ctx as never, 5);
     const names = ["Handout.PDF", "Lecture 4.pptx", "Seminar.pptx", "Old lecture.pptx"];
     expect(res.ok && res.files.map((f) => f.name)).toEqual(names);
+    expect(res).not.toHaveProperty("folders");
+    expect(res.ok && res.files.some((f) => "folderId" in f)).toBe(false);
   });
 });
 

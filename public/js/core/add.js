@@ -8,11 +8,13 @@ import { MAX_ITEMS } from "../shared/session.js";
 import { MIB } from "../shared/units.js";
 import { createApi } from "./api.js";
 import { bytesOver, itemsFull, reasonOf } from "./copy-add.js";
+import { CHOOSER } from "./copy-phone.js";
 import { fileProblem, kindOf, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
 import { refusalToast } from "./refusal.js";
 import { thumbOf } from "./thumb.js";
 import { thumbShelf } from "./thumb-shelf.js";
+import { toast } from "./toast.js";
 import { createUploader } from "./upload.js";
 
 /** The engine's states, as the row shows them. @type {Record<string, AddRec["state"]>} */
@@ -33,6 +35,7 @@ const SHOWN = {
  * @param {{render: () => void}} io
  */
 export function mount(c, io) {
+  let told = false;
   const uploader = createUploader({
     guest: { pid: /** @type {string} */ (c.pid) },
     onChange: (batch) => {
@@ -42,6 +45,11 @@ export function mount(c, io) {
         if (snap.state === "canceled") {
           drop(a);
           continue;
+        }
+        // Once, on the first file kept: the toast carries no name, and a second one would only repeat it.
+        if (snap.library === "saved" && !told) {
+          told = true;
+          toast({ title: CHOOSER.saved, body: "", tone: "success" });
         }
         a.fileId = snap.fileId ?? a.fileId;
         a.fraction = snap.fraction;
@@ -121,11 +129,7 @@ export function mount(c, io) {
       maxBytes: a.kind === "photo" ? Number.POSITIVE_INFINITY : c.maxBytes,
     });
     if (problem) {
-      return refusalToast(problem, {
-        demo: c.info?.mode === "demo",
-        maxMB,
-        video: a.kind === "video",
-      }).title;
+      return refusalToast(problem, { maxMB, video: a.kind === "video" }).reason;
     }
     if (so.count >= MAX_ITEMS) return itemsFull;
     const cap = c.view?.sessionMaxBytes ?? 0;
@@ -143,13 +147,7 @@ export function mount(c, io) {
     const out = await prepareFile(file, c.maxBytes);
     if (!c.adds.includes(a)) return;
     if (!out.ok) {
-      refused(
-        a,
-        refusalToast(out.problem, {
-          demo: c.info?.mode === "demo",
-          maxMB: wholeMB(c.maxBytes),
-        }).title,
-      );
+      refused(a, refusalToast(out.problem, { maxMB: wholeMB(c.maxBytes) }).reason);
       return io.render();
     }
     a.name = out.file.name;

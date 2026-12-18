@@ -1,15 +1,16 @@
-// The phone page (/a): claims the QR's code (it leaves the address bar first, core/boot-code.js); live, picks the
-// screen's number (core/match.js); lists the items to select and approves them; then the items, the time left and Revoke. This file draws the state; its jobs are in phone/: the list,
-// the bottom panel's actions, the claim and the pairing, and the files that reach the page.
+// The phone page (/a): claims the QR's code (it leaves the address bar first, core/boot-code.js); live, taps the
+// screen's number (phone/numbers.js); lists the items to select and approves them; then the items, the time left and
+// Revoke. This file draws the state; its jobs are in phone/: the chooser, the session's list, the actions (the dock's or
+// the bottom panel's), the claim and the pairing, and the files that reach the page.
 
-import { addedRows, paintAdds, sigOf } from "./core/add-rows.js";
+import { addedRows } from "./core/add-rows.js";
 /** @import {ErrorCode, PhoneStateKey, PhoneView} from "../../src/shared/protocol.ts" */
 import { phoneCopy } from "./core/copy-phone.js";
+import { settleDock } from "./core/dock.js";
 import { didntLoad } from "./core/refusal.js";
 import { adopt, firstFile, phoneKey, remoteable } from "./core/states.js";
 import { toast } from "./core/toast.js";
 import { byId, focusTitle, isFramed, reloadOnRestore, setText, show } from "./core/ui.js";
-import { VERIFIED } from "./core/verified.js";
 import { createActions } from "./phone/actions.js";
 import { createClaim } from "./phone/claim.js";
 import { createDrop } from "./phone/drop.js";
@@ -33,8 +34,12 @@ const ends = byId("ends");
 const actionsEl = byId("actions");
 const polite = byId("polite");
 const pickEl = byId("pick");
-/** The match pick's module (core/match.js), asked for once. */
+const dock = byId("dock");
+/** The number step's module (phone/numbers.js), asked for once. */
 let picker = false;
+/** The chooser (phone/choose.js, lazy), asked for once the claim is in, so it is ready when the list is. @type {((on: boolean, add: boolean) => void) | null} */
+let chooser = null;
+let chooserAsked = false;
 /** @type {((on: boolean) => void) | null} */
 let remote = null;
 let remoteAsked = false;
@@ -56,14 +61,13 @@ function fail(/** @type {ErrorCode} */ code, /** @type {(() => void) | null} */ 
 
 function setView(/** @type {PhoneView} */ view, pid = c.pid) {
   adopt(c, view, drop, pid);
-  list.tickStaged();
   render();
   remoteFailed();
 }
 
 const page = { render: () => render(), fail, setView };
 const files = createDrop(page);
-const list = createList(page, files);
+const list = createList(page);
 const actions = createActions(page, { drop: files, list, letGo });
 const claim = createClaim(page, { list, link: actions.link });
 
@@ -99,6 +103,7 @@ function wordsFor(key, state, page) {
       holding: list.holding(),
       added: addedRows(state).length,
       left: state.left,
+      unregistered: state.info?.mode === "live" && state.info.registered === false,
     })
   );
 }
@@ -126,28 +131,32 @@ function render() {
   show(warn, copy.warn !== "");
   setText(warnText, copy.warn);
 
-  show(fileList, copy.files !== "none");
-  const source = copy.files === "list" ? c.files : copy.files === "items" ? (v?.items ?? null) : null;
-  const adds = copy.files === "list" ? addedRows(c) : [];
-  const rows = `${copy.files}:${copy.add}:${!!remote}:${adds.map(sigOf).join()}`;
-  // By content: a rebuild loses focus.
-  /** @type {unknown} */
-  const same = copy.files === "items" ? JSON.stringify(source) : source;
-  if (copy.files === "skeleton" && c.rows !== rows) list.buildSkeleton();
-  else if (source && (c.rows !== rows || c.source !== same)) {
-    if (copy.files === "list")
-      list.buildRows(/** @type {import("../../src/shared/protocol.ts").Entry[]} */ (source), copy.add, adds);
-    else list.buildItems(source, !!remote);
-    c.source = same;
+  // The files to tick are the chooser's; the session's items are this page's list, rebuilt by content (a rebuild loses
+  // focus).
+  if (c.info && !chooserAsked) {
+    chooserAsked = true;
+    import("./phone/choose.js")
+      .then((m) => m.mount({ render, list, drop: files }))
+      .then(
+        (sync) => {
+          chooser = sync;
+          render();
+        },
+        () => toast(didntLoad("Files")),
+      );
   }
-  c.rows = rows;
-  paintAdds(fileList, adds);
-  for (const input of fileList.querySelectorAll("input")) input.checked = c.selected.includes(input.value);
+  chooser?.(copy.files === "list" || copy.files === "skeleton", copy.add);
+  show(fileList, copy.files === "items");
+  if (copy.files === "items") {
+    const [tap, same] = [String(!!remote), JSON.stringify(v?.items ?? [])];
+    if (c.rows !== tap || c.source !== same) list.buildItems(v?.items ?? [], !!remote);
+    [c.rows, c.source] = [tap, same];
+  }
 
   show(scope, copy.scope !== "");
   setText(scope, copy.scope);
   show(ends, copy.ends && !!v?.endsAt);
-  actions.renderActions(copy.actions, copy.loading);
+  actions.renderActions(copy.actions, copy.loading, key === "pick" || CHOOSER.includes(key));
   // After the row is built: it measures Revoke beside it.
   actions.countDown();
   if (!copy.actions.some((a) => a.id === "end")) actions.closeRevoke();
@@ -168,15 +177,18 @@ function render() {
     );
   }
   remote?.(on);
-  // The pick (core/match.js, lazy) on a claim with choices; a.html's skeleton pills hold its boxes until it lands.
+  // The number step (phone/numbers.js, lazy) on a claim with choices; a.html's skeleton tiles hold its boxes until it
+  // lands.
   show(pickEl, key === "pick");
   if (key === "pick" && !picker) {
     picker = true;
     // A module that loads but fails to draw lands here too.
-    import("./core/match.js").then((m) => m.mount(c, { picked, wrong, fail })).catch(() => toast(didntLoad("Match")));
+    import("./phone/numbers.js")
+      .then((m) => m.mount(c, { picked, wrong, fail }))
+      .catch(() => toast(didntLoad("Match")));
   }
 
-  // The pick's own sending state writes here too (core/match.js), so a render mid-pick leaves it.
+  // The number step's own sending state writes here too (phone/numbers.js), so a render mid-pick leaves it.
   if (key !== "pick") setText(polite, key === "approving" ? "Approving" : "");
   // A dead end (Done or Enter Code, no list) centers as one group; a session with Revoke alone does not.
   document.body.classList.toggle(
@@ -217,6 +229,14 @@ function start() {
     actions.countDown();
     document.documentElement.style.setProperty("--panel", `${panel.offsetHeight}px`);
   }).observe(panel);
+  // The dock's room under the list and over the toast follows its height; a hidden dock hands the toast back to the panel.
+  new ResizeObserver(() => {
+    if (!dock.hidden) settleDock(dock, document.documentElement);
+    else {
+      document.documentElement.style.removeProperty("--dock-h");
+      document.body.style.removeProperty("--toast-lift");
+    }
+  }).observe(dock);
   if (isFramed()) {
     c.error = "framed";
     render();

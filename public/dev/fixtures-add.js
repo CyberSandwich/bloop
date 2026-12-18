@@ -90,9 +90,11 @@ export function addStates(b) {
       "Add a File: Approve held while one file still sends",
       {
         ...b.demo,
-        staged: [staged("st1", "Handout.pdf", "pdf", true), staged("st2", "Site Photo.jpg", "jpg", false)],
+        staged: [staged("st1", "Handout.pdf", "pdf", true), staged("st2", "Quarterly Review.pptx", "pptx", false)],
       },
-      { pick: [["Site Photo.jpg", SIZE]], ids: ["st2"], parts: "hang" },
+      // Its part stalls part way, so the held Approve shows its fill (a deck: a photo is compressed first, and the
+      // stand-in bytes never decode, so it would never send).
+      { pick: [["Quarterly Review.pptx", SIZE]], ids: ["st2"], parts: "part" },
     ),
     // The hardest frame: the list's own files ticked, two added files ready and ticked, one refused with its reason,
     // one still sending (its ring part way, ticked, so Approve waits for it).
@@ -114,6 +116,25 @@ export function addStates(b) {
           ["Setup.exe", 1000],
         ],
         ids: ["st3"],
+        parts: "part",
+      },
+    ),
+    // The chooser's frame: the demo list with its folder, everything ticked, one added file sending (its ring stalled
+    // part way) and one refused for its type, with its reason.
+    state(
+      "p-choose-folder",
+      "Choose from your files: a folder, all ticked, one sending, one refused",
+      {
+        ...b.demo,
+        dropMaxBytes: 100_000,
+        staged: [staged("st1", "Quarterly Review.pptx", "pptx", false)],
+      },
+      {
+        pick: [
+          ["Quarterly Review.pptx", SIZE],
+          ["Setup.exe", 1000],
+        ],
+        ids: ["st1"],
         parts: "part",
       },
     ),

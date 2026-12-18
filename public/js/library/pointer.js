@@ -5,12 +5,14 @@ import { glide, timing } from "../core/motion.js";
 import { byId, el } from "../core/ui.js";
 import { movable, moved, placed } from "./col-order.js";
 import { spreadColumns } from "./columns.js";
-import { select } from "./commands.js";
+import { perform, pressArg, select } from "./commands.js";
 import { columnAt, covered, gestureOf, paneSize, sideSize } from "./gesture.js";
-import { rowMenu } from "./menus.js";
 import { savePrefs } from "./prefs.js";
 import { keepWidth, setWidth } from "./sizes.js";
 import { store } from "./state.js";
+
+/** What `row-press` is run with: what it does (the row menu, menus.js) asks nothing of the page. */
+const host = { load() {}, ready: Promise.resolve() };
 
 const LONG_PRESS_MS = 500;
 const PRESS_SLOP = 8;
@@ -218,7 +220,7 @@ function dragHead(e, cell) {
 }
 
 /**
- * One press, one menu: a press held on a row opens its menu, and the click that follows the release is not a click. A
+ * One press, one menu: a press held on a row runs `row-press` (its menu, menus.js), and the click that follows the release is not a click. A
  * context menu event in the same press (Android's long press, Ctrl-click) is the menu: before the timer it cancels the
  * timer, after it is taken.
  * @param {PointerEvent} e @param {HTMLElement} row
@@ -237,7 +239,7 @@ function longPress(e, row) {
   const timer = setTimeout(
     () => {
       fired = pressed = true;
-      rowMenu(row.dataset.id ?? "", { x, y });
+      perform("row-press", pressArg(row.dataset.id ?? "", { x, y }), host);
     },
     Math.max(0, LONG_PRESS_MS - (performance.now() - e.timeStamp)),
   );
@@ -326,7 +328,9 @@ export function start() {
       const s = store.get();
       const target = e.target instanceof Element ? e.target : null;
       const gesture =
-        target && !e.button ? gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash" }) : null;
+        target && !e.button
+          ? gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash", chooser: s.chooser })
+          : null;
       if (gesture === "side" || gesture === "pane" || gesture === "head") e.preventDefault();
       if (gesture === "side") dragSide(e);
       else if (gesture === "pane") dragPane(e);

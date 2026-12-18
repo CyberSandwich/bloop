@@ -1,6 +1,6 @@
 // The file manager's pure client modules: what the tree lists in each view and order, the store's keyed subscriptions, and
 // the shared labels it reads. No page, no network. Project `node`.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { layoutFor } from "../public/js/core/placement.js";
 import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
@@ -532,6 +532,73 @@ describe("selecting by tap", () => {
     page.set({ q: "" });
     await vi.waitFor(() => expect(page.get().found).toBeNull());
     expect(orderOf(page.get())).toEqual(["a", "b", "e", "c", "d"]);
+  });
+});
+
+describe("a tap in another page's file chooser", () => {
+  const host = { load: vi.fn(), ready: Promise.resolve() };
+  /** Folder A holds a1 and folder B, which holds b1; r1 sits at the top, ticked. */
+  const nest = build(
+    wire({
+      folders: [folder("A", "A"), folder("B", "B", "A")],
+      files: [file("r1", "r1.pdf"), file("a1", "a1.pdf", { folderId: "A" }), file("b1", "b1.pdf", { folderId: "B" })],
+    }),
+    NOW,
+  );
+  const fresh = (layout: string) =>
+    page.set({
+      tree: nest,
+      chooser: true,
+      layout,
+      view: "files",
+      folder: null,
+      group: null,
+      open: new Set(),
+      sel: new Set(["r1"]),
+      anchor: null,
+      focus: null,
+      peek: null,
+      loading: false,
+      q: "",
+      found: null,
+    });
+  const ticks = () => [...page.get().sel].sort();
+  afterEach(() => page.set({ chooser: false, sel: new Set(), peek: null }));
+
+  it("on the phone a tap ticks a file and opens a folder in place; the folder's picture ticks all inside it", () => {
+    fresh("phone");
+    perform("row", "a1", host);
+    perform("row", "A", host);
+    expect(ticks()).toEqual(["a1", "r1"]);
+    expect([...page.get().open]).toEqual(["A"]);
+    perform("pic", "A", host);
+    expect(ticks()).toEqual(["A", "B", "a1", "b1", "r1"]);
+  });
+
+  it("wider a click previews and keeps the ticks; the picture, Cmd and Shift tick without replacing them", () => {
+    fresh("wide");
+    perform("row", "a1", host);
+    expect(page.get()).toMatchObject({ peek: "a1", anchor: "a1" });
+    expect(ticks()).toEqual(["r1"]);
+    perform("pic", "r1", host);
+    expect(ticks()).toEqual([]);
+    perform("toggle", "A", host);
+    expect(ticks()).toEqual(["A", "B", "a1", "b1"]);
+    perform("range", "r1", host);
+    expect(ticks()).toEqual(["A", "B", "a1", "b1", "r1"]);
+    perform("toggle", "b1", host);
+    expect(ticks()).toEqual(["a1", "r1"]);
+  });
+
+  it("opening a folder opens it in place, never moving into it or recording an address", () => {
+    fresh("wide");
+    const push = vi.fn();
+    vi.stubGlobal("history", { pushState: push });
+    perform("open", "A", host);
+    vi.unstubAllGlobals();
+    expect(page.get()).toMatchObject({ view: "files", folder: null });
+    expect([...page.get().open]).toEqual(["A"]);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

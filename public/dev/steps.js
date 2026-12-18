@@ -37,13 +37,14 @@ export async function walk(steps) {
     await new Promise((done) => setTimeout(done, 0));
     if (step.wait) await appears(step.wait);
     if (step.sel && (await appears("#side [data-act]"))) (await import("../js/library/commands.js")).select(step.sel);
-    if (step.pick && (await appears("[data-action=send-file]"))) {
+    // The top row's Add File (the chooser's), or a guest's Add a File in the dock.
+    if (step.pick && (await appears("[data-act=add-file]:enabled, [data-action=send-file]"))) {
       const input = /** @type {HTMLInputElement} */ (document.getElementById("file-pick"));
       input.files = carried(step.pick).files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
     // A drop or paste is taken once the list has loaded (on /library, once the regions that take it are in).
-    if (step.drag || step.paste) await appears("#file-list .lib-item, #side [data-act]");
+    if (step.drag || step.paste) await appears("#list .fm-row, #side [data-act]");
     if (step.drag)
       document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: carried(step.drag) }));
     if (step.paste)
@@ -113,21 +114,22 @@ export async function walk(steps) {
     if (step.toasts === "all" && (await appears("#side [data-act]"))) (await import("./toasts-all.js")).showAllToasts();
     else if (step.toasts && (await appears("#side [data-act]"))) {
       // The words come from the copy owners, so the gallery shows what the app says.
-      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }, { W }] = await Promise.all([
-        import("../js/core/toast.js"),
-        import("../js/core/pill.js"),
-        import("../js/core/icons.js"),
-        import("../js/library/chrome-icons.js"),
-        import("../js/core/lazy.js"),
-        import("../js/core/copy-library-writes.js"),
-      ]);
+      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }, { W }, { OFFLINE_TOAST }] =
+        await Promise.all([
+          import("../js/core/toast.js"),
+          import("../js/core/pill.js"),
+          import("../js/core/icons.js"),
+          import("../js/library/chrome-icons.js"),
+          import("../js/core/lazy.js"),
+          import("../js/core/copy-library-writes.js"),
+          import("../js/shared/errors.js"),
+        ]);
       const held = { ms: 0, body: "" };
       if (step.toasts === "info") {
         toast({ ...held, title: W.copied, body: "Lecture 5.pptx", named: true });
         toast({
           ...held,
-          title: W.movedToTrash,
-          body: W.what(["dataset.zip"]),
+          ...W.said(W.movedToTrash, ["dataset.zip"]),
           named: true,
           icon: CHROME_ICONS["trash-2"],
           action: { label: "Undo", run: () => {} },
@@ -143,9 +145,9 @@ export async function walk(steps) {
           sheen: true,
           slot: [],
         });
-        toast({ ...held, title: "Uploaded", body: "5 files", tone: "success", icon: CHROME_ICONS.upload });
-        toast({ ...held, title: W.offline, body: "", tone: "warning", icon: CHROME_ICONS["wifi-off"] });
-        toast({ ...held, title: W.notSaved, body: W.checkConnection, tone: "error" });
+        toast({ ...held, title: "5 Uploaded", tone: "success", icon: CHROME_ICONS.upload });
+        toast({ ...held, ...OFFLINE_TOAST, icon: CHROME_ICONS["wifi-off"] });
+        toast({ ...held, title: W.notSaved, body: W.notSavedLine, tone: "error" });
       }
     }
     if (step.dblclick)

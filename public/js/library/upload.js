@@ -21,12 +21,11 @@ import { MIB } from "../shared/units.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { register } from "./commands.js";
 import { resolveClashes } from "./dialogs.js";
-import { move } from "./list.js";
-import { paintUp } from "./media.js";
+import { move, paintUp } from "./list.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "./preflight.js";
 import { store } from "./state.js";
-import { fileItem } from "./tree.js";
+import { fileItem, pathOf } from "./tree.js";
 
 const api = createApi();
 
@@ -113,14 +112,14 @@ export const rowId = (f) => f.fileId ?? `up:${f.id}`;
  */
 export function serviceToasts(files, retry) {
   return [
-    { title: V.couldntPrepare, group: files.filter((f) => f.loaded >= f.size) },
-    { title: V.couldntUpload, group: files.filter((f) => f.loaded < f.size) },
-  ].flatMap(({ title, group }) => {
+    { one: V.couldntPrepare, many: V.failedPrepare, group: files.filter((f) => f.loaded >= f.size) },
+    { one: V.couldntUpload, many: V.failedUpload, group: files.filter((f) => f.loaded < f.size) },
+  ].flatMap(({ one: single, many, group }) => {
     const [one] = group;
     if (!one) return [];
     return {
-      title,
-      body: group.length === 1 ? one.name : V.uploadedMany(group.length),
+      title: group.length === 1 ? single : many(group.length),
+      body: group.length === 1 ? one.name : "",
       named: group.length === 1,
       tone: /** @type {const} */ ("error"),
       action: { label: V.retry, run: () => group.forEach(retry) },
@@ -275,8 +274,8 @@ export function start({ engine, post = makeFolder } = {}) {
     const [one] = saved;
     if (one)
       toast({
-        title: V.uploaded,
-        body: saved.length === 1 ? one.name : V.uploadedMany(saved.length),
+        title: saved.length === 1 ? V.uploaded : V.uploadedMany(saved.length),
+        body: saved.length === 1 ? one.name : "",
         named: saved.length === 1,
         tone: "success",
         icon: CHROME_ICONS.upload,
@@ -397,9 +396,9 @@ export function start({ engine, post = makeFolder } = {}) {
 
   register([
     {
-      // A paused row's Choose File: the same file resumes the upload, another starts afresh in its place.
+      // A paused row's Resume: the same file resumes the upload, another starts afresh in its place.
       id: "resume",
-      label: V.chooseFile,
+      label: V.resume,
       keys: [],
       when: (s, arg) => !!(arg ?? s.focus) && rows.some((r) => r.id === (arg ?? s.focus) && r.paused),
       run(arg) {
@@ -500,12 +499,4 @@ function handOver() {
         crossfade(now, old.pic);
       }
     });
-}
-
-/** The folders from the top down to `id`. @param {Tree | null} tree @param {string} id @returns {string[]} */
-function pathOf(tree, id) {
-  /** @type {string[]} */
-  const path = [];
-  for (let at = tree?.byId.get(id); at; at = at.parent ? tree?.byId.get(at.parent) : undefined) path.unshift(at.id);
-  return path;
 }

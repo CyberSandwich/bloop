@@ -43,7 +43,7 @@ function say(heading, text) {
   focusTitle(title);
 }
 /** A refused request that is not about the typed address: the toast account and admin use. @param {{error?: string}} res */
-const refused = async (res) => (await import("./auth/notify.js")).failed(res, COPY.blocked);
+const refused = async (res) => (await import("./auth/notify.js")).failed(res, COPY.failBlocked);
 function check() {
   go.disabled = busy || cookiesOff || email.value === "" || !email.validity.valid;
 }
