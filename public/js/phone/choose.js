@@ -158,6 +158,12 @@ export async function mount({ render, list, drop }) {
   }
   fit.add(top, () => fitSteps(top));
 
+  // The pane previews the first ticked row until another is clicked, and says No Files Selected while there is none.
+  store.on(["sel", "tree"], (s) => {
+    if (!s.tree || (s.peek && s.tree.byId.has(s.peek))) return;
+    const peek = orderOf(s).find((id) => s.sel.has(id)) ?? null;
+    if (peek !== s.peek) store.set({ peek });
+  });
   // The preview pane loads with the list off the phone: it previews the first row, or says none is there.
   let paneAsked = false;
   store.on(["tree", "layout"], (s) => {
@@ -234,10 +240,6 @@ export async function mount({ render, list, drop }) {
     const now = Date.now();
     const tree = build(feedOf({ entries, folders: list.folders(), adds, view: look() }, now), now);
     store.set({ tree, loading: false, now, mine: new Set(adds.map(idOf)), sel: ticksOn(tree) });
-    // Off the phone the pane holds its column: it previews the first ticked row until another is clicked, and says No
-    // Files Selected while nothing is ticked.
-    const { peek, sel } = store.get();
-    if (!peek || !tree.byId.has(peek)) store.set({ peek: orderOf(store.get()).find((id) => sel.has(id)) ?? null });
   }
 
   /** @param {boolean} on @param {boolean} add */
