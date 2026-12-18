@@ -31,7 +31,7 @@ async function draw(canvas, blob) {
 }
 
 /** The pack of the smallest width that is sharp at this size, else the widest. @param {string[]} widths */
-export const widthFor = (widths, device = WIDE) => {
+const widthFor = (widths, device = WIDE) => {
   const sorted = widths.map(Number).sort((a, b) => a - b);
   return String(sorted.find((w) => w >= device) ?? sorted.at(-1));
 };

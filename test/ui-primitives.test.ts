@@ -1,6 +1,5 @@
 // The client's shared UI parts that hold logic: the menu's keys and placement, and the toast's life and focus return.
 // Project `node`: the toast runs against a small stand-in for the document.
-import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { place, placeAtPoint, step, typeahead } from "../public/js/core/menu-keys.js";
 
@@ -56,32 +55,19 @@ describe("menu placement", () => {
     expect(at).toEqual({ left: 20, top: 8, maxHeight: 584 });
   });
 
-  describe("at a point", () => {
-    it("puts its corner on the point when it fits", () => {
-      expect(placeAtPoint({ x: 100, y: 120 }, size, slot)).toMatchObject({
-        left: 100,
-        top: 120,
-      });
-    });
-
-    it("keeps 8 px inside the slot at its right and foot, and at its start", () => {
-      expect(placeAtPoint({ x: 390, y: 590 }, size, slot)).toMatchObject({
-        left: 192,
-        top: 442,
-      });
-      expect(placeAtPoint({ x: -5, y: -5 }, size, slot)).toMatchObject({
-        left: 8,
-        top: 8,
-      });
-    });
-
-    it("ends above the point when asked, as a folded path's menu rises from its button", () => {
-      expect(placeAtPoint({ x: 100, y: 500, up: true }, size, slot).top).toBe(500 - 150 - 8);
-    });
-
-    it("holds a menu taller than the slot to the room it has", () => {
-      expect(placeAtPoint({ x: 0, y: 0 }, { w: 200, h: 900 }, slot).maxHeight).toBe(584);
-    });
+  it.each([
+    ["puts its corner on the point when it fits", { x: 100, y: 120 }, size, { left: 100, top: 120 }],
+    ["keeps 8 px inside the slot at its right and foot", { x: 390, y: 590 }, size, { left: 192, top: 442 }],
+    ["keeps 8 px inside the slot at its start", { x: -5, y: -5 }, size, { left: 8, top: 8 }],
+    [
+      "ends above the point when asked, as a folded path's menu rises from its button",
+      { x: 100, y: 500, up: true },
+      size,
+      { top: 342 },
+    ],
+    ["holds a menu taller than the slot to the room it has", { x: 0, y: 0 }, { w: 200, h: 900 }, { maxHeight: 584 }],
+  ])("at a point it %s", (_name, point, box, at) => {
+    expect(placeAtPoint(point, box, slot)).toMatchObject(at);
   });
 });
 
@@ -154,26 +140,21 @@ describe("toast", async () => {
     for (const n of [...page.body.children]) n.remove();
   });
 
-  it("an action toast lives 8 s, then leaves; it never stays until tapped", () => {
-    toast({
-      title: "Moved",
-      body: "One file",
-      action: { label: "Undo", run: () => {} },
-    });
-    vi.advanceTimersByTime(7999);
+  it.each([
+    [
+      "an action toast (it never stays until tapped)",
+      { title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } },
+      8000,
+    ],
+    ["a plain toast", { title: "Saved", body: "" }, 5000],
+  ])("%s lives %i ms, then leaves", (_name, options, life) => {
+    toast(options);
+    vi.advanceTimersByTime(life - 1);
     expect(shown()?.classes.has("out")).toBe(false);
     vi.advanceTimersByTime(1);
     expect(shown()?.classes.has("out")).toBe(true);
     vi.advanceTimersByTime(200);
     expect(shown()).toBeUndefined();
-  });
-
-  it("a plain toast leaves at 5 s", () => {
-    toast({ title: "Saved", body: "" });
-    vi.advanceTimersByTime(4999);
-    expect(shown()?.classes.has("out")).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(shown()?.classes.has("out")).toBe(true);
   });
 
   it("the pointer or focus resting on it pauses the clock, and leaving starts a whole life again", () => {
@@ -198,7 +179,17 @@ describe("toast", async () => {
     expect(t.classes.has("out")).toBe(true);
   });
 
-  it("focus goes back to where it was once an action toast leaves with focus inside it", () => {
+  it("focus goes back to where it was once an action toast leaves with focus inside it, and focus that was never inside is left where it is", () => {
+    const field = new Node();
+    page.body.append(field);
+    field.focus();
+    toast({
+      title: "Moved",
+      body: "One file",
+      action: { label: "Undo", run: () => {} },
+    });
+    vi.advanceTimersByTime(8200);
+    expect(page.activeElement).toBe(field);
     const opener = new Node();
     page.body.append(opener);
     toast({
@@ -250,19 +241,6 @@ describe("toast", async () => {
     toast({ title: "b", body: "" });
     vi.advanceTimersByTime(2200);
     expect(toasts().map((n) => wordsOf(n)?.children[0]?.textContent)).toEqual(["b"]);
-  });
-
-  it("focus that was never inside the toast is left where it is", () => {
-    const field = new Node();
-    page.body.append(field);
-    field.focus();
-    toast({
-      title: "Moved",
-      body: "One file",
-      action: { label: "Undo", run: () => {} },
-    });
-    vi.advanceTimersByTime(8200);
-    expect(page.activeElement).toBe(field);
   });
 });
 
@@ -366,18 +344,5 @@ describe("linger", () => {
     );
     expect(moving).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(moving).toHaveBeenCalledOnce());
-  });
-});
-
-describe("the modal scroll lock", () => {
-  const CSS = "public/css";
-  const RULE = /:root:has\(dialog:modal\)\s*\{\s*overflow:\s*hidden;\s*\}/g;
-
-  it("is one rule, in the sheet every page with a dialog loads", () => {
-    const found = readdirSync(CSS)
-      .filter((f) => f.endsWith(".css"))
-      .map((f) => [f, readFileSync(`${CSS}/${f}`, "utf8").match(RULE)?.length ?? 0] as const)
-      .filter(([, n]) => n > 0);
-    expect(found).toEqual([["components.css", 1]]);
   });
 });

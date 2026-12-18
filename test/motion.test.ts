@@ -175,6 +175,16 @@ describe("fold", () => {
     await fold([still], false);
     expect(still.calls).toHaveLength(0);
   });
+
+  it("cancel drops every animation the fold started (a fill left behind keeps a row at height 0), and is safe under reduced motion", () => {
+    const els = [stubEl(), stubEl(), stubEl()];
+    const run = fold([els[0], els[1]], false, els[2]);
+    expect(els.map((e) => e.getAnimations().length)).toEqual([1, 1, 1]);
+    run.cancel();
+    expect(els.map((e) => e.getAnimations().length)).toEqual([0, 0, 0]);
+    reduce = true;
+    fold([stubEl()], false).cancel();
+  });
 });
 
 describe("slide", () => {

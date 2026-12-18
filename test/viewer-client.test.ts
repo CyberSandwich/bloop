@@ -2,8 +2,9 @@
 // screen shows itself. Project `node`.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { phoneCopy } from "../public/js/core/copy-phone.js";
+import { screenCopy } from "../public/js/core/copy-screen.js";
 import { pagesOf, reportBody, thumbOf } from "../public/js/core/demo.js";
-import { widthFor } from "../public/js/core/live-pages.js";
+import { openDeck } from "../public/js/core/live-pages.js";
 import { adopt, converting, liveViewable, onStage, phoneKey, remoteable, screenKey } from "../public/js/core/states.js";
 import { decide, swipe } from "../public/js/core/swipe.js";
 
@@ -20,9 +21,28 @@ const deck = (derived: object | null, show = "deck") =>
 const done = { slides: true, pdf: true, pages: 3, motion: false };
 const live = { mode: "live", kind: "owner" } as const;
 
-it("REL-13 a screen's report carries the view's version as `base`", () => {
-  const at = { item: "i1", page: 2, present: false };
-  expect(reportBody(at, 7, { v: 4 })).toMatchObject({ ...at, seq: 7, base: 4 });
+describe("REL-13 a screen's report carries the view's version as `base`", () => {
+  const shown = { item: "i1", page: 2, present: false };
+  it.each([
+    ["the images route reports no builds", shown, { step: 0, steps: 0 }],
+    ["builds are carried as the viewer has them", { ...shown, step: 2, steps: 5 }, { step: 2, steps: 5 }],
+    [
+      "END (-1) is a number the viewer resolved before it got here",
+      { ...shown, step: 5, steps: 5 },
+      { step: 5, steps: 5 },
+    ],
+  ])("%s", (_name, body, builds) => {
+    expect(reportBody(body, 7, { v: 4 })).toEqual({ ...body, ...builds, seq: 7, base: 4 });
+  });
+});
+
+it("a scanned screen keeps no title, no Continue and no instruction: the number and Back only", () => {
+  for (const key of ["scanned", "choosing"] as const) {
+    const c = screenCopy(key, { match: "42", mine: true, inSession: false } as never);
+    expect(c.heading).toBe("");
+    expect(c.controls).toEqual(["start_over"]);
+    expect(c.line).toBe("Waiting for Approval, your phone shows 42");
+  }
 });
 
 // A release on a 400 px slide, between the first page (no previous) and the last (no next).
@@ -133,8 +153,27 @@ it.each([
   [["480", "1920"], 1000, "1920"],
   [["1920", "480"], 300, "480"],
   [["480", "1920"], 9000, "1920"],
-])("CONV-04 %j at %i px reads the %s pack", (widths, device, width) => {
-  expect(widthFor(widths, device)).toBe(width);
+])("CONV-04 %j at %i px reads the %s pack", async (widths, device, width) => {
+  const reply = (ok: boolean, body: object) => ({
+    ok,
+    status: ok ? 200 : 404,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  const packs = Object.fromEntries(widths.map((w) => [w, 1]));
+  const offsets = Object.fromEntries(widths.map((w) => [w, [[0, 1]]]));
+  const asked: string[] = [];
+  vi.stubGlobal("document", { createElement: () => ({ setAttribute() {} }) });
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url);
+    return url.endsWith("slides.json") ? reply(true, { packs, offsets }) : reply(false, {});
+  });
+  try {
+    openDeck("https://files.example/b/tok/", () => {}, device).shot(1);
+    await vi.waitFor(() => expect(asked.at(-1)).toBe(`https://files.example/b/tok/s/${width}.pack`));
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 /** A swipe over stub elements under reduced motion: a turn lands at once and its slide is held until the next press. */

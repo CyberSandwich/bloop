@@ -8,7 +8,7 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
  * clickjacking. Without `ancestorOrigins` (Firefox) or with an ancestor that is not a plain loopback origin, false.
  * @param {string} hostname @param {ArrayLike<string> | undefined} ancestors
  */
-export const framedByLoopbackOnly = (hostname, ancestors) =>
+const framedByLoopbackOnly = (hostname, ancestors) =>
   LOOPBACK.has(hostname) &&
   !!ancestors &&
   ancestors.length > 0 &&
