@@ -299,7 +299,7 @@ function linkMedia(it, large, repaint) {
  * What the box holds for one item. `sheet`: the information sheet, which says what the item is and leaves reading to Open.
  * @param {Item} it @param {{large?: boolean, sheet?: boolean, slide?: number, repaint: () => void}} o @returns {Node[]}
  */
-export function mediaOf(it, { large = false, sheet = false, slide = 0, repaint }) {
+export function boxMedia(it, { large = false, sheet = false, slide = 0, repaint }) {
   // Converting or uploading: the row's ring, large; an upload's fill comes from `sent` (paintUp), in place.
   if (it.status === "converting" || it.status === "uploading")
     return [

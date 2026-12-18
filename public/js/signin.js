@@ -13,14 +13,15 @@ import {
 } from "./auth/net.js";
 import { landing, refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-auth.js";
-import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
+import { fieldError } from "./core/field-error.js";
+import { byId, el, focusTitle, setText } from "./core/ui.js";
 import { MINUTE_MS } from "./shared/units.js";
 
 const form = byId("email-form");
 const email = /** @type {HTMLInputElement} */ (byId("email"));
 const go = /** @type {HTMLButtonElement} */ (byId("go"));
 const passkey = byId("passkey");
-const errorLine = byId("email-error");
+const showError = fieldError(email, byId("email-error-text"));
 const step = byId("step");
 const title = byId("title");
 const line = byId("line");
@@ -30,12 +31,6 @@ let challengeId = "";
 let busy = false;
 const cookiesOff = !navigator.cookieEnabled;
 
-/** @param {string} text */
-function showError(text) {
-  setText(byId("email-error-text"), text);
-  errorLine.classList.toggle("is-on", text !== "");
-  ariaFlag(email, "aria-invalid", text !== "");
-}
 /** @param {string} heading @param {string} text */
 function say(heading, text) {
   setText(title, heading);

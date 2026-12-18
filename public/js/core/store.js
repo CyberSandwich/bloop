@@ -12,7 +12,7 @@ export const sameScreen = (/** @type {string | null} */ sid, /** @type {string |
 /**
  * @param {Pick<Storage, "getItem" | "setItem" | "removeItem"> | null} [area]
  */
-export function createStore(area = null) {
+export function keptStore(area = null) {
   /** @type {Map<string, string>} */
   const memory = new Map();
   return {
@@ -46,16 +46,16 @@ export function createStore(area = null) {
 }
 
 /** Drops the pid only when it is `expected`, so another tab's newer pairing stays. */
-export function dropPid(/** @type {ReturnType<typeof createStore>} */ store, /** @type {string | null} */ expected) {
+export function dropPid(/** @type {ReturnType<typeof keptStore>} */ store, /** @type {string | null} */ expected) {
   if (expected !== null && store.get(PID_KEY) === expected) store.remove(PID_KEY);
 }
 
 /** The page's store, over sessionStorage when the browser allows touching it. */
 export function sessionStore() {
   try {
-    return createStore(globalThis.sessionStorage);
+    return keptStore(globalThis.sessionStorage);
   } catch {
-    return createStore(null);
+    return keptStore(null);
   }
 }
 
@@ -65,8 +65,8 @@ export function sessionStore() {
  */
 export function pidStore() {
   try {
-    return createStore(globalThis.localStorage);
+    return keptStore(globalThis.localStorage);
   } catch {
-    return createStore(null);
+    return keptStore(null);
   }
 }

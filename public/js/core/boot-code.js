@@ -1,6 +1,6 @@
 // Imported first by /a so it runs before anything else on the page: it takes the pairing code out of
 // the address bar (architecture.md section 4.1), so it never lingers in history or a screenshot.
-/** @import {createStore} from "./store.js" */
+/** @import {keptStore} from "./store.js" */
 import { codeFromSearch } from "./format.js";
 
 export const bootCode = codeFromSearch(location.search);
@@ -14,7 +14,7 @@ export const KEPT = "bloop.resume";
 /**
  * The kept claim, taken once: read and dropped, so a later visit to /a never replays it. Unused for 5 minutes, or not
  * ours, it is none. Here and not in core/early.js, so a resume never waits on (or loses its code to) a lazy load.
- * @param {ReturnType<typeof createStore>} store
+ * @param {ReturnType<typeof keptStore>} store
  * @returns {Kept | null}
  */
 export function takeClaim(store, now = Date.now()) {

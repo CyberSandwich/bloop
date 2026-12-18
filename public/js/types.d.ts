@@ -11,7 +11,7 @@ import type {
 } from "../../src/shared/protocol.ts";
 import type { Api, Reply } from "./core/api.js";
 import type { openChannel } from "./core/channel.js";
-import type { createStore } from "./core/store.js";
+import type { keptStore } from "./core/store.js";
 
 type Channel = ReturnType<typeof openChannel>;
 
@@ -266,7 +266,7 @@ export interface EarlyIo {
   key: string;
   /** GET /api/me, asked beside the claim; `launchMode` says whether early access may show, `signedIn` how rescan reads. */
   who: Promise<Reply<{ launchMode?: string; signedIn?: boolean } | null>>;
-  store: ReturnType<typeof createStore>;
+  store: ReturnType<typeof keptStore>;
   claim: (code: string, kind?: string, key?: string, resumed?: boolean) => Promise<void>;
 }
 

@@ -72,7 +72,7 @@ export const textRow = (name, line, end = []) =>
  * @param {string | null} [date]
  * @returns {Node[]}
  */
-export function rowFace(item, src, date = null) {
+export function picFace(item, src, date = null) {
   // A page is shown whole on the tile (contained); a photo or a link's preview fills it (cover).
   const fit = item.kind === "file" && (item.type === "pptx" || item.type === "pdf");
   return rowBody(

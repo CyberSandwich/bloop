@@ -93,7 +93,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
   }
 
   /** Stops the socket; a pending boot of an older gen drops out. */
-  function letGo() {
+  function stopSocket() {
     gen += 1;
     s.channel?.stop();
     s.channel = null;
@@ -101,7 +101,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
 
   /** The credential is dead: forget it and open a new screen. */
   function renew() {
-    letGo();
+    stopSocket();
     store.remove(SID_KEY);
     s.sid = null;
     s.view = null;
@@ -121,7 +121,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
   /** Leaving: the end outlives the navigation (keepalive, home even if it fails), and the page forgets the screen. */
   function leave(/** @type {boolean} */ end) {
     const sid = s.sid;
-    letGo();
+    stopSocket();
     if (sid && end) void api.leave("/api/screen/end", sid);
     residue.clear();
     dropMine(sid);
@@ -237,7 +237,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
       // aria-disabled, not disabled: the button keeps focus while the new screen loads.
       if (buttons.renew.getAttribute("aria-disabled")) return;
       ariaFlag(buttons.renew, "aria-disabled", true);
-      letGo();
+      stopSocket();
       await api.post("/api/screen/end", {}, s.sid);
       renew();
     });

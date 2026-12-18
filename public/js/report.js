@@ -4,7 +4,8 @@
 import { lazyTurnstile, sendReport } from "./auth/net.js";
 import { refusalLine } from "./auth/rules.js";
 import { COPY } from "./core/copy-report.js";
-import { ariaFlag, byId, el, focusTitle, setText } from "./core/ui.js";
+import { fieldError } from "./core/field-error.js";
+import { byId, el, focusTitle, setText } from "./core/ui.js";
 
 const form = byId("report-form");
 const category = /** @type {HTMLSelectElement} */ (byId("category"));
@@ -12,7 +13,7 @@ const detail = /** @type {HTMLTextAreaElement} */ (byId("detail"));
 const email = /** @type {HTMLInputElement} */ (byId("email"));
 const send = /** @type {HTMLButtonElement} */ (byId("send"));
 const urgent = byId("urgent");
-const errorLine = byId("detail-error");
+const showError = fieldError(detail, byId("detail-error-text"));
 const title = byId("title");
 const line = byId("line");
 const challenge = lazyTurnstile(byId("captcha"), "report");
@@ -26,12 +27,6 @@ category.append(...COPY.categories.map(([value, label]) => el("option", { value 
 detail.placeholder = COPY.detail;
 email.placeholder = COPY.email;
 
-/** @param {string} text */
-function showError(text) {
-  setText(byId("detail-error-text"), text);
-  errorLine.classList.toggle("is-on", text !== "");
-  ariaFlag(detail, "aria-invalid", text !== "");
-}
 function check() {
   send.disabled = busy || detail.value.trim() === "";
 }

@@ -62,7 +62,7 @@ async function render(file, keep, over) {
  * @returns {Promise<string | null>} an object URL (the caller revokes it) of a 96 px cover thumbnail; null for any other
  *   type, a picture the browser cannot decode (HEIC off Safari) and anything that fails or takes over 4 s
  */
-export async function thumbOf(file) {
+export async function fileThumb(file) {
   if (!previewKind(file)) return null;
   let free = () => {};
   let over = false;

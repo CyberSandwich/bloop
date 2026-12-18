@@ -1,9 +1,11 @@
 // Typed code entry (/code): for a phone whose camera did not open the link.
+
 import { createApi } from "./core/api.js";
 import { TYPED_LETTERS, TYPED_PASTE, typedError } from "./core/copy-code.js";
+import { fieldError } from "./core/field-error.js";
 import { PID_KEY, pidStore } from "./core/store.js";
 import { typedCode, typedValid } from "./core/typed.js";
-import { ariaFlag, byId, focusTitle, isFramed, setText } from "./core/ui.js";
+import { byId, focusTitle, isFramed, setText } from "./core/ui.js";
 import { ERRORS } from "./shared/errors.js";
 
 const api = createApi();
@@ -12,15 +14,8 @@ const store = pidStore();
 const form = byId("code-form");
 const input = /** @type {HTMLInputElement} */ (byId("code"));
 const go = /** @type {HTMLButtonElement} */ (byId("go"));
-const errorLine = byId("code-error");
-const errorText = byId("code-error-text");
+const showError = fieldError(input, byId("code-error-text"));
 let busy = false;
-
-function showError(/** @type {string} */ text) {
-  setText(errorText, text);
-  errorLine.classList.toggle("is-on", text !== "");
-  ariaFlag(input, "aria-invalid", text !== "");
-}
 
 function check() {
   const formatted = typedCode(input.value);
