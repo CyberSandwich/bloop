@@ -98,7 +98,6 @@ export function phoneCopy(key, f) {
     quiet: false,
     name: "",
     body: "",
-    room: false,
     files: /** @type {PhoneCopy["files"]} */ ("none"),
     add: false,
     ends: false,
@@ -108,8 +107,6 @@ export function phoneCopy(key, f) {
     loading: false,
   };
   const file = f.file ?? "your file";
-  // A room with no name (unregistered) has none here either: the title says "This Screen".
-  const to = (/** @type {string} */ word) => (f.room ? ` ${word} ${f.room}` : "");
   const disconnect = f.account ? [DISCONNECT] : [];
   // Held while a ticked file still uploads: it says how many are left and never half-approves (D10).
   const held = f.holding ?? 0;
@@ -129,11 +126,9 @@ export function phoneCopy(key, f) {
   const accountLine = VERIFIED.accountNeverReaches
     ? "Only the file you select goes to the screen, the screen never gets your account"
     : "Only the file you select goes to the screen";
-  /** The room as the title over the list (pick to approving); an unregistered one has no name `[V-7]`. */
+  /** The list (pick to approving), with no title: the screen's number tile takes the heading's place. */
   const room = {
     ...base,
-    title: f.room || "This Screen",
-    room: true,
     files: /** @type {const} */ ("list"),
     add: true,
   };
@@ -161,7 +156,7 @@ export function phoneCopy(key, f) {
     case "unregistered":
       return {
         ...room,
-        warn: "This room isn't registered, only approve if you can see the screen in front of you",
+        warn: "This screen isn't registered, only approve if you can see it in front of you",
         scope: accountLine,
         actions: [...disconnect, CANCEL, APPROVE],
       };
@@ -180,7 +175,6 @@ export function phoneCopy(key, f) {
         body: VERIFIED.oneDriveOnce
           ? "bloop reads your files from OneDrive, you do this once, on this phone"
           : "bloop reads your files from OneDrive",
-        room: true,
         actions: [SEND_FILE, CANCEL, { id: "connect", label: "Connect OneDrive", kind: "primary" }],
       };
     case "needs_admin":
@@ -224,8 +218,8 @@ export function phoneCopy(key, f) {
     case "open":
       return {
         ...base,
-        // The page always names its room, for a screen reader alone: the list is what the eye wants.
-        title: f.room || "This Screen",
+        // The title is for a screen reader alone: the list is what the eye wants.
+        title: "This Screen",
         quiet: true,
         files: "items",
         ends: VERIFIED.autoEnd,
@@ -241,12 +235,12 @@ export function phoneCopy(key, f) {
     case "pdf_fallback":
       return {
         ...base,
-        title: `Showing a PDF${to("on")}`,
+        title: "Showing a PDF on the Screen",
         body: "PowerPoint can't open it there, animations and videos won't play",
         actions: [REVOKE],
       };
     case "pdf_file":
-      return { ...base, title: `PDF Opened${to("on")}`, body: file, actions: [REVOKE] };
+      return { ...base, title: "PDF Opened on the Screen", body: file, actions: [REVOKE] };
     case "ended":
       return {
         ...base,

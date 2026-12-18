@@ -4,10 +4,11 @@
 import { addRow } from "../core/add-rows.js";
 import { thumbOf } from "../core/demo.js";
 import { loadFiles } from "../core/files.js";
-import { ago } from "../core/format.js";
+import { ago, itemLine, itemName } from "../core/format.js";
 import { ICONS } from "../core/icons.js";
-import { linkRow, rowFace, splitAt, tickMark, tile } from "../core/rows.js";
-import { byId, el } from "../core/ui.js";
+import { fileRow, joinRuns, linkRow, rowFace, splitAt, stubRow } from "../core/rows.js";
+import { extTile, pictureOr } from "../core/tiles.js";
+import { byId, el, icon } from "../core/ui.js";
 import { orderItems } from "../shared/session.js";
 import { api, c, look } from "./page.js";
 
@@ -38,6 +39,8 @@ export function createList({ render, fail }, drop) {
     const demo = c.info?.mode === "demo";
     const many = demo;
     const entries = /** @type {Entry[]} */ (orderItems(demo ? all : all.filter((e) => e.kind === "file")));
+    // A chooser: every row shows its tick box, as the library's list does while picking.
+    fileList.classList.add("fm-picking");
     fileList.replaceChildren(
       ...entries.map((entry) => {
         const input = el("input", {
@@ -55,8 +58,15 @@ export function createList({ render, fail }, drop) {
         });
         // A demo entry's date is made up by the catalog, so it shows none (design.md section 6).
         const date = entry.kind === "file" && !demo ? `Edited ${ago(Date.now(), entry.modifiedAt)}` : null;
+        const link = entry.kind === "link";
         return el("li", {}, [
-          el("label", { class: "row" }, [input, ...rowFace(entry, thumbOf(entry, look()), date), tickMark()]),
+          fileRow({
+            tag: "label",
+            lead: [input],
+            picture: [pictureOr(thumbOf(entry, look()), () => extTile(link ? "" : entry.type, link))],
+            name: itemName(entry),
+            line: el("span", { class: "small" }, [itemLine(entry, date)]),
+          }),
         ]);
       }),
       ...adds.map((a) =>
@@ -68,19 +78,32 @@ export function createList({ render, fail }, drop) {
       ...(add
         ? [
             el("li", {}, [
-              el("button", { type: "button", class: "row", "data-action": "send-file" }, [
-                tile(ICONS.plus),
-                el("span", { class: "row-text row-name" }, ["Add a File"]),
-              ]),
+              stubRow({
+                tag: "button",
+                attrs: { type: "button", "data-action": "send-file" },
+                glyph: icon(ICONS.plus),
+                label: "Add a File",
+              }),
             ]),
           ]
         : []),
     );
+    paintTicks();
+  }
+
+  /** The ticks as `c.selected` has them: each chosen row tinted, a run of them one block (core/rows.js joinRuns). */
+  function paintTicks() {
+    for (const input of fileList.querySelectorAll("input")) {
+      input.checked = c.selected.includes(input.value);
+      input.closest(".fm-row")?.classList.toggle("is-sel", input.checked);
+    }
+    joinRuns([...fileList.querySelectorAll(".fm-row")]);
   }
 
   /** With the remote (`tap`), a file's row is a button that puts it on the screen. */
   function buildItems(/** @type {Item[]} */ items, /** @type {boolean} */ tap) {
     const had = document.activeElement?.getAttribute("data-id");
+    fileList.classList.remove("fm-picking");
     const split = splitAt(items);
     fileList.replaceChildren(
       ...items.map((item, i) => {
@@ -101,6 +124,7 @@ export function createList({ render, fail }, drop) {
   }
 
   function buildSkeleton() {
+    fileList.classList.remove("fm-picking");
     fileList.replaceChildren(...Array.from({ length: 5 }, () => el("li", { class: "skel" })));
   }
 
@@ -147,6 +171,7 @@ export function createList({ render, fail }, drop) {
 
   return {
     buildRows,
+    paintTicks,
     buildItems,
     buildSkeleton,
     tickStaged,

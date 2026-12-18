@@ -198,7 +198,6 @@ export interface ScreenCopy {
 }
 
 export interface ScreenFacts {
-  room: string;
   /** The 2 match digits, from a claim to open. */
   match?: string | null;
   /** The item on the stage, or the first file. */
@@ -240,8 +239,6 @@ export interface PhoneCopy {
   /** A long name the title cut, whole, in a line of its own. */
   name: string;
   body: string;
-  /** The "Registered room" line under a room title. */
-  room: boolean;
   /** The list to tick (the added files too), or the approved items read only. */
   files: "none" | "skeleton" | "list" | "items";
   /** The "Add a File" row closes the list. */
@@ -274,7 +271,6 @@ export interface EarlyIo {
 }
 
 export interface PhoneFacts {
-  room: string;
   file: string | null;
   /** The phone is signed in to OneDrive, so it can disconnect. */
   account?: boolean;
@@ -307,7 +303,6 @@ export interface ScreenCtx {
 
 /** What the claim or a resumed view says about the room. */
 interface PhoneInfo {
-  roomName: string | null;
   registered: boolean;
   /** The 2 digits; a live claim has none until the pick, and its buttons never carry them (core/copy-phone.js). */
   match: string | null;

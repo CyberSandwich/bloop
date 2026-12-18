@@ -1,4 +1,4 @@
-// The match pick's state (core/match.js draws it): one tap, one POST, and the answer decides the next state. Pure:
+// The match pick's state (phone/numbers.js draws it): one tap, one POST, and the answer decides the next state. Pure:
 // every effect is injected, so it runs under test with no DOM.
 /** @import {ErrorCode, MatchResponse, PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {Toast} from "./toast.js" */
@@ -6,7 +6,7 @@ import { OFFLINE_LINE, OFFLINE_TITLE } from "../shared/errors.js";
 
 /** From here a line under the choices says the approve is still on its way; no stop, since it may have landed. */
 const SLOW_MS = 4000;
-/** a.html's legend holds the same words before this loads (pinned in client-match.test.ts). */
+/** a.html's legend holds the same words before this loads. */
 export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
 export const SLOW = "Still approving, keep this page open";

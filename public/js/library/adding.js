@@ -3,6 +3,7 @@
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
+import { ICONS } from "../core/icons.js";
 import { openMenu } from "../core/menu.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
@@ -71,7 +72,7 @@ function ask(to, opener) {
     label: C.act.upload,
     look: "fm-menu",
     items: [
-      { label: M.pickFiles, icon: LIBRARY_ICONS.file, run: () => pick("files", to) },
+      { label: M.pickFiles, icon: ICONS.file, run: () => pick("files", to) },
       { label: M.pickFolder, icon: LIBRARY_ICONS.folder, run: () => pick("folder", to) },
     ],
   });

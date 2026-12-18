@@ -8,11 +8,12 @@ import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
+import { failedTile, kindTile, ring } from "../core/tiles.js";
 import { el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
-import { GLYPHS, glyphsOf, kindTile } from "./glyph.js";
+import { GLYPHS, glyphsOf } from "./glyph.js";
 import { linkOf, textOf } from "./links.js";
-import { failedTile, picture, ring } from "./list.js";
+import { picture } from "./list.js";
 import { PANE_ICONS } from "./pane-icons.js";
 import { need } from "./regions.js";
 import { sourceOf } from "./source.js";
@@ -307,7 +308,7 @@ export function mediaOf(it, { large = false, sheet = false, slide = 0, repaint }
     ];
   // How far it is comes from `sent` (paintUp), in place.
   if (it.status === "uploading") return [loader(it.name, null), el("span", { class: "fm-pct", "data-pct": it.id })];
-  if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb")])];
+  if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb", F.failed)])];
   if (isLink(it)) return linkMedia(it, large, repaint);
   const { show } = sourceOf(it);
   // A document is a column of pages in a wide pane; here its first only, still. A deck turns.

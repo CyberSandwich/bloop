@@ -1,12 +1,9 @@
-// Step-up (loaded on intent): a sensitive action answered `reauth_required` shows one "Confirm It's You" pill. Its one
+// Step-up (loaded on intent): a sensitive action answered `reauth_required` shows one "Confirm It's You" toast. Its one
 // action is Use Passkey (this member has one and the browser can) or Email Me a Code; on success the queued action runs
-// once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
+// once. Tapping the toast away, or a closed code sheet, runs nothing. Needs /css/auth.css on the page.
 import { COPY } from "../core/copy-auth.js";
 import { ICONS } from "../core/icons.js";
-import { styled } from "../core/lazy.js";
-import { closeButton } from "../core/modal.js";
-import { pill } from "../core/pill.js";
-import { el, setText } from "../core/ui.js";
+import { toast } from "../core/toast.js";
 import { codeDialog } from "./code-entry.js";
 import { me, reauthPasskey, reauthRequest, reauthVerify, signInOptions } from "./net.js";
 import { refusalLine } from "./rules.js";
@@ -29,11 +26,15 @@ async function passkeyProof(webauthn, fetched) {
   return credential !== null && (await reauthPasskey(options.value.challengeId, credential)).ok;
 }
 
-/** The sheet that takes the emailed code. @param {() => void} proved @param {(line: string) => void} say @returns {Promise<void>} */
-async function codeSheet(proved, say) {
+/**
+ * The sheet that takes the emailed code. `say` shows why it could not be sent; `closed` runs when the sheet goes without a proof.
+ * @param {() => void} proved @param {(line: string) => void} say @param {() => void} closed @returns {Promise<void>}
+ */
+async function codeSheet(proved, say, closed) {
   const sent = await reauthRequest();
   if (!sent.ok) return say(refusalLine(sent.error, COPY.down));
   let id = sent.value.challengeId;
+  let done = false;
   codeDialog({
     title: COPY.stepTitle,
     submit: (digits) => reauthVerify(id, digits),
@@ -42,47 +43,49 @@ async function codeSheet(proved, say) {
       if (again.ok) id = again.value.challengeId;
       return again;
     },
-    done: proved,
+    done: () => {
+      done = true;
+      proved();
+    },
   });
+  // codeDialog hands back no handle; the dialog it just opened is the open one. Its own close listener ran first, so `done` is set.
+  document.querySelector("dialog[open]")?.addEventListener("close", () => done || closed(), { once: true });
 }
 
 /** @returns {Promise<boolean>} */
 async function prove() {
-  const [member] = await Promise.all([me(), styled("/css/upload.css")]);
+  const member = await me();
   let passkey = member.ok && member.value.passkeys > 0 && !!globalThis.PublicKeyCredential;
   // Both are ready before the tap, so create/get is the first thing the tap awaits (Safari's user activation).
   const webauthn = passkey ? import("../core/webauthn.js") : Promise.resolve(null);
   const fetched = passkey ? signInOptions("reauth") : Promise.resolve(null);
   return new Promise((resolve) => {
-    const act = el("button", { class: "btn primary", type: "button", "data-feature": "stepup-act" }, []);
-    const close = closeButton(COPY.close, { "data-feature": "stepup-close" });
-    const face = pill({
-      title: COPY.stepTitle,
-      line: COPY.stepLine,
-      glyph: ICONS["shield-check"],
-      wrap: true,
-      slot: [act, close],
-    });
-    const end = (/** @type {boolean} */ proved) => {
-      face.leave();
-      resolve(proved);
+    // Any press on a toast takes it away, the action's too, and a full stack pushes it out: `acting` tells the action's press from
+    // every other way it goes, which ends the ask.
+    let acting = false;
+    /** @param {string} [line] */
+    const ask = (line = "") => {
+      acting = false;
+      toast({
+        title: COPY.stepTitle,
+        body: line,
+        tone: line ? "error" : "info",
+        icon: ICONS["shield-check"],
+        ms: 0,
+        action: { label: passkey ? COPY.stepPasskey : COPY.stepCode, run },
+        left: () => acting || resolve(false),
+      });
     };
-    const label = () => setText(act, passkey ? COPY.stepPasskey : COPY.stepCode);
-    label();
-    close.addEventListener("click", () => end(false));
-    act.addEventListener("click", async () => {
-      act.disabled = true;
+    const run = async () => {
+      acting = true;
       if (passkey) {
-        if (await passkeyProof(webauthn, fetched)) return end(true);
+        if (await passkeyProof(webauthn, fetched)) return resolve(true);
         // A canceled sheet or a refusal changes nothing: the email code is the way on.
         passkey = false;
-        label();
-      } else
-        await codeSheet(
-          () => end(true),
-          (line) => face.update({ line }),
-        );
-      act.disabled = false;
-    });
+        return ask();
+      }
+      await codeSheet(() => resolve(true), ask, ask);
+    };
+    ask();
   });
 }

@@ -5,7 +5,7 @@ import { phoneCopy } from "../public/js/core/copy-phone.js";
 import { screenCopy } from "../public/js/core/copy-screen.js";
 import { callbackErrorPage } from "../src/worker/auth/error-page.ts";
 
-const screenFacts = { room: "Demo Room", match: "42", mine: true, inSession: false } as never;
+const screenFacts = { match: "42", mine: true, inSession: false } as never;
 
 it("a scanned screen keeps no title, no Continue and no instruction: the number and Back only", () => {
   for (const key of ["scanned", "choosing"] as const) {
@@ -17,7 +17,7 @@ it("a scanned screen keeps no title, no Continue and no instruction: the number 
 });
 
 it("the phone's Approve is plain, with and without a demo match", () => {
-  const demo = phoneCopy("approve_demo", { demo: true, match: "42", room: "Demo Room" } as never);
+  const demo = phoneCopy("approve_demo", { demo: true, match: "42" } as never);
   const approve = demo.actions.find((a) => a.id === "approve");
   expect(approve?.label).toBe("Approve");
   expect(approve).not.toHaveProperty("aria");

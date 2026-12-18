@@ -21,10 +21,12 @@ export const HANG = Symbol("hang");
  * @typedef {ReturnType<typeof ok> | typeof OFFLINE | typeof HANG} Reply
  * @typedef {{api?: Record<string, (body: any, query: URLSearchParams) => Reply | Promise<Reply>>,
  *   frames?: (url: string) => object[], session?: Record<string, string>, local?: Record<string, string>,
- *   parts?: "ok" | "hang"}} Wiring
+ *   parts?: "ok" | "hang" | "part"}} Wiring
  */
 
 const HOLD_MS = 3000;
+/** The share of a file's bytes a `part` upload sends before it stalls. */
+const PART_SENT = 0.42;
 
 /**
  * The dev server compresses a pack and cuts a range of the compressed bytes, which no page decodes: the whole file is read and
@@ -111,6 +113,11 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
         /** @param {Blob} blob */
         send(blob) {
           if (wiring.parts === "hang") return;
+          // Part way: some of the bytes go, then none more, so a ring or a fill holds mid-way.
+          if (wiring.parts === "part") {
+            setTimeout(() => this.upload.onprogress?.({ loaded: Math.round(blob.size * PART_SENT) }), 0);
+            return;
+          }
           setTimeout(() => {
             this.upload.onprogress?.({ loaded: blob.size });
             this.status = 200;

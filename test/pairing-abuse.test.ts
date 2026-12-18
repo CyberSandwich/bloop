@@ -485,7 +485,7 @@ describe("what a view holds and who may set it", () => {
     const ended = await api<View>("/api/screen/state", { auth: scr.sid });
     for (const res of [waiting, approved, presenting, ended]) expect(keys(res.body)).toEqual(SCREEN_KEYS);
     expect(keys(waiting.body.code)).toEqual(["code", "expiresAt", "qrUrl"]);
-    expect(keys(waiting.body.room)).toEqual(["name", "registered"]);
+    expect(keys(waiting.body.room)).toEqual(["registered"]);
     expect(approved.body.items.map((i: View) => keys(i))).toEqual([
       FILE_KEYS,
       FILE_KEYS,

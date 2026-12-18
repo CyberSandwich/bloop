@@ -265,20 +265,7 @@
   background: var(--robin-deep);
 }
 
-/* the dock: the path strip over the one glass bar (a toast rises above both, dock.js settle) */
-.fm-dock {
-  position: fixed;
-  z-index: var(--z-bar);
-  inset: auto var(--inset) calc(var(--inset) + env(safe-area-inset-bottom));
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  pointer-events: none;
-}
-.fm-dock > * {
-  max-width: 100%;
-  pointer-events: auto;
-}
+/* the path strip over the dock's bar (the dock is components.css's; a toast rises above both, dock.js settle) */
 .fm-path {
   display: flex;
   align-items: center;
@@ -312,38 +299,8 @@
   width: 16px;
   color: var(--muted);
 }
-.fm-bars,
-.fm-bar {
-  position: relative;
-}
-.fm-bars {
-  display: flex;
-  gap: var(--space-2);
-  max-width: 100%;
-}
-/* the bar's glass is the pastel orange of --bar-glass, clearer than base.css's, so the rows behind read through */
-.fm-bar {
-  --frame-h: 48px;
-  --glass: var(--bar-glass);
-  --glass-solid: var(--bar-glass-solid);
-  --glass-filter: var(--glass-soft-filter);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
-}
-.fm-bar .framed {
-  --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
-  padding: 0 var(--space-4);
-  font-size: var(--fs-16);
-}
-/* text only; a fit step that drops the label shows the icon instead */
+/* text only; a fit step that drops the label shows the icon instead (the bar is components.css's) */
 .fm-s0 .fm-lbl {
-  display: none;
-}
-.fm-bar .framed > .icon {
   display: none;
 }
 .fm-bar .fm-s0 > .icon {
@@ -352,15 +309,6 @@
 .fm-s0.framed {
   width: var(--frame-h);
   padding: 0 var(--icon-pad);
-}
-/* a bar button is disabled only for want of a selection, so its icon stays still (components.css spins a disabled
-   .framed button's icon, where disabled means busy) */
-.fm-bar .framed:disabled .icon {
-  animation: none;
-}
-.fm-bar .framed:disabled {
-  opacity: 1;
-  color: var(--muted);
 }
 
 /* the fit steps: the sidebar floats over the list (it fades in and out with core/motion.js slide), the storage meter and
@@ -373,7 +321,7 @@
   max-width: calc(100cqi - 2 * var(--inset));
 }
 .fm-main:not([data-layout="wide"]) .fm-side > .list {
-  max-height: calc(100dvh - 2 * var(--inset) - var(--frame-h) - var(--space-3));
+  max-height: calc(100dvh - 2 * var(--inset) - var(--top-room));
   overflow: auto;
   box-shadow: var(--sh-pill);
 }

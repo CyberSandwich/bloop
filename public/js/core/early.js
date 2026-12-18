@@ -22,7 +22,7 @@ let signedIn = false;
 
 /** The words for the keys this module owns, in the expired state's shape (no list, no room); null for the rest. @type {Words} */
 function words(key) {
-  const expired = phoneCopy("expired", { room: "", file: null });
+  const expired = phoneCopy("expired", { file: null });
   if (key === "early")
     return {
       ...expired,

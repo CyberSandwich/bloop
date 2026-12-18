@@ -25,12 +25,12 @@ interface RawRow {
   detail: string;
   mode: AuditRow["mode"];
   kind: AuditRow["kind"];
-  room_name: string | null;
+  room_ref: string | null;
   user_email: string | null;
 }
 
 const SELECT = `SELECT a.id, a.session_id, a.at, a.actor, a.type, a.detail, s.mode, s.kind,
-    r.name AS room_name, u.email AS user_email
+    r.screen_ref AS room_ref, u.email AS user_email
   FROM audit_event a
   LEFT JOIN session s ON s.id = a.session_id
   LEFT JOIN room r ON r.id = s.room_id
@@ -46,7 +46,7 @@ function toRow(raw: RawRow): AuditRow {
     detail: JSON.parse(raw.detail) as AuditRow["detail"],
     mode: raw.mode,
     kind: raw.kind,
-    roomName: raw.room_name,
+    roomRef: raw.room_ref,
     userEmail: raw.user_email,
   };
 }

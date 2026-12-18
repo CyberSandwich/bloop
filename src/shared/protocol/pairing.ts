@@ -15,7 +15,6 @@ export type SessionState =
   | "closed";
 
 export interface RoomView {
-  name: string | null; // null: an unregistered live room, which has no name
   registered: boolean;
 }
 export interface CodeView {

@@ -81,7 +81,6 @@ export interface PairingStore {
     screenRef: string;
     mode: Mode;
     roomId: string | null;
-    roomName: string | null;
   }): Promise<Result<ScreenCreated>>;
   nextCode(sid: string): Promise<Result<CodeView>>;
   /** Live: answers the three `choices` and no match (PAIR-14). `idem` keeps the answer for the route's replay. */

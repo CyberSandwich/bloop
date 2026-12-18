@@ -21,6 +21,7 @@ export const TARGET = "safari15.4";
 const IN_FLIGHT = /\.\d+\.tmp$/;
 const DEV_TREES = /^(dev|proto)\//;
 const PROTO_TREE = /^proto\//;
+const OLD_BUILD = /^v\//;
 
 /** @param {string} dir @returns {string[]} files under dir, relative and `/`-separated; none when dir is missing */
 function walk(dir) {
@@ -273,10 +274,13 @@ export function staleBuilt(files) {
  * @param {string[]} [generated] see `builtFiles`
  * @param {Map<string, string | ((build: string | undefined, rels: string[]) => string)>} [extra] files that exist only in dist/, by path
  *   (the generated `_headers`, a function of the build's folder name and file paths)
- * @param {boolean} [dev] a dev build: see `publicFiles`
+ * @param {boolean} [dev] a dev build: see `publicFiles`; it also writes `dev/build.txt`, the build's folder name, which
+ *   the compare grid polls to reload its frames after a save
+ * @param {boolean} [keepOld] leave earlier builds' `v/` files in place, so a page opened before a save still imports
+ *   its own modules lazily (the dev loop); a dev build that prunes passes false
  * @returns {{ written: string[], deleted: string[] }}
  */
-export function build(root = REPO, generated = [], extra = new Map(), dev = false) {
+export function build(root = REPO, generated = [], extra = new Map(), dev = false, keepOld = dev) {
   const out = join(root, "dist");
   const built = builtFiles(root, generated, dev);
   const folder = buildFolder(built.keys());
@@ -287,6 +291,7 @@ export function build(root = REPO, generated = [], extra = new Map(), dev = fals
         /** @type {[string, string]} */ ([rel, typeof text === "function" ? text(folder, [...built.keys()]) : text]),
     ),
   ]);
+  if (dev) files.set("dev/build.txt", folder ?? "");
   const stale = staleBuilt(files);
   if (stale.length > 0) {
     const list = stale.map((s) => (s.expected ? `${s.unit} should be ${s.expected}` : `${s.unit} has no hash`));
@@ -295,7 +300,8 @@ export function build(root = REPO, generated = [], extra = new Map(), dev = fals
     );
   }
 
-  const deleted = walk(out).filter((rel) => !files.has(rel) && !IN_FLIGHT.test(rel));
+  const kept = (/** @type {string} */ rel) => IN_FLIGHT.test(rel) || (keepOld && OLD_BUILD.test(rel));
+  const deleted = walk(out).filter((rel) => !files.has(rel) && !kept(rel));
   for (const rel of deleted) rmSync(join(out, rel), { force: true });
 
   /** @type {string[]} */

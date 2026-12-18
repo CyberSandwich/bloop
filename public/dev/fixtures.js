@@ -47,7 +47,7 @@ const MEDIA = {
 const MISSING = file("demo-missing", "Broken.mp4", "mp4", "video");
 
 // ---- Views -----------------------------------------------------------------------------------------------------------
-const ROOM = { name: "Meeting Room 4", registered: true };
+const ROOM = { registered: true };
 const code = () => ({
   code: "482915",
   expiresAt: now() + CODE_TTL_MS * 0.7,
@@ -332,7 +332,7 @@ export const STATES = [
   ),
   phone("p-empty", "No files", phoneView({}), { files: [] }),
   phone("p-approve", "Live: choose and Approve", phoneView({})),
-  phone("p-approve-unregistered", "Live: unregistered room", phoneView({ room: { name: null, registered: false } })),
+  phone("p-approve-unregistered", "Live: unregistered room", phoneView({ room: { registered: false } })),
   phone("p-approve-demo", "Demo: all items ticked", phoneView({ ...demo })),
   phone("p-choose-demo", "Demo: nothing ticked", phoneView({ ...demo }), {
     steps: [{ clickAll: "input[name=item]:checked" }],

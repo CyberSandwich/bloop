@@ -33,6 +33,31 @@ describe("SITE-10 the dev trees in dist/", () => {
     }
   });
 
+  it("a dev build keeps an earlier build's v/ file for a page still open; DEV_PRUNE=1 and a plain build delete it", () => {
+    const root = mkdtempSync(join(tmpdir(), "bloop-dev-build-"));
+    const old = join(root, "dist", "v", "000000000000", "old.js");
+    try {
+      mkdirSync(join(root, "public"), { recursive: true });
+      writeFileSync(join(root, "public", "a.html"), "x");
+      for (const [env, held] of [
+        [{ DEV_BUILD: "1", DEV_PRUNE: "" }, true],
+        [{ DEV_BUILD: "1", DEV_PRUNE: "1" }, false],
+        [{ DEV_BUILD: "", DEV_PRUNE: "" }, false],
+      ] as const) {
+        mkdirSync(join(old, ".."), { recursive: true });
+        writeFileSync(old, "x");
+        const built = spawnSync(process.execPath, [join(REPO, "tools", "build-assets-cli.mjs"), root], {
+          encoding: "utf8",
+          env: { ...process.env, ...env },
+        });
+        expect(built.status, built.stderr).toBe(0);
+        expect(existsSync(old), JSON.stringify(env)).toBe(held);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     ["hotfix.mjs", "--dry-run"],
     ["pinned-wrangler.mjs", "deploy"],

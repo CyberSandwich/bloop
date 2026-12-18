@@ -51,11 +51,11 @@ export const W = {
   gone: "Moved or Deleted Elsewhere",
   goneLine: "The list now shows what's there",
   someLeft: "Some Not Changed",
-  someLeftLine: (/** @type {number} */ n) => `${plural(n, "item")} unchanged, the list shows where`,
+  someLeftLine: (/** @type {number} */ n) => plural(n, "item"),
   folderChanged: "Not Undone",
   folderChangedLine: "Something was added to the folder since",
   noSpace: "Not Enough Space",
   noSpaceLine: "Delete files or empty the trash, then try again",
   tooDeep: "Folders Can't Go Any Deeper",
-  offline: "You're Offline. Nothing changed",
+  offline: "You're Offline",
 };

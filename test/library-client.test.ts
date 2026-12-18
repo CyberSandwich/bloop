@@ -6,7 +6,7 @@ import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
 import { createStore, initialState, store as page } from "../public/js/library/state.js";
 import "../public/js/library/keys.js";
-import { group, palette } from "../public/js/library/kinds.js";
+import { group, palette } from "../public/js/core/kinds.js";
 import "../public/js/library/pick.js";
 import { build, listing, orderOf, RECENTS_MAX, type Tree } from "../public/js/library/tree.js";
 import { whenLabel } from "../public/js/library/when.js";

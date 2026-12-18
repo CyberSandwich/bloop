@@ -11,7 +11,7 @@ import { staticHeadersFile } from "../tools/static-headers.mjs";
 const { build, builtFiles } = (await import(
   /* @vite-ignore */ new URL("../tools/build-assets.mjs", import.meta.url).href
 )) as {
-  build: (root: string, generated: string[], extra: Map<string, unknown>, dev: boolean) => unknown;
+  build: (root: string, generated: string[], extra: Map<string, unknown>, dev: boolean, keepOld?: boolean) => unknown;
   builtFiles: (root: string, generated?: string[], dev?: boolean) => Map<string, Buffer | string>;
 };
 
@@ -181,7 +181,8 @@ describe("cache headers", () => {
   it("SITE-11 a deploy strands no page: the old page's lazy import is a 404 that is not kept, and the new html names the new build", () => {
     const { "js/vendor/lib-00000000/u.js": _unit, ...plain } = TREE;
     const root = site({ ...plain, "js/a.js": 'export const a=import("./c.js");\n' });
-    const deploy = () => build(root, [], new Map([["_headers", staticHeadersFile]]), true);
+    // A deploy prunes earlier builds (keepOld false), unlike the dev loop.
+    const deploy = () => build(root, [], new Map([["_headers", staticHeadersFile]]), true, false);
     const folderOf = () => /\/v\/([0-9a-f]{12})\//.exec(readFileSync(join(root, "dist/a.html"), "utf8"))?.[1];
     deploy();
     const old = folderOf();

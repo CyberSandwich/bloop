@@ -90,7 +90,6 @@ export function createPaint({ viewer, launcher }) {
   function paint(f) {
     const { key, view: v, item } = f;
     const facts = {
-      room: v?.room.name ?? "",
       match: v?.match ?? null,
       file: item ? itemName(item) : null,
       endsAt: v?.endsAt ? clockLabel(v.endsAt) : null,

@@ -24,6 +24,9 @@ USED = {
     'image': 'image',
     'film': 'film',
     'link': 'link',
+    # the kind tile's plain file and sheet (core/tiles.js)
+    'file': 'file',
+    'table': 'table',
     'check': 'check',
     'plus': 'plus',
     'x': 'x',
@@ -47,8 +50,6 @@ FILES_USED = {
     'chevron-right': 'chevron-right',
     'panel-left': 'panel-left',
     'panel-right': 'panel-right',
-    'file': 'file',
-    'table': 'table',
     'minus': 'minus',
 }
 CHROME_OUT = ROOT / 'public' / 'js' / 'library' / 'chrome-icons.js'
