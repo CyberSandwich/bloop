@@ -634,7 +634,6 @@ a.fm-media {
 :is(.fm-controls, .fm-fixb) .btn {
   min-height: 44px;
   padding: 0 20px;
-  border-radius: var(--r-card);
 }
 :is(.fm-controls, .fm-fixb) .fm-tab {
   display: grid;

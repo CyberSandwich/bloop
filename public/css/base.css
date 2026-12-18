@@ -294,6 +294,9 @@ h1[tabindex="-1"]:focus {
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--hairline);
 }
+.btn.text {
+  padding: 0 var(--space-3);
+}
 .btn:active {
   transform: scale(0.97);
 }
