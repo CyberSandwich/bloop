@@ -9,7 +9,9 @@ import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
+import { addFile } from "../src/worker/library/add.ts";
 import { originalKey } from "../src/worker/library/purge.ts";
+import { spendFor } from "../src/worker/spend/guard.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -547,6 +549,47 @@ describe("Add a File", () => {
       expect([done.status, done.body.state, done.body.library]).toEqual([200, "ready", "refused"]);
       expect(await libraryRows(done.fileId)).toEqual([]);
       expect((await view(pid)).staged.map((s) => s.id)).toContain(done.fileId);
+    });
+
+    // Break: adds from a phone skip the account's daily upload cap, so add, purge, repeat is unbounded.
+    it("COST-11 a spent daily upload cap still stages the file, saves no copy and counts no bytes", async () => {
+      const { pid, m } = await memberOwner();
+      expect((await spendFor(env, () => ({})).take("upload_user", 50, m.id)).ok).toBe(true);
+      const done = await stageAs(pid, m.sid);
+      expect([done.status, done.body.state, done.body.library]).toEqual([200, "ready", "refused"]);
+      expect(await libraryRows(done.fileId)).toEqual([]);
+      expect(await d1("SELECT used_bytes FROM app_user WHERE id = ?", m.id)).toEqual([{ used_bytes: 0 }]);
+    });
+
+    // Break: a second try of one add, refused by the quota, counts the first try's bytes again.
+    it("two tries under one id count the file's bytes once", async () => {
+      const m = await member();
+      const file = { id: crypto.randomUUID(), name: "a.pdf", ext: "pdf", bytes: 3, sha256: "0".repeat(64), crc32: 1 };
+      const limits = { quotaBytes: 5, maxFiles: 10 };
+      const now = Date.now();
+      const twice: unknown[] = [];
+      const first = addFile(
+        env,
+        String(m.id),
+        { ...file, folderId: null },
+        async () => {
+          twice.push(
+            await addFile(
+              env,
+              String(m.id),
+              { ...file, folderId: null },
+              async () => new Uint8Array(3),
+              limits,
+              now + 1,
+            ),
+          );
+          return new Uint8Array(3);
+        },
+        limits,
+        now,
+      );
+      expect([(await first).ok, twice]).toEqual([true, [{ ok: false, error: "quota_exceeded" }]]);
+      expect(await d1("SELECT used_bytes FROM app_user WHERE id = ?", m.id)).toEqual([{ used_bytes: 3 }]);
     });
 
     it("another member's cookie saves nothing to either library", async () => {

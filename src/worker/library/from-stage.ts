@@ -4,6 +4,7 @@
 // file (add.ts), so the quota and the file count guard it.
 import type { Env } from "../env.ts";
 import { newRef } from "../ids.ts";
+import type { TakeTicket } from "../spend/client.ts";
 import { tellChanged } from "../stubs.ts";
 import type { Deps } from "../uploads/pipeline.ts";
 import { findSaved, type UploadRow } from "../uploads/store.ts";
@@ -82,13 +83,28 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
       folderId: null,
       fingerprint: up.fingerprint,
     };
-    // Read after addFile's guarded insert, so a file the quota refuses spends nothing. The copy is one read (class B) of
-    // the guest bucket and one write (class A) of the library's; a charge cannot be refunded, so it is made only here.
+    // Read after addFile's guarded insert, so a file the quota refuses spends nothing. It counts as one of the account's
+    // uploads a day (COST-11), given back when the copy does not start. The copy is one read (class B) of the guest
+    // bucket and one write (class A) of the library's; a charge cannot be refunded, so it is made last.
     const bytes = async () => {
-      for (const cls of ["B", "A"] as const) if (!(await d.spend.charge(cls, 1)).ok) throw new SpendRefused();
-      const original = await d.guestMp.get(up.r2Key);
-      if (!original) throw new Error("the guest file's bytes are missing");
-      return original.body;
+      const taken: TakeTicket[] = [];
+      try {
+        for (const [meter, n] of [
+          ["upload_user_bytes", item.bytes],
+          ["upload_user", 1],
+        ] as const) {
+          const take = await d.spend.take(meter, n, userId);
+          if (!take.ok) throw new SpendRefused();
+          taken.push(take.ticket);
+        }
+        for (const cls of ["B", "A"] as const) if (!(await d.spend.charge(cls, 1)).ok) throw new SpendRefused();
+        const original = await d.guestMp.get(up.r2Key);
+        if (!original) throw new Error("the guest file's bytes are missing");
+        return original.body;
+      } catch (e) {
+        for (const ticket of taken) await d.spend.refund(ticket);
+        throw e;
+      }
     };
     const added = await addFile(env, userId, file, bytes, d.config.library, d.now());
     if (!added.ok) return "refused";
@@ -106,5 +122,5 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
   }
 }
 
-/** The spend guard refused the copy's R2 operations: an ordinary refusal, logged apart from a failure. */
+/** The spend guard refused the day's upload or the copy's R2 operations: an ordinary refusal, logged apart from a failure. */
 class SpendRefused extends Error {}
