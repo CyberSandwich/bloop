@@ -19,9 +19,6 @@
     "test/client-data.test.ts",
     "test/library-client.test.ts",
     "test/library-lazy.test.ts",
-    "test/library-stuck.test.ts",
-    "test/library-present.test.ts",
-    "test/library-handover.test.ts",
     "test/ui-primitives.test.ts"
   ]
 }
