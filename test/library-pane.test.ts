@@ -18,7 +18,7 @@ const { ACCEPT, groupByFolder, refusedToast, screen, walk } = await load("prefli
 const { settled } = await load("media");
 const { rowId, serverOwns, serviceToasts, upItem, withRows } = await load("upload");
 const { failLine } = await load("detail");
-const { failCode } = await load("fix");
+const { supportLink } = await load("fix");
 
 const tree = build(
   wire({
@@ -489,7 +489,10 @@ describe("a failed file's card", () => {
     (code, line, told) => {
       const failed = fileItem(file("f1", "a.pptx", { derived: { state: "failed", code } }) as never, 0);
       expect(failLine(failed)).toContain(line);
-      expect(failCode(failed)).toBe(told);
+      // Get Help's whole mail: its time line once threw, so the button did nothing.
+      const mail = decodeURIComponent(supportLink(tree, failed, Date.UTC(2026, 0, 2, 3, 4)));
+      expect(mail).toContain(`Error: ${told}\n`);
+      expect(mail).toMatch(/Reported: \d+ Jan 2026, \d\d:\d\d \S+/);
     },
   );
 });
