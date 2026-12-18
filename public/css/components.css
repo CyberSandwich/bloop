@@ -1039,15 +1039,6 @@ img.thumb.loading {
     padding-bottom: var(--inset);
   }
 }
-/* Nothing to say beside the list (a demo's chooser has no words): the list stands alone in the middle, its words'
-   column closed. */
-@media (min-width: 900px) {
-  .column:has(> .list:not([hidden])):not(:has(> :is(.flow > *, .scope):not([hidden], :empty))) {
-    grid-template-columns: 0 minmax(0, 560px);
-    justify-content: center;
-    column-gap: 0;
-  }
-}
 /* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
 .column:is(.auth, :has(> .code-form)) {
   justify-content: center;
