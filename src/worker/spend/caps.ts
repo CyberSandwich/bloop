@@ -21,7 +21,7 @@ export interface NumberSpec {
 
 /** The longest job's stage timeouts plus transfers (container/README.md "Stages and timeouts"); a shorter lease would
  * expire under a job that is still inside its own limits. */
-export const CONVERT_LEASE_FLOOR_SECONDS = 1770;
+const CONVERT_LEASE_FLOOR_SECONDS = 1770;
 
 /** Hard ceilings the guard refuses past. A row `cap.<name>` in /admin can only lower one (the var is the maximum). */
 export const CAPS = {

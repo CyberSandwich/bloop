@@ -26,7 +26,7 @@ interface Source {
   sha256: string | null;
 }
 
-export const holdKey = (holdId: string): string => `h/${holdId}`;
+const holdKey = (holdId: string): string => `h/${holdId}`;
 
 /** `absent` are named ids with no readable source: a purged or unknown file. */
 async function sourcesOf(

@@ -19,7 +19,7 @@ import {
   resweepTombstones,
   sweepOrphans,
 } from "../src/worker/library/account-purge.ts";
-import { holdFiles, holdKey, settleHolds } from "../src/worker/library/hold.ts";
+import { holdFiles, settleHolds } from "../src/worker/library/hold.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { runLibraryRetention } from "../src/worker/library/retention.ts";
 import { fileRow, libDbOf, makeDue, rename, restore, trash } from "../src/worker/library/store.ts";
@@ -445,7 +445,7 @@ describe("the library", () => {
     expect(await count("SELECT count(*) AS n FROM account_pref WHERE user_id = ?", other.id)).toBe(1);
     expect(calls).toEqual([`screens:${u.id}`, `erase:${u.id}`]);
     const stone = await env.LIBRARY.get(`purged/${u.id}`);
-    expect(await stone?.json()).toEqual({ purgedAt: NOW, resweepAfter: NOW + LATE_WRITE_WINDOW_MS });
+    expect(await stone?.json()).toEqual({ purgedAt: NOW, resweepAfter: NOW + 1_860_000 });
   });
 
   it("DATA-05 purgeUser removes the member's file names and user link from the session records, leaves another member's, and a second run changes nothing", async () => {
@@ -639,7 +639,7 @@ describe("the library", () => {
     const f = await libFile(u.id, { trashed_at: 1, purge_after: NOW - 1 }, "source");
     const held = await holdFiles(env, { reportId: `r-${tag()}`, target: { fileIds: [f.id] } }, NOW);
     const holdId = held.held[0]?.holdId as string;
-    expect(await (await env.LIBRARY.get(holdKey(holdId)))?.text()).toBe("source");
+    expect(await (await env.LIBRARY.get(`h/${holdId}`))?.text()).toBe("source");
     await purgeDueFiles(env, { userId: u.id, budget: budget() }, purgeDeps());
     expect(await keysUnder(env.LIBRARY, f.prefix)).toEqual([]);
     // A hold placed before the copy exists keeps the account's bytes until `copied_at` is set.
@@ -656,7 +656,7 @@ describe("the library", () => {
     await d1("UPDATE hold SET copied_at = 5 WHERE id = ?", pending);
     expect(await purgeUser(env, u.id, budget(), purgeDeps())).toBe("purged");
     expect(await env.LIBRARY.head(keep.key)).toBeNull();
-    expect(await env.LIBRARY.head(holdKey(holdId))).not.toBeNull();
+    expect(await env.LIBRARY.head(`h/${holdId}`)).not.toBeNull();
     expect(await env.LIBRARY.head(`h/${pending}`)).not.toBeNull();
   });
 
@@ -676,14 +676,14 @@ describe("the library", () => {
       head: (k: string) => env.LIBRARY.head(k),
       get: (k: string) => env.LIBRARY.get(k),
       put: (k: string, v: ReadableStream) => {
-        if (k !== holdKey(badId)) return env.LIBRARY.put(k, v);
+        if (k !== `h/${badId}`) return env.LIBRARY.put(k, v);
         puts++;
         return Promise.reject(new Error("r2 down"));
       },
     };
     const settle = (at: number) => settleHolds({ DB: env.DB, GUEST_FILES: env.GUEST_FILES, LIBRARY: lib }, at);
     expect((await settle(NOW)).settled).toBe(1);
-    expect(await env.LIBRARY.head(holdKey(goodId))).not.toBeNull();
+    expect(await env.LIBRARY.head(`h/${goodId}`)).not.toBeNull();
     for (let day = 2; day <= 24; day += 2) await settle(NOW + day * 86_400_000);
     expect([puts, (await one("SELECT attempts FROM hold WHERE id = ?", badId))?.attempts]).toEqual([8, 8]);
   });
