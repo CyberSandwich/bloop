@@ -52,5 +52,9 @@ function missing() {
 }
 
 if (state && "missing" in state && state.missing) missing();
-else if (state) location.replace(`${PATH[state.surface]}?state=${state.id}${state.search ? `&${state.search}` : ""}`);
-else list();
+else if (state) {
+  // `&proto=<name>` rides along to the real page, where the Worker adds public/proto/<name>.{css,js}.
+  const proto = new URLSearchParams(location.search).get("proto");
+  const extra = `${state.search ? `&${state.search}` : ""}${proto ? `&proto=${encodeURIComponent(proto)}` : ""}`;
+  location.replace(`${PATH[state.surface]}?state=${state.id}${extra}`);
+} else list();
