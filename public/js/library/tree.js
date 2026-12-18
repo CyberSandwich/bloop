@@ -9,7 +9,7 @@ import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
 
 /** Recents lists this many files, the ones used last first. */
-export const RECENTS_MAX = 14;
+const RECENTS_MAX = 14;
 
 /**
  * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
