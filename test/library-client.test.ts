@@ -573,7 +573,7 @@ describe("selecting by tap", () => {
     ["down the list", "a", "c", ["a", "b", "e", "c"]],
     ["up the list", "d", "b", ["b", "e", "c", "d"]],
     ["to the anchor itself", "e", "e", ["e"]],
-  ])("Shift click reaches %s from the anchor and keeps it", (_, from, to, ids) => {
+  ])("FX-8 Shift click reaches %s from the anchor and keeps it", (_, from, to, ids) => {
     fresh();
     perform("row", from, host);
     perform("range", to, host);

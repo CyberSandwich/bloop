@@ -13,19 +13,15 @@
   ],
   "exclude": [
     "test/upload-engine.test.ts",
-    "test/library-rows.test.ts",
-    "test/library-upload.test.ts",
     "test/machine.property.test.ts",
     "test/viewer-client.test.ts",
     "test/remote-command.test.ts",
-    "test/copy-pair.test.ts",
     "test/client-data.test.ts",
     "test/library-client.test.ts",
     "test/library-lazy.test.ts",
     "test/library-stuck.test.ts",
     "test/library-present.test.ts",
     "test/library-handover.test.ts",
-    "test/ui-primitives.test.ts",
-    "test/dev-modes.test.ts"
+    "test/ui-primitives.test.ts"
   ]
 }
