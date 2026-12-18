@@ -62,7 +62,7 @@ const GRAPH_VARS = {
 /** The files each workerd project runs. Every other test file runs in `node`, so none can be left out of all projects. */
 const WORKERD = {
   worker:
-    "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-tree,library-batch,library-duplicate,library-convert,library-frames,library-links,formats}.test.ts",
+    "test/{deletion,uploads,spend,edge,migrations,reports,stage,library-folders,library-convert,library-links,formats}.test.ts",
   graph: "test/{auth,oidc}.test.ts",
   sockets: "test/{flow,pairing-abuse,animated-serve}.test.ts",
   strict: "test/guest-drop-off.test.ts",

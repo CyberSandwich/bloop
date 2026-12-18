@@ -5,24 +5,16 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { api, cookie, d1, freshIp, member, call as send } from "./harness.ts";
+import { asMember, folder, type Who } from "./library-live.ts";
 
-type Who = Awaited<ReturnType<typeof member>>;
 // biome-ignore lint/suspicious/noExplicitAny: library answers are read by field
 type Body = Record<string, any>;
 const post = <T = Body>(m: Who, path: string, body: unknown, key?: string, vars?: Record<string, string>) =>
-  api<T>(path, {
-    ...cookie(m.sid),
-    headers: { ...cookie(m.sid).headers, ...(key ? { "Idempotency-Key": key } : {}) },
-    method: "POST",
-    body,
-    ...(vars ? { vars } : {}),
-  });
-const patch = (m: Who, path: string, body: unknown) => api<Body>(path, { ...cookie(m.sid), method: "PATCH", body });
+  asMember<T>(m, path, body, { key, vars });
+const patch = (m: Who, path: string, body: unknown) => asMember(m, path, body, { method: "PATCH" });
 const tree = (m: Who) => api<Body>("/api/library/tree", cookie(m.sid));
 const addLink = (m: Who, url: string, folderId: string | null = null, key?: string) =>
   post(m, "/api/library/links", { url, folderId }, key);
-const folder = async (m: Who, name: string, parentId: string | null = null) =>
-  (await post<{ id: string }>(m, "/api/library/folders", { name, parentId })).body.id;
 const row = async (id: string) => (await d1("SELECT * FROM library_link WHERE id = ?", id))[0];
 const DAY = 86_400_000;
 

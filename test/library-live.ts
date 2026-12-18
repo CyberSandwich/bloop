@@ -64,6 +64,34 @@ export async function libraryFile(
   return { id, ref: `${id}:${row.version}`, key: row.r2_key as string, name: row.name as string };
 }
 
+export type Who = Awaited<ReturnType<typeof member>>;
+
+/** A call as the member's browser: a body makes it a POST unless `method` says otherwise; `key` is an Idempotency-Key. */
+// biome-ignore lint/suspicious/noExplicitAny: library answers are read by field
+export const asMember = <T = Record<string, any>>(
+  m: Who,
+  path: string,
+  body?: unknown,
+  o: { method?: string; key?: string | undefined; vars?: Record<string, string> | undefined } = {},
+) =>
+  api<T>(path, {
+    ...cookie(m.sid),
+    headers: { ...cookie(m.sid).headers, ...(o.key ? { "Idempotency-Key": o.key } : {}) },
+    ...(body === undefined ? {} : { body, method: o.method ?? "POST" }),
+    ...(o.vars ? { vars: o.vars } : {}),
+  });
+
+/** A folder made through the route; its id. */
+export async function folder(m: Who, name: string, parentId: string | null = null): Promise<string> {
+  const made = await asMember<{ id: string }>(m, "/api/library/folders", { name, parentId });
+  expect(made.status).toBe(201);
+  return made.body.id;
+}
+
+/** A ready file with the digests a copy needs. */
+export const ready = (m: Who, over: Record<string, string | number | null> = {}, content = "hello") =>
+  libraryFile(m.id, { sha256: "a".repeat(64), crc32: 1, ...over }, content);
+
 /** The options that make a call the signed-in phone's, on the library source. */
 export const as = (sid: string, o: ApiOptions = {}): ApiOptions => ({
   ...o,
