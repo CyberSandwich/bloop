@@ -194,7 +194,8 @@ describe("pools, leases and the breaker", () => {
   it("COST-02 the longest conversion chain (inspect, video, 300 s of transfers) fits the default conversion lease and its floor", () => {
     const chain = STAGE_TIMEOUT_S.inspect + STAGE_TIMEOUT_S.video + 300;
     expect(chain).toBeLessThanOrEqual(CAPS.lease_max_convert_seconds.default);
-    expect(chain).toBeLessThanOrEqual(1770);
+    // The floor itself, read from its owner: a lower one would let a lease expire under a running job.
+    expect(chain).toBeLessThanOrEqual(CAPS.lease_max_convert_seconds.min);
   });
 
   it("COST-03 failed conversions trip convert=off only past 20 percent of at least 10", async () => {
