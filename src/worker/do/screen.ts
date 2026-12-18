@@ -414,7 +414,12 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (p.kind === "guest" && policy === "pass" && !p.passHash) return fail("pass_required");
     return {
       ok: true,
-      value: { sessionId: p.sessionId, maxBytes: this.dropMaxBytes(), byOwner: isAccountOwner(p) },
+      value: {
+        sessionId: p.sessionId,
+        maxBytes: this.dropMaxBytes(),
+        byOwner: isAccountOwner(p),
+        accountId: accountOf(p),
+      },
     };
   }
 

@@ -2,13 +2,14 @@
 // staged together), a guest's screen tap approves its own, and every end of a session purges them. Each case names the
 // break that must turn it red.
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
+import { originalKey } from "../src/worker/library/purge.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -18,6 +19,7 @@ import {
   hex,
   links,
   member,
+  ORIGIN,
   pair,
   r2Has,
   screen,
@@ -70,6 +72,36 @@ const memberOwner = async () => {
   const paired = await pairedMember();
   return { ...paired, sock: await screenSocket(paired.scr.sid) };
 };
+/**
+ * One file staged by a phone that also carries the member's cookie, as a browser does. `complete` sends the finish
+ * again, as a client does after a lost answer. Under changed vars the Worker gives a JSON call no Content-Length.
+ */
+async function stageAs(pid: string, sid: string, bytes: Uint8Array = validPdf(), name = "a.pdf", fingerprint?: string) {
+  const json = (body: object) => {
+    const text = JSON.stringify(body);
+    return as(sid, {
+      body: text,
+      auth: pid,
+      headers: { "Content-Length": String(new TextEncoder().encode(text).length) },
+    });
+  };
+  const made = await api<{ uploadId: string; fileId: string }>(
+    "/api/stage",
+    json({ name, bytes: bytes.length, fingerprint: fingerprint ?? (await hex(`${pid}${name}`)) }),
+  );
+  const { uploadId, fileId } = made.body;
+  const part = await exports.default.fetch(
+    new Request(`${ORIGIN}/api/stage/${uploadId}/parts/1`, {
+      method: "PUT",
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" },
+      body: bytes,
+    }),
+  );
+  expect(part.status).toBe(200);
+  const complete = () => api<{ state: string; library?: string }>(`/api/stage/${uploadId}/complete`, json({}));
+  const done = await complete();
+  return { ...done, fileId, complete };
+}
 const approveStaged = (pid: string, sid: string, ids: string[], staged: string[], ip?: string) =>
   api("/api/approve", as(sid, { body: { ids, staged }, auth: pid, ...(ip ? { ip } : {}) }));
 
@@ -436,6 +468,106 @@ describe("Add a File", () => {
     expect(await r2Has("GUEST_FILES", key)).toBe(false);
     const machine = await runInDurableObject(screenObject(scr.ref), (_i, state) => state.storage.get("machine"));
     expect(JSON.stringify(machine)).not.toContain(key);
+  });
+
+  // Break: a guest's or a signed-out owner's file reaches a library, or a signed-in owner's is not kept once, in its
+  // own bytes, whatever retries; or the session's purge takes the library copy with the guest one.
+  describe("a signed-in owner's added file is also kept in their Library", () => {
+    /** The library file a staged file's save made (its own id, kept on the guest row). */
+    const libraryRows = (fileId: string) =>
+      d1(
+        `SELECT l.id, l.user_id, l.fingerprint, l.status FROM library_file l
+         JOIN guest_item g ON g.library_file_id = l.id WHERE g.id = ?`,
+        fileId,
+      );
+
+    it("a guest's and a signed-out owner's file stay in the session", async () => {
+      for (const kind of ["guest", "demo-owner"] as const) {
+        const { pid } = await live(kind);
+        const done = await stagePut(pid, validPdf());
+        expect([done.status, "library" in done.body], kind).toEqual([200, false]);
+        expect(await libraryRows(done.fileId as string), kind).toEqual([]);
+      }
+    });
+
+    it("an owner's file is saved once, a retried complete makes no second, and the session's end keeps the copy", async () => {
+      const { pid, m, scr } = await memberOwner();
+      const bytes = validPdf();
+      const done = await stageAs(pid, m.sid, bytes);
+      expect(done.body.library).toBe("saved");
+      expect((await done.complete()).body.library, "a retry").toBe("saved");
+      const rows = await libraryRows(done.fileId);
+      expect(rows).toMatchObject([{ user_id: m.id, status: "ready" }]);
+      expect(rows[0]?.fingerprint).toBeTruthy();
+      const libId = String(rows[0]?.id);
+      expect(libId, "its own id, not the guest file's").not.toBe(done.fileId);
+      const copy = await env.LIBRARY.get(originalKey(m.id, libId));
+      expect(new Uint8Array((await copy?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(bytes);
+      const key = String((await guestRows(done.fileId))[0]?.r2_key);
+      expect((await api("/api/screen/end", { body: {}, auth: scr.sid })).status).toBeLessThan(300);
+      expect(await r2Has("GUEST_FILES", key)).toBe(false);
+      expect(await r2Has("LIBRARY", originalKey(m.id, libId))).toBe(true);
+      expect(await libraryRows(done.fileId)).toHaveLength(1);
+    });
+
+    // Break: the library copy shares the guest file's id, so the session's purge cancels the library deck's conversion
+    // and an approve of the same deck finds the library's run and stays on "Preparing" (derived is keyed by file id).
+    it("a saved deck converts for the session and the Library, and the session's end leaves the Library's run alone", async () => {
+      const { pid, m, scr } = await memberOwner();
+      const done = await stageAs(pid, m.sid, validDeck(), "d.pptx");
+      expect(done.body.library).toBe("saved");
+      const libId = String((await libraryRows(done.fileId))[0]?.id);
+      expect((await approveStaged(pid, m.sid, [], [done.fileId], "203.0.113.9")).status).toBe(200);
+      const runs = () =>
+        d1("SELECT file_id, owner_kind, status FROM derived WHERE file_id IN (?, ?)", done.fileId, libId);
+      await vi.waitFor(
+        async () => expect((await runs()).find((r) => r.file_id === done.fileId)?.status).toMatch(/^(done|ready720)$/),
+        { timeout: 6000, interval: 300 },
+      );
+      expect((await api("/api/screen/end", { body: {}, auth: scr.sid })).status).toBeLessThan(300);
+      const after = await runs();
+      expect(after.find((r) => r.file_id === libId)).toMatchObject({ owner_kind: "library" });
+      expect(after.find((r) => r.file_id === libId)?.status).not.toBe("cancelled");
+    });
+
+    // Break: a retry that meets the first try's file still `checking` (its copy in flight) answers refused on the
+    // primary key, or promises a "Saved" the copy could still take back. Simulated: a real race is not reproducible.
+    it("a retry while the first try's file is still checking answers already, never refused", async () => {
+      const { pid, m } = await memberOwner();
+      const done = await stageAs(pid, m.sid);
+      expect(done.body.library).toBe("saved");
+      await d1("UPDATE library_file SET status = 'checking' WHERE id = ?", (await libraryRows(done.fileId))[0]?.id);
+      expect((await done.complete()).body.library).toBe("already");
+      expect(await libraryRows(done.fileId)).toHaveLength(1);
+    });
+
+    it("the same file added again answers already and makes no second copy", async () => {
+      const first = await memberOwner();
+      const seed = await hex(`same-${first.pid}`);
+      expect((await stageAs(first.pid, first.m.sid, validPdf(), "s.pdf", seed)).body.library).toBe("saved");
+      const again = await pairedMember(first.m);
+      const twice = await stageAs(again.pid, first.m.sid, validPdf(), "s.pdf", seed);
+      expect(twice.body.library).toBe("already");
+      expect(await d1("SELECT 1 FROM library_file WHERE user_id = ?", first.m.id)).toHaveLength(1);
+    });
+
+    it("a full quota still stages the file, and answers refused", async () => {
+      const { pid, m } = await memberOwner();
+      await d1("UPDATE app_user SET quota_bytes = 1 WHERE id = ?", m.id);
+      const done = await stageAs(pid, m.sid);
+      expect([done.status, done.body.state, done.body.library]).toEqual([200, "ready", "refused"]);
+      expect(await libraryRows(done.fileId)).toEqual([]);
+      expect((await view(pid)).staged.map((s) => s.id)).toContain(done.fileId);
+    });
+
+    it("another member's cookie saves nothing to either library", async () => {
+      const { pid, m } = await memberOwner();
+      const other = await member();
+      const done = await stageAs(pid, other.sid);
+      expect([done.status, done.body.state, done.body.library]).toEqual([200, "ready", "refused"]);
+      expect(await libraryRows(done.fileId)).toEqual([]);
+      expect(await d1("SELECT 1 FROM library_file WHERE user_id IN (?, ?)", m.id, other.id)).toEqual([]);
+    });
   });
 
   it("UP-09 the same fingerprint resumes the same upload and adds no second file", async () => {

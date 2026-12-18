@@ -124,7 +124,9 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
   });
   // `disabled` may be a getter: a kept menu re-reads it after each run.
   const sync = () =>
-    buttons.forEach((b, i) => (items[i]?.disabled ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled")));
+    buttons.forEach((b, i) =>
+      items[i]?.disabled ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled"),
+    );
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
       const item = items[i];

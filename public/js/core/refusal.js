@@ -1,19 +1,12 @@
 // What a refused file says, as a toast (design.md section 7, Phone page), and the one toast for a lazy part that did
 // not load. Lazy: a refusal is a rare path, so its words stay off the first load; the caller falls back to a generic
 // toast if this fails.
-import { OFFLINE_LINE } from "../shared/errors.js";
-import { FORMATS } from "../shared/formats.js";
-
-const GLYPH_WORD = { deck: "presentation", document: "document", sheet: "spreadsheet", image: "photo", video: "video" };
-
-/** "presentation, document, spreadsheet, photo or video": each kind of format the table holds, once. */
-const FILE_KINDS = [...new Set(Object.values(FORMATS).map((f) => GLYPH_WORD[f.glyph]))]
-  .join(", ")
-  .replace(/, (?=[^,]*$)/, " or ");
+import { NO_SPACE_LINE, NO_SPACE_TITLE, OFFLINE_LINE, TRY_LATER } from "../shared/errors.js";
 
 /**
  * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load". Online, the cause is a
- * deploy that replaced the build this page came from, so it offers Reload; offline it says to check the connection.
+ * deploy that replaced the build this page came from, so its Reload button is the whole fix; offline it says to check
+ * the connection.
  * @param {string} thing Title Case, no period
  * @returns {{title: string, body: string, tone: "error", action?: {label: string, run: () => void}}}
  */
@@ -22,14 +15,16 @@ export const didntLoad = (thing) =>
     ? { title: `${thing} Didn't Load`, body: OFFLINE_LINE, tone: "error" }
     : {
         title: `${thing} Didn't Load`,
-        body: "Reload to try again",
+        body: "",
         tone: "error",
         action: { label: "Reload", run: () => globalThis.location.reload() },
       };
 
-const TYPE_TITLE = "This File Type Isn't Supported";
-const EMPTY_TITLE = "This File Is Empty";
+const TYPE_TITLE = "Unsupported File Type";
+const TYPE_LINE = "Try a deck, document, PDF, sheet, photo or video";
+const EMPTY_TITLE = "Empty File";
 const LARGE_TITLE = "File Too Large";
+const upTo = (/** @type {number | string} */ cap) => `Up to ${cap} MB`;
 
 /**
  * A video cap as recording time, at about 1 MB a second: an iPhone's default 1080p at 30 fps (HEVC) is about 60 MB a
@@ -48,78 +43,78 @@ function videoTime(maxMB) {
 /**
  * What the phone can name before sending. The cap is the server's (`dropMaxBytes`).
  * @param {Problem} problem
- * @param {{demo: boolean, maxMB: number, video?: boolean}} f `video`: the file too large is a video
- * @returns {{title: string, body: string, tone: "error"}}
+ * @param {{maxMB: number, video?: boolean}} f `video`: the file too large is a video
+ * @returns {{title: string, body: string, tone: "error", reason: string}} `reason`: the file's row says it in one line,
+ *   a size refusal with its limit
  */
 export function refusalToast(problem, f) {
-  const takes = f.demo ? "The demo takes" : "bloop takes";
   /** @type {Record<typeof problem, [string, string]>} */
   const all = {
-    heic: ["This HEIC Photo Can't Be Converted", "Export it as JPEG and try again"],
-    type: [TYPE_TITLE, `Choose a ${FILE_KINDS} file`],
-    empty: [EMPTY_TITLE, "Choose another file"],
+    heic: ["HEIC Not Converted", "Export it as JPEG"],
+    type: [TYPE_TITLE, TYPE_LINE],
+    empty: [EMPTY_TITLE, ""],
     large: f.video
-      ? ["Video Too Long", `${takes} videos up to about ${videoTime(f.maxMB)} (${f.maxMB} MB)`]
-      : [LARGE_TITLE, `${takes} files up to ${f.maxMB} MB`],
-    photo: ["This Photo Can't Be Sent", "This browser can't read it, try another photo"],
-    video: ["This Video Can't Be Sent", "Location couldn't be removed, try another video"],
+      ? ["Video Too Long", `Up to about ${videoTime(f.maxMB)} (${f.maxMB} MB)`]
+      : [LARGE_TITLE, upTo(f.maxMB)],
+    photo: ["Photo Not Sent", "This browser can't read it, try another photo"],
+    video: ["Video Not Sent", "Location couldn't be removed, try another video"],
   };
   const [title, body] = all[problem];
-  return { title, body, tone: "error" };
+  const reason = problem === "large" ? `${title}, ${body.charAt(0).toLowerCase()}${body.slice(1)}` : title;
+  return { title, body, tone: "error", reason };
 }
 
 /** @param {string} name "Talk.pptm" @returns {string} the extension of its macro-free twin, ".pptx" */
 const plain = (name) => `.${/\.(\w{3})m$/i.exec(name)?.[1] ?? "ppt"}x`;
 
 const FEW_MINUTES = "Try again in a few minutes";
-const BLOOP_PROBLEM = "Something went wrong, try again in a few minutes";
+const ADD_AGAIN = "Add it again";
 /** Refusals with a title of their own: the title, then the line. @type {Record<string, [string, string]>} */
 const OWN = {
-  bad_type: [TYPE_TITLE, "Try a deck, document, PDF, sheet, photo or video"],
+  bad_type: [TYPE_TITLE, TYPE_LINE],
   empty: [EMPTY_TITLE, ""],
-  quota_exceeded: ["Not Enough Space", "Delete files or empty the trash to add this one"],
-  library_full: ["Your Library Is Full", "Delete files you don't need, then add this one"],
-  rate_limited: ["Too Many Uploads Right Now", "Wait a minute, then try again"],
-  service_busy: ["bloop Is Busy Right Now", FEW_MINUTES],
-  auth_required: ["Sign In to Add Files", "Sign in again, then add the file"],
+  quota_exceeded: [NO_SPACE_TITLE, NO_SPACE_LINE],
+  library_full: ["Library Full", "Delete files you don't need"],
+  rate_limited: ["Too Many Uploads", "Wait a minute"],
+  service_busy: ["bloop Is Busy", FEW_MINUTES],
+  auth_required: ["Sign In to Add Files", ""],
 };
-/** Refusals titled "Not Added": the line, or a function of the name (the toast's label names the file). @type {Record<string, string | ((name: string) => string)>} */
+/** Refusals titled "Not Added": the line, or a function of the name. @type {Record<string, string | ((name: string) => string)>} */
 const CANT = {
-  internal: BLOOP_PROBLEM,
-  unauthorized: "Pair this phone again, then add the file",
-  forbidden_origin: "Reload this page and try again",
-  unsupported_media_type: "Couldn't read it as sent, add it again",
-  service_down: BLOOP_PROBLEM,
-  upload_busy: "Still finishing this upload, try again shortly",
-  upload_gone: "This upload ended early, add the file again",
-  upload_aborted: "The upload was stopped, add the file again",
-  size_mismatch: "The file changed while adding, add it again",
+  internal: FEW_MINUTES,
+  unauthorized: "Pair this phone again",
+  forbidden_origin: "Reload this page",
+  unsupported_media_type: ADD_AGAIN,
+  service_down: FEW_MINUTES,
+  upload_busy: "Still finishing, try again shortly",
+  upload_gone: "Ended early, add it again",
+  upload_aborted: "Stopped, add it again",
+  size_mismatch: "The file changed, add it again",
   length_required: "Couldn't read its size, choose it again",
-  bad_request: "Couldn't take it as sent, add it again",
-  not_found: "Can't find this upload, add the file again",
+  bad_request: ADD_AGAIN,
+  not_found: "Upload not found, add it again",
   macro_content: (name) => `It has macros, save a copy without them as ${plain(name)}`,
   encrypted: "Remove its password, then add it again",
   bad_structure: "It's damaged, open it and save it again",
 };
 
 /**
- * The toast for a file the server refused, by its error code. A code with no string reads as the plain "Not Added".
+ * The toast for a file the server refused, by its error code: the reason is the title and the file's name the line; the
+ * detail (its limit, the fix) is in the accessible name. A code with no string reads as the plain "Not Added".
  * @param {string} name
  * @param {string} code
  * @param {number | undefined} maxMB the library's file cap, from the API
- * @returns {{title: string, body: string, label?: string}}
+ * @returns {{title: string, body: string, named: true, label: string}}
  */
 export function codeToast(name, code, maxMB) {
-  if (code === "too_large")
-    return {
-      title: LARGE_TITLE,
-      body: maxMB ? `bloop takes files up to ${maxMB} MB` : "This file is over bloop's size limit",
-    };
-  if (Object.hasOwn(OWN, code)) {
-    const [title, body] = /** @type {[string, string]} */ (OWN[code]);
-    return { title, body };
+  /** @type {[string, string]} */
+  let [title, detail] = ["Not Added", ""];
+  if (code === "too_large") [title, detail] = [LARGE_TITLE, maxMB ? upTo(maxMB) : "Over the size limit"];
+  else if (Object.hasOwn(OWN, code)) [title, detail] = /** @type {[string, string]} */ (OWN[code]);
+  else {
+    const line = (Object.hasOwn(CANT, code) && CANT[code]) || TRY_LATER;
+    detail = typeof line === "function" ? line(name) : line;
   }
-  const line = (Object.hasOwn(CANT, code) && CANT[code]) || "Try again in a moment";
-  const body = typeof line === "function" ? line(name) : line;
-  return { title: "Not Added", body, label: `${name} can't be added. ${body}` };
+  const why = title === "Not Added" ? detail : [title, detail].filter(Boolean).join(". ");
+  return { title, body: name, named: true, label: `${name} can't be added. ${why}` };
 }

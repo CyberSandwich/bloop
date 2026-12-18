@@ -1,0 +1,62 @@
+/* The dock (core/dock.js), the library's and the phone's: fixed at the window's foot, its bars of glass bubbles holding
+   framed buttons, the primary ink (.fm-ink); the page keeps --dock-h under its list so nothing hides under it and a
+   toast rises above it. The library adds its path strip and fit steps (library-chrome.css). The phone links this; the
+   library loads it with its chrome (library/regions.js), as its dock comes in after first paint. Tokens: files.css. */
+.fm-dock {
+  position: fixed;
+  z-index: var(--z-bar);
+  inset: auto var(--inset) calc(var(--inset) + env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.fm-dock > * {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.fm-bars,
+.fm-bar {
+  position: relative;
+}
+.fm-bars {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+/* the bar's glass is the pastel orange of --bar-glass, clearer than base.css's, so the rows behind read through */
+.fm-bar {
+  --frame-h: 48px;
+  --glass: var(--bar-glass);
+  --glass-solid: var(--bar-glass-solid);
+  --glass-filter: var(--glass-soft-filter);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+}
+.fm-bar .framed {
+  --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
+  padding: 0 var(--space-4);
+  font-size: var(--fs-16);
+}
+.fm-bar .framed > .icon {
+  display: none;
+}
+/* a bar button is disabled only for want of a selection, so its icon stays still (components.css spins a disabled
+   .framed button's icon, where disabled means busy) */
+.fm-bar .framed:disabled .icon {
+  animation: none;
+}
+.fm-bar .framed:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+/* A primary with nothing to act on (the phone's Approve before a row is ticked) keeps its place and its words, grey, not
+   ink; one waiting on its uploads is held instead (components.css .is-held). */
+.fm-bar .fm-ink:disabled {
+  background: var(--g1);
+  color: var(--ink-2);
+}

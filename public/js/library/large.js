@@ -12,7 +12,7 @@ import { bindModal } from "../core/modal.js";
 import { crossfade, handover } from "../core/motion.js";
 import { fit, placeControls } from "../core/placement.js";
 import { swipe } from "../core/swipe.js";
-import { byId, el } from "../core/ui.js";
+import { el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { createPresenter } from "../viewer-present.js";
 import { perform, register, select } from "./commands.js";
@@ -43,7 +43,9 @@ const view = (() => {
 function build() {
   const title = el("h2");
   const end = el("span", { class: "fm-large-end" });
-  const logo = el("span", { class: "framed fm-logo" }, [...byId("b-home").cloneNode(true).childNodes]);
+  // The page's own logo (#b-home); a page without one (the phone's chooser) leaves the corner empty.
+  const home = document.getElementById("b-home");
+  const logo = el("span", { class: "framed fm-logo" }, home ? [...home.cloneNode(true).childNodes] : []);
   const slideBox = el("div", { class: "fm-slide" });
   const stop = el(
     "button",
@@ -150,9 +152,15 @@ function place() {
   dialog.classList.toggle("is-stacked", where === "right");
 }
 
-/** The bar's buttons for the item shown. @param {Item} it @param {number} n pages @param {boolean} phone */
-function controlsOf(it, n, phone) {
+/**
+ * The bar's buttons for the item shown. A chooser's has the page count alone (and on the phone Done): what is done with
+ * the item is its page's.
+ * @param {Item} it @param {number} n pages @param {boolean} phone @param {boolean} chooser
+ */
+function controlsOf(it, n, phone, chooser) {
   const dots = n > 1 ? [el("span", { class: "dots" }, [`${pageOf(it) + 1} / ${n}`])] : [];
+  const done = el("button", { class: "btn primary", type: "button", "data-close": "" }, [V.done]);
+  if (chooser) return phone ? [...dots, done] : dots;
   // One primary per bar: Present leads where the bar has it, else the item's own action.
   const leads = !phone && store.get().view !== "trash" && !isLink(it);
   const tone = phone || leads ? "secondary" : "primary";
@@ -161,7 +169,7 @@ function controlsOf(it, n, phone) {
     ? el("button", { class: `btn ${tone}`, type: "button", "data-act": "open-tab", "data-arg": it.id }, [M.cmd.openTab])
     : el("button", { class: `btn ${tone}`, type: "button", "data-act": "large-download" }, [V.download]);
   const present = el("button", { class: "btn primary", type: "button", "data-act": "present" }, [V.present]);
-  if (phone) return [...dots, act, el("button", { class: "btn primary", type: "button", "data-close": "" }, [V.done])];
+  if (phone) return [...dots, act, done];
   return [...dots, ...(leads ? [present] : []), act];
 }
 
@@ -234,16 +242,30 @@ function render(force = false) {
     showPage(slideBox, it, cur, true, render);
   else if (!same || force) swapItem(it, cur);
   // The bar and the end of the top row are redrawn when what they hold changes, not at every step, so focus stays on them.
-  const sig = [it.id, n, phone, s.view].join();
+  const sig = [it.id, n, phone, s.view, s.chooser].join();
   if (sig !== barOf.get(controls)) {
     barOf.set(controls, sig);
-    end.replaceChildren(...endOf(phone, s.view !== "trash" && !isLink(it)));
-    controls.replaceChildren(...controlsOf(it, n, phone));
+    end.replaceChildren(...endOf(phone, !s.chooser && s.view !== "trash" && !isLink(it)));
+    controls.replaceChildren(...controlsOf(it, n, phone, s.chooser));
+    // A chooser's single page leaves the bar nothing to hold.
+    controls.hidden = controls.childElementCount === 0;
   } else {
     const dots = controls.querySelector(".dots");
     if (dots) dots.textContent = `${cur + 1} / ${n}`;
   }
   place();
+}
+
+/**
+ * The list follows the item shown: it is the one selected, or a chooser's previewed row (its ticks are never replaced). On
+ * the phone it opens without selecting.
+ * @param {string} id
+ */
+function follow(id) {
+  const s = store.get();
+  if (s.layout === "phone") return;
+  if (s.chooser) store.set({ peek: id });
+  else select([id]);
 }
 
 /** Steps to the next or previous item that can be shown, in the list's order. @param {number} d */
@@ -258,7 +280,7 @@ function stepFile(d) {
   const it = s.tree?.byId.get(next);
   const pages = it ? pagesOf(it) : 0;
   store.set({ large: next, slide: { ...s.slide, [next]: d < 0 ? Math.max(pages - 1, 0) : 0 } });
-  if (s.layout !== "phone") select([next]);
+  follow(next);
   view().remember(next);
   render();
 }
@@ -268,8 +290,7 @@ function open(id) {
   const s = store.get();
   const it = s.tree?.byId.get(id);
   if (!it) return;
-  // On the phone a tap opens without selecting.
-  if (!s.sel.has(id) && s.layout !== "phone") select([id]);
+  if (s.chooser || !s.sel.has(id)) follow(id);
   store.set({ large: id });
   const v = view();
   v.remember(id);

@@ -244,7 +244,7 @@ async function downloadAudit() {
     rows.push(...page.value.rows);
     before = page.value.nextId ? `&beforeId=${page.value.nextId}` : "";
   } while (before);
-  if (rows.length === 0) return toast({ title: T.auditTitle, body: T.auditEmpty });
+  if (rows.length === 0) return toast({ title: T.auditEmpty, body: "" });
   const link = el("a", {
     href: URL.createObjectURL(new Blob([JSON.stringify({ rows }, null, 2)], { type: "application/json" })),
     download: `bloop-audit-${new Date().toISOString().slice(0, 10)}.json`,
@@ -262,7 +262,7 @@ async function restore() {
   const res = await api.post("/api/me/restore", {});
   if (res.ok) await load();
   else if (/** @type {string} */ (res.error) === "restore_too_late")
-    toast({ title: COPY.failTitle, body: T.restoreLate, tone: "error" });
+    toast({ title: T.restoreLate, body: T.restoreLateLine, tone: "error" });
   else failed(res);
 }
 
@@ -271,7 +271,7 @@ const connected = /^#connect=(ok|failed)$/.exec(location.hash)?.[1];
 if (connected) {
   history.replaceState(null, "", location.pathname + location.search);
   if (connected === "ok") toast({ title: T.connected, body: T.connectedLine, tone: "success" });
-  else toast({ title: COPY.failTitle, body: T.connectFailed, tone: "error" });
+  else toast({ title: T.connectFailed, body: COPY.tryLine, tone: "error" });
 }
 
 focusTitle(byId("title"));

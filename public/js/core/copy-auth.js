@@ -1,6 +1,6 @@
 // Every user-facing string of /signin, /invite, /restricted and /admin (rules: internal/design-copy.md): headings and buttons in
 // Title Case with no period, lines as sentences.
-import { OFFLINE_LINE } from "../shared/errors.js";
+import { BLOCKED, OFFLINE_LINE, TRY_LATER } from "../shared/errors.js";
 
 export const COPY = {
   // The one answer for any address: it never says who has an account.
@@ -70,5 +70,16 @@ export const COPY = {
   revoke: "Revoke",
   loadFailed: "Couldn't load invites, try again",
   actionFailed: "That didn't work, try again",
-  failTitle: "Not Done",
+  /** The next step of a toast that has no cause to name. */
+  tryLine: "Try again",
+  /** A refused request's toast by its cause: the reason is the title, a line only where it adds a next step. Offline is the shared toast. @type {Record<string, [string, string]>} */
+  fail: {
+    email_invalid: ["Invalid Email", ""],
+    rate_limited: ["Too Many Tries", "Wait a minute"],
+    service_down: ["bloop Is Unavailable", TRY_LATER],
+  },
+  /** For a cause the table does not name: a page's own fallback (the network, the service) or this. @type {[string, string]} */
+  failOther: ["Didn't Work", "Try again"],
+  /** @type {[string, string]} */
+  failBlocked: [BLOCKED, ""],
 };

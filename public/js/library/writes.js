@@ -16,6 +16,7 @@ import { ICONS } from "../core/icons.js";
 import { fade, fold, glide, timing } from "../core/motion.js";
 import { still } from "../core/still.js";
 import { toast } from "../core/toast.js";
+import { OFFLINE_TOAST } from "../shared/errors.js";
 import { cleanLink } from "../shared/links.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register } from "./commands.js";
@@ -25,7 +26,7 @@ import { dropsOn } from "./gesture.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { askName, mountRename } from "./rename.js";
 import { searching, store } from "./state.js";
-import { build, isLink, orderOf } from "./tree.js";
+import { build, isLink, orderOf, pathOf } from "./tree.js";
 
 const api = createApi();
 
@@ -34,8 +35,8 @@ const TRASH_DAYS = 30;
 
 /** @typedef {import("../core/api.js").Reply<any>} Reply */
 /** @typedef {{title: string, body: string, named: boolean}} Words a write's toast: the event, then what it acted on */
-/** The toast words for an event on items: their names, or how many. @param {string} title @param {readonly string[]} names @returns {Words} */
-const said = (title, names) => ({ title, body: W.what(names), named: true });
+/** The toast words for an event on items: their name, or how many. @param {Parameters<typeof W.said>} args @returns {Words} */
+const said = (...args) => ({ ...W.said(...args), named: true });
 /**
  * @typedef {{edit: (w: Wire) => Wire, after: number | null}} Edit a write's change, kept over the server's answer until a
  *   read sent after the write finished has it (`after`: how many reads had been sent when it finished; null while it is in flight)
@@ -79,7 +80,11 @@ const targets = (arg) => (arg ? [arg] : [...store.get().sel]);
 const destOf = (s) => (s.view === "files" && !searching(s) ? s.folder : null);
 
 /** @param {string} url @param {unknown} body */
-const post = (url, body) => api.call("POST", url, { body, headers: { "Idempotency-Key": crypto.randomUUID() } });
+const post = (url, body) =>
+  api.call("POST", url, {
+    body,
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+  });
 
 /** The most links one request takes on every batch route but Delete Now. */
 const LINKS_BATCH = 60;
@@ -176,7 +181,12 @@ async function inTurn(sends) {
   }
   // One answer without it (a Restore of too many) leaves the whole without: no Undo is offered.
   const joined = within.every(Array.isArray) ? { within: within.flat() } : {};
-  return { ok: true, status: 200, headers: new Headers(), value: { ...value, ...all, ...joined } };
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    value: { ...value, ...all, ...joined },
+  };
 }
 
 /** Draws the server's answer with the edits over it. @param {Partial<State>} [patch] */
@@ -266,7 +276,12 @@ export async function write({ edit, send, patch = {}, says = false }, host) {
   mine.after = store.get().reads;
   const refused = /** @type {{code?: string}[]} */ (reply.value?.refused ?? []);
   if (refused.some((r) => r.code === "folder_changed")) changed();
-  else if (refused.length) toast({ title: W.someLeft, body: W.someLeftLine(refused.length), tone: "warning" });
+  else if (refused.length)
+    toast({
+      title: W.unchanged(refused.length),
+      body: W.unchangedWhy(refused.map((r) => r.code)),
+      tone: "warning",
+    });
   host.load();
   return { value: reply.value, edit: mine, refused };
 }
@@ -278,10 +293,9 @@ const changed = () => toast({ title: W.folderChanged, body: W.folderChangedLine,
 function refuse(reply, host) {
   if (reply.ok) return;
   const code = String(reply.code ?? reply.error);
-  if (reply.error === "offline")
-    return toast({ title: W.offline, body: "", tone: "warning", icon: CHROME_ICONS["wifi-off"] });
+  if (reply.error === "offline") return toast({ ...OFFLINE_TOAST, icon: CHROME_ICONS["wifi-off"] });
   if (code === "not_found") {
-    toast({ title: W.gone, body: W.goneLine, tone: "warning" });
+    toast({ title: W.gone, body: "", tone: "warning" });
     return host.load();
   }
   if (code === "folder_changed") {
@@ -290,7 +304,7 @@ function refuse(reply, host) {
   }
   if (code === "quota_exceeded" || code === "library_full" || code === "storage_full")
     return toast({ title: W.noSpace, body: W.noSpaceLine, tone: "error" });
-  toast({ title: W.notSaved, body: W.checkConnection, tone: "error" });
+  toast({ title: W.notSaved, body: W.notSavedLine, tone: "error" });
 }
 
 /** Whether a write took: it is not a `Failed`. @param {Written | Failed} r @returns {r is Written} */
@@ -336,7 +350,7 @@ function announce(refusals, words, undo, left = 0, glyph) {
   if (refusing && !left) return;
   /** @type {Toast} */
   const made = {
-    ...(left ? { title: W.someLeft, body: W.someLeftLine(left) } : words),
+    ...(left ? { title: W.unchanged(left), body: "" } : words),
     tone: left ? "warning" : "success",
     ...(glyph && !left ? { icon: glyph } : {}),
     ...(step
@@ -381,8 +395,22 @@ async function turn(id, redoing = false) {
   if (!ran) return;
   /** @type {Toast} */
   const made = redoing
-    ? { title: W.redone, body: "", tone: "success", icon: CHROME_ICONS["redo-2"], ms: 3000, replaces: step.said }
-    : { title: W.undone, body: "", tone: "success", icon: CHROME_ICONS["undo-2"], ms: 3000, replaces: step.said };
+    ? {
+        title: W.redone,
+        body: "",
+        tone: "success",
+        icon: CHROME_ICONS["redo-2"],
+        ms: 3000,
+        replaces: step.said,
+      }
+    : {
+        title: W.undone,
+        body: "",
+        tone: "success",
+        icon: CHROME_ICONS["undo-2"],
+        ms: 3000,
+        replaces: step.said,
+      };
   step.said = made;
   if (redoing) {
     // An Undo that trashed or restored through a write of its own left a step on these items: this one stands in its place.
@@ -437,7 +465,12 @@ async function trashHeld(free, host, within, known = /** @type {Wire} */ (shown)
   done(
     ok,
     said(W.movedToTrash, names),
-    { ids: free, run: () => putBack(before, free, host), redo: again, restores: true },
+    {
+      ids: free,
+      run: () => putBack(before, free, host),
+      redo: again,
+      restores: true,
+    },
     CHROME_ICONS["trash-2"],
   );
   return ok;
@@ -474,7 +507,13 @@ const restore = (ids, host) =>
     done(
       ok,
       said(W.restored, names),
-      { ids: free, ...(within && { run: () => trashHeld(free, host, within, before, names), redo: again }) },
+      {
+        ids: free,
+        ...(within && {
+          run: () => trashHeld(free, host, within, before, names),
+          redo: again,
+        }),
+      },
       MENU_ICONS["rotate-ccw"],
     );
   });
@@ -495,7 +534,11 @@ const purge = (ids, host) =>
       line: W.cantUndo,
       buttons: [
         { value: "cancel", label: C.act.cancel },
-        { value: "delete", label: all ? C.act.emptyTrash : C.act.deleteNow, rose: true },
+        {
+          value: "delete",
+          label: all ? C.act.emptyTrash : C.act.deleteNow,
+          rose: true,
+        },
       ],
     });
     if (answer.value !== "delete") return;
@@ -578,12 +621,17 @@ export async function moveTo(ids, to, copy, host) {
     const replaced = /** @type {string[]} */ (took.replaced ?? []);
     announce(
       took.refused ?? [],
-      said(merged.length === ids.length ? W.mergedInto(where) : W.moved(where), named),
+      merged.length === ids.length ? said(W.merged, named, where, "into") : said(W.moved, named, where),
       {
         ids: [...ids, ...replaced],
         restores: replaced.length > 0,
         // A cut-short move would send groups that already landed again: only a whole one is redone.
-        ...(merged.length ? {} : { run: () => moveBack(before, moves, replaced, host), ...(whole && { redo: again }) }),
+        ...(merged.length
+          ? {}
+          : {
+              run: () => moveBack(before, moves, replaced, host),
+              ...(whole && { redo: again }),
+            }),
       },
       whole ? 0 : list.length - ids.length,
       CHROME_ICONS["folder-input"],
@@ -633,13 +681,19 @@ function moveBack(before, moves, replaced, host) {
  */
 export function renameRequest(w, id, name) {
   if (w.links?.some((l) => l.id === id))
-    return api.call("PATCH", `/api/library/links/${encodeURIComponent(id)}`, { body: { name } });
+    return api.call("PATCH", `/api/library/links/${encodeURIComponent(id)}`, {
+      body: { name },
+    });
   const file = w.files.find((f) => f.id === id);
   const stem =
     file && name.toLowerCase().endsWith(`.${file.ext.toLowerCase()}`) ? name.slice(0, -file.ext.length - 1) : name;
   return file
-    ? api.call("PATCH", `/api/library/${encodeURIComponent(id)}`, { body: { name: stem } })
-    : api.call("PATCH", `/api/library/folders/${encodeURIComponent(id)}`, { body: { name } });
+    ? api.call("PATCH", `/api/library/${encodeURIComponent(id)}`, {
+        body: { name: stem },
+      })
+    : api.call("PATCH", `/api/library/folders/${encodeURIComponent(id)}`, {
+        body: { name },
+      });
 }
 
 /** A copy's body: the copy route takes no link. @param {ReturnType<typeof E.itemsOf>} items */
@@ -677,8 +731,9 @@ async function copyInto(ids, to, host) {
   done(
     ok,
     said(
-      W.copiedTo(nameOf(to)),
+      W.copied,
       ids.map((id) => E.nameIn(before, id)),
+      nameOf(to),
     ),
     // A copy of more than the server names (`within` left out) has no Undo.
     made.length && ok.value.within ? { ids: made, run: () => trashHeld(made, host, ok.value.within) } : null,
@@ -698,10 +753,22 @@ export async function newFolder(host, ids = []) {
   const before = /** @type {Wire} */ (shown);
   const parents = new Set(ids.map((id) => s.tree?.byId.get(id)?.parent ?? null));
   const to = parents.size === 1 ? /** @type {string | null} */ ([...parents][0]) : destOf(s);
+  // The server refuses a folder below its depth cap with a bare bad_request: say why before sending.
+  const deepest = s.answer?.limits?.folderDepth;
+  if (to && deepest && pathOf(s.tree, to).length >= deepest) {
+    toast({ title: W.tooDeep, body: "", tone: "error" });
+    return null;
+  }
   if (s.view !== "files" || searching(s) || s.folder !== to) go("files", to);
   const name = E.newName(before, to, ids.length ? W.withItems : W.untitled);
   const stand = `new~${crypto.randomUUID()}`;
-  const folder = (/** @type {string} */ id) => ({ id, parentId: to, name, createdAt: s.now, updatedAt: s.now });
+  const folder = (/** @type {string} */ id) => ({
+    id,
+    parentId: to,
+    name,
+    createdAt: s.now,
+    updatedAt: s.now,
+  });
   const into = (/** @type {string} */ id) => ids.map((x) => ({ id: x, to: id, name: E.nameIn(before, x) }));
   /** @type {string | null} */
   let made = null;
@@ -710,13 +777,22 @@ export async function newFolder(host, ids = []) {
       {
         edit: (w) => E.moved(E.withFolder(w, folder(made ?? stand)), into(made ?? stand)),
         send: async () => {
-          const reply = await post("/api/library/folders", { name, parentId: to });
+          const reply = await post("/api/library/folders", {
+            name,
+            parentId: to,
+          });
           if (!reply.ok || !ids.length) return reply;
           made = reply.value.id;
           const moved = await postItems("/api/library/move", E.itemsOf(before, ids), LINKS_BATCH, { to: made });
           return moved.ok ? moved : /** @type {Reply} */ ({ ...moved, partial: true });
         },
-        patch: { sel: new Set([stand]), focus: stand, multi: false, selmode: false, moving: store.get().moving },
+        patch: {
+          sel: new Set([stand]),
+          focus: stand,
+          multi: false,
+          selmode: false,
+          moving: store.get().moving,
+        },
       },
       host,
     ),
@@ -745,7 +821,12 @@ export async function newFolder(host, ids = []) {
             // The folder was made empty (its items go back out first): anything else in it now is new.
             async () =>
               left
-                ? { ok: true, status: 200, headers: new Headers(), value: { done: [], refused: [] } }
+                ? {
+                    ok: true,
+                    status: 200,
+                    headers: new Headers(),
+                    value: { done: [], refused: [] },
+                  }
                 : post("/api/library/trash", { folders: [id], within: [] }),
           ]);
         },
@@ -769,7 +850,14 @@ async function addLink(host) {
   const site = new URL(url).hostname.replace(/^www\./, "");
   const stand = `link~${crypto.randomUUID()}`;
   /** @param {string} id @returns {import("../shared/links.js").WireLink} */
-  const link = (id) => ({ id, name: site, url, folderId: to ?? undefined, createdAt: s.now, updatedAt: s.now });
+  const link = (id) => ({
+    id,
+    name: site,
+    url,
+    folderId: to ?? undefined,
+    createdAt: s.now,
+    updatedAt: s.now,
+  });
   const ok = await holding([stand], () =>
     write(
       {
@@ -805,7 +893,13 @@ async function rename(id, typed, host) {
   const before = /** @type {Wire} */ (shown);
   const [old, name] = [E.nameIn(before, id), E.fullName(before, id, typed)];
   const named = (/** @type {string} */ to) =>
-    write({ edit: (w) => E.renamed(w, id, { name: to }), send: () => renameRequest(before, id, to) }, host);
+    write(
+      {
+        edit: (w) => E.renamed(w, id, { name: to }),
+        send: () => renameRequest(before, id, to),
+      },
+      host,
+    );
   done(
     await named(name),
     { title: W.renamed, body: name, named: true },
@@ -822,7 +916,12 @@ const RUN = {
   "empty-trash": (_arg, host) => purge("all", host),
   move: (arg) => {
     const s = store.get();
-    store.set({ moving: { ids: targets(arg), from: destOf(s) }, sel: new Set(), multi: false, selmode: false });
+    store.set({
+      moving: { ids: targets(arg), from: destOf(s) },
+      sel: new Set(),
+      multi: false,
+      selmode: false,
+    });
   },
   "move-cancel": () => store.set({ moving: null }),
   "move-here": (_arg, host) => {
@@ -839,7 +938,12 @@ const RUN = {
     const names = items.map((it) => it.name);
     const text = items.map((it) => (isLink(it) ? it.url : it.name));
     void navigator.clipboard?.writeText(text.join("\n")).catch(() => {});
-    toast({ ...said(W.copied, names), tone: "success", icon: MENU_ICONS.copy, ms: 2000 });
+    toast({
+      ...said(W.copied, names),
+      tone: "success",
+      icon: MENU_ICONS.copy,
+      ms: 2000,
+    });
   },
   paste: (_arg, host) => void exclusive(clip, (free) => copyInto(free, destOf(store.get()), host)),
   undo: () => undoLast(),

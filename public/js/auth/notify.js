@@ -2,8 +2,12 @@
 // is what happened, else the page's own line. A canceled question or proof never gets here.
 import { COPY } from "../core/copy-auth.js";
 import { toast } from "../core/toast.js";
-import { refusalLine } from "./rules.js";
+import { OFFLINE_TOAST } from "../shared/errors.js";
 
-/** @param {{error?: string}} res @param {string} [fallback] */
-export const failed = (res, fallback = COPY.actionFailed) =>
-  toast({ title: COPY.failTitle, body: refusalLine(res.error ?? "", fallback), tone: "error" });
+/** @param {{error?: string}} res @param {[string, string]} [fallback] the title and line for a cause the table does not name */
+export const failed = (res, fallback = COPY.failOther) => {
+  if (res.error === "offline") return toast(OFFLINE_TOAST);
+  const known = Object.hasOwn(COPY.fail, res.error ?? "") ? COPY.fail[res.error ?? ""] : undefined;
+  const [title, body] = known ?? fallback;
+  toast({ title, body, tone: "error" });
+};

@@ -1,7 +1,7 @@
 // The phone's list and the approve that names some of its entries. The Worker resolves the items from the source
 // itself: the client sends ids and nothing else about them (SRC-01, SRC-02).
 import { z } from "zod";
-import type { Mode } from "../../shared/protocol.ts";
+import type { FilesResponse, Mode } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
@@ -11,7 +11,7 @@ import { type Route, route } from "../router.ts";
 import { accountOf } from "../seams/pairing.ts";
 import { type Access, accessFor, listEntries, resolveListed } from "../source-access.ts";
 import { convertGuestDecks } from "../uploads/convert-ready.ts";
-import { ipHash, limited, respond, screenFor, withConfig, write } from "./common.ts";
+import { ipHash, limited, pinHeld, respond, screenFor, withConfig, write } from "./common.ts";
 
 const distinct = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
 
@@ -32,6 +32,8 @@ type Phone = {
   mode: Mode;
   /** The pairing's own signed-in account (`accountOf`), the one a staged file is metered on. */
   accountId: string | null;
+  /** A live pairing whose match the phone has not picked yet; the Screen object refuses it list and approve. */
+  unconfirmed: boolean;
 };
 
 /** A paired owner phone and the source that serves it, or the response to send instead. */
@@ -49,18 +51,16 @@ async function phoneAccess(
   const access = await accessFor(request, env, config, view.value.mode);
   if (!access.ok) return access;
   // The pin before the source: another signed-in user's cookie never lists or resolves a file (ADR 0015).
-  const pinned = await screen.stub.pinnedUser(screen.credential);
-  if (!pinned.ok || pinned.value.userId !== access.ctx.userId) return { ok: false, response: fail("pairing_invalid") };
   // The library serves the session that claimed, not any session of the same user.
-  if (access.ctx.pinned && pinned.value.sessionPublicId !== access.ctx.pinned.publicId) {
-    return { ok: false, response: fail("pairing_invalid") };
-  }
+  const pinned = await pinHeld(screen, access.ctx.userId, access.ctx.pinned?.publicId ?? null);
+  if (!pinned) return { ok: false, response: fail("pairing_invalid") };
   return {
     ok: true,
     screen,
     access,
     mode: view.value.mode,
-    accountId: accountOf({ kind: view.value.kind, userId: pinned.value.userId }),
+    accountId: accountOf({ kind: view.value.kind, userId: pinned.userId }),
+    unconfirmed: view.value.mode === "live" && !view.value.confirmed,
   };
 }
 
@@ -72,17 +72,25 @@ export const fileRoutes: readonly Route[] = [
     withConfig(async (request, env, config) => {
       const phone = await phoneAccess(request, env, config);
       if (!phone.ok) return phone.response;
-      // Each listing is a Graph call: limited per session, after the credential check so a stranger cannot spend it.
+      // The Screen object would refuse the list anyway (`listed`); asked here, before the read, it costs nothing.
+      if (phone.unconfirmed) return fail("match_required");
+      // Each listing is a source read (a Graph call, or the whole library from D1): limited per session, after the
+      // credential check so a stranger cannot spend it.
       const tooMany = await limited(env, "RL_FILES", request, config, phone.screen.ref);
       if (tooMany) return tooMany;
       const listed = await listEntries(phone.access);
       if (!listed.ok) return fail(listed.error);
-      // The Screen object keeps the ids it was shown: approve in a live session accepts only those.
+      // The Screen object keeps the ids it was shown: approve in a live session accepts only those. Folder ids are
+      // never among them, so no folder can be approved.
       const told = await phone.screen.stub.listed(
         phone.screen.credential,
         listed.entries.map((e) => e.id),
       );
-      return told.ok ? json({ items: listed.entries }) : fail(told.error);
+      const answer: FilesResponse = {
+        items: listed.entries,
+        ...(listed.folders ? { folders: listed.folders } : {}),
+      };
+      return told.ok ? json(answer) : fail(told.error);
     }),
   ),
 

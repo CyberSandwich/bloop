@@ -1,0 +1,134 @@
+/* The phone's file chooser (/a, loaded by phone/choose.js after library-tokens.css, library.css, library-chrome.css,
+   library-motion.css and library-pane.css): the Library's shell, list, pane and dock as those draw them, and only what
+   the chooser adds: the top row's ticked-files pill and its adds, the dock under the pane off the phone, and the
+   ⋯ of the rows the phone added. */
+#app {
+  --pick-tile: 32px;
+}
+
+/* Back keeps its arrow at every width, as on the rest of the page; its label goes at its last step (library-chrome.css
+   .fm-s4), leaving the arrow alone. */
+.fm-top > #back > .icon {
+  display: block;
+}
+
+/* A file on its way shows its ring whole: its row's tint says it is ticked, so the tick box keeps off its figure. */
+.fm-pic:has(> .fm-conv) > .fm-box {
+  display: none;
+}
+
+/* Add Link and Add File end the row, each the Library's top-row pill; with the ticked files gone (a fit step), the first
+   of them still keeps to the row's end. */
+.fm-picked + .framed {
+  margin-left: auto;
+}
+.fm-top > .logo {
+  cursor: default;
+}
+
+/* The ticked files, in the storage meter's place (library.css .fm-store), filling the row between the logo and the adds:
+   their pictures in one row, smaller than a row's, clipped, then the count past them; the words centered when none is
+   ticked. Under room for three pictures it is not worth its place: the row steps it away (fitSteps, fm-g2). The selector
+   stays light so the fit step's display wins. */
+.fm-picked {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: calc(3 * var(--pick-tile) + 2 * 6px + var(--frame-h) - var(--pick-tile));
+  padding: 0 calc((var(--frame-h) - var(--pick-tile)) / 2);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-15);
+  white-space: nowrap;
+}
+.fm-picked:not(:has(> .fm-pic)) {
+  justify-content: center;
+}
+.fm-picked > .fm-pic {
+  --tile: var(--pick-tile);
+  cursor: default;
+}
+.fm-picked .thumb {
+  width: var(--pick-tile);
+  height: var(--pick-tile);
+}
+.fm-over {
+  flex: none;
+  min-width: var(--pick-tile);
+  color: var(--ink-2);
+  font-weight: 600;
+  text-align: center;
+}
+
+/* The page's words over the list (a guest's line, the unregistered warning). */
+.fm-files > .flow:has(> :is(.body:not(:empty), .warn:not([hidden]))) {
+  margin-bottom: var(--space-4);
+}
+
+/* A chooser's ticks change only by a tap: none of the Library's resizes (library/gesture.js), so no divider. */
+#fm-main > .fm-divide {
+  display: none;
+}
+
+/* The rows the phone added keep their ⋯ on the phone too (Cancel, Try Again, the reason): the Library's phone has none,
+   its long press being the menu, and a chooser's long press is the large view. */
+.fm-main[data-layout="phone"] .fm-act:has(> .fm-more) {
+  display: flex;
+}
+.fm-main[data-layout="phone"] .fm-more {
+  visibility: visible;
+}
+
+/* Off the phone the chooser is the window, as the page around it is: the top row and the right column hold still and
+   only the list scrolls, inside its card, its header stuck to the card's top (on the card's paper, library.css). The
+   Library scrolls its page instead, with its own sticky header cover (stuck.js), which the chooser does not load. */
+.fm-app:has(> .fm-main:not([data-layout="phone"])) {
+  height: 100dvh;
+  min-height: 0;
+}
+#fm-main:not([data-layout="phone"]) {
+  height: calc(100% - var(--top-room));
+  align-items: stretch;
+}
+#fm-main:not([data-layout="phone"]) > .fm-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-bottom: 0;
+}
+#fm-main:not([data-layout="phone"]) #list {
+  flex: 1 1 0;
+  min-height: 0;
+}
+#fm-main:not([data-layout="phone"]) #list > .list {
+  height: 100%;
+  min-height: 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#fm-main:not([data-layout="phone"]) .fm-head {
+  top: 0;
+}
+
+/* Off the phone the dock stands under the pane at the bottom right, as wide as the pane (library-pane.css .fm-right, of
+   the app's width inside its inset), Approve over Cancel; the pane's column leaves it its room and one inset. */
+.fm-app:has(> .fm-main:not([data-layout="phone"])) > .fm-dock {
+  left: auto;
+  width: clamp(
+    var(--pane-min),
+    var(--pane-w),
+    min((100% - 2 * var(--inset)) / 2, 100% - 2 * var(--inset) - var(--phone-below) + var(--pane-min))
+  );
+  justify-items: stretch;
+}
+.fm-app:has(> .fm-main:not([data-layout="phone"])) > .fm-dock .fm-bar {
+  flex: 1;
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+#fm-main > .fm-right {
+  --right-foot: max(var(--inset), var(--dock-h) - var(--dock-pad) + 2 * var(--inset));
+  align-self: flex-start;
+}

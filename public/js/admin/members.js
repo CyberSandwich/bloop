@@ -4,6 +4,7 @@
 import { action, chip, table } from "../auth/cards.js";
 import { failed } from "../auth/notify.js";
 import { ADMIN as T } from "../core/copy-account.js";
+import { COPY } from "../core/copy-auth.js";
 import { ago } from "../core/format.js";
 import { el } from "../core/ui.js";
 import { sizeLabel } from "../shared/units.js";
@@ -31,7 +32,7 @@ export async function mount(host) {
   };
   const more = async () => {
     const page = await read(`/api/admin/members?after=${encodeURIComponent(next ?? "")}`);
-    if (!page.ok) return failed(page, T.loadFailed);
+    if (!page.ok) return failed(page, [T.moreFailed, COPY.tryLine]);
     const shown = members.length;
     members.push(...page.value.members);
     next = page.value.next;

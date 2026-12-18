@@ -231,15 +231,29 @@ export interface ClaimResponse {
   dropMaxBytes: number;
   choices: string[] | null;
 }
-/** A row of the phone's list (`GET /api/files` answers `{items: Entry[]}`); approve names entries by id. */
+/** A row of the phone's list (`FilesResponse`); approve names entries by id. */
 export interface FileEntry extends Omit<FileItem, "id"> {
   id: string; // the source's id (an entry id, not an item id); opaque to the phone; never a Graph URL
   modifiedAt: number;
+  /** The `ListFolder` it sits in; null at the top; absent from a flat source (Graph). */
+  folderId?: string | null | undefined;
 }
 export interface LinkEntry extends Omit<LinkItem, "id"> {
   id: string;
+  folderId?: string | null | undefined; // as on FileEntry
 }
 export type Entry = FileEntry | LinkEntry;
+/** A folder of the phone's list, for display only: approve never takes a folder id. */
+export interface ListFolder {
+  id: string;
+  parentId: string | null; // null at the top
+  name: string;
+}
+/** `GET /api/files`: the rows, and the folders they sit in when the source has any (Graph has none). */
+export interface FilesResponse {
+  items: Entry[];
+  folders?: ListFolder[] | undefined;
+}
 export interface MatchResponse {
   view: PhoneView;
 }

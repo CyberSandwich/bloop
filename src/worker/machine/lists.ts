@@ -107,7 +107,9 @@ function stagedDrafts(
 
 /**
  * approveItems with the pairing's staged rows: the named ones join the session as items and stay in `staged` (a retried
- * approve finds them there), every other row is deleted at once (D11).
+ * approve finds them there), every other row is deleted at once (D11). `listed` is emptied: nothing after approval
+ * reads it (a retried approve compares the session's items), and it holds up to a whole library's refs, which every
+ * later event would otherwise write back with the machine.
  */
 function approveStaged(
   m: Machine,
@@ -119,7 +121,7 @@ function approveStaged(
   const step = approveItems(m, a.now, [...a.listed, ...drafts], a.minutes, a.actor, extra);
   if (!step.ok) return step;
   const dropped = p.staged.filter((r) => !a.ids.includes(r.id)).map((r) => r.id);
-  const next = { ...step.next, pairing: { ...p, staged: p.staged.filter((r) => a.ids.includes(r.id)) } };
+  const next = { ...step.next, pairing: { ...p, listed: [], staged: p.staged.filter((r) => a.ids.includes(r.id)) } };
   return ok(next, dropped.length === 0 ? step.effects : [...step.effects, { fx: "purge", file: null, items: dropped }]);
 }
 

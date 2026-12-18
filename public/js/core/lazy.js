@@ -1,6 +1,6 @@
 // Shared by /a's lazy controls.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
-import { OFFLINE_LINE } from "../shared/errors.js";
+import { OFFLINE_TOAST, TRY_LATER } from "../shared/errors.js";
 import { toast } from "./toast.js";
 
 /** @type {Record<string, Promise<void> | undefined>} */
@@ -26,16 +26,10 @@ export const styled = (/** @type {string} */ href) =>
   }));
 
 /** @param {string} title @param {ErrorCode} code @returns {import("./toast.js").Toast} */
-export const refusedToast = (title, code) => ({
-  title,
-  body:
-    code === "rate_limited"
-      ? "Too many changes, wait a minute and try again"
-      : code === "offline"
-        ? OFFLINE_LINE
-        : "Try again in a moment",
-  tone: "error",
-});
+export const refusedToast = (title, code) =>
+  code === "offline"
+    ? OFFLINE_TOAST
+    : { title, body: code === "rate_limited" ? "Too many changes, wait a minute" : TRY_LATER, tone: "error" };
 
 /** A refused change as a toast; an end needs none, since the socket pushes it. */
 export const refused = (/** @type {string} */ title) => (/** @type {ErrorCode} */ code) => {

@@ -290,6 +290,8 @@ export interface PhoneFacts {
   added?: number;
   /** What the room PC was handed, for the Session Ended line. */
   left?: { ppt: boolean; download: boolean };
+  /** A live room screen that is not registered: the chooser warns from its first list. */
+  unregistered?: boolean;
 }
 
 export interface ScreenCtx {

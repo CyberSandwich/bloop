@@ -15,7 +15,7 @@ import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
-import { commandById, perform, register, select } from "./commands.js";
+import { commandById, perform, pressOf, register, select } from "./commands.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
@@ -154,7 +154,7 @@ function itemMenu(ids, at, opener, closed) {
  * tinted as selected while the sheet is open, never selected.
  * @param {string} id @param {{x: number, y: number}} at @param {HTMLElement} [opener]
  */
-export function rowMenu(id, at, opener) {
+function rowMenu(id, at, opener) {
   const s = store.get();
   const phone = s.layout === "phone";
   if (s.sel.has(id) && (picking(s) || !phone)) return itemMenu([...s.sel], at, opener);
@@ -317,6 +317,18 @@ register([
     run(arg) {
       const button = arg ? moreOf(arg) : null;
       if (arg && button) rowMenu(arg, below(button), button);
+    },
+  },
+  {
+    // A long press on a row (pointer.js): its menu, where the finger held.
+    id: "row-press",
+    label: F.more,
+    keys: [],
+    when: () => true,
+    run(arg) {
+      if (arg === undefined) return;
+      const { id, at } = pressOf(arg);
+      rowMenu(id, at);
     },
   },
   {

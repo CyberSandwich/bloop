@@ -1,5 +1,6 @@
 // Every string the file manager's sidebar, bars, storage meter and shortcuts list show: the regions that load after the
 // list, so first paint does not carry them. The list's own words are in copy-library.js.
+import { NO_SPACE_LINE, NO_SPACE_TITLE, TRY_LATER } from "../shared/errors.js";
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -73,15 +74,15 @@ export const C = {
     up: "Go Up a Folder",
     jump: "Jump to a Name",
   },
-  pinnedTitle: "Pinned",
-  pinnedItems: (/** @type {number} */ n) => plural(n, "item"),
+  /** A drop that pinned items has no name to give, so the title is the count. */
+  nPinned: (/** @type {number} */ n) => `${n} Pinned`,
   /** Why nothing can be added now. */
   up: {
-    paused: "Uploads Are Paused",
-    pausedBody: "Files still present and download, try again later",
-    full: "Not Enough Space",
-    fullBody: "Delete files or empty the trash to add more",
+    paused: "Uploads Paused",
+    pausedBody: "Presenting and downloads still work",
+    full: NO_SPACE_TITLE,
+    fullBody: NO_SPACE_LINE,
   },
-  prefsLost: { title: "Not Saved", body: "Try again in a moment" },
+  prefsLost: { title: "Not Saved", body: TRY_LATER },
   help: { title: "Keyboard Shortcuts" },
 };

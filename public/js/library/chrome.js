@@ -5,10 +5,10 @@
 import "./adding.js";
 import { commandById } from "./commands.js";
 import { mountDock } from "./dock.js";
-import { gestureOf } from "./gesture.js";
 import "./keys.js";
 import { mountListMotion } from "./list-motion.js";
 import { mountMenus } from "./menus.js";
+import { wirePress } from "./press.js";
 import { need, warm } from "./regions.js";
 import "./pick.js";
 import { mountSide } from "./side.js";
@@ -38,13 +38,11 @@ const idle = globalThis.requestIdleCallback ?? ((/** @type {() => void} */ f) =>
 
 /**
  * The regions a tap will open, fetched when a pointer or the focus reaches the trigger, and on a row press. The gestures
- * (pointer.js: an edge, a header, the free room) and the drags (dnd.js: a row, a pin, a type, files over the page) load on
- * the press or the file that asks for them, and take it at once.
+ * (press.js) and the drags (dnd.js: a row, a pin, a type, files over the page) load on the press or the file that asks for
+ * them, and take it at once.
  * @param {ReturnType<typeof createStore>} state
  */
 function warmOnIntent(state) {
-  /** The gestures' module once it is in: a press it takes is handled in the press itself, where a default can still be stopped. @type {{down: (e: PointerEvent) => void} | null | undefined} */
-  let pointer;
   /** @param {Event} e */
   const intent = (e) => {
     const target = e.target instanceof Element ? e.target : null;
@@ -59,15 +57,6 @@ function warmOnIntent(state) {
       warm("large");
       if (s.layout !== "phone") warm("pane");
     }
-    if (gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash" })) {
-      if (!down) warm("pointer");
-      else if (pointer) pointer.down(e);
-      else
-        void need("pointer").then((p) => {
-          pointer = p;
-          p?.down(e);
-        });
-    }
     // A row is dragged by its own press, which makes it draggable as it lands; a pin and a type always are.
     const row = target.closest(".fm-row");
     if (e.pointerType !== "touch" && (row || target.closest("[data-pin], [data-type]"))) {
@@ -76,6 +65,8 @@ function warmOnIntent(state) {
     }
   };
   for (const type of ["pointerover", "focusin", "pointerdown", "dragenter"]) document.addEventListener(type, intent);
+  // After the warming above, so a press warms what it opens before its gesture takes it.
+  wirePress(state);
 }
 
 /** The preview pane loads with the first selection, and takes the store from then on; where it shows, it is warmed once idle. @param {ReturnType<typeof createStore>} state @param {Host} host */

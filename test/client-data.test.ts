@@ -96,28 +96,40 @@ describe("what a refused file says", () => {
   it("names the macro-free twin of a macro file", () => {
     expect(codeToast("Talk.pptm", "macro_content", undefined)).toEqual({
       title: "Not Added",
-      body: "It has macros, save a copy without them as .pptx",
+      body: "Talk.pptm",
+      named: true,
       label: "Talk.pptm can't be added. It has macros, save a copy without them as .pptx",
     });
   });
 
   it("gives the library's cap when the API names one, and none when it does not", () => {
-    expect(codeToast("a.pdf", "too_large", 100).body).toBe("bloop takes files up to 100 MB");
-    expect(codeToast("a.pdf", "too_large", undefined).body).toBe("This file is over bloop's size limit");
+    expect(codeToast("a.pdf", "too_large", 100).label).toBe("a.pdf can't be added. File Too Large. Up to 100 MB");
+    expect(codeToast("a.pdf", "too_large", undefined).label).toBe(
+      "a.pdf can't be added. File Too Large. Over the size limit",
+    );
+  });
+
+  it("one refused file shows its name as the line, under the reason as the title", () => {
+    expect(codeToast("Budget.xyz", "bad_type", undefined)).toMatchObject({
+      title: "Unsupported File Type",
+      body: "Budget.xyz",
+      named: true,
+    });
   });
 
   it("an unknown code reads as the plain Not Added", () => {
     expect(codeToast("a.pdf", "constructor", undefined)).toEqual({
       title: "Not Added",
-      body: "Try again in a moment",
+      body: "a.pdf",
+      named: true,
       label: "a.pdf can't be added. Try again in a moment",
     });
   });
 
   it("the phone's pre-send video refusal says the recording time", () => {
-    expect(refusalToast("large", { demo: false, maxMB: 300, video: true })).toMatchObject({
+    expect(refusalToast("large", { maxMB: 300, video: true })).toMatchObject({
       title: "Video Too Long",
-      body: "bloop takes videos up to about 5 minutes (300 MB)",
+      body: "Up to about 5 minutes (300 MB)",
     });
   });
 
@@ -128,7 +140,7 @@ describe("what a refused file says", () => {
     const toast = didntLoad("Length");
     expect(toast).toMatchObject({
       title: "Length Didn't Load",
-      body: "Reload to try again",
+      body: "",
       tone: "error",
       action: { label: "Reload" },
     });

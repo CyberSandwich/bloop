@@ -96,14 +96,17 @@ async function load(
   const segments = new URL(request.url).pathname.split("/");
   const row = await store.get(dbOf(env.DB), segments[3] ?? "");
   if (!row || row.userId !== userId) return { ok: false, response: fail("not_found") };
-  return { ok: true, row, n: Number(segments[5]), screen: null };
+  return { ok: true, row, n: Number(segments[5]), screen: null, accountId: null };
 }
 
 /** The Screen object a guest's upload belongs to, and the phone's credential for it. */
 type GuestScreen = NonNullable<ReturnType<typeof screenFor>>;
-/** The caller's upload as the path names it, or the answer to send; a guest's also names its screen (routes/stage.ts). */
+/**
+ * The caller's upload as the path names it, or the answer to send; a guest's also names its screen and the signed-in
+ * account its pairing holds (routes/stage.ts), which the library's own caller has no use for.
+ */
 type Loaded =
-  | { ok: true; row: store.UploadRow; n: number; screen: GuestScreen | null }
+  | { ok: true; row: store.UploadRow; n: number; screen: GuestScreen | null; accountId: string | null }
   | { ok: false; response: Response };
 export type Loader = (request: Request, env: Env, config: Config, rate: Rate) => Promise<Loaded>;
 type Rate = "RL_LIBRARY" | "RL_UPLOAD_PART";
@@ -117,6 +120,7 @@ interface Call {
   d: pipeline.Deps;
   uploads: string;
   screen: GuestScreen | null;
+  accountId: string | null;
 }
 export type Handler = (c: Call) => Promise<Response>;
 
@@ -140,6 +144,7 @@ export const ownedBy =
         d,
         uploads,
         screen: loaded.screen,
+        accountId: loaded.accountId,
       });
       // The list shows open uploads and the file they become: the user's other open pages refetch.
       if (options.announce && answer.ok && loaded.row.userId) ctx.waitUntil(tellChanged(env, loaded.row.userId));

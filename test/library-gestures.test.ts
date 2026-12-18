@@ -4,7 +4,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
-vi.mock("../public/js/library/menus.js", () => ({ rowMenu: vi.fn() }));
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
@@ -40,6 +39,7 @@ describe("what a press starts", () => {
     ["a heading", [".fm-head .fm-cols > [data-c]", ".fm-head", "#files"], WIDE, "head"],
     ["the free room", ["#files"], WIDE, "band"],
     ["a row on the phone", ["#files", ".fm-row"], PHONE, "press"],
+    ["a chooser's row on the phone", ["#files", ".fm-row"], { ...PHONE, chooser: true }, "press"],
   ])("%s", (_name, at, on, gesture) => {
     expect(gestureOf(inside(...at), on)).toBe(gesture);
   });
@@ -57,6 +57,10 @@ describe("what a press starts", () => {
     ["a heading on the phone", [".fm-head .fm-cols > [data-c]", "#files"], PHONE],
     ["the free room on the phone, which has no marquee", ["#files"], PHONE],
     ["the top bar", [], WIDE],
+    // A chooser's ticks change by a tap alone: a marquee there would replace them, and it keeps no sizes.
+    ["a chooser's free room", ["#files"], { ...WIDE, chooser: true }],
+    ["a chooser's heading", [".fm-head .fm-cols > [data-c]", ".fm-head", "#files"], { ...WIDE, chooser: true }],
+    ["a chooser's divider", ["#divide"], { ...WIDE, chooser: true }],
   ])("%s starts none", (_name, at, on) => {
     expect(gestureOf(inside(...at), on)).toBeNull();
   });
@@ -326,7 +330,7 @@ describe("a drag near the edge of the page", () => {
 describe("a long press", () => {
   type Listener = (e: Record<string, unknown>) => void;
   let listeners: { type: string; fn: Listener; signal?: AbortSignal | undefined }[];
-  let menu: ReturnType<typeof vi.fn>;
+  let menu: ReturnType<typeof vi.fn<(press: unknown) => void>>;
   let down: (e: unknown) => void;
 
   const fire = (type: string, e: Record<string, unknown> = {}) => {
@@ -352,8 +356,12 @@ describe("a long press", () => {
     );
     const state = await load("library/state");
     state.store.set({ layout: "phone" });
-    menu = (await load("library/menus")).rowMenu;
-    menu.mockClear();
+    // The press runs `row-press`, whatever the page registered for it (the Library's row menu).
+    const commands = await load("library/commands");
+    menu = vi.fn<(press: unknown) => void>();
+    commands.register([
+      { id: "row-press", label: "", keys: [], when: () => true, run: (arg: string) => menu(commands.pressOf(arg)) },
+    ]);
     const { start } = await load("library/pointer");
     // What the modules listened for as they loaded is not the gestures'.
     listeners.length = 0;
@@ -369,7 +377,7 @@ describe("a long press", () => {
     vi.advanceTimersByTime(499);
     expect(menu).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(menu).toHaveBeenCalledWith("r1", { x: 5, y: 6 });
+    expect(menu).toHaveBeenCalledWith({ id: "r1", at: { x: 5, y: 6 } });
     fire("pointerup");
     expect(click().preventDefault).toHaveBeenCalled();
     expect(click().preventDefault).not.toHaveBeenCalled();

@@ -58,12 +58,21 @@ describe("menu placement", () => {
 
   describe("at a point", () => {
     it("puts its corner on the point when it fits", () => {
-      expect(placeAtPoint({ x: 100, y: 120 }, size, slot)).toMatchObject({ left: 100, top: 120 });
+      expect(placeAtPoint({ x: 100, y: 120 }, size, slot)).toMatchObject({
+        left: 100,
+        top: 120,
+      });
     });
 
     it("keeps 8 px inside the slot at its right and foot, and at its start", () => {
-      expect(placeAtPoint({ x: 390, y: 590 }, size, slot)).toMatchObject({ left: 192, top: 442 });
-      expect(placeAtPoint({ x: -5, y: -5 }, size, slot)).toMatchObject({ left: 8, top: 8 });
+      expect(placeAtPoint({ x: 390, y: 590 }, size, slot)).toMatchObject({
+        left: 192,
+        top: 442,
+      });
+      expect(placeAtPoint({ x: -5, y: -5 }, size, slot)).toMatchObject({
+        left: 8,
+        top: 8,
+      });
     });
 
     it("ends above the point when asked, as a folded path's menu rises from its button", () => {
@@ -146,7 +155,11 @@ describe("toast", async () => {
   });
 
   it("an action toast lives 8 s, then leaves; it never stays until tapped", () => {
-    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    toast({
+      title: "Moved",
+      body: "One file",
+      action: { label: "Undo", run: () => {} },
+    });
     vi.advanceTimersByTime(7999);
     expect(shown()?.classes.has("out")).toBe(false);
     vi.advanceTimersByTime(1);
@@ -164,7 +177,11 @@ describe("toast", async () => {
   });
 
   it("the pointer or focus resting on it pauses the clock, and leaving starts a whole life again", () => {
-    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    toast({
+      title: "Moved",
+      body: "One file",
+      action: { label: "Undo", run: () => {} },
+    });
     const t = shown() as Node;
     vi.advanceTimersByTime(5000);
     t.fire("pointerenter", { pointerType: "mouse" });
@@ -184,7 +201,11 @@ describe("toast", async () => {
   it("focus goes back to where it was once an action toast leaves with focus inside it", () => {
     const opener = new Node();
     page.body.append(opener);
-    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    toast({
+      title: "Moved",
+      body: "One file",
+      action: { label: "Undo", run: () => {} },
+    });
     const t = shown() as Node;
     const undo = t.children[1] as Node;
     undo.focus();
@@ -204,14 +225,22 @@ describe("toast", async () => {
     const ran: string[] = [];
     toast({ title: "Copied", body: "2 items" });
     toast({ title: "Copied", body: "2 items", tone: "success" });
-    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => ran.push("first") } });
+    toast({
+      title: "Copied",
+      body: "2 items",
+      action: { label: "Undo", run: () => ran.push("first") },
+    });
     expect(toasts()).toHaveLength(3);
     vi.advanceTimersByTime(6000);
-    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => ran.push("second") } });
+    toast({
+      title: "Copied",
+      body: "2 items",
+      action: { label: "Undo", run: () => ran.push("second") },
+    });
     expect(toasts()).toHaveLength(1);
     vi.advanceTimersByTime(7000);
     expect(toasts()).toHaveLength(1);
-    (toasts()[0]?.children[1] as Node).fire("click");
+    ((toasts()[0] as Node).children[1] as Node).fire("click");
     expect(ran).toEqual(["second"]);
   });
 
@@ -227,7 +256,11 @@ describe("toast", async () => {
     const field = new Node();
     page.body.append(field);
     field.focus();
-    toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
+    toast({
+      title: "Moved",
+      body: "One file",
+      action: { label: "Undo", run: () => {} },
+    });
     vi.advanceTimersByTime(8200);
     expect(page.activeElement).toBe(field);
   });
@@ -244,15 +277,17 @@ describe("a refused sign-in request", async () => {
   });
 
   it.each([
-    ["offline", "Check your connection, then try again"],
-    ["rate_limited", "Too many tries, wait a minute"],
-    ["service_down", "bloop is unavailable, try again in a moment"],
-    ["network_blocked", "Something on this network blocked sign-in"],
-  ])("a %s failure is a toast reading %j, not a line under the field", (error, body) => {
+    ["offline", "You're Offline", ""],
+    ["rate_limited", "Too Many Tries", "Wait a minute"],
+    ["service_down", "bloop Is Unavailable", "Try again in a moment"],
+    ["email_invalid", "Invalid Email", ""],
+    ["network_blocked", "This Network Blocks bloop", ""],
+    ["something_else", "Didn't Work", "Try again"],
+  ])("a %s failure is a toast titled by its cause, not a line under the field", (error, title, body) => {
     vi.useFakeTimers();
-    failed({ error }, "Something on this network blocked sign-in");
+    failed({ error }, error === "network_blocked" ? ["This Network Blocks bloop", ""] : undefined);
     const t = shown() as Node;
-    expect(wordsOf(t)?.children.map((n) => n.textContent)).toEqual(["Not Done", body]);
+    expect(wordsOf(t)?.children.map((n) => n.textContent)).toEqual([title, body]);
   });
 
   it("only the network, the limit and the service are transport; a wrong code is not", () => {
@@ -270,7 +305,9 @@ describe("the code step's Paste", async () => {
   const { clipboardText, digitsOf } = await import("../public/js/auth/rules.js");
 
   it("reads the clipboard's text, which the field then reduces to its digits", async () => {
-    const text = await clipboardText({ readText: async () => "Your code: 123 456" });
+    const text = await clipboardText({
+      readText: async () => "Your code: 123 456",
+    });
     expect(text).toBe("Your code: 123 456");
     expect(digitsOf(text ?? "")).toBe("123456");
   });
@@ -321,7 +358,12 @@ describe("linger", () => {
     linger({ getAnimations: () => [] } as unknown as Element, still);
     expect(still).toHaveBeenCalledOnce();
     const moving = vi.fn();
-    linger({ getAnimations: () => [{ finished: Promise.resolve() }] } as unknown as Element, moving);
+    linger(
+      {
+        getAnimations: () => [{ finished: Promise.resolve() }],
+      } as unknown as Element,
+      moving,
+    );
     expect(moving).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(moving).toHaveBeenCalledOnce());
   });

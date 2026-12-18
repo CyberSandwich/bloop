@@ -29,7 +29,7 @@ export function createDrop({ render }) {
     const picks = Array.from(files);
     loadAdd().then(
       (add) => add.choose(picks),
-      () => toast(didntLoad("That")),
+      () => toast(didntLoad("Upload")),
     );
   }
 
@@ -43,7 +43,7 @@ export function createDrop({ render }) {
     filePick.click();
   }
 
-  /** A row's own buttons: Try Again, Choose File (to resume it), and Cancel or Remove. */
+  /** A row's own buttons: Try Again, Resume, and Cancel or Remove. */
   function rowAction(/** @type {string} */ act, /** @type {string} */ key) {
     if (act === "choose") return pickFile();
     const rec = c.adds.find((a) => a.key === key);
@@ -54,7 +54,7 @@ export function createDrop({ render }) {
         // A staged file after a reload: this page holds no record of it.
         else void add.unstage(key);
       },
-      () => toast(didntLoad("That")),
+      () => toast(didntLoad("Upload")),
     );
   }
 

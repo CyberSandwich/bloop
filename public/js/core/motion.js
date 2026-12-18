@@ -253,8 +253,7 @@ export function rehover() {
   if (row && boxOf(row) === lit) {
     litRow = row;
     place(g, row, lit, false);
-  }
-  else unlight();
+  } else unlight();
 }
 
 /** Where a selection's tint is now, in `box`: the one in flight when a glide is under way, else `row`'s. Read before the selection moves. @param {Element | null} box @param {Element | null | undefined} row @returns {DOMRect | null} */

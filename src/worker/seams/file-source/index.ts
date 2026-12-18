@@ -1,5 +1,5 @@
 // FileSource seam (seam: file source). The route layer talks to this interface only.
-import type { FileEntry, FileType, LinkPurpose, Mode, SourceError } from "../../../shared/protocol.ts";
+import type { FileEntry, FileType, LinkPurpose, ListFolder, Mode, SourceError } from "../../../shared/protocol.ts";
 import type { Pinned } from "../../library/store.ts";
 import type { ByteRange } from "../open-path/range.ts";
 
@@ -34,11 +34,14 @@ export interface Resolved {
 
 export interface FileSource {
   readonly kind: "mock" | "graph" | "library";
-  /** At most `limit` decks, newest edit first. Never .pptm or macro-enabled types. */
+  /**
+   * At most `limit` presentable files, newest edit first (the library: Up Next first). Never .pptm or macro-enabled
+   * types. A source with folders names each file's `folderId` and lists its folders; a flat one (Graph) leaves both out.
+   */
   listRecent(
     ctx: SourceContext,
     limit: number,
-  ): Promise<{ ok: true; files: FileEntry[] } | { ok: false; error: SourceError }>;
+  ): Promise<{ ok: true; files: FileEntry[]; folders?: ListFolder[] } | { ok: false; error: SourceError }>;
   /**
    * Called at fetch time (the /f/ request), never at approve time: download URLs expire in minutes. A `view` is what a
    * screen shows, which for a file presented from a rendition is that rendition, with the rendition's own `type`; any

@@ -7,8 +7,14 @@ export const SIDE_COLLAPSE = 140;
 export const SIDE_MAX = 280;
 const PANE_COLLAPSE = 140;
 
-/** The gesture a press on `target` starts, or null. `phone`: the layout is the phone's; `trash`: the view is Trash. @param {Element} target @param {{phone: boolean, trash: boolean}} on @returns {"side" | "pane" | "head" | "press" | "band" | null} */
-export function gestureOf(target, { phone, trash }) {
+/**
+ * The gesture a press on `target` starts, or null. `phone`: the layout is the phone's; `trash`: the view is Trash;
+ * `chooser`: the list is a chooser, whose ticks only a tap changes and which keeps no sizes: a row's long press alone.
+ * @param {Element} target @param {{phone: boolean, trash: boolean, chooser?: boolean}} on
+ * @returns {"side" | "pane" | "head" | "press" | "band" | null}
+ */
+export function gestureOf(target, { phone, trash, chooser = false }) {
+  if (chooser && !target.closest(".fm-row")) return null;
   if (target.closest(".fm-edge")) return "side";
   if (target.closest("#divide")) return "pane";
   if (target.closest(".fm-head .fm-cols > [data-c]")) return phone || trash ? null : "head";

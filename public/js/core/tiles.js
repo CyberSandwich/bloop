@@ -1,11 +1,8 @@
-// A file row's picture, the library's and the phone's (components.css, the file row): the kind's own tile, the ring a
+// A file row's picture, the library's and the phone's (files.css, the file row): the kind's own tile, the ring a
 // file fills while it converts or sends, and a failed file's red tile.
 /** @import {IconPart} from "../types.js" */
-import { FORMATS, isFormat } from "../shared/formats.js";
-import { F } from "./copy-library.js";
 import { fadeIn } from "./fade-in.js";
 import { ICONS } from "./icons.js";
-import { palette } from "./kinds.js";
 import { el, icon } from "./ui.js";
 
 /** The glyph each kind of file wears on its tile; a format the table has no glyph for wears the plain file. */
@@ -21,14 +18,6 @@ const KIND_GLYPH = /** @type {Record<string, IconPart[]>} */ ({
 /** The kind's own tile: its glyph (a format's, core/kinds.js) on its palette. @param {{glyph: string | null, palette: string}} it */
 export const kindTile = (it) =>
   el("span", { class: `thumb fm-k fm-k-${it.palette}` }, [icon(KIND_GLYPH[it.glyph ?? ""] ?? ICONS.file)]);
-
-/** The tile of a file known by its extension alone (the phone's), or of a link. @param {string} ext @param {boolean} [link] */
-export const extTile = (ext, link = false) =>
-  kindTile(
-    link
-      ? { glyph: "link", palette: "link" }
-      : { glyph: isFormat(ext) ? FORMATS[ext].glyph : null, palette: palette(ext) },
-  );
 
 /** The item's own picture, faded in once decoded, else (none, or it fails to load) the tile `tile` makes. @param {string | null} src @param {() => Element} tile */
 export function pictureOr(src, tile) {
@@ -53,6 +42,9 @@ function svg(tag, attrs, kids = []) {
   return node;
 }
 
+/** The ring's figure, a whole percent. @param {number} p 0 to 1 */
+const pctOf = (p) => `${Math.round(p * 100)}%`;
+
 /** The ring's parts: fills clockwise from the top along the tile's own rounded edge, the percentage inside. @param {number} p 0 to 1 */
 export function ring(p) {
   const side = String(RING_SIDE);
@@ -69,7 +61,7 @@ export function ring(p) {
   const box = `0 0 ${RING.box} ${RING.box}`;
   return [
     svg("svg", { class: `fm-ring${p <= 0 ? " is-out" : ""}`, viewBox: box, "aria-hidden": "true" }, [rect]),
-    el("span", { class: "fm-ring-pct" }, [F.pct(Math.round(p * 100))]),
+    el("span", { class: "fm-ring-pct" }, [pctOf(p)]),
   ];
 }
 
@@ -81,7 +73,7 @@ export function setRing(tile, p) {
   tile.querySelector(".fm-ring")?.classList.toggle("is-out", p <= 0);
   tile.querySelector(".fm-ring rect")?.setAttribute("stroke-dasharray", `${p * RING.path} ${RING.path}`);
   const pct = tile.querySelector(".fm-ring-pct");
-  if (pct) pct.textContent = F.pct(Math.round(p * 100));
+  if (pct) pct.textContent = pctOf(p);
 }
 
 /** A failed file's tile: a white warning triangle on solid red, never glass. @param {string} cls @param {string} label */

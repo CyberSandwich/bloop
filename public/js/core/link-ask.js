@@ -15,12 +15,12 @@ export const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Scre
 export const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
 export const CLOSED = /** @satisfies {Toast} */ ({
   title: "The Screen Can't Open It",
-  body: "Start presenting, then try again",
+  body: "Start presenting first",
   tone: "error",
 });
 export const SILENT = /** @satisfies {Toast} */ ({
   title: "The Screen Didn't Answer",
-  body: "Check it and try again",
+  body: "Check the screen",
   tone: "error",
 });
 const WAIT_MS = 8000;

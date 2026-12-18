@@ -15,8 +15,8 @@ async function groups() {
     { C },
     { V },
     { COPY },
-    { ACCOUNT: T },
-    { OFFLINE_LINE, OFFLINE_TITLE },
+    { ACCOUNT: T, ADMIN },
+    { OFFLINE_TOAST },
     { codeToast, didntLoad, refusalToast },
     { refusedToast },
     { serviceToasts },
@@ -41,16 +41,14 @@ async function groups() {
     import("../js/core/length-extra.js"),
     import("../js/core/lazy.js"),
   ]);
-  const { refusalLine } = await import("../js/auth/rules.js");
   const undo = { label: M.cmd.undo, run: noop };
   const retry = { label: V.retry, run: noop };
   const green = /** @type {const} */ ("success");
   const amber = /** @type {const} */ ("warning");
   const red = /** @type {const} */ ("error");
-  /** A write's toast: the event, then the item it acted on. */
-  const wrote = (/** @type {string} */ title, /** @type {string[]} */ names, /** @type {any} */ glyph, extra = {}) => ({
-    title,
-    body: W.what(names),
+  /** A write's toast: the event, then the item it acted on (or the count, for several). */
+  const wrote = (/** @type {{title: string, body: string}} */ said, /** @type {any} */ glyph, extra = {}) => ({
+    ...said,
     named: true,
     tone: green,
     icon: glyph,
@@ -92,40 +90,123 @@ async function groups() {
     tone: red,
   });
   const problems = /** @type {const} */ (["heic", "type", "empty", "large", "photo", "video"]);
-  const sentFrom = { demo: false, maxMB: 50 };
+  const sentFrom = { maxMB: 50 };
+  const LONG_FOLDER = "Quarterly Planning 2026";
 
   return [
     [
       "Library: writes",
       [
-        wrote(W.movedToTrash, one, CHROME_ICONS["trash-2"], { action: undo }),
-        wrote(W.movedToTrash, three, CHROME_ICONS["trash-2"], { action: undo }),
-        wrote(W.restored, one, MENU_ICONS["rotate-ccw"], { action: undo }),
-        wrote(W.deleted, one, CHROME_ICONS["trash-2"]),
-        { title: W.trashEmptied, body: "", tone: green, icon: CHROME_ICONS["trash-2"] },
-        wrote(W.moved("Archive"), one, undefined, { action: undo }),
-        wrote(W.mergedInto("Archive"), ["Week 4"], undefined, { action: undo }),
-        wrote(W.copiedTo("Archive"), one, MENU_ICONS.copy, { action: undo }),
-        { title: W.renamed, body: "Lecture 6.pptx", named: true, tone: green, icon: MENU_ICONS.pencil, action: undo },
-        { title: W.linkAdded, body: "example.com", named: true, tone: green, icon: ICONS.link, action: undo },
-        { ...wrote(W.copied, one, MENU_ICONS.copy), ms: 0 },
-        { title: W.undone, body: "", tone: green, icon: CHROME_ICONS["undo-2"] },
-        { title: W.redone, body: "", tone: green, icon: CHROME_ICONS["redo-2"] },
-        { title: W.someLeft, body: W.someLeftLine(1), tone: amber },
-        { title: W.someLeft, body: W.someLeftLine(3), tone: amber, action: undo },
+        wrote(W.said(W.movedToTrash, one), CHROME_ICONS["trash-2"], {
+          action: undo,
+        }),
+        wrote(W.said(W.movedToTrash, three), CHROME_ICONS["trash-2"], {
+          action: undo,
+        }),
+        wrote(W.said(W.restored, one), MENU_ICONS["rotate-ccw"], {
+          action: undo,
+        }),
+        wrote(W.said(W.restored, three), MENU_ICONS["rotate-ccw"], {
+          action: undo,
+        }),
+        wrote(W.said(W.deleted, one), CHROME_ICONS["trash-2"]),
+        wrote(W.said(W.deleted, three), CHROME_ICONS["trash-2"]),
+        {
+          title: W.trashEmptied,
+          body: "",
+          tone: green,
+          icon: CHROME_ICONS["trash-2"],
+        },
+        wrote(W.said(W.moved, one, "Archive"), undefined, { action: undo }),
+        wrote(W.said(W.moved, three, "Archive"), undefined, { action: undo }),
+        wrote(W.said(W.moved, three, LONG_FOLDER), undefined, { action: undo }),
+        wrote(W.said(W.merged, ["Week 4"], "Archive", "into"), undefined, {
+          action: undo,
+        }),
+        wrote(W.said(W.copied, one, "Archive"), MENU_ICONS.copy, {
+          action: undo,
+        }),
+        wrote(W.said(W.copied, three, "Archive"), MENU_ICONS.copy, {
+          action: undo,
+        }),
+        wrote(W.said(W.copied, three, LONG_FOLDER), MENU_ICONS.copy, {
+          action: undo,
+        }),
+        {
+          title: W.renamed,
+          body: "Lecture 6.pptx",
+          named: true,
+          tone: green,
+          icon: MENU_ICONS.pencil,
+          action: undo,
+        },
+        {
+          title: W.linkAdded,
+          body: "example.com",
+          named: true,
+          tone: green,
+          icon: ICONS.link,
+          action: undo,
+        },
+        { ...wrote(W.said(W.copied, one), MENU_ICONS.copy), ms: 0 },
+        { ...wrote(W.said(W.copied, three), MENU_ICONS.copy), ms: 0 },
+        {
+          title: W.undone,
+          body: "",
+          tone: green,
+          icon: CHROME_ICONS["undo-2"],
+        },
+        {
+          title: W.redone,
+          body: "",
+          tone: green,
+          icon: CHROME_ICONS["redo-2"],
+        },
+        {
+          title: W.unchanged(1),
+          body: W.unchangedWhy(["not_found"]),
+          tone: amber,
+        },
+        {
+          title: W.unchanged(3),
+          body: W.unchangedWhy(["bad_request", "bad_request", "bad_request"]),
+          tone: amber,
+        },
+        { title: W.unchanged(3), body: "", tone: amber, action: undo },
         { title: W.folderChanged, body: W.folderChangedLine, tone: amber },
-        { title: W.gone, body: W.goneLine, tone: amber },
-        { title: W.offline, body: "", tone: amber, icon: CHROME_ICONS["wifi-off"] },
+        { title: W.gone, body: "", tone: amber },
+        { ...OFFLINE_TOAST, icon: CHROME_ICONS["wifi-off"] },
         { title: W.noSpace, body: W.noSpaceLine, tone: red },
-        { title: W.notSaved, body: W.checkConnection, tone: red },
+        { title: W.notSaved, body: W.notSavedLine, tone: red },
+        { title: W.tooDeep, body: "", tone: red },
         { title: W.noLinkCopy, body: W.noLinkCopyLine, tone: red },
+        { title: W.notALink, body: "", tone: red },
         { title: C.prefsLost.title, body: C.prefsLost.body, tone: red },
-        { title: C.pinnedTitle, body: C.pinnedItems(2), tone: green, icon: MENU_ICONS.pin, action: undo },
+        {
+          title: C.nPinned(1),
+          body: "",
+          tone: green,
+          icon: MENU_ICONS.pin,
+          action: undo,
+        },
+        {
+          title: C.nPinned(2),
+          body: "",
+          tone: green,
+          icon: MENU_ICONS.pin,
+          action: undo,
+        },
         { title: V.copied, body: "", tone: green, icon: MENU_ICONS.copy },
         { title: V.copyFailed, body: "", tone: red },
         { title: V.retryFailed, body: NAME, named: true, tone: red },
         { title: V.retryRefused, body: V.retryLater, tone: red },
-        { title: V.shareReady, body: NAME, named: true, icon: MENU_ICONS.share, action: { label: V.share, run: noop } },
+        {
+          title: V.shareReady,
+          body: NAME,
+          named: true,
+          icon: MENU_ICONS.share,
+          action: { label: V.share, run: noop },
+        },
         { title: W.taken(NAME), body: "", tone: red },
         { title: W.refusal.chars, body: "", tone: red },
         { title: W.refusal.control, body: "", tone: red },
@@ -138,8 +219,19 @@ async function groups() {
     [
       "Uploads",
       [
-        { title: V.uploaded, body: NAME, named: true, tone: green, icon: CHROME_ICONS.upload },
-        { title: V.uploaded, body: V.uploadedMany(3), tone: green, icon: CHROME_ICONS.upload },
+        {
+          title: V.uploaded,
+          body: NAME,
+          named: true,
+          tone: green,
+          icon: CHROME_ICONS.upload,
+        },
+        {
+          title: V.uploadedMany(3),
+          body: "",
+          tone: green,
+          icon: CHROME_ICONS.upload,
+        },
         ...service,
         {
           title: V.already,
@@ -167,7 +259,7 @@ async function groups() {
       [
         ...problems.map((p) => refusalToast(p, sentFrom)),
         refusalToast("large", { ...sentFrom, video: true }),
-        { title: OFFLINE_TITLE, body: OFFLINE_LINE, tone: red },
+        OFFLINE_TOAST,
         didntLoad("Length"),
       ],
     ],
@@ -181,25 +273,26 @@ async function groups() {
         links.SILENT,
         links.FAILED,
         cappedToast("21:30"),
-        lazy.refusedToast("The Screen Didn't Change", "internal"),
-        lazy.refusedToast("The Screen Didn't Change", "rate_limited"),
-        lazy.refusedToast("The Screen Didn't Change", "offline"),
+        lazy.refusedToast("Screen Unchanged", "internal"),
+        lazy.refusedToast("Session Expiry Unchanged", "rate_limited"),
+        lazy.refusedToast("Screen Unchanged", "offline"),
       ],
     ],
     [
       "Account and sign-in",
       [
-        { title: COPY.failTitle, body: refusalLine("", COPY.actionFailed), tone: red },
-        { title: COPY.failTitle, body: refusalLine("email_invalid"), tone: red },
-        { title: COPY.failTitle, body: refusalLine("offline"), tone: red },
-        { title: COPY.failTitle, body: refusalLine("rate_limited"), tone: red },
-        { title: COPY.failTitle, body: refusalLine("service_down"), tone: red },
+        ...[COPY.failOther, COPY.failBlocked, ...Object.values(COPY.fail)].map(([title, body]) => ({
+          title,
+          body,
+          tone: red,
+        })),
+        OFFLINE_TOAST,
         { title: T.emailChanged, body: T.emailChangedLine, tone: green },
-        { title: T.auditTitle, body: T.auditEmpty },
-        { title: COPY.failTitle, body: T.restoreLate, tone: red },
+        { title: T.auditEmpty, body: "" },
+        { title: T.restoreLate, body: T.restoreLateLine, tone: red },
         { title: T.connected, body: T.connectedLine, tone: green },
-        { title: COPY.failTitle, body: T.connectFailed, tone: red },
-        { title: T.breakersDone, body: "", tone: green },
+        { title: T.connectFailed, body: COPY.tryLine, tone: red },
+        { title: ADMIN.breakersDone, body: "", tone: green },
       ],
     ],
   ];

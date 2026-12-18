@@ -9,6 +9,7 @@ import { hmacHex, parseCredential } from "../ids.ts";
 import { network } from "../net.ts";
 import { clientIpOrLocal, ipHash, spendLimit } from "../rate-limit.ts";
 import type { Handler } from "../router.ts";
+import type { Pinned } from "../seams/open-path/lookups.ts";
 import type { Result } from "../seams/pairing.ts";
 import { screenStub } from "../stubs.ts";
 
@@ -72,6 +73,20 @@ export function screenFor(request: Request, env: Env) {
   const value = bearer(request);
   const cred = value ? parseCredential(value) : null;
   return value && cred ? { stub: screenStub(env, cred.ref), credential: value, ref: cred.ref } : null;
+}
+
+/**
+ * The pairing's pin when the phone's cookie holds it (ADR 0015): the cookie user is the pinned one and, when the cookie
+ * names a session (`publicId`), the session that claimed, not any session of the same user. Null otherwise.
+ */
+export async function pinHeld(
+  screen: NonNullable<ReturnType<typeof screenFor>>,
+  userId: string | null,
+  publicId: string | null,
+): Promise<Pinned | null> {
+  const pinned = await screen.stub.pinnedUser(screen.credential);
+  if (!pinned.ok || pinned.value.userId !== userId) return null;
+  return publicId !== null && pinned.value.sessionPublicId !== publicId ? null : pinned.value;
 }
 
 /** Runs `call` against the Screen object a credential names, or answers 401. */

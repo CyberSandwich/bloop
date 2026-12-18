@@ -23,7 +23,7 @@ let rules;
 /** @type {ReturnType<typeof setInterval> | undefined} */
 let tick;
 
-const failed = refused("The Session Expiry Didn't Change");
+const failed = refused("Session Expiry Unchanged");
 /** A server time on this phone's clock, as HH:MM. @param {number | null | undefined} at */
 const clockOf = (at) => (at == null ? "" : clockLabel(at - page.skew));
 /** Seconds the server still allows an end to move: it stops at approval plus the cap. */

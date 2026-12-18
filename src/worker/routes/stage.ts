@@ -8,14 +8,19 @@ import { cleanName } from "../../../public/js/shared/file-name.js";
 import { FORMATS, isNative } from "../../../public/js/shared/formats.js";
 import { typeOfName } from "../../../public/js/shared/names.js";
 import { dbOf } from "../auth/db.ts";
+import type { Config } from "../config.ts";
 import { convertDepsFor } from "../convert/deps.ts";
+import type { Env } from "../env.ts";
 import { fail, json, noContent, readJson } from "../http.ts";
+import { type Kept, keepStaged } from "../library/from-stage.ts";
 import { type Route, route } from "../router.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
+import { phoneIdentity } from "../source-access.ts";
 import { uploadContext } from "../uploads/deps.ts";
 import { abortGuest, completeGuest, createGuest } from "../uploads/guest-pipeline.ts";
+import type { Deps } from "../uploads/pipeline.ts";
 import * as store from "../uploads/store.ts";
-import { limited, screenFor, withConfig } from "./common.ts";
+import { limited, pinHeld, screenFor, withConfig } from "./common.ts";
 import { createBody, guard, type Handler, type Loader, ownedBy, putPart, readBy, urls } from "./uploads.ts";
 
 /** The phone's upload the path names, when it belongs to the session the Screen object says this phone holds. */
@@ -34,7 +39,7 @@ const loadGuest: Loader = async (request, env, config, rate) => {
   if (!row || row.ownerKind !== "guest" || row.sessionId !== session.value.sessionId) {
     return { ok: false, response: fail("not_found") };
   }
-  return { ok: true, row, n: Number(segments[5]), screen };
+  return { ok: true, row, n: Number(segments[5]), screen, accountId: session.value.accountId };
 };
 const owned = ownedBy(loadGuest);
 
@@ -95,7 +100,7 @@ const create = withConfig(async (request, env, config, ctx) => {
   return json(made.value.answer, 201);
 });
 
-const complete: Handler = async ({ request, env, config, row, d, screen }) => {
+const complete: Handler = async ({ request, env, config, row, d, uploads, screen, accountId }) => {
   const body = await readJson(request, z.strictObject({}));
   if (!body.ok) return body.response;
   if (!screen) return fail("internal");
@@ -114,8 +119,30 @@ const complete: Handler = async ({ request, env, config, row, d, screen }) => {
       .catch(() => console.error("guest_delete_failed"));
     return fail(ready.error);
   }
-  return json(answer);
+  // After the stage took the file, so a refused staging leaves no library copy behind. A retried complete answers from
+  // the settled row and gets here again: the save finds the library file it made (from-stage.ts).
+  const library = accountId === null ? undefined : await keepForOwner(request, env, config, d, uploads, row, screen);
+  return json(library ? { ...answer, library } : answer);
 };
+
+/**
+ * What a signed-in owner's phone adds is also saved to their Library; a guest or a signed-out demo owner (no account)
+ * is not asked, and their file stays in the session. The phone's cookie must hold the pairing's pin, as for its file
+ * list (`pinHeld`).
+ */
+async function keepForOwner(
+  request: Request,
+  env: Env,
+  config: Config,
+  d: Deps,
+  uploads: string,
+  row: store.UploadRow,
+  screen: NonNullable<ReturnType<typeof screenFor>>,
+): Promise<Kept> {
+  const who = await phoneIdentity(request, env, config);
+  const pinned = who && uploads === "on" ? await pinHeld(screen, who.userId, who.sessionPublicId) : null;
+  return who && pinned ? keepStaged(env, d, who.userId, row) : "refused";
+}
 
 /** Cancel: the upload closes if it is open, and the file leaves the pairing, whether its bytes finished or not. */
 const cancel: Handler = async ({ row, d, screen }) => {

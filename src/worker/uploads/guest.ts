@@ -86,16 +86,16 @@ export async function settleGuest(
   db: BatchDb,
   u: { id: string; fileId: string },
   claimToken: number,
-  ready: { sha256: string; type: string },
+  ready: { sha256: string; type: string; crc32: number },
   now: number,
 ): Promise<boolean> {
   const [, closed] = await db.batch([
     db
       .prepare(
-        `UPDATE guest_item SET sha256 = ?1, type = ?2 WHERE id = ?3 AND deleted_at IS NULL
+        `UPDATE guest_item SET sha256 = ?1, type = ?2, crc32 = ?6 WHERE id = ?3 AND deleted_at IS NULL
            AND EXISTS (SELECT 1 FROM upload WHERE id = ?4 AND completing_at = ?5 AND ${OPEN})`,
       )
-      .bind(ready.sha256, ready.type, u.fileId, u.id, claimToken),
+      .bind(ready.sha256, ready.type, u.fileId, u.id, claimToken, ready.crc32),
     db
       .prepare(
         `UPDATE upload SET completed_at = ?1 WHERE id = ?2 AND completing_at = ?3 AND ${OPEN}

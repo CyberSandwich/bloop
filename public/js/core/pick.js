@@ -2,7 +2,7 @@
 // every effect is injected, so it runs under test with no DOM.
 /** @import {ErrorCode, MatchResponse, PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {Toast} from "./toast.js" */
-import { OFFLINE_LINE, OFFLINE_TITLE } from "../shared/errors.js";
+import { OFFLINE_TOAST } from "../shared/errors.js";
 
 /** From here a line under the choices says the approve is still on its way; no stop, since it may have landed. */
 const SLOW_MS = 4000;
@@ -10,8 +10,6 @@ const SLOW_MS = 4000;
 export const LEGEND = "Tap the Screen's Number";
 export const SENDING = "Approving...";
 export const SLOW = "Still approving, keep this page open";
-/** @type {Toast} */
-const OFFLINE = { title: OFFLINE_TITLE, body: OFFLINE_LINE, tone: "error" };
 
 /**
  * @typedef {{ok: true, value: MatchResponse} | {ok: false, error: ErrorCode, code?: unknown}} Answer
@@ -58,7 +56,7 @@ export function createPick(c, io) {
       return io.picked(res.value.view);
     }
     io.paint(null, false);
-    if (res.error === "offline") return io.toast(OFFLINE);
+    if (res.error === "offline") return io.toast(OFFLINE_TOAST);
     // An AppError, so the page's own table maps it to bad_request; api.js keeps the code for this.
     if (res.code === "match_wrong") return io.wrong();
     io.fail(res.error);

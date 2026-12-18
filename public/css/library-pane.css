@@ -9,13 +9,9 @@
   --phone-below: 720px;
   /* inside a phone sheet (.sheet-card: --r-surface, 8 px padding), concentric with its corner */
   --r-sheet-inner: calc(var(--r-surface) - 8px);
-  /* progress on a black button (a running retry): its fill and sheen, light on ink */
-  --on-ink-fill: color-mix(in srgb, var(--surface) 20%, transparent);
-  --on-ink-sheen: color-mix(in srgb, var(--surface) 28%, transparent);
   /* relative: monospace reads larger than Inter at one size, and follows its text's size (pane 14, large view 16) */
   --fs-mono: 0.9em;
-  /* the pane's folder count (32% of the folder, which is 28% of the box's short side) and an unknown file's extension on its big tile */
-  --fs-count-big: 9cqmin;
+  /* an unknown file's extension on its big tile */
   --fs-ext-big: 22px;
 }
 
@@ -82,6 +78,13 @@
 .fm-pane:empty {
   display: none;
 }
+/* a chooser's pane with nothing to preview says so, muted, at the info's inset */
+.fm-pane-none {
+  margin: 0;
+  padding: 14px 8px;
+  color: var(--muted);
+  text-align: center;
+}
 /* a link's underline reaches every word inside it and no child can take it off: words in the box (a post) need it off here */
 a.fm-media {
   color: inherit;
@@ -99,14 +102,16 @@ a.fm-media {
 .fm-media:not(:has(> img, > video, > canvas)) {
   aspect-ratio: 4 / 3;
 }
-/* a tile with no picture (folder, failed, converting) gives up height before the pane scrolls: the details stay whole */
+/* a tile with no picture (folder, failed, converting) gives up height before the pane scrolls, its glyph shrinking with
+   it (.fm-big), the details staying whole: down to 120 px, a floor that itself gives way on a short window (under 420
+   px tall), so there the picture goes first */
 .fm-pane:has(> .fm-media > .fm-big) {
   display: flex;
   flex-direction: column;
 }
 .fm-pane > .fm-media:has(> .fm-big) {
   flex: 0 1 auto;
-  min-height: 120px;
+  min-height: clamp(0px, 100dvh - 300px, 120px);
 }
 .fm-pane:has(> .fm-media > .fm-big) > :not(.fm-media) {
   flex: none;
@@ -357,11 +362,6 @@ a.fm-media {
   border-radius: calc(var(--r-inner) - 8px);
   box-shadow: var(--sh-nav);
 }
-.fm-pct {
-  position: relative;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 /* paging: each half of the slide pages (the click target); its rounded square shows only while the pointer is in that
    half's outer fifth (.fm-zone, inside the button so a click there still pages); the page count shows while the pointer
    is over the slide */
@@ -419,8 +419,12 @@ a.fm-media {
     opacity: 1;
   }
 }
-/* a size container: the folder count scales with the icon it sits in (--fs-count-big) */
+/* a size container: a folder is as big as a kind's tile (.fm-big .thumb: 30% of the box's width, up to 96 px) and held
+   to the box's height too (--big, read in the box's own units by its parts), so a short pane, the window's height
+   given to the column, shrinks the folder and its count with the box; the count sits a share of the folder down into
+   its body (a % margin would follow the box's width alone) at 32% of it */
 .fm-big {
+  --big: min(30cqw, 60cqh, 96px);
   container-type: size;
   display: grid;
   place-items: center;
@@ -430,11 +434,13 @@ a.fm-media {
 .fm-big > * {
   grid-area: 1 / 1;
 }
-/* down into the folder's body by a share of the icon (.fm-big .icon: 28% of the smaller side); a % margin would follow
-   the box's width alone, so a wide pane dropped the count low */
+.fm-big > .fm-folder.icon {
+  width: var(--big);
+  height: var(--big);
+}
 .fm-big > .fm-fc {
-  margin-top: calc(min(28cqw, 28cqh) * 0.09);
-  font-size: var(--fs-count-big);
+  margin-top: calc(var(--big) * 0.09);
+  font-size: calc(var(--big) * 0.32);
 }
 .fm-big .fm-ring-pct {
   font-size: var(--fs-17);
@@ -640,30 +646,6 @@ a.fm-media {
 .fm-tab svg {
   width: 20px;
   height: 20px;
-}
-/* a running retry: the black button is its own progress bar, the loader (fill and sheen, left to right) laid under its
-   label in light ink; tabular figures keep the label from jittering as the percent counts. The selector outweighs
-   base.css's faded aria-disabled: busy, not unavailable. */
-.btn.fm-retrying[aria-disabled] {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  opacity: 1;
-  font-variant-numeric: tabular-nums;
-  cursor: progress;
-}
-/* the black button is the track: the loader's own grey ground and white glass track would wash it out, label and all */
-.fm-retrying > .loader {
-  --tint: var(--on-ink-fill);
-  --band: var(--on-ink-sheen);
-  position: absolute;
-  z-index: var(--z-under);
-  inset: 0;
-  border-radius: inherit;
-  background: none;
-}
-.fm-retrying > .loader > .glass {
-  display: none;
 }
 /* Open and Download: the card hugs them, centered, both as wide as the longer label (Get Help and Retry keep the card's
    width) */

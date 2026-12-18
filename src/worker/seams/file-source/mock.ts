@@ -1,7 +1,7 @@
 // The default source: a demo account with sample files. No sign-in, no network.
 
 import { MINUTE_MS } from "../../../../public/js/shared/units.js";
-import type { FileEntry, FileType } from "../../../shared/protocol.ts";
+import type { FileEntry, FileType, ListFolder } from "../../../shared/protocol.ts";
 import type { FileSource, Resolved, SourceContext } from "./index.ts";
 
 export interface MockFixture {
@@ -15,6 +15,8 @@ export interface MockFixture {
   pdfId: string | null;
   /** Speaker notes per page; absent: the fixture has none. */
   notes?: string[];
+  /** One of the source's folders; absent: the top. */
+  folderId?: string;
 }
 
 const streamOf = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
@@ -31,6 +33,7 @@ export class MockFileSource implements FileSource {
 
   constructor(
     fixtures: readonly MockFixture[],
+    private readonly folders: readonly ListFolder[] = [],
     private readonly now: () => number = Date.now,
   ) {
     this.byId = new Map(fixtures.map((f) => [f.id, f]));
@@ -38,6 +41,8 @@ export class MockFileSource implements FileSource {
 
   async listRecent(_ctx: SourceContext, limit: number) {
     const now = this.now();
+    // With no folders the source is flat, as FileSource.listRecent says: no `folders`, no `folderId`.
+    const flat = this.folders.length === 0;
     const files: FileEntry[] = [...this.byId.values()]
       .map((f) => ({
         kind: "file" as const,
@@ -46,10 +51,12 @@ export class MockFileSource implements FileSource {
         type: f.type,
         modifiedAt: now - f.editedMinutesAgo * MINUTE_MS,
         size: f.bytes.length,
+        ...(flat ? {} : { folderId: f.folderId ?? null }),
       }))
       .sort((a, b) => b.modifiedAt - a.modifiedAt)
       .slice(0, limit);
-    return { ok: true, files } as const;
+    const folders: ListFolder[] = [...this.folders];
+    return flat ? ({ ok: true, files } as const) : ({ ok: true, files, folders } as const);
   }
 
   async resolve(_ctx: SourceContext, fileId: string) {

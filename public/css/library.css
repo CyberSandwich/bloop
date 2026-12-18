@@ -65,7 +65,6 @@
 #list > .list {
   min-height: 100%;
   margin: 0;
-  box-shadow: var(--sh-nav);
 }
 .fm-head {
   position: sticky;
@@ -80,6 +79,15 @@
   font-size: var(--fs-13);
   font-weight: 600;
   box-shadow: inset 0 -1px var(--hairline);
+}
+/* stuck, the header is the card's own paper, up over the card's padding too, so the rows passing under it never show
+   through its words or above it (a card that scrolls itself, the chooser's, sticks it a padding in); once the Library's
+   page scroll has it stuck to the window (stuck.js), its glass cover draws it instead (library-chrome.css) */
+.fm-files:not(.is-stuck) .fm-head {
+  background: var(--surface);
+  box-shadow:
+    inset 0 -1px var(--hairline),
+    0 calc(-1 * var(--list-pad)) var(--surface);
 }
 .fm-head :is(button, .fm-hfix) {
   position: relative;
@@ -218,7 +226,9 @@
 .fm-line2 {
   display: none;
 }
-.is-link .fm-line2 {
+/* a link's address and a failed row's reason show on every layout: neither is in a column */
+.is-link .fm-line2,
+.fm-line2.fm-reason {
   display: block;
 }
 
@@ -318,33 +328,10 @@
   }
 }
 
-/* The fit steps, wide to narrow. Columns drop by the list's own width, not the window's: a widened sidebar or pane narrows
-   the list as much as the window does. A row needs ~304 px (picture, a 16ch name, the more button): past the second
-   column at 820, Size at 640, Modified at 520. Trash's two columns are narrow (Size, then Days Left), so they keep their
-   own steps; Size goes first there, as Days Left is what Trash is read for. */
-@container files (max-width: 820px) {
-  .fm-c:nth-child(n + 3) {
-    display: none;
-  }
-  .fm-cols > .fm-c:nth-child(2) {
-    justify-content: flex-end;
-    text-align: right;
-  }
-}
-@container files (max-width: 640px) {
-  .fm-files:not(.fm-trash) .fm-c:nth-child(2) {
-    display: none;
-  }
-  .fm-files:not(.fm-trash) .fm-cols > .fm-c:first-child {
-    justify-content: flex-end;
-    text-align: right;
-  }
-}
-@container files (max-width: 520px) {
-  .fm-files:not(.fm-trash) .fm-c:nth-child(1) {
-    display: none;
-  }
-}
+/* Columns drop by measure (columns.js spreadColumns: the last ones go while the name would lose its 16ch), on the list's
+   own width, so a widened sidebar or pane narrows them as the window does and the chooser's list shows what the
+   Library's would at its width. Trash's two columns are narrow (Size, then Days Left), so they keep their own steps;
+   Size goes first there, as Days Left is what Trash is read for. */
 @container files (max-width: 500px) {
   .fm-trash .fm-c:nth-child(1) {
     display: none;
@@ -373,15 +360,6 @@
     display: none;
   }
   #fm-account {
-    width: var(--frame-h);
-    padding: 0 var(--icon-pad);
-  }
-}
-@container app (max-width: 560px) {
-  .fm-top .fm-lbl {
-    display: none;
-  }
-  .fm-top .framed:has(.fm-lbl) {
     width: var(--frame-h);
     padding: 0 var(--icon-pad);
   }

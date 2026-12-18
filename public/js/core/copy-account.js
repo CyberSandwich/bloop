@@ -15,7 +15,7 @@ export const ACCOUNT = {
   emailSend: "Send Code",
   emailLabel: "New email address",
   emailChanged: "Email Changed",
-  emailChangedLine: "Your old address was told, and can change it back",
+  emailChangedLine: "Your old address was notified",
 
   sessionsTitle: "Sessions",
   sessionHere: "This device",
@@ -52,14 +52,14 @@ export const ACCOUNT = {
   disconnectTitle: (/** @type {string} */ name) => `Disconnect ${name}?`,
   disconnectLine: "It can't sign in anymore, you can still sign in with an email code",
   connected: "Account Connected",
-  connectedLine: "You can sign in with it now, a notice was emailed",
-  connectFailed: "Couldn't connect that account, try again",
+  connectedLine: "A notice was emailed",
+  connectFailed: "Couldn't Connect Account",
 
   dataTitle: "Your Data",
   auditTitle: "Audit Log",
   auditLine: "Every sign-in and change on your account",
   auditDownload: "Download",
-  auditEmpty: "Nothing recorded yet",
+  auditEmpty: "Audit Log Is Empty",
 
   deleteTitle: "Delete Account",
   deleteLine: (/** @type {number} */ days) =>
@@ -69,11 +69,15 @@ export const ACCOUNT = {
   deletingTitle: "Deletion Scheduled",
   deletingLine: (/** @type {string} */ day) => `Your account and files are deleted on ${day}`,
   deletingCancel: "Cancel Deletion",
-  restoreLate: "Too late to cancel, the account is being deleted",
+  restoreLate: "Too Late to Cancel",
+  restoreLateLine: "The account is being deleted",
 };
 
 export const ADMIN = {
   loadFailed: "Couldn't load this tab, try again",
+  moreFailed: "Didn't Load",
+  passkeyNeeded: "Passkey Needed",
+  gateTitle: "Launch Not Ready",
   passkeyFirst: "Add a passkey to make changes here",
   reasonLabel: "Reason",
   done: "Done",

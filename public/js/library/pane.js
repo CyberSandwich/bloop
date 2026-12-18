@@ -1,6 +1,7 @@
 // The preview pane: the right column beside the list, with the selection's picture, name and Information, and under it the
 // card with what can be done (Open, Download, or a failed file's Retry). It shows with a selection and goes with none, with
-// the phone's layout (its details are the information sheet), or when switched off (Alt+P).
+// the phone's layout (its details are the information sheet), or when switched off (Alt+P). In a chooser it shows the
+// previewed row alone, with no card.
 /** @import {createStore} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 
@@ -16,7 +17,8 @@ import { keyLabel } from "./chords.js";
 import { commandById, perform, register } from "./commands.js";
 import { detail, failCard, failing } from "./detail.js";
 import { glyph } from "./glyph.js";
-import { copyOf, dropDecks, paintUp, settled, shotAt, showPage } from "./media.js";
+import { paintUp } from "./list.js";
+import { copyOf, dropDecks, settled, shotAt, showPage } from "./media.js";
 import { downloadable, viewable } from "./source.js";
 import { isLink } from "./tree.js";
 
@@ -58,7 +60,7 @@ function card(/** @type {import("./state.js").State} */ s, /** @type {Item[]} */
   if (items.length === 1 && one.paused)
     return [
       el("div", { class: "fm-fix glass" }, [
-        el("div", { class: "fm-fixb" }, [cardButton("primary", "resume", V.chooseFile, V.chooseFile)]),
+        el("div", { class: "fm-fixb" }, [cardButton("primary", "resume", V.resume, V.resume)]),
       ]),
     ];
   const key = (/** @type {string} */ id) => keyLabel(commandById(id));
@@ -76,6 +78,12 @@ function card(/** @type {import("./state.js").State} */ s, /** @type {Item[]} */
     ? [el("div", { class: "fm-fix glass" }, [el("div", { class: "fm-fixb fm-halves" }, halves)])]
     : [];
 }
+
+/**
+ * The ids the pane shows: the selection, or in a chooser (where the selection is its ticks) the previewed row alone.
+ * @param {import("./state.js").State} s @returns {string[]}
+ */
+const shownOf = (s) => (s.chooser ? (s.peek && s.tree?.byId.has(s.peek) ? [s.peek] : []) : [...s.sel]);
 
 /** The newest swap: one that finds another took the pane over leaves it be. */
 let swaps = 0;
@@ -166,19 +174,28 @@ export function mountPane(store, host) {
   /** The deck the pane pages: one selected item of several pages. */
   const pagedItem = () => {
     const s = store.get();
-    const it = s.sel.size === 1 ? s.tree?.byId.get([...s.sel][0] ?? "") : undefined;
+    const ids = shownOf(s);
+    const it = ids.length === 1 ? s.tree?.byId.get(ids[0] ?? "") : undefined;
     return it && it.glyph === "deck" && it.pages > 1 && it.status === "ready" ? it : null;
   };
   const at = (/** @type {Item} */ it) => store.get().slide[it.id] ?? 0;
 
   function draw(force = false) {
     const s = store.get();
-    const hide = !s.paneOn || s.sel.size === 0 || s.layout === "phone";
+    const ids = shownOf(s);
+    // A chooser's pane holds its column over the dock with nothing previewed too (an empty list), and says so.
+    const hide = !s.paneOn || (ids.length === 0 && !s.chooser) || s.layout === "phone";
     divide.hidden = hide;
     slideOut(right, hide, 1);
     if (hide) return;
-    const items = [...s.sel].flatMap((id) => s.tree?.byId.get(id) ?? []);
-    dropDecks("pane", s.sel);
+    if (ids.length === 0) {
+      shown = shownSel = "";
+      pane.replaceChildren(el("p", { class: "fm-pane-none" }, [V.noneSelected]));
+      fix.replaceChildren();
+      return;
+    }
+    const items = ids.flatMap((id) => s.tree?.byId.get(id) ?? []);
+    dropDecks("pane", new Set(ids));
     const [one] = items;
     const paged = items.length === 1 && one ? at(one) : 0;
     const key = JSON.stringify([
@@ -211,16 +228,17 @@ export function mountPane(store, host) {
     const from = r?.height ? { w: r.width, h: r.height } : null;
     // Another item (not the same one redrawn, as an upload's progress is) fades over from the old picture; a redraw while
     // the old picture is still over it (a page's link come in) carries it on.
-    const picked = [...s.sel].join();
+    const picked = ids.join();
     const old =
       picked !== shownSel ? box : /** @type {HTMLElement | null} */ (box?.querySelector(":scope > .is-ghost") ?? null);
     [shown, slide, shownSel] = [key, paged, picked];
-    pane.replaceChildren(...detail(s, { repaint: () => draw(true) }));
+    // detail.js draws the selection: a chooser's preview stands in for it. A chooser has no card: its page holds the actions.
+    pane.replaceChildren(...detail(s.chooser ? { ...s, sel: new Set(ids) } : s, { repaint: () => draw(true) }));
     paintUp(pane, s.sent);
-    fix.replaceChildren(...card(s, items));
+    fix.replaceChildren(...(s.chooser ? [] : card(s, items)));
     morph(/** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media")), from, old);
   }
-  store.on(["sel", "tree", "paneOn", "layout", "view", "slide"], () => draw());
+  store.on(["sel", "tree", "paneOn", "layout", "view", "slide", "chooser", "peek"], () => draw());
 
   /** Steps a deck's page; the pane draws it from the store. @param {Item} it @param {number} d */
   function step(it, d) {

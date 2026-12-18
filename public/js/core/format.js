@@ -11,7 +11,7 @@ import { ICONS } from "./icons.js";
 export const codeFromSearch = (search) => new URLSearchParams(search).get("c");
 
 /**
- * The "10 min ago" part of "Edited 10 min ago": digits and tight units.
+ * How long ago, "10 min ago": digits and tight units.
  * @param {number} now
  * @param {number} then
  */
@@ -55,7 +55,7 @@ export function hostOf(url) {
  * A row's second line: the kind, then the size when the item has bytes, then the date only when the source gave one.
  * A link reads "Link" and its host.
  * @param {Item} item
- * @param {string | null} [date] "Edited 10 min ago"
+ * @param {string | null} [date] "10 min ago"
  */
 export function itemLine(item, date = null) {
   const parts =

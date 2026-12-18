@@ -68,7 +68,13 @@ const DRAG = "/css/library-drag.css";
 
 /** @typedef {typeof table} Regions */
 const table = {
-  chrome: withSheets(() => import("./chrome.js"), MOTION, "/css/library-chrome.css", "/css/library-menus.css"),
+  chrome: withSheets(
+    () => import("./chrome.js"),
+    MOTION,
+    "/css/dock.css",
+    "/css/library-chrome.css",
+    "/css/library-menus.css",
+  ),
   pane: withSheets(() => import("./pane.js"), MOTION, "/css/library-pane.css"),
   info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/library-pane.css"),
   large: withSheets(() => import("./large.js"), MOTION, "/css/library-pane.css", "/css/library-large.css"),
