@@ -20,6 +20,7 @@ import {
   call,
   claim,
   cookie,
+  DEMO_IDS,
   d1,
   fetchLink,
   freshIp,
@@ -670,7 +671,7 @@ describe("accounts and the screens", () => {
     const claimed = await claim((await screen("demo")).code, "owner", signed);
     expect(claimed.body.needsAuth).toBe(false);
     const listing = await api<{ items: { id: string }[] }>("/api/files", { auth: claimed.body.pid, ...signed });
-    expect([listing.body.items.length, listing.body.items[0]?.id]).toEqual([5, "demo-deck"]);
+    expect(listing.body.items.map((i) => i.id)).toEqual(DEMO_IDS);
     const liveClaim = await claim((await screen("live")).code, "owner", signed);
     const unauth = await api("/api/files", { auth: liveClaim.body.pid });
     expect([unauth.status, unauth.body]).toMatchObject([401, { code: "auth_required" }]);

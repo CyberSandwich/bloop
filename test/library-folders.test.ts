@@ -57,14 +57,18 @@ describe("library folders", () => {
       ["GET", `/api/library?folder=${foreign}`],
       ["POST", "/api/library/folders", { name: "x", parentId: foreign }],
       ["PATCH", `/api/library/folders/${foreign}`, { name: "Mine" }],
-      // Two of my own ids to the foreign folder: a 404 is only possible when every one is refused.
-      ["POST", "/api/library/move", { files: [own.id, own2.id], to: foreign }],
       ["POST", "/api/library/move", { folders: [foreign], to: null }],
       ["POST", "/api/library/trash", { folders: [foreign] }],
       ["POST", "/api/uploads", { name: "a.pptx", bytes: 5, fingerprint: await hex("a"), folderId: foreign }],
     ];
     for (const [method, path, body] of attempts)
       expect([method, path, (await call(mine, path, body, { method })).status]).toEqual([method, path, 404]);
+    const many = await call(mine, "/api/library/move", { files: [own.id, own2.id], to: foreign });
+    expect([many.status, many.body.done, many.body.refused]).toEqual([
+      404,
+      [],
+      [own.id, own2.id].map((id) => ({ id, code: "not_found" })),
+    ]);
     const untouched = { name: "Private", trashed_at: null, parent_id: null };
     expect(await folderRow(foreign, "name, trashed_at, parent_id")).toEqual(untouched);
     expect(await fileRow(inside.id, "folder_id")).toEqual({ folder_id: foreign });

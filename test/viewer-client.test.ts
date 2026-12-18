@@ -21,7 +21,7 @@ const deck = (derived: object | null, show = "deck") =>
 const done = { slides: true, pdf: true, pages: 3, motion: false };
 const live = { mode: "live", kind: "owner" } as const;
 
-describe("REL-13 a screen's report carries the view's version as `base`", () => {
+describe("a screen's report", () => {
   const shown = { item: "i1", page: 2, present: false };
   it.each([
     ["the images route reports no builds", shown, { step: 0, steps: 0 }],
@@ -31,7 +31,7 @@ describe("REL-13 a screen's report carries the view's version as `base`", () => 
       { ...shown, step: 5, steps: 5 },
       { step: 5, steps: 5 },
     ],
-  ])("%s", (_name, body, builds) => {
+  ])("REL-13 carries the view's version as `base`: %s", (_name, body, builds) => {
     expect(reportBody(body, 7, { v: 4 })).toEqual({ ...body, ...builds, seq: 7, base: 4 });
   });
 });
