@@ -17,7 +17,7 @@ import { playerOf } from "../shared/links.js";
 import { createPresenter } from "../viewer-present.js";
 import { perform, register, select } from "./commands.js";
 import { download } from "./links.js";
-import { copyOf, dropDecks, mediaOf, shotAt, showPage } from "./media.js";
+import { boxMedia, copyOf, dropDecks, shotAt, showPage } from "./media.js";
 import { sourceOf, viewable } from "./source.js";
 import { store } from "./state.js";
 import { isLink, orderOf } from "./tree.js";
@@ -207,7 +207,7 @@ function swapItem(it, cur) {
     ? (held ?? (changed ? slideBox.querySelector(":scope > :is(canvas, img, video):not(.ghost)") : null))
     : null;
   slideBox.dataset.item = it.id;
-  const nodes = mediaOf(it, { large: true, slide: cur, repaint: () => render(true) });
+  const nodes = boxMedia(it, { large: true, slide: cur, repaint: () => render(true) });
   const face = /** @type {Element | undefined} */ (nodes[0]);
   const { keep, wait, fade } = handover(!!prev, !face?.matches?.(".loader"));
   if (!(keep && face?.matches?.(MEDIA)))

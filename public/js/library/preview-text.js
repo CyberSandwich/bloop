@@ -80,20 +80,6 @@ export async function readHead(api, url, bytes) {
   return { text: new TextDecoder("utf-8", { fatal: false }).decode(head, { stream: cut }), cut };
 }
 
-/**
- * The stage's content for a text file: a table for a csv, the text as it is for txt and md, with a note when it is
- * only the start. A cut csv drops its last record, which the cut most likely split.
- * @param {string} ext @param {{text: string, cut: boolean}} head @returns {HTMLElement[]}
- */
-export function textView(ext, { text, cut }) {
-  if (ext !== "csv") {
-    return [el("pre", { class: "lib-plain", tabindex: "0" }, [text]), ...(cut ? [note(P.textCut)] : [])];
-  }
-  const { table, more } = csvTable(text, cut);
-  const wrap = el("div", { class: "lib-plain", tabindex: "0" }, [table]);
-  return [wrap, ...(more ? [note(rowsCut(MAX_ROWS))] : cut ? [note(P.textCut)] : [])];
-}
-
 /** A csv's records as a table, and whether more follow. @param {string} text @param {boolean} cut */
 function csvTable(text, cut) {
   const { rows, more } = parseCsv(text);
@@ -132,6 +118,3 @@ export async function pageView(ext, { text, cut }) {
   } else body = [el("pre", {}, [text])];
   return [...body, ...(more || cut ? [el("p", { class: "fm-text-cut" }, [more ? rowsCut(MAX_ROWS) : P.textCut])] : [])];
 }
-
-/** @param {string} words */
-const note = (words) => el("p", { class: "small lib-plain-note" }, [words]);

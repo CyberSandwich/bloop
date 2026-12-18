@@ -14,7 +14,7 @@ import { register } from "./commands.js";
 import { bytesOf, infoRows } from "./info.js";
 import { linkRows } from "./link-info.js";
 import { picture } from "./list.js";
-import { bigTile, hasPic, mediaOf } from "./media.js";
+import { bigTile, boxMedia, hasPic } from "./media.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { isLink } from "./tree.js";
 
@@ -149,7 +149,7 @@ export function detail(s, { sheet = false, repaint }) {
   const rows = isLink(it) ? linkRows(it, s.now, s.answer) : infoRows(tree, it, s.now);
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
-    failing(it) && sheet ? failCard(it, true) : boxOf(it, mediaOf(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
+    failing(it) && sheet ? failCard(it, true) : boxOf(it, boxMedia(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
   const held = V.heldWhy[it.code ?? ""];
   return [
     lead,

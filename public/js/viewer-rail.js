@@ -3,7 +3,7 @@
 /** @import {ScreenView} from "../../src/shared/protocol.ts" */
 import { pagesOf, thumbOf } from "./core/demo.js";
 import { ICONS } from "./core/icons.js";
-import { linkRow, rowFace, splitAt } from "./core/rows.js";
+import { linkRow, picFace, splitAt } from "./core/rows.js";
 import { el, icon, show } from "./core/ui.js";
 
 /**
@@ -22,7 +22,7 @@ export function createRail({ side, list, handle, select }) {
       const split = splitAt(v.items);
       list.replaceChildren(
         ...v.items.map((item, i) => {
-          const face = rowFace(item, thumbOf(item, v, bundles.get(item.id)));
+          const face = picFace(item, thumbOf(item, v, bundles.get(item.id)));
           const row =
             item.kind === "link"
               ? linkRow(item.url, "item", face)
@@ -48,7 +48,7 @@ export function createRail({ side, list, handle, select }) {
       const item = v.items[at];
       if (!item) return;
       handle.replaceChildren(
-        ...rowFace(item, thumbOf(item, v)),
+        ...picFace(item, thumbOf(item, v)),
         el("span", { class: "small" }, [`${v.items.length} items`]),
         icon(ICONS["chevron-up"], true),
       );

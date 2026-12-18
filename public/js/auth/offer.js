@@ -3,7 +3,7 @@
 // an error goes on to the next page with nothing changed.
 
 import { COPY } from "../core/copy-auth.js";
-import { createStore } from "../core/store.js";
+import { keptStore } from "../core/store.js";
 import { byId, el, focusTitle, setText } from "../core/ui.js";
 import { DAY_MS } from "../shared/units.js";
 import { registerOptions, registerPasskey } from "./net.js";
@@ -15,9 +15,9 @@ const SKIP_DAYS = 30;
 /** localStorage when the browser allows touching it. */
 function deviceStore() {
   try {
-    return createStore(globalThis.localStorage);
+    return keptStore(globalThis.localStorage);
   } catch {
-    return createStore(null);
+    return keptStore(null);
   }
 }
 

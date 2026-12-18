@@ -3,7 +3,7 @@
 /** @import {Item, ListFolder} from "../../../src/shared/protocol.ts" */
 import { thumbOf } from "../core/demo.js";
 import { loadFiles } from "../core/files.js";
-import { linkRow, rowFace, splitAt } from "../core/rows.js";
+import { linkRow, picFace, splitAt } from "../core/rows.js";
 import { byId, el } from "../core/ui.js";
 import { api, c, look } from "./page.js";
 
@@ -42,7 +42,7 @@ export function createList({ render, fail }) {
     const split = splitAt(items);
     fileList.replaceChildren(
       ...items.map((item, i) => {
-        const face = rowFace(item, thumbOf(item, look()));
+        const face = picFace(item, thumbOf(item, look()));
         // A link opens here, in a new tab: never a `shown` command (LINK-01), never marked as on the screen. With the
         // remote, its tap asks the screen to open it instead (LINK-02, core/link-ask.js).
         if (item.kind === "link")

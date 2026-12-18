@@ -2,7 +2,7 @@
 // hundred pictures are not decoded at once), and every object URL revoked on `drop`, on `clear` and when the page hides.
 
 /**
- * @param {(file: File) => Promise<string | null>} make the maker, `thumbOf`; a test passes its own
+ * @param {(file: File) => Promise<string | null>} make the maker, `fileThumb`; a test passes its own
  */
 export function thumbShelf(make) {
   /** @type {Map<string, {url: string | null, dead: boolean}>} */

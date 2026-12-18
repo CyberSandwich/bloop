@@ -12,7 +12,7 @@ import { CHOOSER } from "./copy-phone.js";
 import { fileProblem, kindOf, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
 import { refusalToast } from "./refusal.js";
-import { thumbOf } from "./thumb.js";
+import { fileThumb } from "./thumb.js";
 import { thumbShelf } from "./thumb-shelf.js";
 import { toast } from "./toast.js";
 import { createUploader } from "./upload.js";
@@ -66,7 +66,7 @@ export function mount(c, io) {
 
   const api = createApi();
   /** The previews of the picked files, by the row's key: revoked with the row, with the pairing and when the page hides. */
-  const previews = thumbShelf(thumbOf);
+  const previews = thumbShelf(fileThumb);
   /** The staged file leaves the pairing and its bytes are deleted. @param {string} id the staged file's id */
   const unstage = (id) => api.call("DELETE", `/api/stage/${encodeURIComponent(id)}`, { auth: c.pid });
 
