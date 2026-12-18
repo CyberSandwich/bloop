@@ -197,8 +197,8 @@ describe("Screen schema 12", () => {
     },
   });
 
-  /** Runs `migrate` over `kv` and returns the keys it wrote. */
-  const migrateCounting = (kv: Kv, at: number) => {
+  /** Runs `run` (all of `migrate`, or one step) over `kv` and returns the keys it wrote. */
+  const migrateCounting = (kv: Kv, at: number, run: (kv: Kv, now: number) => void = migrate) => {
     const writes: string[] = [];
     const counting = {
       get: (k: string) => kv.get(k),
@@ -207,7 +207,7 @@ describe("Screen schema 12", () => {
         kv.put(k, v);
       },
     };
-    migrate(counting as never, at);
+    run(counting as never, at);
     return writes;
   };
   /** The store after one wake of the object on `entries`, the keys that wake wrote, and the keys a second wake writes. */
@@ -284,17 +284,10 @@ describe("Screen schema 12", () => {
   ])("step 11 alone leaves a stored `shown` %j as %j, and a second run writes nothing", async (shown, want) => {
     const entries = current();
     at(entries, ...S).shown = shown;
+    const step11 = STEPS[11] as NonNullable<(typeof STEPS)[number]>;
     const r = await inScreen((_sql, kv) => {
       for (const [k, v] of Object.entries(entries)) kv.put(k, v);
-      const run = () => {
-        const writes: string[] = [];
-        const counting = {
-          get: (k: string) => kv.get(k),
-          put: (k: string, v: unknown) => (writes.push(k), kv.put(k, v)),
-        };
-        STEPS[11]?.(counting as never, T0);
-        return writes;
-      };
+      const run = () => migrateCounting(kv, T0, step11);
       return { first: run(), again: run(), after: Object.fromEntries(kv.list()) };
     });
     expect(at(r.after, ...S).shown).toEqual(want);

@@ -41,7 +41,7 @@ const TOTAL_MS = 5000;
 const PAGE_BYTES = 64 * 1024;
 const JSON_BYTES = 64 * 1024;
 /** A stored picture or icon is at most this; assets count toward no quota, so this is their cap. */
-export const IMAGE_BYTES = 512 * 1024;
+const IMAGE_BYTES = 512 * 1024;
 const TEXT_MAX = 300;
 
 /** The sites whose own oEmbed answers title, author and picture: host, then the endpoint the address is appended to. */

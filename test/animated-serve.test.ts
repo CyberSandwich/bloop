@@ -2,7 +2,6 @@
 // scripts on the file origin, and `/b/<token>/deck` behind its predicate. Project `sockets`: the file origin is set.
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vitest";
-import { ANIMATED_MAX_BYTES } from "../src/worker/config/library.ts";
 import { call, d1, links, member, ORIGIN, problemOf } from "./harness.ts";
 import { approveAs, converted, LIBRARY, type LibraryFile, libraryFile, listed, pairedMember } from "./library-live.ts";
 
@@ -196,7 +195,7 @@ describe("a deck's animated bytes", () => {
     ["slides.json without timing", { timing: null }],
     ["slides.json with an empty timing", { timing: [] }],
     ["more visible slides than rendered pages", { rendered: 1, timing: [{ hidden: false }, { hidden: false }] }],
-    ["a file over the size cap", { file: { bytes: ANIMATED_MAX_BYTES + 1 } }],
+    ["a file over the size cap", { file: { bytes: 104_857_600 + 1 } }],
   ])("ANIM-04 %s: the bad token's 404", async (_name, setup) => {
     const res = await (await deck(setup)).read("deck");
     expect([res.status, (await problemOf(res)).code]).toEqual([404, "link_unknown"]);

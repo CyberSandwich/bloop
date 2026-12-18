@@ -3,7 +3,7 @@
 // project `node`.
 import { describe, expect, it } from "vitest";
 import { ownHostsOf } from "../src/worker/library/link-guard.ts";
-import { describeLink, IMAGE_BYTES, imageOf } from "../src/worker/library/links.ts";
+import { describeLink, imageOf } from "../src/worker/library/links.ts";
 
 const OWN = ownHostsOf(["https://app.bloop.example", "https://files.bloop.example"]);
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -151,7 +151,7 @@ describe("LINK-03 refusals", () => {
   });
 
   it("a picture over the cap is refused, whether its length is declared or not", async () => {
-    const big = new Uint8Array(IMAGE_BYTES + 1);
+    const big = new Uint8Array(524_288 + 1);
     big.set(PNG);
     const declared = () => new Response(big, { headers: { "Content-Length": String(big.length) } });
     const hidden = () =>
