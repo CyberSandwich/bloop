@@ -1,5 +1,5 @@
 // The parts of the account page and the admin tabs: a white card with a heading (its rows are core/rows.js textRow),
-// a text action, the status chip and the stacking table (design-surfaces.md "Account and admin"). Needs /css/auth.css on
+// a text action, the status chip and the stacking table (design.md "Account and admin"). Needs /css/auth.css on
 // the page.
 
 import { el } from "../core/ui.js";

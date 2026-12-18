@@ -1,4 +1,4 @@
-// What an added file's row says when it stops (design-surfaces.md, Phone: Add a File): one short reason per refusal.
+// What an added file's row says when it stops (design.md, Phone: Add a File): one short reason per refusal.
 // Lazy with core/add.js: a refusal is a rare path, so its words stay off /a's first load.
 import { MAX_ITEMS } from "../shared/session.js";
 

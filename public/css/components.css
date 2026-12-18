@@ -864,7 +864,7 @@ img.thumb.loading {
     transform: scale(0.8);
   }
 }
-/* The phone's number step (phone/numbers.js, design-surfaces.md "Phone"): the three tiles alone between the top row and
+/* The phone's number step (phone/numbers.js, design.md "Phone"): the three tiles alone between the top row and
    the dock (the legend names them for a screen reader), rounded rectangles that take that room: stacked on a window
    taller than wide, in a row on one wider, centered both ways. Each grows to about a phone's width (--pick-w) and a
    comfortable height (--pick-h), so a big screen shows a deliberate group, not three slabs. The number scales with its

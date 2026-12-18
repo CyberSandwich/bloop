@@ -1,4 +1,4 @@
-// The phone's added files (design-surfaces.md, Phone: Add a File), as its chooser lists them (phone/feed.js) and its
+// The phone's added files (design.md, Phone: Add a File), as its chooser lists them (phone/feed.js) and its
 // words count them. The server's staged rows are the truth for what exists; this page's own records (core/add.js) add
 // progress, a preview and a reason.
 /** @import {AddRec, PhonePage} from "../types.js" */
