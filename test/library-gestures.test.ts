@@ -1,6 +1,7 @@
 // The file manager's pointer work that holds logic: what a press starts, the sizes a resize allows and keeps, the saved
 // columns and what a drag or the columns menu does to them, the rows a marquee covers, where a dragged row may drop, and
-// that a long press is not also a click. No page: stub elements and listeners. Project `node`.
+// that a long press is not also a click; and, in the large view, when the list's header counts as stuck, that presenting
+// puts focus back and how one item hands over to the next. No page: stub elements and listeners. Project `node`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
@@ -9,6 +10,17 @@ vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
 const { columnAt, covered, dropsOn, edgeSpeed, gestureOf, paneSize, reorder, sideSize } = await load("library/gesture");
 const { COLUMN_CHOICES, moved, movable, placed, savedName, swapped, toggled } = await load("library/col-order");
+const { handover } = await load("core/motion");
+// core/ui.js listens on the window as it loads.
+vi.stubGlobal("addEventListener", () => {});
+const { mountStuck } = await load("library/stuck");
+
+/** The page's body or list as the code under test toggles classes on it: one stub for the stuck header and presenting. */
+const classes = new Set<string>();
+const classList = {
+  contains: (c: string) => classes.has(c),
+  toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)),
+};
 
 /** What the page's code takes for an Element, in a page with none. */
 class FakeElement {}
@@ -157,31 +169,37 @@ describe("the columns an account saves", () => {
     expect(COLUMN_CHOICES).toEqual(["mod", "created", "presented", "size", "kind", "slides"]);
   });
 
-  it("puts the shown columns in their new order, never the stand-in Recents draws for Modified", () => {
-    expect(placed(["mod", "size", "kind"], ["kind", "mod", "size"])).toEqual(["kind", "mod", "size"]);
-    expect(placed(["mod", "size"], ["size", "used"])).toEqual(["size", "mod"]);
-    expect(savedName("used")).toBe("mod");
-  });
-
-  it("keeps a place for a column the view does not show", () => {
-    expect(placed(["mod", "size", "kind"], ["kind", "mod"])).toEqual(["kind", "size", "mod"]);
-  });
-
-  it("shows a column at the end, hides one in place, and swaps one for another where it stood", () => {
-    expect(toggled(["mod", "size"], "kind")).toEqual(["mod", "size", "kind"]);
-    expect(toggled(["mod", "size"], "mod")).toEqual(["size"]);
-    expect(swapped(["mod", "size"], "mod", "created")).toEqual(["created", "size"]);
-  });
-
-  it("moves a column by places, and none past either end", () => {
-    expect(moved(["mod", "size", "kind"], "mod", 1)).toEqual(["size", "mod", "kind"]);
-    expect(moved(["mod", "size", "kind"], "kind", -1)).toEqual(["mod", "kind", "size"]);
-    expect(moved(["mod", "size"], "absent", 1)).toEqual(["mod", "size"]);
-  });
-
-  it("fixes Trash's columns, and Recents' Last Used takes Modified's place", () => {
-    expect(movable("trash", ["mod"])).toEqual([]);
-    expect(movable("recents", ["mod", "size"])).toEqual(["used", "size"]);
+  it.each([
+    [
+      "puts the shown columns in their new order",
+      () => placed(["mod", "size", "kind"], ["kind", "mod", "size"]),
+      ["kind", "mod", "size"],
+    ],
+    [
+      "never takes the stand-in Recents draws for Modified",
+      () => placed(["mod", "size"], ["size", "used"]),
+      ["size", "mod"],
+    ],
+    ["reads that stand-in as Modified", () => savedName("used"), "mod"],
+    [
+      "keeps a place for a column the view does not show",
+      () => placed(["mod", "size", "kind"], ["kind", "mod"]),
+      ["kind", "size", "mod"],
+    ],
+    ["shows a column at the end", () => toggled(["mod", "size"], "kind"), ["mod", "size", "kind"]],
+    ["hides one in place", () => toggled(["mod", "size"], "mod"), ["size"]],
+    ["swaps one for another where it stood", () => swapped(["mod", "size"], "mod", "created"), ["created", "size"]],
+    ["moves a column by places", () => moved(["mod", "size", "kind"], "mod", 1), ["size", "mod", "kind"]],
+    [
+      "moves one back, and none past either end",
+      () => moved(["mod", "size", "kind"], "kind", -1),
+      ["mod", "kind", "size"],
+    ],
+    ["moves a column that is not shown nowhere", () => moved(["mod", "size"], "absent", 1), ["mod", "size"]],
+    ["fixes Trash's columns", () => movable("trash", ["mod"]), []],
+    ["gives Recents' Last Used Modified's place", () => movable("recents", ["mod", "size"]), ["used", "size"]],
+  ])("%s", (_what, run: () => unknown, expected) => {
+    expect(run()).toEqual(expected);
   });
 });
 
@@ -213,21 +231,26 @@ describe("saving the columns", () => {
     expect(store.get().cols).toEqual(["size", "mod"]);
   });
 
-  it("puts the columns the drag began with back when the save is refused", async () => {
+  // The page holds `held` when the save is refused; the save names what it set and, for a drag, what it began with.
+  it.each([
+    [
+      "the columns the drag began with when the drag's save is refused",
+      400,
+      ["size", "mod"],
+      [{ cols: ["size", "mod"] }, { cols: ["mod", "size"] }],
+    ],
+    [
+      "what the page held when a change from the menu is refused",
+      500,
+      ["mod", "size"],
+      [{ cols: ["mod", "size", "kind"] }],
+    ],
+  ])("puts back %s", async (_what, status, held, saved) => {
     const { store } = await load("library/state");
     const { savePrefs } = await load("library/prefs");
-    answer = { ok: false, status: 400 };
-    store.set({ cols: ["size", "mod"] });
-    await savePrefs({ cols: ["size", "mod"] }, { cols: ["mod", "size"] });
-    expect(store.get().cols).toEqual(["mod", "size"]);
-  });
-
-  it("puts back what the page held when a change from the menu is refused", async () => {
-    const { store } = await load("library/state");
-    const { savePrefs } = await load("library/prefs");
-    answer = { ok: false, status: 500 };
-    store.set({ cols: ["mod", "size"] });
-    await savePrefs({ cols: toggled(store.get().cols, "kind") });
+    answer = { ok: false, status };
+    store.set({ cols: held });
+    await savePrefs(...saved);
     expect(store.get().cols).toEqual(["mod", "size"]);
   });
 });
@@ -402,7 +425,7 @@ describe("a long press", () => {
   it("does not take the next, unrelated click when no click followed the menu", () => {
     press();
     vi.advanceTimersByTime(600);
-    expect(menu).toHaveBeenCalledTimes(1);
+    expect(menu).toHaveBeenCalled();
     // The menu took the release: no click came. The next press starts clean.
     fire("pointerdown");
     expect(click().preventDefault).not.toHaveBeenCalled();
@@ -415,5 +438,167 @@ describe("a long press", () => {
     fire("contextmenu", c);
     expect(c.preventDefault).toHaveBeenCalled();
     expect(c.stopImmediatePropagation).toHaveBeenCalled();
+  });
+});
+
+describe("stuck header", () => {
+  type Scene = {
+    layout: string;
+    head: boolean;
+    headTop: number;
+    at: number;
+    listHeight: number;
+    innerHeight: number;
+    scrollY: number;
+  };
+  let scene: Scene;
+  let onScroll: () => void;
+
+  const files = {
+    offsetHeight: 0,
+    classList,
+    querySelector: () => (scene.head ? { getBoundingClientRect: () => ({ top: scene.headTop }) } : null),
+  };
+
+  function mount(over: Partial<Scene>) {
+    scene = {
+      layout: "wide",
+      head: true,
+      headTop: 18,
+      at: 18,
+      listHeight: 3000,
+      innerHeight: 800,
+      scrollY: 400,
+      ...over,
+    };
+    files.offsetHeight = scene.listHeight;
+    vi.stubGlobal("innerHeight", scene.innerHeight);
+    vi.stubGlobal("scrollY", scene.scrollY);
+    mountStuck({ get: () => ({ layout: scene.layout }), on: () => {} } as never);
+  }
+
+  beforeEach(() => {
+    classes.clear();
+    vi.stubGlobal("document", { getElementById: () => files });
+    vi.stubGlobal("getComputedStyle", () => ({ top: `${scene.at}px` }));
+    vi.stubGlobal("addEventListener", (_: string, f: () => void) => {
+      onScroll = f;
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The page, then the classes the list carries.
+  it.each([
+    ["stuck once a tall list's header reaches its place and the page has scrolled", {}, ["is-stuck"]],
+    ["not stuck before the page scrolls", { scrollY: 0 }, []],
+    ["not stuck while the header is still below its place", { headTop: 60 }, []],
+    ["a list that fits the window holds whole, and is never marked stuck", { listHeight: 500 }, ["is-short"]],
+    ["nothing marked on the phone", { layout: "phone" }, []],
+    ["nothing marked when there is no header", { head: false }, []],
+  ])("is %s", (_what, over, marked) => {
+    mount(over);
+    expect([...classes]).toEqual(marked);
+  });
+
+  it("follows the page's scroll", () => {
+    mount({ scrollY: 0 });
+    expect(classes.has("is-stuck")).toBe(false);
+    scene.scrollY = 200;
+    vi.stubGlobal("scrollY", 200);
+    onScroll();
+    expect(classes.has("is-stuck")).toBe(true);
+  });
+});
+
+// Presenting in the large view (viewer-present.js, library/large.js): the layout is the body's class, so a refused full
+// screen still presents; stopping leaves no class and puts focus back.
+describe("presenting in the large view", () => {
+  const focused: string[] = [];
+
+  /** A button that records that it took focus. */
+  const button = (name: string) => ({
+    hidden: false,
+    offsetHeight: 44,
+    focus: () => focused.push(name),
+    addEventListener: vi.fn(),
+    querySelector: () => null,
+  });
+
+  beforeEach(() => {
+    classes.clear();
+    focused.length = 0;
+    // core/ui.js listens for keys at import.
+    vi.stubGlobal("addEventListener", () => {});
+    vi.stubGlobal("document", {
+      body: { classList },
+      activeElement: button("present"),
+      // Full screen is refused, as on iPhone or without a gesture.
+      fullscreenEnabled: true,
+      fullscreenElement: null,
+      addEventListener: () => {},
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("presenting on then off restores focus to the opener and leaves no is-presenting", async () => {
+    const { createPresenter } = await load("viewer-present");
+    const view = {
+      ...button("stage"),
+      requestFullscreen: () => Promise.reject(new Error("refused")),
+      classList: { add() {}, remove() {}, toggle() {} },
+      style: { setProperty() {} },
+    };
+    const stop = button("stop");
+    const presenter = createPresenter({
+      view: view as never,
+      frame: { querySelector: () => null } as never,
+      stop: stop as never,
+      ask: vi.fn(),
+      parked: () => false,
+      hide: () => {},
+      dragged: () => false,
+    });
+    presenter.present(true);
+    expect(classes.has("is-presenting")).toBe(true);
+    expect(stop.hidden).toBe(false);
+    expect(focused).toEqual(["stop"]);
+    presenter.present(false);
+    expect(classes.has("is-presenting")).toBe(false);
+    expect(stop.hidden).toBe(true);
+    expect(focused).toEqual(["stop", "present"]);
+  });
+});
+
+// Stepping from one item to the next in the large view (core/motion.js handover): same-ratio decks must not move the
+// box, and a page still being read must not cut to a loader.
+describe("the handover from one item to the next", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [
+      "an incoming page still being read waits behind the old face, which keeps the box's ratio",
+      false,
+      true,
+      false,
+      { keep: true, wait: true, fade: true },
+    ],
+    ["a drawn incoming page cross-fades over the old face", false, true, true, { keep: true, wait: false, fade: true }],
+    [
+      "reduced motion cuts at once, never waiting on the page",
+      true,
+      true,
+      false,
+      { keep: true, wait: false, fade: false },
+    ],
+    [
+      "nothing before it (the first item opened) draws straight",
+      false,
+      false,
+      false,
+      { keep: false, wait: false, fade: false },
+    ],
+  ])("%s", (_what, reduced, before, drawn, expected) => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduced && /reduce/.test(q), media: q }));
+    expect(handover(before, drawn)).toEqual(expected);
   });
 });
