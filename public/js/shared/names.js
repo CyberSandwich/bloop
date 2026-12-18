@@ -22,7 +22,7 @@ export const typeOfName = (name) => {
  * @param {number} [max] longest base name
  * @returns {string} 1 to `max` characters of [A-Za-z0-9-], never starting or ending with a hyphen
  */
-export function slugBase(name, max = MAX_BASE) {
+function slugBase(name, max = MAX_BASE) {
   const stem = name.replace(EXTENSION, "");
   const ascii = stem
     .normalize("NFKD")

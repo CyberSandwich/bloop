@@ -3,7 +3,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEMO_IDS, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { LinkLedger } from "../src/worker/do/ledger.ts";
 import { userLibraryStub } from "../src/worker/stubs.ts";
 import {
@@ -64,7 +64,13 @@ describe("the demo and live round trips", () => {
     const { pid } = claimed.body;
     await sock.stateWhere((v) => v.state === "claimed" && v.match === claimed.body.match);
 
-    expect((await files(pid)).body.items.map((f) => f.id)).toEqual(DEMO_IDS);
+    expect((await files(pid)).body.items.map((f) => f.id)).toEqual([
+      "demo-deck",
+      "demo-horizontal",
+      "demo-vertical",
+      "demo-video",
+      "demo-vevox",
+    ]);
     expect((await approve(pid, [DEMO_ITEMS.deck.id])).status).toBe(200);
     const open = await sock.waitFor((f) => f.t === "open");
     const protocol = (open.links as { protocol: string }).protocol;

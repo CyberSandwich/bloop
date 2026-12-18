@@ -2,7 +2,8 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { pdfScan } from "../src/worker/convert/outputs.ts";
-import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
+import { scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
+import { chunked, scanPdf } from "./pdf-corpus.ts";
 
 const enc = new TextEncoder();
 const join = (...parts: (Uint8Array | string)[]) => {
@@ -35,14 +36,6 @@ const image = (data: Uint8Array) =>
     data,
     "\nendstream\nendobj\n%%EOF\n",
   );
-const chunked = (bytes: Uint8Array, size: number) => {
-  let at = 0;
-  return () => {
-    const chunk = at >= bytes.length ? null : bytes.slice(at, at + size);
-    at += size;
-    return Promise.resolve(chunk);
-  };
-};
 
 describe("CONV-04 doc.pdf reaches the scanner in whole windows", () => {
   const MIB = 1024 * 1024;

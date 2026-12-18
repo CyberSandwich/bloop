@@ -47,7 +47,7 @@ export type PathInfo =
 
 const PAGE = /^s\/([1-9][0-9]{0,5})\/([1-9][0-9]{0,4})\.webp$/;
 
-export function parsePath(path: string): PathInfo | null {
+function parsePath(path: string): PathInfo | null {
   switch (path) {
     case "doc.pdf":
       return { type: "pdf" };

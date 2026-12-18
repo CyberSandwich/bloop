@@ -479,9 +479,3 @@ export async function scanPdfChunks(
   if (inData && dataEnd === Number.POSITIVE_INFINITY) found.add("unscannable");
   return found.size === 0 ? OK : { ...fail("macro_content", "pdf active content"), found: [...found].sort() };
 }
-
-/** One buffer scanned whole: the file as a single chunk. */
-export function scanPdf(pdf: Uint8Array): Promise<Check & { found?: string[] }> {
-  const chunks: (Uint8Array | null)[] = [pdf, null];
-  return scanPdfChunks(async () => chunks.shift() ?? null);
-}

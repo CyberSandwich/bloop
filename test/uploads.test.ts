@@ -9,7 +9,7 @@ import { dbOf } from "../src/worker/auth/db.ts";
 import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import { bundleAllowlist, outputKey } from "../src/worker/convert/keys.ts";
-import { checkManifest, checkMeta, parsePath, pieceGuard, storedPaths } from "../src/worker/convert/outputs.ts";
+import { checkManifest, checkMeta, pieceGuard, storedPaths } from "../src/worker/convert/outputs.ts";
 import { realPort } from "../src/worker/convert/port.ts";
 import { PROFILES } from "../src/worker/convert/profile.ts";
 import { readRun } from "../src/worker/convert/results.ts";
@@ -19,7 +19,7 @@ import { crc32 } from "../src/worker/crc32.ts";
 import { sha256Hex } from "../src/worker/ids.ts";
 import { fileRow } from "../src/worker/library/store.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
-import { scanPdf, scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
+import { scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
 import { converterStub } from "../src/worker/stubs.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
@@ -50,7 +50,7 @@ import {
   screenSocket,
   stagePut,
 } from "./harness.ts";
-import { CLEAN, HOSTILE } from "./pdf-corpus.ts";
+import { CLEAN, chunked, HOSTILE, scanPdf } from "./pdf-corpus.ts";
 import {
   buildZip,
   concat,
@@ -225,13 +225,7 @@ describe("the verdict table", () => {
     const whole = await scanPdf(body);
     expect(whole).toMatchObject({ ok: false, found: ["JavaScript"] });
     for (const size of [1, 7, 4096, 8193, body.length + 5]) {
-      let at = 0;
-      const next = async () => {
-        if (at >= body.length) return null;
-        at += size;
-        return body.slice(at - size, at);
-      };
-      expect(await scanPdfChunks(next), `window ${size}`).toEqual(whole);
+      expect(await scanPdfChunks(chunked(body, size)), `window ${size}`).toEqual(whole);
     }
   });
 
@@ -658,26 +652,36 @@ describe("the converter", () => {
     expect(() => realPort({ container: { images: {} } } as never).start({}, "standard-2")).toThrow();
   });
 
-  it("CONV-07 a crashed container is retried as a second attempt on a new job; a stale run id is refused", async () => {
+  /** A ready library file holding `body` with its conversion queued; `settled` runs the alarms until the run matches. */
+  const libraryRun = async (ext: string, body: string) => {
     const m = await member();
     const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
     const key = `u/${m.id}/${fileId}/v1/orig`;
-    await env.LIBRARY.put(key, "BLOOP-STUB:crash_once".padEnd(1000));
+    await env.LIBRARY.put(key, body);
     await d1(
-      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'a.pptx', 'pptx', 1000, ?, 1, ?, 'ready', 0, 0, 0)",
-      ...[fileId, m.id, "a".repeat(64), key],
+      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'ready', 0, 0, 0)",
+      ...[fileId, m.id, `a.${ext}`, ext, body.length, "a".repeat(64), key],
     );
     const target = { kind: "library", userId: m.id } as const;
     const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
     expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
     const conv = converterStub(env, fileId, 1);
-    expect(await conv.cancel("other")).toBe("wrong_run");
     // Alarms run until the run is done; the deadline is real time, not a count.
-    const done = async () => {
-      await runDurableObjectAlarm(conv);
-      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", attempts: 2 });
-    };
-    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
+    const settled = (want: object) =>
+      vi.waitFor(
+        async () => {
+          await runDurableObjectAlarm(conv);
+          expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject(want);
+        },
+        { timeout: 10_000, interval: 1 },
+      );
+    return { m, fileId, conv, settled };
+  };
+
+  it("CONV-07 a crashed container is retried as a second attempt on a new job; a stale run id is refused", async () => {
+    const { conv, settled } = await libraryRun("pptx", "BLOOP-STUB:crash_once".padEnd(1000));
+    expect(await conv.cancel("other")).toBe("wrong_run");
+    await settled({ status: "done", attempts: 2 });
   });
 
   it("CONV-04 a manifest that is not ours, has an extra, missing or duplicate file, or too much is refused", async () => {
@@ -700,7 +704,11 @@ describe("the converter", () => {
       [swell("doc.pdf", 201 * MIB), PROFILES.demo, "total_cap"],
     ] as const)
       expect(checkManifest(bad as typeof manifest, ctx(profile)), reason).toMatchObject({ ok: false, reason });
-    expect(["s/0/1920.webp", "../x", "S/1/1920.webp", "m/0.mp4 "].map(parsePath)).toEqual([null, null, null, null]);
+    for (const path of ["s/0/1920.webp", "../x", "S/1/1920.webp", "m/0.mp4 "])
+      expect(checkManifest(files({ ...evil, path }) as typeof manifest, ctx()), path).toMatchObject({
+        ok: false,
+        reason: "path_grammar",
+      });
   });
 
   // CONV-04 the converter's doc.pdf is served inline: it passes the upload scanner at ingest, however it is chunked.
@@ -736,23 +744,8 @@ describe("the converter", () => {
   // The guard refuses in its flush, after every byte is written; a local R2 keeps the object of a put that then rejected.
   // The run drops the group's keys, so the PDF is not in the bundle and the slides still publish.
   it("CONV-04 a doc.pdf with active content is dropped from the run, the slides still publish", async () => {
-    const m = await member();
-    const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
-    const key = `u/${m.id}/${fileId}/v1/orig`;
-    await env.LIBRARY.put(key, "BLOOP-STUB:active_pdf".padEnd(1000));
-    await d1(
-      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, 'a.pptx', 'pptx', 1000, ?, 1, ?, 'ready', 0, 0, 0)",
-      ...[fileId, m.id, "a".repeat(64), key],
-    );
-    const target = { kind: "library", userId: m.id } as const;
-    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
-    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
-    const conv = converterStub(env, fileId, 1);
-    const done = async () => {
-      await runDurableObjectAlarm(conv);
-      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done" });
-    };
-    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
+    const { m, fileId, settled } = await libraryRun("pptx", "BLOOP-STUB:active_pdf".padEnd(1000));
+    await settled({ status: "done" });
     const stored = (await env.LIBRARY.list({ prefix: `u/${m.id}/${fileId}/v1/d/` })).objects.map((o) => o.key);
     expect(stored.some((k) => k.endsWith("/d/slides.json"))).toBe(true);
     expect(stored.some((k) => k.endsWith("/d/doc.pdf"))).toBe(false);
@@ -778,7 +771,6 @@ describe("the converter", () => {
     expect(as("ppt", failed)).toMatchObject({ ok: false, reason: "path_set" });
     expect(as("ppt", unlisted)).toMatchObject({ ok: false, reason: "path_set" });
     expect(as("ppt", huge)).toMatchObject({ ok: false, reason: "file_cap" });
-    expect(parsePath("deck.pptx")).toEqual({ type: "deck" });
   });
 
   const guarded = async (path: string, bytes: Uint8Array) =>
@@ -829,61 +821,42 @@ describe("the converter", () => {
       expect(readClip(clip).video).toEqual(clip);
     });
 
+    // The kind column says what the object is merged into: a video's fields, a picture's info, or a video's (refused) info.
+    const refusing = {
+      video: (extra: object) => readClip({ ...clip, ...extra }),
+      picture: (info: object) => read({ info }),
+      "video info": (info: object) =>
+        read({ info, image: undefined, video: { w: 1280, h: 720, durationMs: 1500 } }, "video"),
+    };
     it.each([
-      ["a frame rate over the cap", { fps: 1001 }],
-      ["a control character in the audio", { audio: "AAC\u0007" }],
-      ["a field outside the list", { bitrate: "8 Mbit/s" }],
-    ])("refuses on a video %s", (_, extra) => {
-      expect(() => readClip({ ...clip, ...extra })).toThrow();
-    });
-
-    it.each([
-      ["a position", { ...good, gps: { lat: 51.5, lon: -0.1 } }],
-      ["a latitude key", { ...good, GPSLatitude: "51/1 30/1 0/1" }],
-      ["a place name", { ...good, location: "London" }],
-      ["a camera over 100 characters", { ...good, camera: "x".repeat(101) }],
-      ["an empty lens", { ...good, lens: "" }],
-      ["a control character", { ...good, camera: "a\u0007b" }],
-      ["a moment with a zone or no time", { ...good, taken: "2026-11-24T14:41:05Z" }],
-      ["a bidi override", { ...good, lens: "a‮b" }],
-      ["a zero-width space", { ...good, camera: "a​b" }],
-      ["a side over a million", { w: 1_000_001, h: 1 }],
-      ["a negative length", { durationMs: -1 }],
-      ["a shutter that is not a fraction or seconds", { ...good, shutter: "fast" }],
-      ["an f-number over 100", { ...good, fnum: 101 }],
-      ["an ISO over the cap", { ...good, iso: 10_000_001 }],
-      ["a format character in a new text field", { ...good, software: "a‮b" }],
-    ])("refuses %s", (_, info) => {
-      expect(() => read({ info })).toThrow();
-    });
-
-    it("refuses info on a video", () => {
-      expect(() =>
-        read({ info: good, image: undefined, video: { w: 1280, h: 720, durationMs: 1500 } }, "video"),
-      ).toThrow();
+      ["video", "a frame rate over the cap", { fps: 1001 }],
+      ["video", "a control character in the audio", { audio: "AAC\u0007" }],
+      ["video", "a field outside the list", { bitrate: "8 Mbit/s" }],
+      ["video info", "info on a video", good],
+      ["picture", "a position", { ...good, gps: { lat: 51.5, lon: -0.1 } }],
+      ["picture", "a latitude key", { ...good, GPSLatitude: "51/1 30/1 0/1" }],
+      ["picture", "a place name", { ...good, location: "London" }],
+      ["picture", "a camera over 100 characters", { ...good, camera: "x".repeat(101) }],
+      ["picture", "an empty lens", { ...good, lens: "" }],
+      ["picture", "a control character", { ...good, camera: "a\u0007b" }],
+      ["picture", "a moment with a zone or no time", { ...good, taken: "2026-11-24T14:41:05Z" }],
+      ["picture", "a bidi override", { ...good, lens: "a‮b" }],
+      ["picture", "a zero-width space", { ...good, camera: "a​b" }],
+      ["picture", "a side over a million", { w: 1_000_001, h: 1 }],
+      ["picture", "a negative length", { durationMs: -1 }],
+      ["picture", "a shutter that is not a fraction or seconds", { ...good, shutter: "fast" }],
+      ["picture", "an f-number over 100", { ...good, fnum: 101 }],
+      ["picture", "an ISO over the cap", { ...good, iso: 10_000_001 }],
+      ["picture", "a format character in a new text field", { ...good, software: "a‮b" }],
+    ] as const)("META-02 refuses on a %s: %s", (kind, _, extra) => {
+      expect(() => refusing[kind](extra)).toThrow();
     });
   });
 
   it("META-02 a converted picture stores its info and a video its length beside the row, and the tree answer carries both", async () => {
     const stored = async (ext: string) => {
-      const m = await member();
-      const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
-      const key = `u/${m.id}/${fileId}/v1/orig`;
-      await env.LIBRARY.put(key, "x".repeat(50));
-      await d1(
-        "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'ready', 0, 0, 0)",
-        ...[fileId, m.id, `a.${ext}`, ext, 50, "a".repeat(64), key],
-      );
-      const target = { kind: "library", userId: m.id } as const;
-      const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
-      expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
-      await vi.waitFor(
-        async () => {
-          await runDurableObjectAlarm(converterStub(env, fileId, 1));
-          expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done" });
-        },
-        { timeout: 10_000, interval: 1 },
-      );
+      const { m, fileId, settled } = await libraryRun(ext, "x".repeat(50));
+      await settled({ status: "done" });
       return (await fileRow(dbOf(env.DB), m.id, fileId))?.derived.info;
     };
     expect(await stored("heic")).toEqual({
@@ -914,29 +887,16 @@ describe("the converter", () => {
     ["ppt", true],
     ["pptx", false],
   ])("ANIM-09 a .%s with timing stores it in slides.json, and its own deck.pptx only when %s", async (ext, stored) => {
-    const m = await member();
-    const fileId = `f${crypto.randomUUID().slice(0, 12)}`;
-    const key = `u/${m.id}/${fileId}/v1/orig`;
     const timing = [
       { hidden: false, clicks: 2, auto: false, triggers: false },
       { hidden: true, clicks: 0, auto: false, triggers: false },
       { hidden: false, clicks: 0, auto: true, triggers: false },
     ];
-    const body = `${"x".repeat(50)}BLOOP-STUB-TIMING:${JSON.stringify(timing)}`;
-    await env.LIBRARY.put(key, body);
-    await d1(
-      "INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'ready', 0, 0, 0)",
-      ...[fileId, m.id, `a.${ext}`, ext, body.length, "a".repeat(64), key],
+    const { m, fileId, settled } = await libraryRun(
+      ext,
+      `${"x".repeat(50)}BLOOP-STUB-TIMING:${JSON.stringify(timing)}`,
     );
-    const target = { kind: "library", userId: m.id } as const;
-    const start = { ownerKind: "library", fileId, version: 1, profile: "full", scope: m.id, target } as const;
-    expect(await startConversion(convertDepsFor(env), start)).toEqual({ state: "queued" });
-    const conv = converterStub(env, fileId, 1);
-    const done = async () => {
-      await runDurableObjectAlarm(conv);
-      expect(await readRun(dbOf(env.DB), fileId, 1, "library")).toMatchObject({ status: "done", has_motion: 1 });
-    };
-    await vi.waitFor(done, { timeout: 10_000, interval: 1 });
+    await settled({ status: "done", has_motion: 1 });
     const prefix = `u/${m.id}/${fileId}/v1/d/`;
     const keys = (await env.LIBRARY.list({ prefix })).objects.map((o) => o.key);
     expect(keys.includes(`${prefix}deck.pptx`)).toBe(stored);
