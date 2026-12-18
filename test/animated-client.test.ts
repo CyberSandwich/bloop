@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
 const { check, fromPlayer, pagePlan, resolve, toPlayer, END, MAX_STEPS } = await load("core/steps");
-const { open, withinLimits, ACK_MS, READY_MS, SETTLE_MS, MAX_ENTRIES, MAX_UNPACKED } = await load("core/animated");
+const { open } = await load("core/animated");
 const { serve, scrub, reaches, quiet } = await load("player/frame");
 
 // Slide 0 has two builds and an auto first group, slide 1 is hidden, slide 2 has one build.
@@ -126,8 +126,8 @@ describe("animated: the deck's zip is bounded before the converter sees it", () 
   it.each([
     ["a small deck", zip([10, 20]), true],
     ["an empty archive", zip([]), true],
-    ["more entries than the cap", zip(new Array(MAX_ENTRIES + 1).fill(1)), false],
-    ["declared unpacked size over the cap", zip([MAX_UNPACKED, 1]), false],
+    ["more entries than the cap", zip(new Array(10_001).fill(1)), false],
+    ["declared unpacked size over the cap", zip([536_870_912, 1]), false],
     ["a zip64 sentinel size", zip([0xffffffff]), false],
     ["a zip64 sentinel count", zip([1], { count: 0xffff }), false],
     ["a directory that holds fewer entries than the end record counts", zip([1, 1], { count: 3 }), false],
@@ -137,18 +137,15 @@ describe("animated: the deck's zip is bounded before the converter sees it", () 
     ["bytes after the end record", zip([1], { trailing: 1 }), false],
     ["bytes that are not a zip", new ArrayBuffer(8), false],
     ["no bytes", new ArrayBuffer(0), false],
-  ])("%s", (_name, buffer, ok) => {
-    expect(withinLimits(buffer)).toBe(ok);
-  });
-
-  it("a deck past the caps falls to images and is never sent to the frame", async () => {
+  ])("a deck with %s", async (_name, buffer, ok) => {
     const { handle, events } = start();
-    zipBytes = zip([MAX_UNPACKED, 1]);
+    zipBytes = buffer;
     handle.go(1, 0);
     fromFrame({ t: "hello" });
     await flush();
-    expect(events.fail).toEqual(["limits"]);
-    expect(decks()).toEqual([]);
+    // A deck past the caps falls to images and is never sent to the frame.
+    expect(events.fail).toEqual(ok ? [] : ["limits"]);
+    expect(decks()).toHaveLength(ok ? 1 : 0);
   });
 });
 
@@ -285,20 +282,18 @@ describe("animated: the frame and who may speak", () => {
     expect(frame.attrs).toEqual({ sandbox: "allow-scripts", inert: "" });
     expect(frame.title).toBe("Animated slides");
     expect(frame.src).toBe("https://files.example.test/x/player");
-  });
-
-  it("the screen page takes no key, wheel or touch input for the player: it listens for messages only, and the frame is inert", () => {
-    start();
+    // No popups or top navigation (a deck's hyperlink moves nothing outside the frame), and no key, wheel or touch
+    // input for the player: the page listens for messages only.
     expect(listened).toEqual(["message"]);
-    expect(frame.attrs).toMatchObject({ inert: "" });
-    // No popups or top navigation: a deck's hyperlink cannot open or move anything outside the frame.
-    expect(frame.attrs.sandbox).toBe("allow-scripts");
   });
 
-  it("each deck gets its own frame: dispose removes it, and a new open makes another", () => {
+  it("each deck gets its own frame: dispose removes it and stops listening, and a new open makes another", async () => {
     const first = frame;
-    start().handle.dispose();
+    const { handle, events } = await ready();
+    handle.dispose();
     expect(first.removed).toBe(true);
+    expect(handlers).toEqual([]);
+    expect(events.fail).toEqual([]);
     frame = fakeFrame();
     start();
     expect(frame).not.toBe(first);
@@ -394,42 +389,34 @@ describe("animated: the frame and who may speak", () => {
     await flush();
     expect(second.events.fail).toEqual(["fetch"]);
   });
-
-  it("dispose removes the frame and stops listening", async () => {
-    const { handle, events } = await ready();
-    handle.dispose();
-    expect(frame.removed).toBe(true);
-    expect(handlers).toEqual([]);
-    expect(events.fail).toEqual([]);
-  });
 });
 
 describe("animated: timing and agreement", () => {
-  it("ANIM-06 a frame that never says hello fails after READY_MS from the first go", async () => {
+  it("ANIM-06 a frame that never says hello fails after 10 s from the first go", async () => {
     const { handle, events } = start();
-    await vi.advanceTimersByTimeAsync(READY_MS * 2);
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(events.fail).toEqual([]);
     handle.go(1, 0);
-    await vi.advanceTimersByTimeAsync(READY_MS - 1);
+    await vi.advanceTimersByTimeAsync(9_999);
     expect(events.fail).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(events.fail).toEqual(["hello"]);
   });
 
-  it("ANIM-06 convert and mount over READY_MS fail, counted from the bytes sent", async () => {
+  it("ANIM-06 convert and mount over 10 s fail, counted from the bytes sent", async () => {
     const { handle, events } = start();
     handle.go(1, 0);
     fromFrame({ t: "hello" });
     await flush();
-    await vi.advanceTimersByTimeAsync(READY_MS - 1);
+    await vi.advanceTimersByTimeAsync(9_999);
     expect(events.fail).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(events.fail).toEqual(["ready"]);
   });
 
-  it("ANIM-06 a command with no state within ACK_MS fails", async () => {
+  it("ANIM-06 a command with no state within 2 s fails", async () => {
     const { events } = await ready();
-    await vi.advanceTimersByTimeAsync(ACK_MS - 1);
+    await vi.advanceTimersByTimeAsync(1_999);
     expect(events.fail).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(events.fail).toEqual(["ack"]);
@@ -442,17 +429,14 @@ describe("animated: timing and agreement", () => {
     ]);
   });
 
-  it.each([
-    ["a diagnostic", { ...READY, diagnostics: 2 }, "diagnostics"],
-    ["a slide count that fits neither", { slides: 4, steps: [0, 0, 0, 0], diagnostics: 0 }, "slides"],
-    ["a build count that disagrees with the XML", { ...READY, steps: [2, 0, 1] }, "steps"],
-  ])("a ready with %s falls to images", async (_name, report, reason) => {
+  // Every disagreement is a row of "steps: the agreement check"; one proves that a ready is held to it.
+  it("a ready with a diagnostic falls to images", async () => {
     const { handle, events } = start();
     handle.go(1, 0);
     fromFrame({ t: "hello" });
     await flush();
-    fromFrame({ t: "ready", ...report, ms: {} });
-    expect(events.fail).toEqual([reason]);
+    fromFrame({ t: "ready", ...READY, diagnostics: 2, ms: {} });
+    expect(events.fail).toEqual(["diagnostics"]);
     expect(events.ready).toEqual([]);
   });
 
@@ -515,21 +499,22 @@ describe("animated: driving the player", () => {
     expect(events.shown.at(-1)).toEqual({ page: 2, step: 0, steps: 1, running: true });
   });
 
-  it("a slide change still playing is left to finish, then seeked to if it does not", async () => {
-    // Page 2's first build plays by itself, so the player only reaches its place once the slide change ends.
-    const { handle, events } = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], {
-      slides: 2,
-      steps: [0, 2],
-      diagnostics: 0,
-    });
+  /** Page 2's first build plays by itself, so the player only reaches its place once the slide change ends. */
+  async function turning() {
+    const s = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], { slides: 2, steps: [0, 2], diagnostics: 0 });
     answer();
-    handle.go(2, 0);
+    s.handle.go(2, 0);
+    return s;
+  }
+
+  it("a slide change still playing is left to finish, then seeked to if it does not", async () => {
+    const { handle, events } = await turning();
     expect(commands().at(-1)).toMatchObject({ how: "play", slide: 1, step: 1 });
     const turn = commands().length;
     sit(1, 0, { running: true, transition: true });
     handle.go(2, 0);
     expect(commands()).toHaveLength(turn);
-    await vi.advanceTimersByTimeAsync(SETTLE_MS - 1);
+    await vi.advanceTimersByTimeAsync(4_999);
     expect(commands()).toHaveLength(turn);
     await vi.advanceTimersByTimeAsync(1);
     expect(commands().at(-1)).toMatchObject({ how: "seek", slide: 1, step: 1 });
@@ -537,33 +522,21 @@ describe("animated: driving the player", () => {
   });
 
   it("a player that keeps posting while it plays cannot push the settle deadline back", async () => {
-    const { handle, events } = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], {
-      slides: 2,
-      steps: [0, 2],
-      diagnostics: 0,
-    });
-    answer();
-    handle.go(2, 0);
+    const { events } = await turning();
     const turn = commands().length;
     for (let i = 0; i < 4; i++) {
       sit(1, 0, { running: true, transition: true });
-      await vi.advanceTimersByTimeAsync(SETTLE_MS / 5);
+      await vi.advanceTimersByTimeAsync(1_000);
     }
     sit(1, 0, { running: true, transition: true });
     expect(commands()).toHaveLength(turn);
-    await vi.advanceTimersByTimeAsync(SETTLE_MS / 5);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(commands().at(-1)).toMatchObject({ how: "seek", slide: 1, step: 1 });
     expect(events.fail).toEqual([]);
   });
 
   it("a slide change that ends in time is reported at its place without a seek", async () => {
-    const { handle, events } = await ready([{ clicks: 0 }, { clicks: 1, auto: true }], {
-      slides: 2,
-      steps: [0, 2],
-      diagnostics: 0,
-    });
-    answer();
-    handle.go(2, 0);
+    const { events } = await turning();
     const turn = commands().length;
     sit(1, 0, { running: true, transition: true });
     sit(1, 1, { running: true });
@@ -803,15 +776,11 @@ describe("frame: the sandboxed end", () => {
     expect(r.mounted).toHaveLength(1);
   });
 
-  it("a converter that overflows its stack on a deeply nested deck posts an error, not a ready", async () => {
-    const r = frameRig({ fail: true, overflow: true });
-    r.hear({ t: "deck", nonce: "uuid-1", bytes: new ArrayBuffer(1) });
-    await flush();
-    expect(sentTypes(r)).toEqual(["hello", "error"]);
-  });
-
-  it("a deck that fails to convert posts an error", async () => {
-    const r = frameRig({ fail: true });
+  it.each([
+    ["a converter that overflows its stack on a deeply nested deck", { fail: true, overflow: true }],
+    ["a deck that fails to convert", { fail: true }],
+  ])("%s posts an error, not a ready", async (_name, opts) => {
+    const r = frameRig(opts);
     r.hear({ t: "deck", nonce: "uuid-1", bytes: new ArrayBuffer(1) });
     await flush();
     expect(sentTypes(r)).toEqual(["hello", "error"]);

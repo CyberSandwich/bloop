@@ -12,17 +12,17 @@ import { check, fromPlayer, MAX_STEPS, pagePlan, resolve, toPlayer } from "./ste
 import { still } from "./still.js";
 
 /** From the deck's bytes sent to the player mounted. */
-export const READY_MS = 10_000;
+const READY_MS = 10_000;
 /** A command answered, or the frame is gone. */
-export const ACK_MS = 2_000;
+const ACK_MS = 2_000;
 /** A slide change or build left to finish on its own before the player is seeked to the place. */
-export const SETTLE_MS = 5_000;
+const SETTLE_MS = 5_000;
 /** The deck's download; images show meanwhile, so it may be slow. */
 const DECK_MS = 5 * MINUTE_MS;
 const MAX_SLIDES = 5000;
 /** The most a deck's zip may hold, read from its central directory before the converter sees a byte. */
-export const MAX_ENTRIES = 10_000;
-export const MAX_UNPACKED = 512 * MIB;
+const MAX_ENTRIES = 10_000;
+const MAX_UNPACKED = 512 * MIB;
 const MAX_NONCE = 64;
 
 /**
@@ -108,7 +108,7 @@ function parse(d) {
  * inflate must cap its own output.
  * @param {ArrayBuffer} buffer
  */
-export function withinLimits(buffer) {
+function withinLimits(buffer) {
   if (buffer.byteLength < 22) return false;
   const v = new DataView(buffer);
   const end = Math.max(0, buffer.byteLength - 22 - 0xffff);
