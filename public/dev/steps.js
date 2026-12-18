@@ -44,7 +44,7 @@ export async function walk(steps) {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
     // A drop or paste is taken once the list has loaded (on /library, once the regions that take it are in).
-    if (step.drag || step.paste) await appears("#list .fm-row, #side [data-act]");
+    if (step.drag || step.paste) await appears(location.pathname === "/library" ? "#side [data-act]" : "#list .fm-row");
     if (step.drag)
       document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: carried(step.drag) }));
     if (step.paste)
