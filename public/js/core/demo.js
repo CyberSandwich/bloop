@@ -7,7 +7,7 @@ const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 // The demo account's item names are owned by src/shared/demo-catalog.ts (kept out of the pages' first load); this
 // module owns the deck's page count and the id slug.
 /** The deck's pre-rendered page count: public/img/demo-slide-1..N (tools/render-slides.py). */
-export const DECK_PAGES = 5;
+const DECK_PAGES = 5;
 export const demoId = (/** @type {string} */ name) => `demo-${name.split(".")[0]?.toLowerCase()}`;
 
 /** The demo deck's pages, one AVIF and one WebP each (tools/render-slides.py). */

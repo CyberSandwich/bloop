@@ -36,7 +36,7 @@ const optionalGroupOf = (ext: string): Group | null => (SECOND_CONVERT_EXTS.incl
 
 // ---------------------------------------------------------------- the path grammar (anchored, ASCII only)
 
-export type PathInfo =
+type PathInfo =
   | { type: "pdf" }
   | { type: "json"; name: "slides.json" | "notes.json" | "meta.json" }
   | { type: "thumb" }
