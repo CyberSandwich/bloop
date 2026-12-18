@@ -106,7 +106,9 @@ function rowFace(it, depth, open, s, cols) {
                 [glyph("ellipsis")],
               ),
             ]
-          : [],
+          : tree
+            ? [glyph("chevron-right")]
+            : [],
       ),
     ],
   });

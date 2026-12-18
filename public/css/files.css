@@ -303,3 +303,15 @@ button.fm-add {
   box-shadow: inset 0 0 0 1.5px var(--hairline);
   color: var(--ink-2);
 }
+/* a chooser folder's chevron, in the ⋯ column on the phone only: decorative, the row's tap opens; down while open */
+[aria-expanded="true"] .fm-act > .icon {
+  rotate: 90deg;
+}
+.fm-main:not([data-layout="phone"]) .fm-act > .icon {
+  display: none;
+}
+.fm-main[data-layout="phone"] .fm-act:has(> .icon) {
+  display: flex;
+  justify-content: center;
+  color: var(--ink-2);
+}
