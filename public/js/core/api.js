@@ -15,7 +15,7 @@ import { FETCH_TIMEOUT_MS } from "./timing.js";
  * The table of codes loads on the first failure, not with the page: a read that works never needs it.
  * @param {unknown} code
  * @param {object} [extra] another page's own table of codes (the account pages': errors-app.js)
- * @returns {Promise<boolean>} rejects when the table did not load (offline), which the caller reports as such
+ * @returns {Promise<boolean>} rejects when the table did not load
  */
 const isErrorCode = async (code, extra) =>
   typeof code === "string" &&
@@ -94,9 +94,8 @@ export function createApi(deps = {}) {
     const code = body?.code;
     // Retry-After in whole seconds (an HTTP date is not honored).
     const after = Number(res.headers.get("Retry-After"));
-    const known = await isErrorCode(code, deps.extra).catch(() => null);
-    if (known === null) return { ok: false, error: "offline" };
-    const error = known
+    // With no table (a deploy replaced it, or the network went) the server's own code stands: a sign-in refusal must read as one.
+    const error = (await isErrorCode(code, deps.extra).catch(() => true))
       ? /** @type {ErrorCode} */ (code)
       : res.status >= 500 || body === null
         ? "service_down"
