@@ -3,6 +3,7 @@
 // a refused write takes back its own edit alone, and Delete Now and Empty Trash ask before anything is sent. No page:
 // the motion, the toast and the dialogs are stand-ins. Project `node`.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { file, folder, NOW } from "./library-fixtures.ts";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
@@ -34,38 +35,17 @@ const { askName } = await load("library/rename");
 const { resolveClashes } = await load("library/dialogs");
 const writes = await load("library/writes");
 
-const NOW = new Date(2026, 11, 2, 10, 40).getTime();
 const DAY = 86_400_000;
 
-const file = (id: string, name: string, folderId?: string) => ({
-  id,
-  name,
-  ext: name.split(".").pop() ?? "",
-  kind: "document",
-  bytes: 1000,
-  status: "ready",
-  updatedAt: NOW,
-  ...(folderId ? { folderId } : {}),
-  selected: false,
-  disabled: false,
-  derived: { state: "ready" },
-});
-const folder = (id: string, name: string, parentId: string | null = null) => ({
-  id,
-  parentId,
-  name,
-  createdAt: NOW,
-  updatedAt: NOW,
-});
 /** Archive holds 2025 (which holds Old.pptx) and Talk.pptx; the top holds Talk.pptx, Notes.docx and a second Archive-named file. */
 const library = () => ({
   folders: [folder("ar", "Archive"), folder("y25", "2025", "ar"), folder("dr", "Drafts")],
   files: [
-    file("old", "Old.pptx", "y25"),
-    file("arTalk", "Talk.pptx", "ar"),
+    file("old", "Old.pptx", { folderId: "y25" }),
+    file("arTalk", "Talk.pptx", { folderId: "ar" }),
     file("talk", "Talk.pptx"),
     file("notes", "Notes.docx"),
-    file("draft", "Plan.docx", "dr"),
+    file("draft", "Plan.docx", { folderId: "dr" }),
   ],
   trash: { count: 1, bytes: 1000, files: [{ ...file("gone", "Gone.pdf"), purgeAfter: NOW + 3 * DAY }], folders: [] },
   limits: { trashDays: 30 },
@@ -100,8 +80,8 @@ describe("what each write leaves", () => {
   it("Restore puts a file back in its folder under a free name, or at the top when its folder is gone", () => {
     const w = library();
     w.trash.files.push(
-      { ...file("t2", "Plan.docx", "dr"), purgeAfter: NOW },
-      { ...file("t3", "Lost.pdf", "nope"), purgeAfter: NOW },
+      { ...file("t2", "Plan.docx", { folderId: "dr" }), purgeAfter: NOW },
+      { ...file("t3", "Lost.pdf", { folderId: "nope" }), purgeAfter: NOW },
     );
     const back = E.restored(w, ["t2", "t3"]);
     expect(back.files.find((f: { id: string }) => f.id === "t2")).toMatchObject({
@@ -129,7 +109,7 @@ describe("what each write leaves", () => {
 
   it("a merge joins what the incoming folder holds to the folder of its name, keeping both of a name both hold", () => {
     const w = { ...library(), folders: [...library().folders, folder("ar2", "Archive", "dr")] };
-    w.files.push(file("x", "Talk.pptx", "ar2"), file("y", "New.pptx", "ar2"));
+    w.files.push(file("x", "Talk.pptx", { folderId: "ar2" }), file("y", "New.pptx", { folderId: "ar2" }));
     const m = E.merged(E.moved(w, [{ id: "ar2", to: null, name: "Archive" }]), ["ar2"], null);
     expect(m.folders.some((f: { id: string }) => f.id === "ar2")).toBe(false);
     expect(
@@ -160,7 +140,7 @@ describe("what a move acts on and asks", () => {
   it("asks about each name the destination holds, a folder meeting a folder with Merge when it brings something new", () => {
     const w = library();
     w.folders.push(folder("y25b", "2025", "dr"));
-    w.files.push(file("n1", "Fresh.pptx", "y25b"));
+    w.files.push(file("n1", "Fresh.pptx", { folderId: "y25b" }));
     expect(E.clashes(w, ["talk", "notes", "y25b"], "ar")).toEqual([
       { key: "talk", name: "Talk.pptx", folder: false, merge: false },
       { key: "y25b", name: "2025", folder: true, merge: true },
@@ -218,21 +198,17 @@ describe("what a move acts on and asks", () => {
 });
 
 describe("which names a rename refuses", () => {
+  // The name's owner, what is typed, and the refusal (none when the name is taken).
   it.each([
-    ["a name the folder holds, case ignored", "ar", "drafts", "taken"],
-    ["a Windows device name", "talk", "CON", "reserved"],
-    ["a character Windows cannot write", "talk", "a:b", "chars"],
-    ["a leading period", "dr", ".hidden", "period"],
-    ["a trailing space or period", "dr", "Drafts.", "end"],
+    ["refuses a name the folder holds, case ignored", "ar", "drafts", "taken"],
+    ["refuses a Windows device name", "talk", "CON", "reserved"],
+    ["refuses a character Windows cannot write", "talk", "a:b", "chars"],
+    ["refuses a leading period", "dr", ".hidden", "period"],
+    ["refuses a trailing space or period", "dr", "Drafts.", "end"],
+    ["takes its own name in another case", "talk", "TALK", undefined],
+    ["takes a name held only in another folder", "talk", "Plan", undefined],
   ])("%s", (_what, id, typed, code) => {
     expect(E.nameProblem(library(), id, typed)?.code).toBe(code);
-  });
-
-  it.each([
-    ["its own name in another case", "talk", "TALK"],
-    ["a name held only in another folder", "talk", "Plan"],
-  ])("takes %s", (_what, id, typed) => {
-    expect(E.nameProblem(library(), id, typed)).toBeNull();
   });
 });
 
@@ -261,6 +237,20 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // The page's own load sends a read, which read.js numbers by raising `reads`.
 const host = { load: vi.fn(() => store.set({ reads: store.get().reads + 1 })), ready: Promise.resolve() };
 
+type Sent = ReturnType<typeof network>;
+/** Runs a command and lets the requests it starts go out. */
+const act = async (id: string, arg?: string) => {
+  perform(id, arg, host);
+  await tick();
+};
+/** Answers one request (the last, or the one at `at`) and lets the page settle. */
+const reply = async (sent: Sent, status: number, body: object, at = sent.length - 1) => {
+  sent[at]?.answer(status, body);
+  await tick();
+};
+/** The write took, and wrote `ids`. */
+const took = (sent: Sent, ids: string[], at?: number) => reply(sent, 200, { done: ids, refused: [] }, at);
+
 describe("the write path", () => {
   writes.start();
   let reads = 0;
@@ -281,23 +271,19 @@ describe("the write path", () => {
       { files: ["notes"], folders: [] },
       { files: ["talk"], folders: [] },
     ]);
-    sent[0]?.answer(400, { code: "bad_request" });
-    await tick();
+    await reply(sent, 400, { code: "bad_request" }, 0);
     const tree = store.get().tree;
     expect(tree.all.map((i: { id: string }) => i.id)).toContain("notes");
     expect(tree.trash.map((i: { id: string }) => i.id)).toContain("talk");
-    sent[1]?.answer(200, { done: ["talk"], refused: [] });
-    await tick();
+    await took(sent, ["talk"], 1);
     expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("talk");
   });
 
   it("a toast's Undo takes back its own change, not the latest, and does nothing twice", async () => {
     const sent = network();
     for (const id of ["notes", "talk"]) {
-      perform("trash", id, host);
-      await tick();
-      sent.at(-1)?.answer(200, { done: [id], refused: [] });
-      await tick();
+      await act("trash", id);
+      await took(sent, [id]);
     }
     const first = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     first.action.run();
@@ -310,30 +296,22 @@ describe("the write path", () => {
   });
 
   describe("Redo", () => {
-    const answered = async (sent: ReturnType<typeof network>) => {
-      sent.at(-1)?.answer(200, { done: ["notes"], refused: [] });
-      await tick();
-    };
-    const trashAndUndo = async (sent: ReturnType<typeof network>) => {
-      perform("trash", "notes", host);
-      await tick();
-      await answered(sent);
-      perform("undo", undefined, host);
-      await tick();
-      await answered(sent);
+    const trashAndUndo = async (sent: Sent) => {
+      await act("trash", "notes");
+      await took(sent, ["notes"]);
+      await act("undo");
+      await took(sent, ["notes"]);
     };
 
     it("sends the change again after an Undo, and Undo then takes it back again", async () => {
       const sent = network();
       await trashAndUndo(sent);
-      perform("redo", undefined, host);
-      await tick();
-      await answered(sent);
+      await act("redo");
+      await took(sent, ["notes"]);
       expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("notes");
       expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Redone", tone: "success" });
-      perform("undo", undefined, host);
-      await tick();
-      await answered(sent);
+      await act("undo");
+      await took(sent, ["notes"]);
       expect(sent.map((s) => s.url)).toEqual([
         "/api/library/trash",
         "/api/library/restore",
@@ -346,12 +324,9 @@ describe("the write path", () => {
     it("is cleared by a new change", async () => {
       const sent = network();
       await trashAndUndo(sent);
-      perform("trash", "talk", host);
-      await tick();
-      sent.at(-1)?.answer(200, { done: ["talk"], refused: [] });
-      await tick();
-      perform("redo", undefined, host);
-      await tick();
+      await act("trash", "talk");
+      await took(sent, ["talk"]);
+      await act("redo");
       expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/trash"]);
     });
   });
@@ -361,19 +336,15 @@ describe("the write path", () => {
     ["a 4xx drops its step", 400, 2],
   ])("an Undo the server answered with %s", async (_what, status, sends) => {
     const sent = network();
-    perform("trash", "notes", host);
-    await tick();
-    sent[0]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await act("trash", "notes");
+    await took(sent, ["notes"], 0);
     const undo = toast.mock.calls.at(-1)?.[0].action;
     undo.run();
     await tick();
-    sent[1]?.answer(status, { code: "bad_request" });
-    await tick();
+    await reply(sent, status, { code: "bad_request" }, 1);
     undo.run();
     await tick();
-    sent[2]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await took(sent, ["notes"], 2);
     expect(sent.map((s) => s.url)).toEqual(
       ["/api/library/trash", "/api/library/restore", "/api/library/restore"].slice(0, sends),
     );
@@ -384,15 +355,12 @@ describe("the write path", () => {
     perform("rename", "talk", host);
     askName.mock.calls.at(-1)?.[2]("Keynote");
     await tick();
-    sent[0]?.answer(200, {});
-    await tick();
+    await reply(sent, 200, {}, 0);
     const renamed = toast.mock.calls.at(-1)?.[0].action;
     // Trash takes both, the server keeps one back: it has no Undo, but "talk" is written.
     store.set({ sel: new Set(["notes", "talk"]) });
-    perform("trash", undefined, host);
-    await tick();
-    sent[1]?.answer(200, { done: ["talk"], refused: [{ id: "notes", code: "bad_request" }] });
-    await tick();
+    await act("trash");
+    await reply(sent, 200, { done: ["talk"], refused: [{ id: "notes", code: "bad_request" }] }, 1);
     renamed.run();
     await tick();
     expect(sent.map((s) => s.url)).toEqual(["/api/library/talk", "/api/library/trash"]);
@@ -400,16 +368,12 @@ describe("the write path", () => {
 
   it("a later change to an item ends the Undo of an earlier one", async () => {
     const sent = network();
-    perform("trash", "notes", host);
-    await tick();
-    sent[0]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await act("trash", "notes");
+    await took(sent, ["notes"], 0);
     const trashed = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     store.set({ view: "trash" });
-    perform("restore", "notes", host);
-    await tick();
-    sent[1]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await act("restore", "notes");
+    await took(sent, ["notes"], 1);
     trashed.action.run();
     await tick();
     expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore"]);
@@ -422,35 +386,28 @@ describe("the write path", () => {
     store.set({ view: "trash" });
     const sent = network();
     choose.mockResolvedValueOnce({ value: "cancel", all: false });
-    perform(id, arg, host);
-    await tick();
+    await act(id, arg);
     expect(sent).toEqual([]);
     expect(store.get().tree.trash.length).toBe(1);
     choose.mockResolvedValueOnce({ value: "delete", all: false });
-    perform(id, arg, host);
-    await tick();
+    await act(id, arg);
     expect(sent.map((s) => [s.url, s.body])).toEqual([["/api/library/trash/delete", body]]);
-    sent[0]?.answer(202, { due: 1 });
-    await tick();
+    await reply(sent, 202, { due: 1 }, 0);
   });
 
   it("a second Trash of an item still being trashed sends nothing", async () => {
     const sent = network();
     perform("trash", "notes", host);
-    perform("trash", "notes", host);
-    await tick();
+    await act("trash", "notes");
     expect(sent.map((s) => s.body)).toEqual([{ files: ["notes"], folders: [] }]);
-    sent[0]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await took(sent, ["notes"], 0);
   });
 
   it("a read sent before a write finished keeps its edit; the first read sent after it drops it", async () => {
     const sent = network();
-    perform("trash", "notes", host);
-    await tick();
+    await act("trash", "notes");
     store.set({ reads: reads + 1 });
-    sent[0]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
+    await took(sent, ["notes"], 0);
     const inTrash = () => store.get().tree.trash.map((i: { id: string }) => i.id);
     store.set({ answer: library(), read: reads + 1 });
     store.flush();
@@ -467,30 +424,24 @@ describe("the write path", () => {
     store.set({ answer: w, tree: build(w, NOW), view: "trash" });
     store.flush();
     const sent = network();
-    perform("restore", "tf", host);
-    await tick();
-    sent[0]?.answer(200, { done: ["tf"], refused: [], within: ["t1", "t2"] });
-    await tick();
-    perform("undo", undefined, host);
-    await tick();
+    await act("restore", "tf");
+    await reply(sent, 200, { done: ["tf"], refused: [], within: ["t1", "t2"] }, 0);
+    await act("undo");
     expect(sent.map((s) => [s.url, s.body])).toEqual([
       ["/api/library/restore", { files: [], folders: ["tf"] }],
       ["/api/library/trash", { files: [], folders: ["tf"], within: ["t1", "t2"] }],
     ]);
-    sent[1]?.answer(200, { done: ["tf"], refused: [] });
-    await tick();
+    await took(sent, ["tf"], 1);
   });
 
   it("a move that half landed offers Undo for the group that did", async () => {
     const sent = network();
     resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
     toast.mockClear();
-    const moving = writes.moveTo(["talk", "notes"], "ar", false, host);
-    await tick();
-    sent[0]?.answer(200, { done: ["talk"], refused: [{ id: "x", code: "no" }], replaced: ["arTalk"] });
-    await tick();
-    sent[1]?.answer(503, {});
-    expect(await moving).toBe(true);
+    store.set({ sel: new Set(["talk", "notes"]) });
+    await act("move-to", "ar");
+    await reply(sent, 200, { done: ["talk"], refused: [{ id: "x", code: "no" }], replaced: ["arTalk"] }, 0);
+    await reply(sent, 503, {}, 1);
     // One toast says the rest did not move, and still offers Undo for what did.
     expect(toast.mock.calls).toHaveLength(1);
     expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Unchanged", tone: "warning" });
@@ -499,10 +450,8 @@ describe("the write path", () => {
     expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
       ["/api/library/move", { files: ["talk"], folders: [], to: null }],
     ]);
-    sent[2]?.answer(200, { done: ["talk"], refused: [] });
-    await tick();
-    sent[3]?.answer(200, { done: ["arTalk"], refused: [] });
-    await tick();
+    await took(sent, ["talk"], 2);
+    await took(sent, ["arTalk"], 3);
     expect(sent.slice(3).map((s) => [s.url, s.body])).toEqual([
       ["/api/library/restore", { files: ["arTalk"], folders: [] }],
     ]);
@@ -511,28 +460,22 @@ describe("the write path", () => {
   it("Empty Trash ends the Undo of a Replace whose holder the page had not seen in the trash", async () => {
     const sent = network();
     resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
-    const moving = writes.moveTo(["talk"], "ar", false, host);
-    await tick();
-    sent[0]?.answer(200, { done: ["talk"], refused: [], replaced: ["arTalk"] });
-    await moving;
+    store.set({ sel: new Set(["talk"]) });
+    await act("move-to", "ar");
+    await reply(sent, 200, { done: ["talk"], refused: [], replaced: ["arTalk"] }, 0);
     const replaced = toast.mock.calls.at(-1)?.[0].action;
     perform("rename", "notes", host);
     askName.mock.calls.at(-1)?.[2]("Memo");
     await tick();
-    sent[1]?.answer(200, {});
-    await tick();
+    await reply(sent, 200, {}, 1);
     const renamed = toast.mock.calls.at(-1)?.[0].action;
     store.set({ view: "trash" });
     choose.mockResolvedValue({ value: "delete", all: false });
     // Delete Now of an unrelated item keeps both steps; Empty Trash keeps the rename and ends the Replace.
-    perform("delete-now", "gone", host);
-    await tick();
-    sent[2]?.answer(202, { due: 1 });
-    await tick();
-    perform("empty-trash", undefined, host);
-    await tick();
-    sent[3]?.answer(202, { due: 1 });
-    await tick();
+    await act("delete-now", "gone");
+    await reply(sent, 202, { due: 1 }, 2);
+    await act("empty-trash");
+    await reply(sent, 202, { due: 1 }, 3);
     replaced.run();
     renamed.run();
     await tick();
@@ -619,7 +562,7 @@ describe("LINK-06 links in the library answer", () => {
 
   it("a link moves, renames and clashes only with links: a file of its name is no clash, a link of its name is", () => {
     const w = withLinks();
-    const talk = { ...file("e", "Example", "dr") };
+    const talk = { ...file("e", "Example", { folderId: "dr" }) };
     w.files.push(talk as never);
     expect(E.clashes(w, ["lk"], "dr")).toEqual([{ key: "lk", name: "Example", folder: false, merge: false }]);
     w.links.pop();
@@ -744,7 +687,8 @@ describe("LINK-06 the write path for links", () => {
 
   it("a copy of a link is refused with a word, and sends nothing", async () => {
     const sent = network();
-    expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);
+    store.set({ sel: new Set(["lk"]) });
+    await act("copy-to", "dr");
     expect(sent).toEqual([]);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", tone: "error" }));
   });
