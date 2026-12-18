@@ -210,7 +210,8 @@ main:has(> .side:not([hidden])) #stage,
   grid-template: 1fr auto auto auto 1fr / auto fit-content(calc(720px * var(--k, 1)));
   grid-template-areas: "qr ." "qr stage" "qr hint" "qr code" "qr .";
   column-gap: calc(clamp(48px, 6vw, 112px) * var(--k, 1));
-  row-gap: min(var(--space-5) * var(--k, 1), 3vh);
+  --row: min(var(--space-5) * var(--k, 1), 3vh);
+  row-gap: var(--row);
   justify-content: center;
   justify-items: start;
   text-align: left;
@@ -218,7 +219,9 @@ main:has(> .side:not([hidden])) #stage,
 .is-beside .qr-card {
   align-self: center;
 }
+/* The hint reads as the title's subline: half the row gap above it. */
 .is-beside .hint {
+  margin-top: calc(var(--row) * -0.5);
   font-size: clamp(13px, 3vh, 22px);
   line-height: 1.35;
   color: var(--ink-2);
