@@ -11,7 +11,7 @@ import { describedLink, linkPrefix, linkRow } from "./link-store.ts";
 import { copied, numbered } from "./names.ts";
 
 /** Files, links and folders one call copies at most, those inside a copied folder counted. */
-export const COPY_MAX = 50;
+const COPY_MAX = 50;
 
 export interface CopyDeps {
   env: { DB: unknown; LIBRARY: unknown };
