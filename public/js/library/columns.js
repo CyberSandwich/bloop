@@ -104,9 +104,15 @@ export function spreadColumns(files) {
   );
   if (shown.length === 0) return;
   // The name holds `--name-min` in the header and the rows; the last columns go while that overflows a line. Offsets,
-  // not rects: a rect carries a dragged column's translate.
+  // not rects or scrollWidth: both count a dragged or gliding column's translate. Each line is its cells' offsetParent.
   const lines = [files.querySelector(".fm-head"), rows[0]].filter((l) => l instanceof HTMLElement);
-  while (shown.length > 1 && lines.some((l) => l.scrollWidth > l.clientWidth)) {
+  const over = (/** @type {HTMLElement} */ l) => {
+    const end = l.clientWidth - Number.parseFloat(getComputedStyle(l).paddingRight);
+    return [...l.querySelectorAll(":scope > *, :scope > .fm-cols > *")].some(
+      (k) => k instanceof HTMLElement && k.offsetWidth && k.offsetLeft + k.offsetWidth > end + 0.5,
+    );
+  };
+  while (shown.length > 1 && lines.some(over)) {
     const off = /** @type {HTMLElement} */ (shown.pop()).dataset.c;
     for (const c of files.querySelectorAll(`.fm-c[data-c="${off}"]`)) c.classList.add("is-fit-off");
   }
