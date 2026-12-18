@@ -26,44 +26,6 @@ export function countLabel({ noun, page, total, step, steps }) {
   };
 }
 
-/**
- * Where an added file is until it is ready (design.md, Phone: Add a File), the head of its row's ⋯ menu: what
- * the phone does to it first, then that it sends (its ring shows how much) and finishes; a failed or refused one says
- * why.
- * @param {import("../types.js").AddRec} a
- */
-export function addLine(a) {
-  const { state, fraction, kind } = a;
-  if (state === "waiting") return "Waiting for Network";
-  if (state === "checking") return "Checking";
-  // Staged on the server, no bytes here after a reload: choosing the same file again resumes it (D22).
-  if (state === "paused") return "Upload Interrupted";
-  if (state === "failed" || state === "refused") return a.reason;
-  if (state === "preparing")
-    return kind === "photo" ? "Compressing" : kind === "video" ? "Removing location" : "Uploading";
-  // The ring on the row's tile shows the share sent: the line says only what is happening.
-  return fraction && fraction >= 1 ? "Finishing" : "Uploading";
-}
-
-/** The chooser's own words (phone/choose.js, phone/picked.js): its top row, an added file's ⋯ menu, the ticked pill. */
-export const CHOOSER = {
-  addFile: "Add File",
-  addLink: "Add Link",
-  retry: "Try Again",
-  resume: "Resume",
-  cancel: "Cancel",
-  remove: "Remove",
-  none: "No Files Selected",
-  /** The held Approve while a ticked add still sends (its fill is the progress). */
-  uploading: "Uploading",
-  /** A signed-in owner's added file, kept in their Library past the session (once, on the first saved). */
-  saved: "Saved to Your Library",
-  /** The pill's name with some ticked. @param {number} n */
-  picked: (n) => `${n} Selected`,
-  /** The ticked files past what the pill shows. @param {number} n */
-  over: (n) => `+${n}`,
-};
-
 /** The list's own closing row. */
 const SEND_FILE = { id: "send-file", label: "Add a File", kind: /** @type {const} */ ("text") };
 const CANCEL = { id: "cancel", label: "Cancel", kind: /** @type {const} */ ("secondary") };
@@ -135,7 +97,7 @@ export function phoneCopy(key, f) {
   const APPROVE = held
     ? {
         id: "approve",
-        label: CHOOSER.uploading,
+        label: "Uploading",
         kind: /** @type {const} */ ("primary"),
         disabled: true,
       }

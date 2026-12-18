@@ -6,8 +6,8 @@
 import { addedRows } from "./core/add-rows.js";
 /** @import {ErrorCode, PhoneStateKey, PhoneView} from "../../src/shared/protocol.ts" */
 import { phoneCopy } from "./core/copy-phone.js";
+import { didntLoad } from "./core/did-not-load.js";
 import { settleDock } from "./core/dock.js";
-import { didntLoad } from "./core/refusal.js";
 import { adopt, firstFile, phoneKey, remoteable } from "./core/states.js";
 import { toast } from "./core/toast.js";
 import { byId, focusTitle, isFramed, reloadOnRestore, setText, show } from "./core/ui.js";

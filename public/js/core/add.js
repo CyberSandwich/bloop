@@ -8,7 +8,7 @@ import { MAX_ITEMS } from "../shared/session.js";
 import { MIB } from "../shared/units.js";
 import { createApi } from "./api.js";
 import { bytesOver, itemsFull, reasonOf } from "./copy-add.js";
-import { CHOOSER } from "./copy-phone.js";
+import { CHOOSER } from "./copy-chooser.js";
 import { fileProblem, kindOf, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
 import { refusalToast } from "./refusal.js";

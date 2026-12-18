@@ -2,9 +2,9 @@
 // "Ends in" button and its countdown, and the support mail link.
 /** @import {ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
 import { MAIL_SUBJECT } from "../core/copy-phone.js";
+import { didntLoad } from "../core/did-not-load.js";
 import { countdown } from "../core/format.js";
 import { holdButton, setBusy } from "../core/loader.js";
-import { didntLoad } from "../core/refusal.js";
 import { leave, liveClaim, retryStep } from "../core/states.js";
 import { toast } from "../core/toast.js";
 import { ariaFlag, byId, el } from "../core/ui.js";
