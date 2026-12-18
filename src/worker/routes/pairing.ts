@@ -93,7 +93,6 @@ export const pairingRoutes: readonly Route[] = [
         screenRef,
         mode: body.value.mode,
         roomId: null,
-        roomName: null,
       });
       return respond(created, 201);
     }),

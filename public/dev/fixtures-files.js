@@ -109,8 +109,10 @@ const TRASHED = [
 ];
 const TRASHED_FOLDERS = [{ id: "t3", name: "Week 2", items: 1, purgeAfter: NOW + 3 * DAY_MS }];
 
-// The links at the top: [id, name, address, age in hours, what its site said]. A player or a picture is the page's own
-// (the gallery cannot reach a site), so none carries an icon or a picture.
+// The links at the top: [id, name, address, age in hours, what its site said]. A stored picture is served from this
+// origin, so a fixture image stands in for it on the YouTube and TED links (Play over a picture); the rest keep the tile
+// a link with no picture gets. None carries an icon: the gallery cannot reach a site.
+const SHOT = "/dev/fixtures/media/i2.jpg";
 /** @type {[string, string, string, number, Record<string, string>][]} */
 const LINKS = [
   ["l1", "Live Poll", "https://www.vevox.com/", 168, {}],
@@ -126,11 +128,11 @@ const LINKS = [
     "Lecture Recording - YouTube",
     "https://www.youtube.com/watch?v=l9oWCVp3L4M",
     300,
-    { site: "YouTube", title: "Lecture Recording" },
+    { site: "YouTube", title: "Lecture Recording", pic: SHOT },
   ],
   ["l4", "microsoft/vscode - GitHub", "https://github.com/microsoft/vscode", 320, { site: "GitHub" }],
   ["l5", "vimeo.com", "https://vimeo.com/76979871", 340, {}],
-  ["l6", "ted.com", "https://www.ted.com/talks/ken_robinson_do_schools_kill_creativity", 360, {}],
+  ["l6", "ted.com", "https://www.ted.com/talks/ken_robinson_do_schools_kill_creativity", 360, { pic: SHOT }],
   ["l7", "comparative advantage - Google Search", "https://www.google.com/search?q=comparative+advantage", 380, {}],
 ];
 
@@ -391,6 +393,8 @@ const EXTRAS = [
   ["wide-pane", "Wide window, pane widened", "selected", [1920, 1080], "pane-wide"],
   ["picked-image", "One picture selected", "list", null, null],
   ["picked-video", "One video selected", "list", null, null],
+  ["picked-folder", "One folder selected", "list", null, null],
+  ["picked-link", "A YouTube link selected", "list", null, null],
   ["recents-selected", "Recents, one selected", "recents", null, "selected"],
   ["deepest-selected", "Deepest folder, one selected", "deepest", null, "selected"],
   ["long", "A long list", "list", null, "long"],
@@ -456,6 +460,9 @@ const PORTED =
     // A tap on the row: a desktop selects it, the phone opens it in the large view.
     "picked-image": { steps: [{ act: "row", arg: "i1" }] },
     "picked-video": { steps: [{ act: "row", arg: "v1" }] },
+    "picked-folder": { steps: [sel("ar")] },
+    // The stored picture with Play over it (LINKS: the fixture picture stands in for the site's).
+    "picked-link": { steps: [sel("l3")] },
     ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
     multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
     // A row, then select mode (the phone's Select button, which a wide window has none of).

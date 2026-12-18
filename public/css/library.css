@@ -4,62 +4,21 @@
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
 /* An icon-only button: equal padding on both sides, or the leading-glyph padding pushes the icon off center. */
 .fm-top .framed {
+  --frame-h: var(--top-h);
   --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
 }
 
-/* Kind palettes for a file's tile: --k1 deep, --k2 mid, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
-   kind with no palette takes the fallbacks below. */
-.fm-k-pptx {
-  --k1: var(--k-pptx-1);
-  --k2: var(--k-pptx-2);
-  --k3: var(--k-pptx-3);
-  --ki: var(--k-pptx-i);
-}
-.fm-k-xlsx {
-  --k1: var(--k-xlsx-1);
-  --k2: var(--k-xlsx-2);
-  --k3: var(--k-xlsx-3);
-  --ki: var(--k-xlsx-i);
-}
-.fm-k-docx {
-  --k1: var(--k-docx-1);
-  --k2: var(--k-docx-2);
-  --k3: var(--k-docx-3);
-  --ki: var(--k-docx-i);
-}
-.fm-k-image {
-  --k1: var(--k-image-1);
-  --k2: var(--k-image-2);
-  --k3: var(--k-image-3);
-  --ki: var(--k-image-i);
-}
-.fm-k-video {
-  --k1: var(--k-video-1);
-  --k2: var(--k-video-2);
-  --k3: var(--k-video-3);
-  --ki: var(--k-video-i);
-}
-.fm-k-pdf {
-  --k1: var(--k-pdf-1);
-  --k2: var(--k-pdf-2);
-  --k3: var(--k-pdf-3);
-  --ki: var(--k-pdf-i);
-}
-.fm-k-link {
-  --k1: var(--k-link-1);
-  --k2: var(--k-link-2);
-  --k3: var(--k-link-3);
-  --ki: var(--k-link-i);
-}
-
 /* Frame: the top bar's slots and the columns under it. The room the dock needs below the list is the list's own margin,
-   not the page's padding. */
+   not the page's padding; the room the bar needs above the columns is theirs too (--top-room), since the bar's height
+   follows the app's width and a container query cannot reach the container's own padding. */
 .fm-app {
   container: app / inline-size;
   min-height: 100dvh;
-  padding: calc(var(--inset) + var(--frame-h) + var(--space-3)) var(--inset) var(--inset);
+  padding: var(--inset);
 }
 .fm-main {
+  --top-room: calc(var(--top-h) + var(--inset));
+  margin-top: var(--top-room);
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -176,13 +135,6 @@
   font-size: var(--fs-13);
 }
 
-/* rows: the left inset matches the top and bottom (--row-inset, less the row's 2 px border) */
-#list .row {
-  padding-left: calc(var(--row-inset) - 2px);
-}
-#list .row .thumb {
-  border-radius: var(--r-pic);
-}
 .fm-row {
   padding-right: 0;
   cursor: default;
@@ -194,30 +146,6 @@
 :root.keyed .fm-row:focus-visible {
   border-color: var(--ink);
 }
-/* a run of selected (or uploading) rows reads as one rounded block: inner corners square, the 2 px gap filled; the run
-   is the rows' order on screen, into and out of an open folder (list.js paintSelection sets the joins) */
-.fm-row.is-sel {
-  background: var(--sel);
-}
-.fm-row.is-join-down {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.fm-row.is-join-up {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-.fm-row.is-sel.is-join-down {
-  box-shadow: 0 2px var(--sel);
-}
-.fm-row.is-sel.is-join-up {
-  box-shadow: 0 -2px var(--sel);
-}
-.fm-row.is-sel.is-join-up.is-join-down {
-  box-shadow:
-    0 2px var(--sel),
-    0 -2px var(--sel);
-}
 /* a row not ready (uploading, converting, failed) greys only its text: its tile is its status and stays whole */
 .fm-row.is-off .fm-c {
   color: var(--muted);
@@ -226,70 +154,6 @@
   flex: none;
   width: calc(var(--depth) * var(--indent));
   margin-right: calc(-1 * var(--space-3));
-}
-.fm-pic {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: var(--tile);
-  height: var(--tile);
-  border-radius: var(--r-pic);
-  cursor: pointer;
-}
-.fm-pic > * {
-  grid-area: 1 / 1;
-}
-/* the tick box sits over the thumbnail, which stays visible; ticking fills only the box. The tick is drawn in from its
-   left, as a clip opens */
-.fm-box {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  color: var(--surface);
-  visibility: hidden;
-}
-.fm-box::after {
-  content: "";
-  position: absolute;
-  width: var(--box);
-  height: var(--box);
-  border-radius: var(--r-tick);
-  background: var(--glass-solid);
-  box-shadow:
-    inset 0 0 0 1.5px var(--g2),
-    var(--sh-nav);
-}
-.fm-box svg {
-  position: relative;
-  z-index: var(--z-lift);
-  width: var(--tick-glyph);
-  stroke-width: 3.5;
-  clip-path: inset(0 100% 0 0);
-  transition: clip-path var(--dur-pop) var(--ease-out) var(--delay-tick);
-}
-/* ticked: the bar's orange liquid glass, a deeper tint so it reads as on, a dark tick */
-.fm-pic[aria-checked="true"] .fm-box::after {
-  background: var(--tick-glass);
-  -webkit-backdrop-filter: var(--glass-soft-filter);
-  backdrop-filter: var(--glass-soft-filter);
-  box-shadow: var(--sh-glass-nav);
-  animation: fm-pop var(--dur-pop) var(--ease-out);
-}
-.fm-pic[aria-checked="true"] .fm-box svg {
-  color: var(--robin-ink);
-  clip-path: inset(0);
-}
-@keyframes fm-pop {
-  50% {
-    scale: 1.15;
-  }
-}
-.fm-picking .fm-box,
-.fm-pic[aria-checked="true"] .fm-box {
-  visibility: visible;
 }
 /* an open or hovered folder keeps its icon; the chevron takes the count's place inside its body, in the count's ink and
    lift (.fm-fc) */
@@ -325,62 +189,8 @@
 .fm-mark {
   display: none;
 }
-@media (hover: hover) {
-  .fm-row:not([aria-expanded]):hover .fm-box {
-    visibility: visible;
-  }
-}
-
-/* name with middle truncation: the start keeps a few letters before its ellipsis, the end gives way from its left once
-   the start is down to them, so the extension always shows (the start's shrink weight is far larger); rtl only moves the
-   clipping side, the inner ltr bdi keeps the text's own order */
-.fm-name {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.fm-name .head {
-  flex-shrink: 1000;
-  min-width: 4ch;
-  overflow: hidden;
-  white-space: pre;
-  text-overflow: ellipsis;
-}
-.fm-name .tail {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: pre;
-  direction: rtl;
-}
-
-/* converting: a ring along the tile's edge, filling clockwise, the percentage inside */
-.fm-conv {
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-.fm-ring {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.fm-ring rect {
-  fill: none;
-  stroke: var(--robin-deep);
-  /* in the ring's own 100-unit box, not pixels */
-  stroke-width: 6;
-  stroke-linecap: round;
-  transition: stroke-dasharray var(--dur-ring) linear;
-}
-.fm-ring.is-out rect {
-  visibility: hidden;
-}
-/* counters: the folder's item count (capped at 99+, inside the folder's body) and the converting percentage */
-.fm-fc,
-.fm-ring-pct {
+/* the folder's item count (capped at 99+, inside the folder's body) */
+.fm-fc {
   position: relative;
   font-size: var(--fs-count);
   font-weight: 700;
@@ -404,29 +214,6 @@
 }
 .fm-pic > .fm-folder.icon {
   scale: var(--folder-fit);
-}
-/* a failed file's tile: solid red, not glass, the triangle white */
-.fm-failed {
-  display: grid;
-  place-items: center;
-  background: var(--alert);
-  color: var(--surface);
-  box-shadow: var(--sh-tile);
-}
-/* a row's tile: one pastel per kind as liquid glass (tint, top highlight, hairline), no gradient */
-.thumb.fm-k {
-  background: color-mix(in srgb, var(--k3, var(--kind-tile)) 78%, transparent);
-  -webkit-backdrop-filter: var(--glass-soft-filter);
-  backdrop-filter: var(--glass-soft-filter);
-  box-shadow:
-    var(--glass-edge),
-    inset 0 0 0 1px color-mix(in srgb, var(--k1, var(--robin-deep)) 18%, transparent),
-    var(--sh-tile);
-  color: var(--ki, var(--ink));
-}
-.fm-row img.thumb {
-  background: var(--surface);
-  box-shadow: var(--sh-tile);
 }
 .fm-line2 {
   display: none;
@@ -506,22 +293,7 @@
   visibility: visible;
 }
 
-/* an empty folder's (or library's) one row, shaped as a file's with a + tile; the loading skeleton */
-.fm-add {
-  width: 100%;
-  min-height: 60px;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-}
-button.fm-add {
-  cursor: pointer;
-}
-.fm-add-tile {
-  box-shadow: inset 0 0 0 1.5px var(--hairline);
-  color: var(--ink-2);
-}
+/* the loading skeleton */
 .fm-skel {
   display: flex;
   align-items: center;
@@ -621,8 +393,11 @@ button.fm-add {
   .fm-top {
     gap: var(--space-2);
   }
+  .fm-top,
+  .fm-main {
+    --top-h: 48px;
+  }
   .fm-top .framed {
-    --frame-h: 48px;
     padding: 0 14px;
   }
   .fm-top .fm-store {

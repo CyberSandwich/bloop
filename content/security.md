@@ -65,7 +65,7 @@ Caption: What works today and what is planned
 :::
 | Microsoft OneDrive sign-in and files | Planned |
 | Dropbox, Google Drive™, Box | Planned |
-| Registered rooms (the phone shows the room's name) | Planned |
+| Registered rooms (the phone warns about a screen that is not registered) | Planned |
 | Guest passes required by IT for a room | Planned |
 | Access log export for IT teams, turned on per organization on request | Built |
 

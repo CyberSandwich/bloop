@@ -188,7 +188,6 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     screenRef: string;
     mode: Meta["mode"];
     roomId: string | null;
-    roomName: string | null;
   }): Promise<Result<ScreenCreated>> {
     const secret = newSecret();
     const screenSecretHash = await sha256Hex(secret);

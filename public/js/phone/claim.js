@@ -45,7 +45,6 @@ export function createClaim({ render, fail, setView }, { list, link }) {
   /** What a claim or a resumed view says about the room; a guest's list is just its Add a File row. */
   function learn(/** @type {ClaimResponse | PhoneView} */ x) {
     c.info = {
-      roomName: x.room.name,
       registered: x.room.registered,
       match: x.match,
       choices: x.choices,

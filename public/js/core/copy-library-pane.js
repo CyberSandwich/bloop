@@ -50,7 +50,7 @@ export const V = {
   }),
   retryingPct: (/** @type {number} */ p) => `Retrying ${p}%`,
   retried: (/** @type {number} */ n) => `Retried ${n === 1 ? "once" : `${n} times`}, with the same result`,
-  retryFailed: (/** @type {string} */ name) => `Still can't present “${name}” on the web`,
+  retryFailed: "Still Can't Present",
   retryRefused: "Couldn't Retry",
   retryLater: "Try again in a moment",
   /** The support mail of a failed file: what the user saw and tried, then what support needs to find it; never the file. */

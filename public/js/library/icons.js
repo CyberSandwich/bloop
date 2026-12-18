@@ -9,10 +9,5 @@ export const LIBRARY_ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
   "chevron-right": ["m9 18 6-6-6-6"],
   "panel-left": [["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], "M9 3v18"],
   "panel-right": [["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], "M15 3v18"],
-  file: [
-    "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
-    "M14 2v5a1 1 0 0 0 1 1h5",
-  ],
-  table: ["M12 3v18", ["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], "M3 9h18", "M3 15h18"],
   minus: ["M5 12h14"],
 });

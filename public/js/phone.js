@@ -25,7 +25,6 @@ const title = byId("title");
 const skelTitle = byId("skel-title");
 const body = byId("body");
 const fileName = byId("file-name");
-const roomSub = byId("room-sub");
 const warn = byId("warn");
 const warnText = byId("warn-text");
 const fileList = byId("file-list");
@@ -90,7 +89,6 @@ function wordsFor(key, state, page) {
   return (
     state.words?.(key) ??
     phoneCopy(key, {
-      room: state.info?.roomName ?? v?.room.name ?? "",
       file: firstFile(v?.items ?? [])?.name ?? null,
       account: state.account,
       demo: state.info?.mode === "demo",
@@ -118,14 +116,13 @@ function render() {
   const exit = copy.actions.some((a) => EXITS.includes(a.id));
   show(back, nocode || !exit);
   show(skelTitle, key === "checking");
-  show(title, key !== "checking");
+  show(title, key !== "checking" && copy.title !== "");
   setText(title, copy.title);
   title.classList.toggle("sr", copy.quiet);
   show(fileName, copy.name !== "");
   setText(fileName, copy.name);
   setText(body, copy.body);
 
-  show(roomSub, copy.room && !!c.info?.registered && VERIFIED.roomRegistration);
   show(warn, copy.warn !== "");
   setText(warnText, copy.warn);
 

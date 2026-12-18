@@ -108,7 +108,7 @@ describe("OPEN-08 which live files the room screen shows itself", () => {
   ])("Session Ended names only what the room PC was handed: %s", (_name, modes, line) => {
     const c = { pid: null, view: null, skew: 0, left: { ppt: false, download: false } };
     for (const openMode of modes) adopt(c, view([deck(done)], null, { openMode, now: 0 }), () => {});
-    expect(phoneCopy("ended", { room: "", file: null, left: c.left }).body).toBe(line);
+    expect(phoneCopy("ended", { file: null, left: c.left }).body).toBe(line);
   });
 
   it("only a deck has a remote live, and only a deck is converting", () => {

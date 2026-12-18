@@ -245,7 +245,7 @@ Caption: What bloop stores in your browser, why, for how long, and its status
 | `__Host-bloop_dev` | cookie | Recognizes a browser you signed in from before, so a sign-in code from it is not held to the stricter limit; cleared by Sign Out Everywhere | 400 days | Live |
 | `__Host-bloop_view` | cookie | Lets the person who runs bloop preview the pages that are not open yet | 8 hours | Live |
 | `__Host-bloop_oauth` | phone, cookie | Protects the Microsoft sign-in step | 10 minutes | Planned |
-| `__Host-bloop_room` | Screen, cookie | Shows a registered room's name | Set by the room's IT team | Planned |
+| `__Host-bloop_room` | Screen, cookie | Marks a screen as registered | Set by the room's IT team | Planned |
 
 8.2 The waitlist form is on tally.so and follows Tally's own cookie policy.
 
@@ -338,7 +338,7 @@ Caption: What bloop stores in your browser, why, for how long, and its status
 | `bloop.pid` | phone, local storage | Lets your phone end or control the Session after you close the tab | Until the Session ends | Live |
 | `bloop.sid` | Screen, session storage | Keeps the Screen in its Session on reload | Until the Session ends or the tab closes | Live |
 | `__Host-bloop_oauth` | phone, cookie | Protects the Microsoft sign-in step | 10 minutes | Planned |
-| `__Host-bloop_room` | Screen, cookie | Shows a registered room's name | Set by the room's IT team | Planned |
+| `__Host-bloop_room` | Screen, cookie | Marks a screen as registered | Set by the room's IT team | Planned |
 
 9.2 Files reach a Screen from a separate bloop address that sets no cookies. The waitlist form is on tally.so and follows Tally's own cookie policy.
 

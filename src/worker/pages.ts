@@ -19,6 +19,7 @@ const MEMBERS: ReadonlySet<string> = new Set(MEMBER_PAGES);
 
 const PROTO_NAME = /^[a-z0-9-]+$/;
 const DEV_TREES = /^\/(dev|proto)(\/|\.html$|$)/i;
+const DEV_BUILD_NAME = "/dev/build.txt";
 const DEV_FRAME_ANCESTORS = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
 
 /** The slice of Env this module uses, so Node-side tests can import it (the Worker's Env needs the workers-types). */
@@ -262,6 +263,14 @@ async function servePath(
   }
   // The local dev loop's trees look missing unless DEV_LOCAL is on for this request.
   if (!dev && (DEV_TREES.test(path) || key === RESTRICTED)) return missing(env, request, await notFound(env, request));
+  // The dev build's folder name (tools/build-assets.mjs), read by the compare grid on another local port to reload its frames.
+  if (path === DEV_BUILD_NAME) {
+    const answer = await env.ASSETS.fetch(request);
+    return new Response(answer.body, {
+      status: answer.status,
+      headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+    });
+  }
   // An open-only page has no file of its own in `public/`, so its `.html` forms redirect here, as the asset layer does for the rest.
   const bare = path.replace(/(\/index)?\.html$/, "");
   if (bare !== path && variants.some((v) => v.kind === "open-only" && v.path === bare)) {

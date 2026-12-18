@@ -85,13 +85,10 @@ main:has(> .side:not([hidden])) #stage,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* The QR's quiet zone is the card's padding. */
+/* The QR's quiet zone is the card's padding; the card is the number tile (components.css .num-tile). */
 .qr-card {
   grid-area: qr;
   position: relative;
-  border-radius: calc(var(--r-stage) * var(--k, 1));
-  background: var(--surface);
-  box-shadow: var(--sh-frame);
   line-height: 0;
 }
 #qr {
@@ -133,23 +130,14 @@ main:has(> .side:not([hidden])) #stage,
 .ring.snap rect {
   transition: none;
 }
-/* Claimed: the card, blank of its QR, shows the digits to compare, sized by the card (fitQr sets --qr). */
+/* Claimed: the card, blank of its QR, shows the digits to compare (components.css .num), sized by the card (fitQr sets
+   --qr). */
 .match {
+  --num-side: var(--qr);
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font-family: var(--mono);
-  font-size: calc(var(--qr) * 0.4);
-  font-weight: 600;
-  line-height: 1;
-  animation: match-in var(--dur-enter) var(--ease-out) backwards;
-}
-@keyframes match-in {
-  from {
-    opacity: 0;
-    transform: scale(0.8);
-  }
 }
 .code-row,
 [data-mode="scanned"] #controls {

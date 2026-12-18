@@ -84,7 +84,7 @@ function screenRowOf({ meta, next }: EffectContext, sessionId: string, bySession
     sessionId,
     screenRef: meta.screenRef,
     bySession,
-    label: meta.roomName ?? "a screen",
+    label: "a screen",
     fileIds: items.flatMap((i) => (i.kind === "file" && i.source === "library" ? [i.ref.split(":")[0] ?? ""] : [])),
     startedAt: next.session?.approvedAt ?? 0,
     endsAt: next.session?.endsAt ?? null,

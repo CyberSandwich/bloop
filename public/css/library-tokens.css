@@ -2,43 +2,24 @@
    colors live here and in base.css and nowhere else; a color another page uses moves to base.css when that page first
    uses it. Set per element by script, not here: --depth, --w, --spread. */
 :root {
-  /* color: the ticked box (bar glass, deeper), the soft blur it and a kind tile share, a failed file's tile (solid full red,
-     never the pastel rose), a kind tile with no palette */
+  /* color: a folder's fill. The row's tile, tick, ring and kind palettes, and the dock's, are base.css's (the phone
+     draws them too). */
   --robin-fill: color-mix(in srgb, var(--robin) 90%, var(--surface));
-  --tick-glass: rgba(244, 186, 139, 0.6);
-  --kind-tile: #f8d5b8;
-  --alert: #ff3b30;
-  /* the bottom bar's glass: a light pastel orange with a short blur, clearer than base.css's, so the rows behind read
-     through and its white buttons read as buttons; -solid stays for reduced transparency */
-  --sh-glass-nav: var(--glass-edge), var(--sh-nav);
-  /* a row's 40 px tile: --sh-nav's hairline with a lift scaled to the tile */
-  --sh-tile: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.08);
-  /* radius: a row's tile sits the same distance in on every side (the 60 px row's (60 - 40) / 2), so its corner is
-     concentric with the row's */
-  --row-inset: 10px;
-  --r-pic: calc(var(--r-list) - var(--list-pad) - var(--row-inset));
   --r-thumb: 6px;
-  --r-tick: 7px;
   /* size */
-  --tile: 40px;
   --head-h: 40px;
+  /* the top bar's buttons (library.css drops them to 48 px on a phone); the columns start --inset under them, the
+     same space the bar keeps from the window's edge (library.css --top-room) */
+  --top-h: var(--frame-h);
   --act-w: 44px;
   --field-h: 48px;
-  --box: 22px;
-  --tick-glyph: 14px;
   --badge: 18px;
-  --icon-box: 24px;
   --indent: 28px;
   --indent-narrow: 20px;
-  /* the room kept below the list for the dock (dock.js sets it from the dock's height), the sidebar's width (its
-     content's, hugged) and the width its place holds until that content is drawn */
-  --dock-h: var(--inset);
+  /* the sidebar's width (its content's, hugged) and the width its place holds until that content is drawn */
   --side-w: max-content;
   --side-first: 166px;
-  /* the dock: the room kept under the list past the dock's own height, a toast's gap above the dock, the path strip's gap
-     clear of the sidebar and the pane, its margin from the window's edge and the least it keeps */
-  --dock-pad: 60px;
-  --toast-gap: 8px;
+  /* the path strip's gap clear of the sidebar and the pane, its margin from the window's edge and the least it keeps */
   --path-gap: 12px;
   --path-margin: 32px;
   --path-min: 240px;
@@ -58,42 +39,9 @@
   --name-gap: 24px;
   /* the least a name keeps, in the header and every row alike; columns past it are hidden (columns.js) */
   --name-min: 16ch;
-  /* font size: the folder's item count on its tile, the converting percentage */
-  --fs-count: 11px;
+  /* font size: the folder's item count on its tile */
   --fs-count-folder: 16px;
   /* motion */
-  --dur-pop: 220ms;
   --dur-float: 200ms;
-  --dur-ring: 400ms;
   --dur-pulse: 1600ms;
-  --delay-tick: 60ms;
-  /* kind palettes: deep, mid, pale, ink */
-  --k-pptx-1: #d9573f;
-  --k-pptx-2: #ea8f7f;
-  --k-pptx-3: #f6cec6;
-  --k-pptx-i: #5a170c;
-  --k-xlsx-1: #4fa36c;
-  --k-xlsx-2: #8fcaa0;
-  --k-xlsx-3: #cfe9d6;
-  --k-xlsx-i: #123d22;
-  --k-docx-1: #4f7fd4;
-  --k-docx-2: #8fb0e8;
-  --k-docx-3: #d2e0f7;
-  --k-docx-i: #10295a;
-  --k-image-1: #2a9aa8;
-  --k-image-2: #74c3cc;
-  --k-image-3: #c7e8ec;
-  --k-image-i: #0b3a40;
-  --k-video-1: #7d5bc9;
-  --k-video-2: #ad95e2;
-  --k-video-3: #ddd2f4;
-  --k-video-i: #2b1660;
-  --k-pdf-1: #c23a63;
-  --k-pdf-2: #e27d9b;
-  --k-pdf-3: #f5c9d6;
-  --k-pdf-i: #4d0a20;
-  --k-link-1: #b8860f;
-  --k-link-2: #dcb75a;
-  --k-link-3: #f3e3b5;
-  --k-link-i: #47330a;
 }

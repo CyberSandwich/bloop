@@ -74,7 +74,7 @@ function watch() {
       retries.running.delete(id);
       began.delete(id);
       const shown = document.querySelector(`.fm-fix [data-act="retry"][data-arg="${CSS.escape(id)}"]`);
-      if (it?.status === "failed" && !shown) toast({ title: V.retryFailed(it.name), body: "", tone: "error" });
+      if (it?.status === "failed" && !shown) toast({ title: V.retryFailed, body: it.name, named: true, tone: "error" });
     }
   });
 }

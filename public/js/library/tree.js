@@ -4,9 +4,9 @@
 /** @import {Info} from "../../../src/worker/convert/contract.ts" */
 /** @import {WireLink} from "../shared/links.js" */
 import { F } from "../core/copy-library.js";
+import { group, palette } from "../core/kinds.js";
 import { FORMATS, isFormat } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
-import { group, palette } from "./kinds.js";
 
 /** Recents lists this many files, the ones used last first. */
 export const RECENTS_MAX = 14;

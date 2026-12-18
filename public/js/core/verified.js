@@ -5,8 +5,6 @@ export const VERIFIED = {
   autoEnd: true,
   /** V-4: the screen view carries a session id and a file name, never an account. */
   accountNeverReaches: true,
-  /** V-7: the room view says whether the screen is registered. */
-  roomRegistration: true,
   /** V-1: what the PC still holds after End is measured per room. */
   endedLink: false,
   /** V-9: phone account needs (connect once, consent, sign-in lifetime). */

@@ -3,7 +3,6 @@
   position: relative;
   flex-flow: wrap;
   width: fit-content;
-  min-width: min(calc(100% - 2 * var(--pad)), 280px);
   max-width: min(calc(100% - 2 * var(--pad)), 360px);
 }
 /* The progress is a ring round the tile, 2 px off it and 2 px wide (--r-bar - 4 px, concentric with the pill); while bytes
@@ -13,15 +12,20 @@
   inherits: false;
   initial-value: 0deg;
 }
+/* The ring's own box holds the arc (4 px of padding), and the negative margin gives the layout back, so the arc never
+   depends on a neighbour's room. */
 .up-ring {
   position: relative;
   display: grid;
   flex: none;
+  place-items: center;
+  margin: -4px;
+  padding: 4px;
 }
 .up-ring::before {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: 0;
   padding: 2px;
   border-radius: calc(var(--r-bar) - 4px);
   background: conic-gradient(
@@ -51,7 +55,7 @@
 }
 .up-text {
   display: flex;
-  flex: 1 0 8rem;
+  flex: 1 0 4rem;
   flex-flow: column;
   min-width: 0;
 }
@@ -71,41 +75,14 @@
 .up-title .tail {
   white-space: pre;
 }
-/* The paused and still-checking titles end in their own words ("Is Paused"), so they wrap rather than giving way in the
-   middle. A file name stays on one line, ending in an ellipsis; the advice of a pill with a Close wraps to three. */
-.up-line,
-.up-pill.wrap .up-title {
+.up-line {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.up-pill.wrap .up-title {
-  -webkit-line-clamp: 2;
-}
-.up-pill.wrap .up-title > * {
-  display: inline;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 360px) {
-  .up-pill.wrap {
-    padding-left: 22px;
-  }
-  .up-pill.wrap .up-ring {
-    display: none;
-  }
-  .up-pill.wrap .up-title {
-    -webkit-line-clamp: 3;
-  }
-}
-.up-line {
+  -webkit-line-clamp: 1;
   color: var(--muted);
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;
-}
-.up-pill:not(:has(.close)) .up-line {
-  -webkit-line-clamp: 1;
 }
 .up-bad {
   color: var(--rose-ink);
@@ -124,8 +101,9 @@
   gap: var(--space-3);
   align-items: center;
 }
-.up-pill .close {
-  margin: -2px;
+/* An empty slot is no flex item to leave a gap after the words. */
+.up-slot:empty {
+  display: none;
 }
 /* The press fills the pill, so the pill's radius is its own. */
 .up-press {

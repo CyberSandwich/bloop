@@ -15,7 +15,7 @@ export const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Scre
 export const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
 export const CLOSED = /** @satisfies {Toast} */ ({
   title: "The Screen Can't Open It",
-  body: "The session is not open",
+  body: "Start presenting, then try again",
   tone: "error",
 });
 export const SILENT = /** @satisfies {Toast} */ ({

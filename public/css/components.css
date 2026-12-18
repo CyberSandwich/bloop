@@ -471,26 +471,250 @@ li.has-tools {
 :is(.item, a.row) > .icon:last-of-type {
   color: var(--muted);
 }
-/* The selected tint, after the hover wash so it holds under a pointer. A run of ticked rows reads as one block: inner
-   corners square, the 2 px gap filled (the library's joins, by neighbour). */
-:is(.item, .row)[aria-current],
-.row:has(> input:checked) {
+/* The current item's tint, after the hover wash so it holds under a pointer. */
+:is(.item, .row)[aria-current] {
   background: var(--sel);
 }
-li:has(> .row > input:checked) + li > .row:has(> input:checked) {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  box-shadow: 0 -2px var(--sel);
+/* The file row (core/rows.js fileRow), the library's and the phone's: the tile in its picture slot with the tick box
+   over it, the converting or sending ring, the failed tile, the kind palettes, the name's middle ellipsis and the runs
+   of selected or sending rows. The library's own (columns, folders, the more button) are library.css's. */
+/* Kind palettes for a file's tile: --k1 deep, --k2 mid, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
+   kind with no palette takes the fallbacks below. */
+.fm-k-pptx {
+  --k1: var(--k-pptx-1);
+  --k2: var(--k-pptx-2);
+  --k3: var(--k-pptx-3);
+  --ki: var(--k-pptx-i);
 }
-li:has(> .row > input:checked):has(+ li > .row > input:checked) > .row {
+.fm-k-xlsx {
+  --k1: var(--k-xlsx-1);
+  --k2: var(--k-xlsx-2);
+  --k3: var(--k-xlsx-3);
+  --ki: var(--k-xlsx-i);
+}
+.fm-k-docx {
+  --k1: var(--k-docx-1);
+  --k2: var(--k-docx-2);
+  --k3: var(--k-docx-3);
+  --ki: var(--k-docx-i);
+}
+.fm-k-image {
+  --k1: var(--k-image-1);
+  --k2: var(--k-image-2);
+  --k3: var(--k-image-3);
+  --ki: var(--k-image-i);
+}
+.fm-k-video {
+  --k1: var(--k-video-1);
+  --k2: var(--k-video-2);
+  --k3: var(--k-video-3);
+  --ki: var(--k-video-i);
+}
+.fm-k-pdf {
+  --k1: var(--k-pdf-1);
+  --k2: var(--k-pdf-2);
+  --k3: var(--k-pdf-3);
+  --ki: var(--k-pdf-i);
+}
+.fm-k-link {
+  --k1: var(--k-link-1);
+  --k2: var(--k-link-2);
+  --k3: var(--k-link-3);
+  --ki: var(--k-link-i);
+}
+/* The left inset matches the top and bottom (--row-inset, less the row's 2 px border). */
+:is(.fm-row, .fm-add) {
+  padding-left: calc(var(--row-inset) - 2px);
+}
+:is(.fm-row, .fm-add) .thumb {
+  border-radius: var(--r-pic);
+}
+/* a run of selected (or uploading) rows reads as one rounded block: inner corners square, the 2 px gap filled; the run
+   is the rows' order on screen, into and out of an open folder (core/rows.js joinRuns sets the joins) */
+.fm-row.is-sel,
+.fm-row.is-sel:hover {
+  background: var(--sel);
+}
+.fm-row.is-join-down {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
+}
+.fm-row.is-join-up {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.fm-row.is-sel.is-join-down {
   box-shadow: 0 2px var(--sel);
 }
-li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(> input:checked) {
+.fm-row.is-sel.is-join-up {
+  box-shadow: 0 -2px var(--sel);
+}
+.fm-row.is-sel.is-join-up.is-join-down {
   box-shadow:
     0 2px var(--sel),
     0 -2px var(--sel);
+}
+.fm-pic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: var(--r-pic);
+  cursor: pointer;
+}
+.fm-pic > * {
+  grid-area: 1 / 1;
+}
+/* the tick box sits over the thumbnail, which stays visible; ticking fills only the box. The tick is drawn in from its
+   left, as a clip opens */
+.fm-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--surface);
+  visibility: hidden;
+}
+.fm-box::after {
+  content: "";
+  position: absolute;
+  width: var(--box);
+  height: var(--box);
+  border-radius: var(--r-tick);
+  background: var(--glass-solid);
+  box-shadow:
+    inset 0 0 0 1.5px var(--g2),
+    var(--sh-nav);
+}
+.fm-box svg {
+  position: relative;
+  z-index: var(--z-lift);
+  width: var(--tick-glyph);
+  stroke-width: 3.5;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path var(--dur-pop) var(--ease-out) var(--delay-tick);
+}
+/* ticked (the library's picture is the checkbox; the phone's row holds an input): the bar's orange liquid glass, a deeper tint so it reads as on, a dark tick */
+:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box::after {
+  background: var(--tick-glass);
+  -webkit-backdrop-filter: var(--glass-soft-filter);
+  backdrop-filter: var(--glass-soft-filter);
+  box-shadow: var(--sh-glass-nav);
+  animation: fm-pop var(--dur-pop) var(--ease-out);
+}
+:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box svg {
+  color: var(--robin-ink);
+  clip-path: inset(0);
+}
+@keyframes fm-pop {
+  50% {
+    scale: 1.15;
+  }
+}
+.fm-picking .fm-box,
+:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box {
+  visibility: visible;
+}
+@media (hover: hover) {
+  .fm-row:not([aria-expanded]):hover .fm-box {
+    visibility: visible;
+  }
+}
+/* name with middle truncation: the start keeps a few letters before its ellipsis, the end gives way from its left once
+   the start is down to them, so the extension always shows (the start's shrink weight is far larger); rtl only moves the
+   clipping side, the inner ltr bdi keeps the text's own order */
+.fm-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.fm-name .head {
+  flex-shrink: 1000;
+  min-width: 4ch;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+.fm-name .tail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  direction: rtl;
+}
+/* converting: a ring along the tile's edge, filling clockwise, the percentage inside */
+.fm-conv {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.fm-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fm-ring rect {
+  fill: none;
+  stroke: var(--robin-deep);
+  /* in the ring's own 100-unit box, not pixels */
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--dur-ring) linear;
+}
+.fm-ring.is-out rect {
+  visibility: hidden;
+}
+/* the ring's figure (the folder count, library.css .fm-fc, is drawn the same) */
+.fm-ring-pct {
+  position: relative;
+  font-size: var(--fs-count);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+/* a failed file's tile: solid red, not glass, the triangle white */
+.fm-failed {
+  display: grid;
+  place-items: center;
+  background: var(--alert);
+  color: var(--surface);
+  box-shadow: var(--sh-tile);
+}
+/* a row's tile: one pastel per kind as liquid glass (tint, top highlight, hairline), no gradient */
+.thumb.fm-k {
+  background: color-mix(in srgb, var(--k3, var(--kind-tile)) 78%, transparent);
+  -webkit-backdrop-filter: var(--glass-soft-filter);
+  backdrop-filter: var(--glass-soft-filter);
+  box-shadow:
+    var(--glass-edge),
+    inset 0 0 0 1px color-mix(in srgb, var(--k1, var(--robin-deep)) 18%, transparent),
+    var(--sh-tile);
+  color: var(--ki, var(--ink));
+}
+.fm-row img.thumb {
+  background: var(--surface);
+  box-shadow: var(--sh-tile);
+}
+/* A row shaped as a file's with a glyph in an outlined tile (core/rows.js stubRow): Add Files, a failed load. */
+.fm-add {
+  width: 100%;
+  min-height: 60px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+button.fm-add {
+  cursor: pointer;
+}
+.fm-add-tile {
+  box-shadow: inset 0 0 0 1.5px var(--hairline);
+  color: var(--ink-2);
 }
 /* One page title step; a short window steps it down so the field and the actions keep their place. */
 .title {
@@ -620,10 +844,10 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 }
 /* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
    8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own ink glass beside the words, as tall and
-   as round as they are (.toast-act); the pill keeps its button inside (a -2 px margin in its 8 px padding). */
+   as round as they are (.toast-act). */
 :is(.toast-face, .toast-act, .up-pill) {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-4);
   align-items: center;
   padding: 8px;
   border-radius: var(--r-bar);
@@ -640,12 +864,6 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
 }
 :is(.toast, .up-pill) :is(.thumb, .up-tile) {
   border-radius: calc(var(--r-bar) - 8px);
-}
-.up-pill .btn {
-  min-height: 44px;
-  margin: -2px -2px -2px 0;
-  padding-inline: var(--space-4);
-  border-radius: calc(var(--r-bar) - 6px);
 }
 .toast {
   display: flex;
@@ -785,28 +1003,6 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
-/* The tick is a glass circle on the thumbnail's bottom right corner (the row's 2 px border and 6 padding, then the 40 px
-   thumbnail, centered), so no slot is reserved at the row's end. */
-.tick {
-  position: absolute;
-  left: 26px;
-  top: calc(50% - 4px);
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--glass-solid);
-  box-shadow: var(--sh-glass);
-  visibility: hidden;
-}
-.tick .icon {
-  width: 14px;
-  height: 14px;
-}
-.row:has(input:checked) .tick {
-  visibility: visible;
-}
 /* Side by side the primary is last; stacked, first. */
 .actions,
 .buttons {
@@ -893,46 +1089,80 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
     --toast-lift: calc(var(--panel, 68px) + 8px);
   }
 }
-/* The match pick (design-surfaces.md "Phone"): the legend over three choices sharing a row; one row on a short, wide window
-   (a phone held landscape; a 320 x 568 phone is short too, but too narrow). Its boxes are here, so a.html's skeleton
-   pills and core/match.js's choices are the same size. `all: unset` drops a fieldset's border, padding, margin and
-   min-content width. */
-.pick {
-  all: unset;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  align-items: center;
-  gap: var(--space-2);
+/* The number tile, the room screen's and the phone's (design.md Type: the match number is the one mono text): the
+   screen's rounded white card, lifted, its number centered at 0.4 of the tile's side (--num-side; the screen sets it
+   from the card, fitQr's --qr). It lands with match-in; reduced motion: base.css's net stills it. */
+.num-tile {
+  border-radius: calc(var(--r-stage) * var(--k, 1));
+  background: var(--surface);
+  box-shadow: var(--sh-frame);
 }
-/* 64, a step over a page action's 52: read at arm's length, hit with a thumb while the eye is on the wall. */
-.choice {
-  min-height: var(--choice-h);
-  border-radius: var(--r-card);
-  /* The match number is the one mono text (design.md Type); the room screen's .match is the same face. */
+.num {
   font-family: var(--mono);
-}
-/* Unfloated, the fieldset draws its legend over the grid; floated, it is laid out as a grid item and shares the row.
-   12 in at every width, as the line under the choices, so both sit in from the pills' rounded ends. */
-.pick legend {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-  padding: 0 var(--space-3);
-  font-size: var(--fs-15);
+  font-size: calc(var(--num-side) * 0.4);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  animation: match-in var(--dur-enter) var(--ease-out) backwards;
 }
-/* The legend's track is a share of the row, never its words' width: "Approving..." is narrower than the legend it
-   replaces, and an auto track would widen the choices under the finger. 3fr keeps the legend to two lines, inside the
-   choices' 64. */
-@media (min-width: 640px) and (max-height: 599.98px) {
-  .pick {
-    grid-template-columns: 3fr repeat(3, 1fr);
+@keyframes match-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
   }
-  .pick legend {
-    float: left;
-    margin: 0;
-  }
+}
+/* The phone's number step (phone/numbers.js, design-surfaces.md "Phone"): the legend over three tiles, centered in the
+   page, each a button as big as a thumb reads at arm's length. A tile tapped turns ink while the pick is sent; the
+   others wait, muted. `all: unset` drops a fieldset's border, padding, margin and min-content width. */
+.num-pick {
+  all: unset;
+  --num-side: min(120px, (100vw - 2 * var(--pad) - 2 * var(--space-3)) / 3);
+  display: grid;
+  grid-template-columns: repeat(3, var(--num-side));
+  justify-content: center;
+  gap: var(--space-3);
+}
+.num-pick legend {
+  margin-bottom: var(--space-4);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  text-align: center;
+}
+.num-pick .num-tile {
+  display: grid;
+  place-items: center;
+  width: var(--num-side);
+  height: var(--num-side);
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: scale var(--dur-quick) var(--ease-ui);
+}
+.num-pick .num-tile:active {
+  scale: 0.96;
+}
+.num-pick .num-tile:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.num-pick .num-tile.is-on {
+  background: var(--ink);
+  color: var(--paper);
+}
+.num-pick .num-tile:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+/* The live region is in the page from the mount; empty, it takes no row. */
+.pick-slow {
+  grid-column: 1 / -1;
+  margin-top: var(--space-3);
+  text-align: center;
+}
+.pick-slow:empty {
+  position: absolute;
 }
 /* A file dragged over /a, from 640 wide (core/drag.js); it never takes the pointer. */
 .drop-hint {
@@ -1105,8 +1335,8 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   color: var(--ink);
   cursor: pointer;
 }
-/* In a pill or a foot bar the close is a tile concentric with it: --r-card in --r-bar, 6 px in. */
-:is(.sheet-foot, .up-pill) .close {
+/* In a foot bar the close is a tile concentric with it: --r-card in --r-bar, 6 px in. */
+.sheet-foot .close {
   border-radius: var(--r-card);
 }
 :is(.close, .up-press):focus-visible {
@@ -1114,6 +1344,61 @@ li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(
   outline-offset: -2px;
 }
 
+/* The dock (core/dock.js), the library's and the phone's: fixed at the window's foot, its bars of glass bubbles
+   holding framed buttons, the primary ink (.fm-ink); the page keeps --dock-h under its list so nothing hides under it
+   and a toast rises above it. The library adds its path strip and fit steps (library-chrome.css). */
+.fm-dock {
+  position: fixed;
+  z-index: var(--z-bar);
+  inset: auto var(--inset) calc(var(--inset) + env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.fm-dock > * {
+  max-width: 100%;
+  pointer-events: auto;
+}
+.fm-bars,
+.fm-bar {
+  position: relative;
+}
+.fm-bars {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+/* the bar's glass is the pastel orange of --bar-glass, clearer than base.css's, so the rows behind read through */
+.fm-bar {
+  --frame-h: 48px;
+  --glass: var(--bar-glass);
+  --glass-solid: var(--bar-glass-solid);
+  --glass-filter: var(--glass-soft-filter);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+}
+.fm-bar .framed {
+  --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
+  padding: 0 var(--space-4);
+  font-size: var(--fs-16);
+}
+.fm-bar .framed > .icon {
+  display: none;
+}
+/* a bar button is disabled only for want of a selection, so its icon stays still (components.css spins a disabled
+   .framed button's icon, where disabled means busy) */
+.fm-bar .framed:disabled .icon {
+  animation: none;
+}
+.fm-bar .framed:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
 /* The one controls bar: glass, a button's radius plus its padding. The phone's panel, the room screen's #controls and
    the Large View's .fm-controls are it; each page places its own. In order: count, primary, secondaries. */
 :is(.panel, .fm-controls) {

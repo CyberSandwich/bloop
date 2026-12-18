@@ -40,7 +40,7 @@ export function gapStates(b) {
       "p-match-wrong",
       "A wrong number tapped",
       b.phoneView({ match: null, choices: ["17", "42", "63"], confirmed: false }),
-      { api: { "POST /api/match": () => refuse("match_wrong", 409) }, steps: [{ click: "#pick button.choice" }] },
+      { api: { "POST /api/match": () => refuse("match_wrong", 409) }, steps: [{ click: "#pick .num-tile" }] },
     ),
     b.phone(
       "p-pdf-file",

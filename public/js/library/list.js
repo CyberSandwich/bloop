@@ -4,56 +4,18 @@
 /** @import {State} from "./state.js" */
 /** @import {Item, Node} from "./tree.js" */
 import { F } from "../core/copy-library.js";
-import { fadeIn } from "../core/fade-in.js";
 import { loader } from "../core/loader.js";
+import { fileRow, stubRow as fileStub, joinRuns } from "../core/rows.js";
+import { failedTile, kindTile, pictureOr, ringTile } from "../core/tiles.js";
 import { byId, el } from "../core/ui.js";
-import { splitName } from "../shared/formats.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
-import { glyph, kindTile } from "./glyph.js";
+import { glyph } from "./glyph.js";
 import { picking, searching, sideShown } from "./state.js";
 import { isLink, listing, orderOf } from "./tree.js";
 
 /** Folders show up to this many items on their icon; more read "99+". */
 const COUNT_MAX = 99;
 const SKELETON_ROWS = 8;
-/** The converting ring is drawn in a square of this many units, `inset` in from its edge, its corners `radius` round. */
-const RING = { box: 100, inset: 3, radius: 18, path: 100 };
-const RING_SIDE = RING.box - 2 * RING.inset;
-/** The rect's path starts at the end of its top-left corner; this shifts its start to the top's middle. */
-const RING_OFF =
-  -((RING_SIDE / 2 - RING.radius) / (4 * (RING_SIDE - 2 * RING.radius) + 2 * Math.PI * RING.radius)) * RING.path;
-
-/** @param {string} tag @param {Record<string, string>} attrs @param {Element[]} [kids] */
-function svg(tag, attrs, kids = []) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...kids);
-  return node;
-}
-
-/** The converting ring: fills clockwise from the top along the tile's own rounded edge, the percentage inside. @param {number} p */
-export function ring(p) {
-  const side = String(RING_SIDE);
-  const rect = svg("rect", {
-    x: String(RING.inset),
-    y: String(RING.inset),
-    width: side,
-    height: side,
-    rx: String(RING.radius),
-    pathLength: String(RING.path),
-    "stroke-dasharray": `${p * RING.path} ${RING.path}`,
-    "stroke-dashoffset": String(RING_OFF),
-  });
-  const box = `0 0 ${RING.box} ${RING.box}`;
-  return [
-    svg("svg", { class: `fm-ring${p <= 0 ? " is-out" : ""}`, viewBox: box, "aria-hidden": "true" }, [rect]),
-    el("span", { class: "fm-ring-pct" }, [F.pct(Math.round(p * 100))]),
-  ];
-}
-
-/** A failed file's tile: a white warning triangle on solid red, never glass. @param {string} cls */
-export const failedTile = (cls) =>
-  el("span", { class: `${cls} fm-failed`, role: "img", "aria-label": F.failed }, [glyph("triangle-alert")]);
 
 /** What a row's picture is: a folder with its count, the ring, the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it */
 export function picture(it) {
@@ -61,15 +23,9 @@ export function picture(it) {
     const count = it.count > COUNT_MAX ? `${COUNT_MAX}+` : String(it.count);
     return [glyph("folder", "fm-folder"), el("span", { class: "fm-folder fm-fc", "aria-hidden": "true" }, [count])];
   }
-  if (it.status === "converting")
-    return [el("span", { class: "thumb fm-conv", role: "img", "aria-label": F.converting }, ring(it.progress))];
-  if (it.status === "failed") return [failedTile("thumb")];
-  if (it.thumb && it.status !== "uploading") {
-    const img = el("img", { class: "thumb", src: it.thumb, alt: "", loading: "lazy" });
-    img.addEventListener("error", () => img.replaceWith(kindTile(it)), { once: true });
-    return [fadeIn(img)];
-  }
-  return [kindTile(it)];
+  if (it.status === "converting") return [ringTile(it.progress, F.converting)];
+  if (it.status === "failed") return [failedTile("thumb", F.failed)];
+  return [pictureOr(it.status === "uploading" ? null : it.thumb, () => kindTile(it))];
 }
 
 /** A cell of `column`, as wide as the column is (`--w-<column>`, set by columns.js). @param {string} c @param {string} text */
@@ -81,18 +37,10 @@ function cell(c, text) {
 
 /** One row's face, its parts fixed by `it` and the view's columns; the selection is painted over it later. @param {Item} it @param {number} depth @param {boolean} open @param {State} s @param {string[]} cols */
 function rowFace(it, depth, open, s, cols) {
-  const [head, tail] = splitName(it.name);
   const tree = it.isFolder && s.view !== "trash";
-  const cls = [
-    "row fm-row",
-    it.status !== "ready" && "is-off",
-    it.status === "uploading" && "upload",
-    isLink(it) && "is-link",
-  ].filter(Boolean);
-  const row = el(
-    "div",
-    {
-      class: cls.join(" "),
+  const row = fileRow({
+    cls: [it.status !== "ready" && "is-off", it.status === "uploading" && "upload", isLink(it) && "is-link"],
+    attrs: {
       role: "treeitem",
       "data-id": it.id,
       "aria-level": String(depth + 1),
@@ -101,33 +49,18 @@ function rowFace(it, depth, open, s, cols) {
       title: it.name,
       ...(it.isFolder ? { ...(tree ? { "aria-expanded": String(open) } : {}), "data-drop": it.id } : {}),
     },
-    [
+    lead: [
       ...(it.status === "uploading" ? [loader(it.name, null)] : []),
       ...(depth ? [el("span", { class: "fm-indent" })] : []),
-      el(
-        "span",
-        {
-          class: "fm-pic",
-          role: "checkbox",
-          "aria-checked": "false",
-          "aria-label": F.selectItem(it.name),
-          "data-act": "pic",
-        },
-        [
-          ...picture(it),
-          ...(tree
-            ? [glyph("chevron-right", "fm-chev"), el("span", { class: "fm-mark" }, [glyph("chevron-right")])]
-            : []),
-          el("span", { class: "fm-box" }, [glyph("check")]),
-        ],
-      ),
-      el("span", { class: "row-text" }, [
-        el("span", { class: "row-name fm-name" }, [
-          el("span", { class: "head" }, [head]),
-          el("span", { class: "tail" }, [el("bdi", { dir: "ltr" }, [tail])]),
-        ]),
-        el("span", { class: "small fm-line2" }, [lineTwo(it, s.view, cols, s.now)]),
-      ]),
+    ],
+    pic: { role: "checkbox", "aria-checked": "false", "aria-label": F.selectItem(it.name), "data-act": "pic" },
+    picture: [
+      ...picture(it),
+      ...(tree ? [glyph("chevron-right", "fm-chev"), el("span", { class: "fm-mark" }, [glyph("chevron-right")])] : []),
+    ],
+    name: it.name,
+    line: el("span", { class: "small fm-line2" }, [lineTwo(it, s.view, cols, s.now)]),
+    end: [
       el(
         "span",
         { class: "fm-cols" },
@@ -149,21 +82,15 @@ function rowFace(it, depth, open, s, cols) {
         ),
       ]),
     ],
-  );
+  });
   row.style.setProperty("--depth", String(depth));
   return row;
 }
 
 /** A row shaped as a file's with a plus tile: an empty folder's one row. @param {"div" | "button" | "p"} tag @param {Record<string, string>} attrs @param {string} icon @param {string} label @param {string} [line] @param {number} [depth] */
 function stubRow(tag, attrs, icon, label, line, depth = 0) {
-  const row = el(tag, { class: "row fm-add", ...attrs }, [
-    ...(depth ? [el("span", { class: "fm-indent" })] : []),
-    el("span", { class: "fm-pic" }, [el("span", { class: "thumb fm-add-tile" }, [glyph(icon)])]),
-    el("span", { class: "row-text" }, [
-      el("span", { class: "row-name fm-name" }, [label]),
-      ...(line ? [el("span", { class: "small" }, [line])] : []),
-    ]),
-  ]);
+  const lead = depth ? [el("span", { class: "fm-indent" })] : [];
+  const row = fileStub({ tag, attrs, glyph: glyph(icon), label, line, lead });
   row.style.setProperty("--depth", String(depth));
   return row;
 }
@@ -365,13 +292,7 @@ export function mountList(store) {
       row.querySelector(".fm-pic")?.setAttribute("aria-checked", String(on && ticks));
       row.tabIndex = row.dataset.id === (s.focus ?? first) ? 0 : -1;
     }
-    const run = (/** @type {Element | undefined} */ r) =>
-      r?.classList.contains("is-sel") ? "sel" : r?.classList.contains("upload") ? "up" : "";
-    rows.forEach((r, i) => {
-      const k = run(r);
-      r.classList.toggle("is-join-up", !!k && run(rows[i - 1]) === k);
-      r.classList.toggle("is-join-down", !!k && run(rows[i + 1]) === k);
-    });
+    joinRuns(rows);
     files.classList.toggle("fm-picking", ticks);
     files.classList.toggle("fm-selmode", s.selmode);
   }

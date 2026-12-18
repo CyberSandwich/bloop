@@ -12,7 +12,6 @@ export interface Meta {
   screenRef: string;
   mode: Mode;
   roomId: string | null;
-  roomName: string | null;
   screenSecretHash: string;
   createdAt: number;
   /** The origin the screen's links use: set only by the screen's own hello, and only before approval (FO-01). */
@@ -36,8 +35,7 @@ const MATCH_STATES: readonly SessionState[] = [
 ];
 
 export function roomView(meta: Meta): RoomView {
-  // An unregistered room has no name: the phone shows the match digits instead.
-  return { name: meta.roomName ?? (meta.mode === "demo" ? "Demo Room" : null), registered: meta.roomId !== null };
+  return { registered: meta.roomId !== null };
 }
 
 /** The code the screen shows: only while waiting, and only until its hard expiry. */

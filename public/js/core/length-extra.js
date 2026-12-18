@@ -64,7 +64,7 @@ export const cutShort = (endsAt, now, seconds) => endsAt < now + seconds * 1000 
 /** @param {string} at the end's time @returns {import("./toast.js").Toast} */
 export const cappedToast = (at) => ({
   title: `Capped at ${at}`,
-  body: "That is the longest this session can run",
+  body: "",
   tone: "warning",
 });
 

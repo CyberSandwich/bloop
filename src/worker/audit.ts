@@ -62,7 +62,7 @@ export function accountEvent(
 
 export interface AuditRow extends Omit<AuditEvent, "session"> {
   id: number;
-  roomName: string | null;
+  roomRef: string | null;
   userEmail: string | null;
   /** Null for a row with no session (an export run). */
   mode: Mode | null;

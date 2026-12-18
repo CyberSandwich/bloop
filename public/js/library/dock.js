@@ -5,6 +5,7 @@
 
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
+import { settleDock } from "../core/dock.js";
 import { fade, glide, timing } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
@@ -425,10 +426,7 @@ export function mountDock(state) {
 
   /** Keeps the page's room for the dock, and the pane's, true to its height. */
   function settle() {
-    const height = dock.offsetHeight;
-    app.style.setProperty("--dock-h", height ? `${height + tokenPx(dock, "--dock-pad")}px` : "var(--inset)");
-    app.style.setProperty("--right-foot", rightFoot(height));
-    document.body.style.setProperty("--toast-lift", `${height && height + tokenPx(dock, "--toast-gap")}px`);
+    app.style.setProperty("--right-foot", rightFoot(settleDock(dock, app)));
   }
 
   /** @param {State} s @param {boolean} [fresh] */

@@ -30,7 +30,7 @@
   touch-action: none;
 }
 .fm-right {
-  --lift: calc(var(--frame-h) + 12px);
+  --lift: var(--top-room);
   --room: calc(100dvh - var(--inset) - var(--right-foot, var(--dock-h)) - var(--lift));
   position: sticky;
   z-index: var(--z-panel);
@@ -58,7 +58,7 @@
   .fm-right {
     animation: fm-lift linear both;
     animation-timeline: scroll(root);
-    animation-range: 0 calc(var(--frame-h) + 12px);
+    animation-range: 0 var(--top-room);
   }
 }
 .fm-right > #fix {

@@ -20,7 +20,7 @@ export async function mount(host) {
       path: "/api/admin/breakers/reset",
     });
     if (ok) {
-      toast({ title: T.breakers, body: T.done, tone: "success" });
+      toast({ title: T.breakersDone, body: "", tone: "success" });
       await mount(host);
     }
   };

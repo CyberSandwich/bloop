@@ -52,7 +52,7 @@ export const ACCOUNT = {
   disconnectTitle: (/** @type {string} */ name) => `Disconnect ${name}?`,
   disconnectLine: "It can't sign in anymore, you can still sign in with an email code",
   connected: "Account Connected",
-  connectedLine: "You can sign in with it now, we sent a notice",
+  connectedLine: "You can sign in with it now, a notice was emailed",
   connectFailed: "Couldn't connect that account, try again",
 
   dataTitle: "Your Data",
@@ -141,6 +141,7 @@ export const ADMIN = {
   breakers: "Breakers",
   breakersNone: "No breaker is tripped",
   breakersReset: "Reset Breakers",
+  breakersDone: "Breakers Reset",
   breakersAsk: "Reset Every Breaker?",
   breakersLine: "Switches a breaker changed go back to what they were",
   breakersUnknown: "The spend guard can't be reached",

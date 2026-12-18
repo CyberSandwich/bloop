@@ -30,7 +30,7 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
   /** The open Revoke question, so a second tap adds none and an end pushed meanwhile can close it. @type {AbortController | null} */
   let asking = null;
   let offline = false;
-  /** Whether this panel has put its loader up; a render that changes nothing leaves core/match.js's alone. */
+  /** Whether this panel has put its loader up; a render that changes nothing leaves another's alone. */
   let loaderUp = false;
 
   /** Rebuilds the action buttons only when the set changes, so a button keeps focus while it shows progress. */

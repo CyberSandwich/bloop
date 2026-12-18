@@ -56,8 +56,6 @@ export const COPY = {
   stepTitle: "Confirm It's You",
   stepPasskey: "Use Passkey",
   stepCode: "Email Me a Code",
-  stepLine: "Confirm it's you to continue",
-  close: "Close",
   adminTitle: "Invites",
   inviteNew: "New Invite",
   inviteSend: "Send Invite",

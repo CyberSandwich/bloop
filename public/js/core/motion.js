@@ -152,6 +152,8 @@ const ROWS =
 /** The box whose tint shows, and where the pointer last was. @type {HTMLElement | null} */
 let lit = null;
 let at = /** @type {[number, number]} */ ([0, 0]);
+/** The row the tint was last sent to. @type {Element | null} */
+let litRow = null;
 /** Each tint's glide in flight, so the next starts from where it is. @type {WeakMap<Element, Animation>} */
 const gliding = new WeakMap();
 
@@ -211,6 +213,7 @@ function place(g, row, box, jump) {
 function unlight() {
   const g = tintOf(lit);
   lit = null;
+  litRow = null;
   if (!g) return;
   if (!still()) g.animate({ opacity: [1, 0] }, timing("--dur-hover", "--ease-out"));
   g.style.setProperty("opacity", "0");
@@ -233,6 +236,10 @@ export function hover(e) {
     box.append(g);
   }
   const fresh = lit !== box || g.style.opacity !== "1";
+  // pointerover fires again for each element inside the row: the tint is already headed there, and a restart would
+  // begin a new glide from wherever the last one is mid-flight (a jump, sharpest at page zoom's fractional px).
+  if (!fresh && row === litRow) return;
+  litRow = row;
   place(g, row, box, fresh);
   if (fresh && !still()) g.animate({ opacity: [0, 1] }, timing("--dur-hover", "--ease-out"));
   lit = box;
@@ -243,7 +250,10 @@ export function rehover() {
   const g = tintOf(lit);
   if (!g || !lit || g.style.opacity !== "1") return;
   const row = document.elementFromPoint(at[0], at[1])?.closest(ROWS);
-  if (row && boxOf(row) === lit) place(g, row, lit, false);
+  if (row && boxOf(row) === lit) {
+    litRow = row;
+    place(g, row, lit, false);
+  }
   else unlight();
 }
 

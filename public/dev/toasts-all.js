@@ -123,7 +123,7 @@ async function groups() {
         { title: C.pinnedTitle, body: C.pinnedItems(2), tone: green, icon: MENU_ICONS.pin, action: undo },
         { title: V.copied, body: "", tone: green, icon: MENU_ICONS.copy },
         { title: V.copyFailed, body: "", tone: red },
-        { title: V.retryFailed(NAME), body: "", tone: red },
+        { title: V.retryFailed, body: NAME, named: true, tone: red },
         { title: V.retryRefused, body: V.retryLater, tone: red },
         { title: V.shareReady, body: NAME, named: true, icon: MENU_ICONS.share, action: { label: V.share, run: noop } },
         { title: W.taken(NAME), body: "", tone: red },
@@ -199,7 +199,7 @@ async function groups() {
         { title: COPY.failTitle, body: T.restoreLate, tone: red },
         { title: T.connected, body: T.connectedLine, tone: green },
         { title: COPY.failTitle, body: T.connectFailed, tone: red },
-        { title: T.breakers, body: T.done, tone: green },
+        { title: T.breakersDone, body: "", tone: green },
       ],
     ],
   ];

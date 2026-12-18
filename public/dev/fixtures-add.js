@@ -40,7 +40,7 @@ const staged = (id, name, type, ready) => ({
 
 /** @param {{phone: any, phoneView: any, demo: object, file: any, ends: any}} b */
 export function addStates(b) {
-  /** @param {string} id @param {string} title @param {object} view @param {{pick?: [string, number][], ids?: string[], parts?: "ok" | "hang"}} [o] */
+  /** @param {string} id @param {string} title @param {object} view @param {{pick?: [string, number][], ids?: string[], parts?: "ok" | "hang" | "part"}} [o] */
   const state = (id, title, view, { pick = [], ids = [], parts = undefined } = {}) => {
     const made = b.phone(id, title, b.phoneView(view), {
       steps: pick.length ? [{ pick }] : [],
@@ -93,6 +93,29 @@ export function addStates(b) {
         staged: [staged("st1", "Handout.pdf", "pdf", true), staged("st2", "Site Photo.jpg", "jpg", false)],
       },
       { pick: [["Site Photo.jpg", SIZE]], ids: ["st2"], parts: "hang" },
+    ),
+    // The hardest frame: the list's own files ticked, two added files ready and ticked, one refused with its reason,
+    // one still sending (its ring part way, ticked, so Approve waits for it).
+    state(
+      "p-add-mixed",
+      "Add a File: files ready and ticked, one refused, one sending, Approve waiting",
+      {
+        ...b.demo,
+        dropMaxBytes: 100_000,
+        staged: [
+          staged("st1", "Site Photo.jpg", "jpg", true),
+          staged("st2", "Handout.pdf", "pdf", true),
+          staged("st3", "Quarterly Review.pptx", "pptx", false),
+        ],
+      },
+      {
+        pick: [
+          ["Quarterly Review.pptx", SIZE],
+          ["Setup.exe", 1000],
+        ],
+        ids: ["st3"],
+        parts: "part",
+      },
     ),
     state("p-add-approved", "Add a File: approved with the list, opens on the first", {
       ...b.demo,
