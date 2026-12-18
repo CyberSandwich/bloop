@@ -22,7 +22,7 @@ const failedOf = (arg) => {
 };
 
 /** The error code support reads: the fix the user was told, or ours. @param {Item} it */
-export const failCode = (it) => `convert_${it.code && it.code in V.failWhy ? it.code : "internal"}`;
+const failCode = (it) => `convert_${it.code && it.code in V.failWhy ? it.code : "internal"}`;
 
 /** Where an item sits, from the top: "All Files › Week 4". @param {Tree} tree @param {Item} it */
 function placeOf(tree, it) {
@@ -37,9 +37,16 @@ function placeOf(tree, it) {
   return [...names, ...up].join(" › ");
 }
 
-/** A time as the person reads it, with their time zone. @param {number} ms */
+/** A time as the person reads it, with their time zone: field by field, as dateStyle beside timeZoneName throws. @param {number} ms */
 const stamp = (ms) =>
-  new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" });
+  new Date(ms).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
 
 /** The support mail's link for a failed file. @param {Tree} tree @param {Item} it @param {number} now */
 export function supportLink(tree, it, now) {
