@@ -56,7 +56,7 @@ addEventListener("pointercancel", release, true);
 
 /**
  * Runs `fn` now, or once the mouse button held down is up. A popover shown while the button is down (a right click on
- * Mac, which fires contextmenu on mousedown) is closed by that button's pointerup: light dismiss cannot be cancelled.
+ * Mac, which fires contextmenu on mousedown) is closed by that button's pointerup: light dismiss cannot be canceled.
  * @param {() => void} fn
  */
 export function afterRelease(fn) {
