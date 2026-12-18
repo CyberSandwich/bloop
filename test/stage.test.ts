@@ -67,6 +67,29 @@ const sweepGuests = (result: "queued" | "busy") =>
       converter: () => ({ enqueue: async () => result }),
     } as unknown as ConvertDeps),
   );
+type Live = Awaited<ReturnType<typeof live>>;
+/** The guest screen's daily conversion cap spent, so its next deck is stopped. */
+const spentGuestDay = async (scr: Live["scr"]) => {
+  const scope = await runInDurableObject(
+    screenObject(scr.ref),
+    (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
+  );
+  for (let i = 0; i < 10; i++) await convertDepsFor(env).spend.take("convert_guest", 1, scope);
+};
+/** A deck staged and opened on its screen under conversion, once its derived row exists. */
+const openedDeck = (pid: string, sock: Live["sock"]) =>
+  withConvertOn(async () => {
+    const staged = await stage(pid, "d.pptx", validDeck());
+    sock.send({ t: "open.click" });
+    await sock.waitFor((f) => f.t === "open");
+    await vi.waitFor(async () =>
+      expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
+    );
+    return staged;
+  });
+/** Why the screen's first item is held, if it is. */
+const heldOn = async (scr: Live["scr"]) =>
+  (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items[0]?.held;
 /** A signed-in member's phone paired as owner on a live screen, on the library source. */
 const memberOwner = async () => {
   const paired = await pairedMember();
@@ -176,25 +199,9 @@ describe("Add a File", () => {
   // Break: a deck a daily cap stopped is never told to the screen, which reads "Preparing" for the whole session.
   it("CONV a guest deck the daily cap stopped is held on the screen, and preparing again once its retry starts", async () => {
     const { pid, sock, scr } = await live("guest");
-    const scope = await runInDurableObject(
-      screenObject(scr.ref),
-      (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
-    );
-    const spend = convertDepsFor(env).spend;
-    for (let i = 0; i < 10; i++) await spend.take("convert_guest", 1, scope);
-    const deck = await withConvertOn(async () => {
-      const staged = await stage(pid, "d.pptx", validDeck());
-      sock.send({ t: "open.click" });
-      await sock.waitFor((f) => f.t === "open");
-      await vi.waitFor(async () =>
-        expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
-      );
-      return staged;
-    });
-    await vi.waitFor(async () => {
-      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
-      expect(items[0]?.held).toBe("day");
-    });
+    await spentGuestDay(scr);
+    const deck = await openedDeck(pid, sock);
+    await vi.waitFor(async () => expect(await heldOn(scr)).toBe("day"));
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
     // Break: the sweep restarts the deck and tells the screen nothing, so it keeps saying "Can't be prepared today".
     await d1(
@@ -202,10 +209,7 @@ describe("Add a File", () => {
       deck.fileId,
     );
     expect((await sweepGuests("queued")).retried).toBe(1);
-    await vi.waitFor(async () => {
-      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
-      expect(items[0]?.held).toBeUndefined();
-    });
+    await vi.waitFor(async () => expect(await heldOn(scr)).toBeUndefined());
   });
 
   // Break: a guest scope's busy backlog has no bound per sweep, so one IP's decks fill it and another's wait.
@@ -255,30 +259,15 @@ describe("Add a File", () => {
   // Break: the sweep fails a guest run whose Converter record is gone and tells nobody, so the file reads "Preparing".
   it("CONV a guest run the sweep finds lost is told to its screen", async () => {
     const { pid, sock, scr } = await live("guest");
-    const scope = await runInDurableObject(
-      screenObject(scr.ref),
-      (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
-    );
-    for (let i = 0; i < 10; i++) await convertDepsFor(env).spend.take("convert_guest", 1, scope);
-    const deck = await withConvertOn(async () => {
-      const staged = await stage(pid, "d.pptx", validDeck());
-      sock.send({ t: "open.click" });
-      await sock.waitFor((f) => f.t === "open");
-      await vi.waitFor(async () =>
-        expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
-      );
-      return staged;
-    });
+    await spentGuestDay(scr);
+    const deck = await openedDeck(pid, sock);
     await d1(
       "UPDATE derived SET status = 'running', error = NULL, run_id = 'gone', updated_at = 1, guest_screen = ? WHERE file_id = ?",
       scr.ref,
       deck.fileId,
     );
     expect((await sweepConversions(convertDepsFor(env))).lost).toBe(1);
-    await vi.waitFor(async () => {
-      const items = (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items;
-      expect(items[0]?.held).toBe("failed");
-    });
+    await vi.waitFor(async () => expect(await heldOn(scr)).toBe("failed"));
   });
 
   // Break: the notifier skips a guest target, or sends the screen a ref other than the item's stored key, or does not
