@@ -238,7 +238,10 @@ export function builtFiles(root = REPO, generated = [], dev = false) {
   const files = new Map();
   for (const rel of publicFiles(root, generated, dev)) {
     const bytes = readFileSync(join(src, rel));
-    if (rel.endsWith(".css")) {
+    if (PROTO_TREE.test(rel)) {
+      // As written: a half-typed throwaway file breaks only itself, not the build, which would hang the dev server.
+      files.set(rel, bytes.toString("utf8"));
+    } else if (rel.endsWith(".css")) {
       files.set(rel, minifyCss(bytes.toString("utf8"), rel));
     } else if (rel.endsWith(".html")) {
       files.set(rel, stripComments(bytes.toString("utf8"), rel));
