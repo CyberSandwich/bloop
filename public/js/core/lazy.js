@@ -25,17 +25,20 @@ export const styled = (/** @type {string} */ href) =>
     document.head.append(link);
   }));
 
+/** @param {string} title @param {ErrorCode} code @returns {import("./toast.js").Toast} */
+export const refusedToast = (title, code) => ({
+  title,
+  body:
+    code === "rate_limited"
+      ? "Too many changes, wait a minute and try again"
+      : code === "offline"
+        ? OFFLINE_LINE
+        : "Try again in a moment",
+  tone: "error",
+});
+
 /** A refused change as a toast; an end needs none, since the socket pushes it. */
 export const refused = (/** @type {string} */ title) => (/** @type {ErrorCode} */ code) => {
   if (["session_ended", "pairing_invalid", "wrong_state", "screen_gone"].includes(code)) return;
-  toast({
-    title,
-    body:
-      code === "rate_limited"
-        ? "Too many changes, wait a minute and try again"
-        : code === "offline"
-          ? OFFLINE_LINE
-          : "Try again in a moment",
-    tone: "error",
-  });
+  toast(refusedToast(title, code));
 };

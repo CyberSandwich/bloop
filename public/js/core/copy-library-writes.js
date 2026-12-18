@@ -57,6 +57,5 @@ export const W = {
   noSpace: "Not Enough Space",
   noSpaceLine: "Delete files or empty the trash, then try again",
   tooDeep: "Folders Can't Go Any Deeper",
-  offline: "You're Offline",
-  offlineLine: "Nothing changed, try again once you're back online",
+  offline: "You're Offline. Nothing changed",
 };

@@ -20,7 +20,7 @@ const carried = (named) => {
 /**
  * @param {{wait?: string, sel?: string[], click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
  *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
- *   contextmenu?: [string, number, number], toasts?: "tones" | "info", style?: [string, string, string], key?: [string, string]}[]} steps
+ *   contextmenu?: [string, number, number], toasts?: "tones" | "info" | "all", style?: [string, string, string], key?: [string, string]}[]} steps
  *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; key: a
  *   key pressed in the element (a typed name saved with Enter); style: a custom property set on an element
  *   (a pane dragged wide, which the page keeps in no store yet)
@@ -110,7 +110,8 @@ export async function walk(steps) {
     }
     // Toasts held with no timer (the stack holds three): "tones" is a success, a warning and an error over the upload pill
     // mid-progress; "info" is the plain one and one with Undo.
-    if (step.toasts && (await appears("#side [data-act]"))) {
+    if (step.toasts === "all" && (await appears("#side [data-act]"))) (await import("./toasts-all.js")).showAllToasts();
+    else if (step.toasts && (await appears("#side [data-act]"))) {
       // The words come from the copy owners, so the gallery shows what the app says.
       const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }, { W }] = await Promise.all([
         import("../js/core/toast.js"),
@@ -143,7 +144,7 @@ export async function walk(steps) {
           slot: [],
         });
         toast({ ...held, title: "Uploaded", body: "5 files", tone: "success", icon: CHROME_ICONS.upload });
-        toast({ ...held, title: W.offline, body: W.offlineLine, tone: "warning", icon: CHROME_ICONS["wifi-off"] });
+        toast({ ...held, title: W.offline, body: "", tone: "warning", icon: CHROME_ICONS["wifi-off"] });
         toast({ ...held, title: W.notSaved, body: W.checkConnection, tone: "error" });
       }
     }

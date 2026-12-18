@@ -362,6 +362,7 @@ const MODES = /** @type {const} */ ([
   ["undo", "Undo Toast"],
   ["toasts", "Toasts: Tones and the Upload Pill"],
   ["toasts-info", "Toasts: Plain and Undo"],
+  ["toasts-all", "Toasts: All"],
   ["deep", "Deep Folder (Path Fits)"],
   ["deepest", "Deepest Folder (Path Folds)"],
   ["converting", "Converting"],
@@ -482,6 +483,7 @@ const PORTED =
     undo: { steps: [{ act: "trash", arg: "o1" }] },
     toasts: { steps: [{ toasts: "tones" }] },
     "toasts-info": { steps: [{ toasts: "info" }] },
+    "toasts-all": { steps: [{ toasts: "all" }] },
     rename: { steps: [{ ...sel("p1"), act: "rename", arg: "p1" }] },
     // A Windows device name, saved: the field (or the phone's dialog) stays, ringed, with the reason in a toast.
     "rename-refused": {

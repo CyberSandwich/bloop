@@ -486,7 +486,7 @@
   inset: calc(-1 * (var(--inset) + var(--list-pad))) var(--x) 0;
   background: var(--paper);
   mask:
-    var(--kept) top / 100% var(--inset) no-repeat,
+    var(--kept) top / 100% calc(var(--inset) + 1px) no-repeat,
     var(--kept) left / var(--cover-reach) 100% no-repeat,
     var(--kept) right / var(--cover-reach) 100% no-repeat,
     radial-gradient(circle at 100% 100%, transparent var(--r-list), black calc(var(--r-list) + 0.5px)) left

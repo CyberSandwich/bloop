@@ -143,6 +143,8 @@
 }
 .fm-head-name {
   flex: 1;
+  min-width: var(--name-min);
+  overflow: hidden;
 }
 /* the two panel toggles: square as the header is tall, pinned to its corners, so each icon is as far from the card's
    side as from its top */
@@ -473,12 +475,18 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.fm-row .row-text {
+  min-width: var(--name-min);
+}
+.fm-c.is-fit-off {
+  display: none;
+}
 .fm-row .fm-c,
 .fm-row .fm-act {
   margin-left: calc(var(--c-gap) - var(--space-3));
 }
 /* every column reads from its left but the last shown, which ends flush at the row's right (Gmail's date) */
-.fm-cols > .fm-c:last-child {
+.fm-cols > .fm-c:nth-last-child(1 of :not(.is-fit-off)) {
   justify-content: flex-end;
   text-align: right;
 }
@@ -549,9 +557,6 @@ button.fm-add {
   .fm-cols > .fm-c:nth-child(2) {
     justify-content: flex-end;
     text-align: right;
-  }
-  .fm-row .row-text {
-    min-width: 16ch;
   }
 }
 @container files (max-width: 640px) {

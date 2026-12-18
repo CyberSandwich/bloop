@@ -99,6 +99,9 @@ function build() {
     last = store.get().large ?? last;
     presenter.present(false);
     dropDecks("large", new Set());
+    // Emptied so a YouTube/Vimeo frame or a <video> stops; open() redraws from the cleared id.
+    slideBox.replaceChildren();
+    slideBox.dataset.item = "";
     store.set({ large: null });
   });
   return {

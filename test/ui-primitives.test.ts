@@ -167,11 +167,11 @@ describe("toast", async () => {
     toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
     const t = shown() as Node;
     vi.advanceTimersByTime(5000);
-    t.fire("pointerenter");
+    t.fire("pointerenter", { pointerType: "mouse" });
     t.fire("focusin", { relatedTarget: null });
     vi.advanceTimersByTime(60_000);
     expect(t.classes.has("out")).toBe(false);
-    t.fire("pointerleave");
+    t.fire("pointerleave", { pointerType: "mouse" });
     vi.advanceTimersByTime(60_000);
     expect(t.classes.has("out")).toBe(false);
     t.fire("focusout", { relatedTarget: null });
@@ -200,12 +200,19 @@ describe("toast", async () => {
     expect(toasts().map((n) => wordsOf(n)?.children[0]?.textContent)).toEqual(["b", "c", "d"]);
   });
 
-  it("a plain toast matching one showing is not stacked again; one with an action is", () => {
+  it("a toast matching one showing in title, line, tone and action label is not stacked again: its action is swapped in and its clock restarts", () => {
+    const ran: string[] = [];
     toast({ title: "Copied", body: "2 items" });
-    toast({ title: "Copied", body: "2 items" });
+    toast({ title: "Copied", body: "2 items", tone: "success" });
+    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => ran.push("first") } });
+    expect(toasts()).toHaveLength(3);
+    vi.advanceTimersByTime(6000);
+    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => ran.push("second") } });
     expect(toasts()).toHaveLength(1);
-    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => {} } });
-    expect(toasts()).toHaveLength(2);
+    vi.advanceTimersByTime(7000);
+    expect(toasts()).toHaveLength(1);
+    (toasts()[0]?.children[1] as Node).fire("click");
+    expect(ran).toEqual(["second"]);
   });
 
   it("each toast keeps its own clock", () => {

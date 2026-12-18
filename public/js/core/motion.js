@@ -177,11 +177,22 @@ function carryMore(g, row, r) {
 
 /** The tint onto `row`, gliding from where it is now (mid-glide too); `jump` puts it there unseen. A row spans its box less a fixed margin, so the width is kept as that margin: the tint follows the box as it resizes under a still pointer. @param {HTMLElement} g @param {Element} row @param {HTMLElement} box @param {boolean} jump */
 function place(g, row, box, jump) {
-  const [r, b, now] = [row.getBoundingClientRect(), box.getBoundingClientRect(), getComputedStyle(g)];
+  const [r, b, now, bs] = [
+    row.getBoundingClientRect(),
+    box.getBoundingClientRect(),
+    getComputedStyle(g),
+    getComputedStyle(box),
+  ];
+  const [bl, bt, br] = [
+    Number.parseFloat(bs.borderLeftWidth),
+    Number.parseFloat(bs.borderTopWidth),
+    Number.parseFloat(bs.borderRightWidth),
+  ];
   const from = { translate: now.translate, width: now.width, height: now.height };
+  // Computed border widths, not the integer clientLeft/Top/Width: at page zoom the rects are fractional and those round.
   const to = {
-    translate: `${r.left - b.left - box.clientLeft + box.scrollLeft}px ${r.top - b.top - box.clientTop + box.scrollTop}px`,
-    width: `calc(100% - ${box.clientWidth - r.width}px)`,
+    translate: `${r.left - b.left - bl + box.scrollLeft}px ${r.top - b.top - bt + box.scrollTop}px`,
+    width: `calc(100% - ${b.width - bl - br - r.width}px)`,
     height: `${r.height}px`,
   };
   gliding.get(g)?.cancel();

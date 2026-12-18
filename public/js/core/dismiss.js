@@ -21,6 +21,7 @@ addEventListener(
     const t = /** @type {Element} */ (e.target);
     const open = /** @type {HTMLElement[]} */ ([...document.querySelectorAll(":popover-open:not([popover=manual])")]);
     quiet = 0;
+    held = e.pointerType === "mouse";
     // A tap in any open popover is that one's; its own invoker toggles it, so a tap there is no dismiss either.
     shut = open.some((p) => p.contains(t)) ? undefined : open.find((p) => !t.closest(`[popovertarget="${p.id}"]`));
     if (shut) eat(e);
@@ -40,4 +41,25 @@ addEventListener(
 );
 addEventListener("click", (e) => e.timeStamp < quiet && eat(e), true);
 
-export {};
+/** @type {(() => void)[]} */
+let waiting = [];
+let held = false;
+const release = () => {
+  held = false;
+  const run = waiting;
+  waiting = [];
+  // After the platform's own pointerup handling (its light dismiss) has run.
+  if (run.length) setTimeout(() => run.forEach((f) => f()));
+};
+addEventListener("pointerup", release, true);
+addEventListener("pointercancel", release, true);
+
+/**
+ * Runs `fn` now, or once the mouse button held down is up. A popover shown while the button is down (a right click on
+ * Mac, which fires contextmenu on mousedown) is closed by that button's pointerup: light dismiss cannot be cancelled.
+ * @param {() => void} fn
+ */
+export function afterRelease(fn) {
+  if (held) waiting.push(fn);
+  else fn();
+}

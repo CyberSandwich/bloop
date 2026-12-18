@@ -6,25 +6,25 @@ import { createApi } from "./api.js";
 import { toast } from "./toast.js";
 
 const api = createApi();
-const OPENED = /** @satisfies {Toast} */ ({
+export const OPENED = /** @satisfies {Toast} */ ({
   title: "Opened on the Screen",
   body: "This phone can't control that tab",
   tone: "success",
 });
-const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Screen", body: "", tone: "warning" });
-const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
-const CLOSED = /** @satisfies {Toast} */ ({
+export const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Screen", body: "", tone: "warning" });
+export const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
+export const CLOSED = /** @satisfies {Toast} */ ({
   title: "The Screen Can't Open It",
   body: "The session is not open",
   tone: "error",
 });
-const SILENT = /** @satisfies {Toast} */ ({
+export const SILENT = /** @satisfies {Toast} */ ({
   title: "The Screen Didn't Answer",
   body: "Check it and try again",
   tone: "error",
 });
 const WAIT_MS = 8000;
-const FAILED = /** @satisfies {Toast} */ ({
+export const FAILED = /** @satisfies {Toast} */ ({
   title: "The Screen Didn't Open It",
   body: "Try again in a moment",
   tone: "error",

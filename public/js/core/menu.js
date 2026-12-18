@@ -2,7 +2,7 @@
 // room the page gives it, never a viewport width. Arrows, Home and End move between items, a typed letter jumps, Escape
 // and Tab close it and return focus to where it was. A tap outside closes it through dismiss.js. Its phone form, a sheet,
 // is menu-sheet.js, built from the same items.
-import "./dismiss.js";
+import { afterRelease } from "./dismiss.js";
 import { place, placeAtPoint, step, typeahead } from "./menu-keys.js";
 import { el, icon, linger } from "./ui.js";
 
@@ -15,7 +15,8 @@ import { el, icon, linger } from "./ui.js";
  * @property {boolean} [checked] makes the item a radio: the one in force
  * @property {boolean} [toggle] with `checked`, a checkbox instead: each item is on or off by itself
  * @property {boolean} [danger] the rose item (a trash, a delete)
- * @property {boolean} [disabled] stays reachable by key (APG) but does nothing
+ * @property {boolean} [disabled] stays reachable by key (APG) but does nothing; a getter is re-read after a `keep` run
+ * @property {boolean} [keep] with `checked`, a click flips its tick and runs without closing (the popover menu; a sheet closes)
  * @property {string} [feature] its data-feature id
  * @property {string} [key] the shortcut it shows at its end
  * @property {number} [level] shown in place of an icon (a folded folder's depth)
@@ -121,11 +122,21 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
     const loose = !at || at === document.body || menu.contains(at);
     if (restore && loose && from instanceof HTMLElement && from.isConnected) from.focus();
   });
+  // `disabled` may be a getter: a kept menu re-reads it after each run.
+  const sync = () =>
+    buttons.forEach((b, i) => (items[i]?.disabled ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled")));
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
-      if (items[i]?.disabled) return;
-      close();
-      items[i]?.run();
+      const item = items[i];
+      if (!item || item.disabled) return;
+      if (!item.keep) {
+        close();
+        item.run();
+        return;
+      }
+      button.setAttribute("aria-checked", String(button.getAttribute("aria-checked") !== "true"));
+      item.run();
+      sync();
     });
   menuKeys(menu, buttons, close);
   // A window resized under an open menu moves what it opened beside: close it rather than leave it adrift.
@@ -134,17 +145,22 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
   document.body.append(menu);
   opener?.setAttribute("aria-haspopup", "menu");
   opener?.setAttribute("aria-expanded", "true");
-  menu.showPopover();
-  const box = menu.getBoundingClientRect();
-  const root = document.documentElement;
-  const [size, slot] = [
-    { w: box.width, h: box.height },
-    { w: root.clientWidth, h: root.clientHeight },
-  ];
-  const at = point ? placeAtPoint(point, size, slot) : place(opener?.getBoundingClientRect() ?? ORIGIN, size, slot);
-  menu.style.setProperty("--left", `${at.left}px`);
-  menu.style.setProperty("--top", `${at.top}px`);
-  menu.style.setProperty("--max-h", `${at.maxHeight}px`);
-  (buttons.find((b) => b.getAttribute("aria-checked") === "true") ?? buttons[0])?.focus();
+  // A right click opens on mousedown (Mac); the platform's light dismiss, which script cannot cancel, would close the
+  // menu at that press's mouseup. So it shows once the button is up.
+  afterRelease(() => {
+    if (gone.signal.aborted) return;
+    menu.showPopover();
+    const box = menu.getBoundingClientRect();
+    const root = document.documentElement;
+    const [size, slot] = [
+      { w: box.width, h: box.height },
+      { w: root.clientWidth, h: root.clientHeight },
+    ];
+    const at = point ? placeAtPoint(point, size, slot) : place(opener?.getBoundingClientRect() ?? ORIGIN, size, slot);
+    menu.style.setProperty("--left", `${at.left}px`);
+    menu.style.setProperty("--top", `${at.top}px`);
+    menu.style.setProperty("--max-h", `${at.maxHeight}px`);
+    (buttons.find((b) => b.getAttribute("aria-checked") === "true") ?? buttons[0])?.focus();
+  });
   return { close: () => close() };
 }
