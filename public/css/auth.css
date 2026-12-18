@@ -95,10 +95,7 @@
 }
 .providers .btn {
   display: flex;
-  align-items: center;
-  justify-content: center;
   gap: var(--space-3);
-  text-decoration: none;
 }
 .providers img {
   width: 20px;

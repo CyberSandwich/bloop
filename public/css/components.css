@@ -11,10 +11,6 @@
   line-height: 1.45;
   color: var(--muted);
 }
-.btn.text {
-  min-height: 52px;
-  padding: 0 var(--space-3);
-}
 
 .bar {
   position: absolute;
@@ -238,7 +234,6 @@
 .sheet-foot .btn {
   min-height: 44px;
   padding: 0 20px;
-  border-radius: var(--r-card);
 }
 
 /* The one loading part (core/loader.js, design.md section 6). Under reduced transparency the glass is --surface, so
