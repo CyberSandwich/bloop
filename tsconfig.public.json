@@ -18,10 +18,8 @@
     "src/shared/*.ts",
     "test/viewer-client.test.ts",
     "test/remote-command.test.ts",
-    "test/copy-pair.test.ts",
     "test/client-data.test.ts",
-    "test/library-client.test.ts",
-    "test/library-rows.test.ts"
+    "test/library-client.test.ts"
   ],
   "exclude": ["public/js/vendor"]
 }

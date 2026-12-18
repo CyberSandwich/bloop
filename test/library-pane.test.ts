@@ -2,61 +2,46 @@
 // whether it opens large or saves, the rows of its information, and when a box's face has its size (the pane holds the old
 // face and size until then). No page: a box's face is a stub. Project `node`.
 import { describe, expect, it, vi } from "vitest";
+import { W } from "../public/js/core/copy-library-writes.js";
 import { infoRows } from "../public/js/library/info.js";
 import { downloadable, sourceOf, viewable } from "../public/js/library/source.js";
-import { build, type Item } from "../public/js/library/tree.js";
+import { build, fileItem, type Item } from "../public/js/library/tree.js";
 import { clock } from "../public/js/shared/duration.js";
+import { FORMATS } from "../src/worker/seams/guest-drop/formats.ts";
+import { file, folder, NOW, wire } from "./library-fixtures.ts";
 
-// core/ui.js listens on the window as it loads; the module is loaded by a built path (the test types have no DOM).
+// core/ui.js listens on the window as it loads; the modules are loaded by a built path (the test types have no DOM).
 vi.stubGlobal("addEventListener", () => {});
-const { settled } = await import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/library/media.js`);
-
-const NOW = Date.UTC(2026, 11, 2, 10, 40);
-const HOUR = 3_600_000;
-
-const wire = (id: string, name: string, extra: Record<string, unknown> = {}) => {
-  const ext = name.split(".").pop() as string;
-  return {
-    id,
-    name,
-    ext,
-    kind: "document",
-    bytes: 2048,
-    status: "ready",
-    createdAt: NOW - 5 * HOUR,
-    updatedAt: NOW - HOUR,
-    selected: false,
-    disabled: false,
-    derived: { state: "ready" },
-    ...extra,
-  };
-};
+const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/library/${name}.js`);
+const { fileProblem, kindOf, mediaOf } = await load("../core/drop");
+const { ACCEPT, groupByFolder, refusedToast, screen, walk } = await load("preflight");
+const { settled } = await load("media");
+const { rowId, serverOwns, serviceToasts, upItem, withRows } = await load("upload");
+const { failLine } = await load("detail");
+const { failCode } = await load("fix");
 
 const tree = build(
-  {
-    folders: [
-      { id: "wk", parentId: null, name: "Week 4", createdAt: NOW - 5 * HOUR, updatedAt: NOW - 2 * HOUR },
-      { id: "sub", parentId: "wk", name: "Photos", createdAt: NOW - 5 * HOUR, updatedAt: NOW - 2 * HOUR },
-    ],
+  wire({
+    folders: [folder("wk", "Week 4"), folder("sub", "Photos", "wk")],
     files: [
-      wire("deck", "Lecture.pptx", {
+      file("deck", "Lecture.pptx", {
         kind: "deck",
         bytes: 3 * 1024 * 1024,
         folderId: "wk",
         derived: { state: "ready", pages: 3 },
       }),
-      wire("deck2", "Other.pptx", { kind: "deck", folderId: "wk", derived: { state: "ready", pages: 1 } }),
-      wire("bare", "Unconverted.pptx", { kind: "deck" }),
-      wire("md", "Plan.md", { folderId: "wk" }),
-      wire("pic", "Photo.jpg", { kind: "image" }),
-      wire("film", "Clip.mp4", {
+      file("deck2", "Other.pptx", { kind: "deck", folderId: "wk", derived: { state: "ready", pages: 1 } }),
+      file("bare", "Unconverted.pptx", { kind: "deck" }),
+      file("md", "Plan.md", { folderId: "wk" }),
+      file("pic", "Photo.jpg", { kind: "image" }),
+      file("film", "Clip.mp4", {
         kind: "video",
         derived: {
           state: "ready",
           info: { w: 1920, h: 1080, durationMs: 72_000, codec: "H.264", fps: 29.97, audio: "AAC, stereo, 48 kHz" },
         },
       }),
-      wire("heic", "Phone.heic", {
+      file("heic", "Phone.heic", {
         kind: "image",
         derived: {
           state: "ready",
@@ -75,12 +60,11 @@ const tree = build(
           },
         },
       }),
-      wire("webm", "Interview.webm", { kind: "video" }),
-      wire("bad", "Broken.pptx", { kind: "deck", derived: { state: "failed" } }),
-      wire("up", "Going.pdf", { status: "checking" }),
+      file("webm", "Interview.webm", { kind: "video" }),
+      file("bad", "Broken.pptx", { kind: "deck", derived: { state: "failed" } }),
+      file("up", "Going.pdf", { status: "checking" }),
     ],
-    trash: { files: [], folders: [] },
-  } as never,
+  }),
   NOW,
 );
 const get = (id: string) => tree.byId.get(id) as Item;
@@ -168,50 +152,61 @@ describe("the information rows", () => {
     expect(rows("bare").has("Slides")).toBe(false);
   });
 
-  it("tells a picture's size, moment taken, camera and lens, the moment as the camera wrote it", () => {
-    const r = rows("heic");
-    expect(r.get("Dimensions")).toBe("3024 x 4032 (12 MP)");
-    expect(r.get("Date Taken")).toBe("Nov 24, 2026 at 2:41 PM");
-    expect(r.get("Camera")).toBe("Apple iPhone 15 Pro");
-    expect(r.get("Lens")).toBe("Back Camera");
-    expect([...r.keys()].slice(0, 5)).toEqual(["Kind", "Dimensions", "Date Taken", "Camera", "Lens"]);
+  // What an item tells, as label and value in the order the rows run.
+  it.each([
+    [
+      "a picture's size, moment taken (as the camera wrote it), camera and lens",
+      "heic",
+      [
+        ["Dimensions", "3024 x 4032 (12 MP)"],
+        ["Date Taken", "Nov 24, 2026 at 2:41 PM"],
+        ["Camera", "Apple iPhone 15 Pro"],
+        ["Lens", "Back Camera"],
+      ],
+    ],
+    [
+      "a picture's exposure, editor and colour in the oracle's order",
+      "heic",
+      [
+        ["Exposure", "f/1.8, 1/120 s, ISO 64"],
+        ["Edited With", "iOS 18.1"],
+        ["Color Space", "RGB"],
+        ["Color Profile", "Display P3"],
+      ],
+    ],
+    [
+      "a video's length and size, without megapixels",
+      "film",
+      [
+        ["Duration", "1:12"],
+        ["Dimensions", "1920 x 1080"],
+        ["Video Codec", "H.264"],
+        ["Frame Rate", "29.97 fps"],
+        ["Audio", "AAC, stereo, 48 kHz"],
+      ],
+    ],
+  ] as [string, string, [string, string][]][])("tells %s", (_what, id, told) => {
+    const r = rows(id);
+    expect(told.map(([label]) => r.get(label))).toEqual(told.map(([, value]) => value));
+    const keys = [...r.keys()];
+    expect(keys.slice(keys.indexOf(told[0]?.[0] ?? ""), keys.indexOf(told[0]?.[0] ?? "") + told.length)).toEqual(
+      told.map(([label]) => label),
+    );
   });
 
-  it("tells a picture's exposure, editor and colour in the oracle's order, a partial exposure as far as it goes", () => {
-    const r = rows("heic");
-    expect(r.get("Exposure")).toBe("f/1.8, 1/120 s, ISO 64");
-    expect(r.get("Edited With")).toBe("iOS 18.1");
-    expect(r.get("Color Space")).toBe("RGB");
-    expect(r.get("Color Profile")).toBe("Display P3");
-    expect([...r.keys()].slice(5, 9)).toEqual(["Exposure", "Edited With", "Color Space", "Color Profile"]);
+  it("tells a partial exposure as far as it goes, and a file nothing was read from has none of these", () => {
     const some = build(
-      {
-        folders: [],
-        files: [wire("x", "A.jpg", { kind: "image", derived: { state: "ready", info: { iso: 200 } } })],
-        trash: { files: [], folders: [] },
-      } as never,
+      wire({ files: [file("x", "A.jpg", { kind: "image", derived: { state: "ready", info: { iso: 200 } } })] }),
       NOW,
     );
     expect(new Map(infoRows(some, some.byId.get("x") as Item, NOW)).get("Exposure")).toBe("ISO 200");
-  });
-
-  it("tells a video's length and size, without megapixels, and a file nothing was read from has neither", () => {
-    expect(rows("film").get("Duration")).toBe("1:12");
-    expect(rows("film").get("Dimensions")).toBe("1920 x 1080");
-    expect(rows("film").get("Video Codec")).toBe("H.264");
-    expect(rows("film").get("Frame Rate")).toBe("29.97 fps");
-    expect(rows("film").get("Audio")).toBe("AAC, stereo, 48 kHz");
     for (const label of ["Duration", "Dimensions", "Date Taken", "Camera", "Lens", "Exposure", "Edited With"])
       expect(rows("pic").has(label)).toBe(false);
   });
 
   it("leaves out a moment that is not one", () => {
     const odd = build(
-      {
-        folders: [],
-        files: [wire("x", "A.jpg", { derived: { state: "ready", info: { taken: "not a date" } } })],
-        trash: { files: [], folders: [] },
-      } as never,
+      wire({ files: [file("x", "A.jpg", { derived: { state: "ready", info: { taken: "not a date" } } })] }),
       NOW,
     );
     expect(new Map(infoRows(odd, odd.byId.get("x") as Item, NOW)).has("Date Taken")).toBe(false);
@@ -299,5 +294,258 @@ describe("when a box's face has its size", () => {
     img.fire("load");
     expect(await isSettled(p)).toBe(true);
     expect(await isSettled(settled(boxOf(face("img"), "1.5")))).toBe(true);
+  });
+});
+
+const dropped = (name: string, size = 1) => new File([new Uint8Array(size)], name);
+// biome-ignore lint/suspicious/noExplicitAny: the browser's entry type is structural
+type Entry = any;
+const fileEntry = (name: string): Entry => ({ isFile: true, name, file: (ok: (f: File) => void) => ok(dropped(name)) });
+/** A folder whose reader gives one batch per call and then nothing, as a browser's does (about 100 a call). */
+const dirEntry = (name: string, ...batches: Entry[][]): Entry => ({
+  isDirectory: true,
+  name,
+  createReader() {
+    let call = 0;
+    return { readEntries: (ok: (e: Entry[]) => void) => ok(batches[call++] ?? []) };
+  },
+});
+
+it("UP-14 a dropped folder's reader is read until empty, through nested folders, leaving dot files out", async () => {
+  const tree = dirEntry(
+    "folder",
+    [fileEntry("a.pdf"), fileEntry(".DS_Store")],
+    [dirEntry("folder", [fileEntry("b.pptx")]), fileEntry("c.png")],
+    [fileEntry("d.mp4")],
+  );
+  const names = (await walk([tree, dropped("loose.pdf")])).map((f: { name: string }) => f.name);
+  expect(names).toEqual(["a.pdf", "b.pptx", "c.png", "d.mp4", "loose.pdf"]);
+});
+
+describe("LIB-02 the quota is checked before any byte leaves", () => {
+  const room = { accept: ".pdf,.pptx,.mp4", free: 100, maxFileBytes: 60 };
+
+  it("hands out the space left in order: the files that fit go, the rest are refused", () => {
+    const { take, refused } = screen(
+      [dropped("a.pdf", 50), dropped("b.pdf", 40), dropped("c.pdf", 30), dropped("d.pdf", 10)],
+      room,
+    );
+    expect(take.map((f: { name: string }) => f.name)).toEqual(["a.pdf", "b.pdf", "d.pdf"]);
+    expect(refused).toEqual([{ name: "c.pdf", code: "quota_exceeded" }]);
+  });
+
+  it.each([
+    ["a type bloop does not take", dropped("run.exe", 1), "bad_type"],
+    ["a file over the size cap", dropped("big.mp4", 61), "too_large"],
+    ["the extension in any case", dropped("LOUD.PDF", 1), ""],
+    ["a type in the table that the picker's list leaves out", dropped("memo.docx", 1), "bad_type"],
+    ["a file with nothing in it", dropped("blank.pdf", 0), "empty"],
+  ])("%s", (_name, f, code) => {
+    expect(screen([f], room).refused.map((r: { code: string }) => r.code)).toEqual(code ? [code] : []);
+  });
+});
+
+describe("DROP-02 the phone refuses what the format table does not name, before it sends", () => {
+  // The name and size the phone is given, then the problem it finds, what the phone takes it for, and its media.
+  it.each([
+    ["a type the table has, beyond the picker's old six", "memo.docx", 5, null, "file", null],
+    ["a type no table has", "run.exe", 5, "type", null, null],
+    ["a name with no extension", "README", 5, "type", null, null],
+    ["an empty file", "a.pdf", 0, "empty", "file", null],
+    ["a file over the cap", "a.pdf", 101, "large", "file", null],
+    ["a file at the cap", "a.pdf", 100, null, "file", null],
+    ["a HEIC still, which the phone turns into a JPEG", "IMG_1.HEIC", 5, null, "photo", "image"],
+    ["a JPEG", "a.jpeg", 5, null, "photo", "image"],
+    ["a film, in any case", "a.MOV", 5, null, "video", "video"],
+    ["a deck", "a.pptx", 5, null, "file", null],
+  ] as [string, string, number, string | null, string | null, string | null][])(
+    "DROP-02 %s is refused or taken whole: the problem, the kind and the media of its name",
+    (_what, name, size, why, kind, media) => {
+      expect([fileProblem({ name, size }, { maxBytes: 100 }), kindOf(name), mediaOf(name)]).toEqual([why, kind, media]);
+    },
+  );
+});
+
+describe("FX-2 a dropped or picked folder keeps its shape under the open folder, within the depth cap", () => {
+  const named = (relative: string) =>
+    Object.defineProperty(dropped(relative.split("/").at(-1) ?? ""), "webkitRelativePath", { value: relative });
+  const shaped = async (sources: unknown[], room: number) =>
+    [...groupByFolder(await walk(sources), room)].map(([key, files]) => [
+      key,
+      files.map((f: { name: string }) => f.name),
+    ]);
+  const picked = () => [named("Top/sub/a.pdf"), named("Top/b.pdf"), dropped("loose.pdf")];
+
+  it.each([
+    [8, { "Top/sub": ["a.pdf"], Top: ["b.pdf"], "": ["loose.pdf"] }],
+    [1, { Top: ["a.pdf", "b.pdf"], "": ["loose.pdf"] }],
+    [0, { "": ["a.pdf", "b.pdf", "loose.pdf"] }],
+  ])("picked files with paths, room %s", async (room, expected) => {
+    expect(await shaped(picked(), room)).toEqual(Object.entries(expected));
+  });
+
+  it("a dropped folder gives the same paths as a picked one", async () => {
+    const tree = dirEntry("Top", [fileEntry("a.pdf"), dirEntry("sub", [fileEntry("b.pdf")])]);
+    expect(await shaped([tree], 8)).toEqual([
+      ["Top", ["a.pdf"]],
+      ["Top/sub", ["b.pdf"]],
+    ]);
+  });
+});
+
+it("UP-15 what is not added is told once: one file keeps its own toast, several make one counted toast", () => {
+  const one = refusedToast([{ name: "run.exe", code: "bad_type" }], 500);
+  expect(one).toMatchObject({ title: "Unsupported File Type", body: "run.exe", tone: "error" });
+  const refused = [
+    { name: "a.zip", code: "bad_type" },
+    { name: "b.exe", code: "bad_type" },
+    { name: "c.pptx", code: "quota_exceeded" },
+  ];
+  const many = refusedToast(refused, 500);
+  // The count is the title and there is no line; each name and reason stays in the label for a screen reader.
+  expect(many.title).toBe("3 Not Added");
+  expect(many.body).toBe("");
+  expect(many.label).toContain("a.zip, b.exe, c.pptx");
+  expect(many.label).toContain("Unsupported File Type, Not Enough Space");
+});
+
+it("the picker accepts exactly every format the validators know", () => {
+  expect(ACCEPT.split(",").sort()).toEqual(
+    Object.keys(FORMATS)
+      .map((t) => `.${t}`)
+      .sort(),
+  );
+});
+
+it("a JPEG with no rendition yet shows its original", () => {
+  const item = fileItem(file("f1", "Photo.jpg", { kind: "image", derived: { state: "none" } }) as never, 0);
+  expect(item.status).toBe("ready");
+  expect(sourceOf(item).asset).toBe("original");
+});
+
+describe("upload rows", () => {
+  const row = (id: string, paused = false) =>
+    upItem({ id, name: "Lecture 5.pptx", bytes: 50, parent: null, at: 1, paused });
+  const served = () =>
+    fileItem(file("f1", "Lecture 5.pptx", { kind: "image", derived: { state: "none" } }) as never, 0);
+  /** A library of these items, as the upload rows are merged into it. */
+  const listOf = (items: object[]) => {
+    const all = items as { id: string; parent: string | null }[];
+    return { all, kids: new Map([[null, all]]), trash: [], byId: new Map(all.map((i) => [i.id, i])) } as never;
+  };
+
+  it("a row is keyed by the server's file id once the create answered, else the engine's own", () => {
+    expect([rowId({ id: 3 } as never), rowId({ id: 3, fileId: "f9" } as never)]).toEqual(["up:3", "f9"]);
+  });
+
+  it("the library's own row for an id replaces the local one: no second row", () => {
+    const server = served();
+    const merged = withRows(listOf([server]), [row("f1"), row("up:2")]);
+    expect(merged.all.map((i: { id: string }) => i.id)).toEqual(["f1", "up:2"]);
+    expect(merged.byId.get("f1")).toBe(server);
+  });
+
+  it("a paused row the library also lists is the library's row, still paused, in the list and its folder", () => {
+    const server = served();
+    const merged = withRows(listOf([server]), [row("f1", true)]);
+    expect(merged.all).toHaveLength(1);
+    // Only a row no longer waiting for its file is handed to the library for good.
+    expect([serverOwns(row("f1"), listOf([server])), serverOwns(row("f1", true), listOf([server]))]).toEqual([
+      true,
+      false,
+    ]);
+    expect([merged.byId.get("f1")?.paused, merged.kids.get(null)?.[0]?.paused, merged.byId.get("f1")?.name]).toEqual([
+      true,
+      true,
+      "Lecture 5.pptx",
+    ]);
+  });
+
+  it("a Replace's newcomer takes the old file's place: the two never stand side by side", () => {
+    const merged = withRows(listOf([served()]), [row("up:2")], new Set(["f1"]));
+    expect([
+      merged.all.map((i: { id: string }) => i.id),
+      merged.kids.get(null)?.map((i: { id: string }) => i.id),
+    ]).toEqual([["up:2"], ["up:2"]]);
+  });
+
+  it("a row whose folder the library does not hold lands at the top", () => {
+    const inside = { ...row("up:2"), parent: "gone" };
+    expect(withRows(listOf([]), [inside]).all[0]?.parent).toBeNull();
+  });
+});
+
+describe("a failed file's card", () => {
+  // The code the card reads, the line it shows, and the code support is told: the one the user was shown, or internal.
+  it.each([
+    ["password", "Protected by a password", "convert_password"],
+    ["unsupported", "Can't present this type", "convert_unsupported"],
+    ["start_failed", "Couldn't prepare it to present here", "convert_start_failed"],
+    ["service_down", "Something went wrong on our side", "convert_internal"],
+    ["", "Something went wrong on our side", "convert_internal"],
+    ["weird", "Something went wrong on our side", "convert_internal"],
+  ])(
+    "code %s reads as its fix, a converter that failed to start as its own line, any other as ours",
+    (code, line, told) => {
+      const failed = fileItem(file("f1", "a.pptx", { derived: { state: "failed", code } }) as never, 0);
+      expect(failLine(failed)).toContain(line);
+      expect(failCode(failed)).toBe(told);
+    },
+  );
+});
+
+describe("files the service refused are told once per kind", () => {
+  const snap = (id: number, name: string, loaded: number) => ({ id, name, size: 10, loaded }) as never;
+  it("sent in full: one counted Failed to Prepare toast, Try Again asks again for every file", () => {
+    const retried: number[] = [];
+    const toasts = serviceToasts(
+      [snap(1, "a.pdf", 10), snap(2, "b.pdf", 10), snap(3, "c.pdf", 10)],
+      (f: { id: number }) => retried.push(f.id),
+    );
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ title: "3 Failed to Prepare", body: "", tone: "error" });
+    toasts[0]?.action?.run();
+    expect(retried).toEqual([1, 2, 3]);
+  });
+  it("one file is named; bytes not stored is a separate Couldn't Upload toast", () => {
+    const toasts = serviceToasts([snap(1, "a.pdf", 10), snap(2, "b.pdf", 4)], () => {});
+    expect(toasts.map((t: { title: string; body: string; named: boolean }) => [t.title, t.body, t.named])).toEqual([
+      ["Couldn't Prepare", "a.pdf", true],
+      ["Couldn't Upload", "b.pdf", true],
+    ]);
+  });
+});
+
+// A write's toast words: one item keeps its name as the line; several put the count in the title.
+describe("the words of a write on items", () => {
+  const three = ["a", "b", "c"];
+  it.each([
+    ["one item: the event is the title and its name the line", [W.movedToTrash, ["a.pdf"]], "Moved to Trash", "a.pdf"],
+    ["one item moved: the folder is in the title", [W.moved, ["a.pdf"], "Archive"], "Moved to Archive", "a.pdf"],
+    ["several: the count is in the title and there is no line", [W.deleted, three], "3 Items Deleted", ""],
+    ["several copied: the count and the folder", [W.copied, three, "Archive"], "3 Items Copied to Archive", ""],
+    [
+      "several into a folder whose name would make a long title: the name is the line",
+      [W.moved, three, "Quarterly Planning 2026"],
+      "3 Items Moved",
+      "Quarterly Planning 2026",
+    ],
+    [
+      "one item into a long folder keeps the folder in the title",
+      [W.merged, ["a"], "Quarterly Planning 2026", "into"],
+      "Merged into Quarterly Planning 2026",
+      undefined,
+    ],
+  ] as [string, Parameters<typeof W.said>, string, string | undefined][])("%s", (_what, args, title, body) => {
+    expect(W.said(...args)).toMatchObject({ title, ...(body === undefined ? {} : { body }) });
+  });
+
+  it.each([
+    [["not_found", "not_found"], "Moved or deleted elsewhere"],
+    [["bad_request"], "Not allowed"],
+    [["not_found", "bad_request"], ""],
+    [[], ""],
+  ])("what a refusal says is named only where every refusal agrees: %j says %j", (codes, said) => {
+    expect(W.unchangedWhy(codes)).toBe(said);
   });
 });
