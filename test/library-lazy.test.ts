@@ -2,7 +2,10 @@
 // memoize, start only on need, and forgive a failed fetch. No page. Project `node`.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mountRead } from "../public/js/library/read.js";
+import { createStore, initialState } from "../public/js/library/state.js";
+import { file } from "./library-fixtures.ts";
 
 const JS = resolve(import.meta.dirname, "../public/js");
 const LIBRARY = `${JS}/library`;
@@ -113,6 +116,63 @@ describe("a region whose file a deploy removed", () => {
     expect(await ready("fix", "Repair")).toBeNull();
     expect(shown).toHaveLength(1);
     expect(shown[0]).toMatchObject({ title: "Repair Didn't Load", action: { label: "Reload" } });
+  });
+});
+
+// The first read of the library: asked for at once, again when the network comes back, and a signed-out answer goes to
+// sign-in instead of a Try Again stub. A stub api and global.
+describe("the library read", () => {
+  const listed = (...names: string[]) => ({
+    ok: true,
+    value: { folders: [], files: names.map((n) => file(n, n)), trash: { files: [], folders: [] }, prefs: {} },
+  });
+  const shownNames = (store: ReturnType<typeof createStore>) => store.get().tree?.all.map((i) => i.name);
+  const assign = vi.fn();
+  const listeners: Record<string, () => void> = {};
+
+  beforeEach(() => {
+    vi.stubGlobal("location", { search: "", assign });
+    vi.stubGlobal("history", { replaceState: vi.fn() });
+    vi.stubGlobal("addEventListener", (name: string, run: () => void) => {
+      listeners[name] = run;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    assign.mockClear();
+  });
+
+  const mount = (...replies: unknown[]) => {
+    const call = vi.fn(async () => (replies.length > 1 ? replies.shift() : replies[0]));
+    const store = createStore(initialState());
+    mountRead({ call } as never, store);
+    return { call, store };
+  };
+
+  it("is sent before mountRead returns, so nothing the page loads next can delay it", async () => {
+    const { call, store } = mount(listed("a.pdf"));
+    expect(call).toHaveBeenCalled();
+    await vi.waitFor(() => expect(shownNames(store)).toEqual(["a.pdf"]));
+  });
+
+  it("reads again when the network comes back, and the list shown stays meanwhile", async () => {
+    const { store } = mount(listed("a.pdf"), listed("b.pdf"));
+    await vi.waitFor(() => expect(shownNames(store)).toEqual(["a.pdf"]));
+    listeners.online?.();
+    expect(shownNames(store)).toEqual(["a.pdf"]);
+    await vi.waitFor(() => expect(shownNames(store)).toEqual(["b.pdf"]));
+  });
+
+  it("sends a signed-out answer to sign-in, back to /library", async () => {
+    const { store } = mount({ ok: false, error: "unauthorized", status: 401 });
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/signin?next=/library"));
+    expect(store.get().error).toBeNull();
+  });
+
+  it("shows any other failure as the list's error", async () => {
+    const { store } = mount({ ok: false, error: "service_down", status: 503 });
+    await vi.waitFor(() => expect(store.get().error).toBe("service_down"));
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 

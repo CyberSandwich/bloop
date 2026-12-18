@@ -9,6 +9,7 @@ import { clockLabel } from "../public/js/shared/date.js";
 import { cleanLink, playerOf } from "../public/js/shared/links.js";
 import { isPrefs } from "../public/js/shared/prefs.js";
 import { sizeLabel } from "../public/js/shared/units.js";
+import { headersFor, pageCsp } from "../src/worker/headers.ts";
 
 const reply = (status: number, body: BodyInit | null, headers: Record<string, string> = {}) =>
   new Response(body, { status, headers });
@@ -133,29 +134,27 @@ describe("what a refused file says", () => {
     });
   });
 
-  it("a part that failed to load online (its build was replaced) is a toast naming it, with Reload", () => {
+  it.each([
+    [
+      "online (its build was replaced) is a toast naming it, with Reload",
+      true,
+      { body: "", action: { label: "Reload" } },
+      1,
+    ],
+    [
+      "offline says to check the connection, with no action",
+      false,
+      { body: "Check your connection, then try again" },
+      0,
+    ],
+  ])("a part that failed to load %s", (_what, onLine, shown, reloads) => {
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
-    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("navigator", { onLine });
     const toast = didntLoad("Length");
-    expect(toast).toMatchObject({
-      title: "Length Didn't Load",
-      body: "",
-      tone: "error",
-      action: { label: "Reload" },
-    });
+    expect(toast).toMatchObject({ title: "Length Didn't Load", tone: "error", ...shown });
     toast.action?.run();
-    expect(reload).toHaveBeenCalledOnce();
-    vi.unstubAllGlobals();
-  });
-
-  it("a part that failed to load offline says to check the connection, with no action", () => {
-    vi.stubGlobal("navigator", { onLine: false });
-    expect(didntLoad("Length")).toEqual({
-      title: "Length Didn't Load",
-      body: "Check your connection, then try again",
-      tone: "error",
-    });
+    expect(reload).toHaveBeenCalledTimes(reloads);
     vi.unstubAllGlobals();
   });
 });
@@ -275,5 +274,40 @@ describe("the link and preference owners the file manager reads", () => {
       pins: Array.from({ length: n }, (_, i) => `p${i}`),
     });
     expect([isPrefs(pins(100)), isPrefs(pins(101))]).toEqual([true, false]);
+  });
+});
+
+// LINK-05 (seam: library): the frames a video link plays in. Only /library may frame the four players, by their exact
+// addresses; no other page frames anything of the sort.
+const SOURCES = { fileOrigin: "https://files.example.test", r2Endpoint: "https://r2.example.test" };
+const FRAMES =
+  "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com";
+const directive = (csp: string, name: string) => csp.split("; ").find((d) => d.startsWith(`${name} `));
+
+describe("LINK-05 the players /library frames", () => {
+  it("names exactly the four players, with no wildcard and no scheme-only source", () => {
+    const csp = pageCsp("/library", SOURCES) ?? "";
+    expect(directive(csp, "frame-src")).toBe(FRAMES);
+    expect(directive(csp, "frame-src")).not.toMatch(/\*|\shttps?:(\s|$)|'self'|data:|blob:/);
+  });
+
+  it("lets only those four origins go fullscreen in a /library frame, autoplay stays off", () => {
+    const feature = (name: string) =>
+      headersFor("library")
+        ["Permissions-Policy"]?.split(", ")
+        .find((f) => f.startsWith(`${name}=`));
+    expect(feature("fullscreen")).toBe(
+      'fullscreen=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com" "https://www.loom.com" "https://embed.ted.com")',
+    );
+    expect(feature("autoplay")).toBe("autoplay=()");
+    expect(feature("screen-wake-lock")).toBe("screen-wake-lock=(self)");
+  });
+
+  it("does not let any other page frame them, and the old /files address has no policy", () => {
+    for (const page of ["/a", "/s"]) {
+      const csp = pageCsp(page, SOURCES) ?? "";
+      expect(csp, page).not.toMatch(/youtube|vimeo|loom|ted\.com/);
+    }
+    expect(pageCsp("/files", SOURCES)).toBeNull();
   });
 });

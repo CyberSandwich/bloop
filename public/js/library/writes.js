@@ -574,7 +574,7 @@ const purge = (ids, host) =>
  * @param {readonly string[]} ids @param {string | null} to @param {boolean} copy @param {Host} host
  * @returns {Promise<boolean>} whether anything moved
  */
-export async function moveTo(ids, to, copy, host) {
+async function moveTo(ids, to, copy, host) {
   store.set({ moving: null });
   const moved = await exclusive(ids, async (free) => {
     const before = /** @type {Wire} */ (shown);
