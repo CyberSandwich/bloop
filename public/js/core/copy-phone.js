@@ -27,7 +27,7 @@ export function countLabel({ noun, page, total, step, steps }) {
 }
 
 /**
- * Where an added file is until it is ready (design-surfaces.md, Phone: Add a File), the head of its row's ⋯ menu: what
+ * Where an added file is until it is ready (design.md, Phone: Add a File), the head of its row's ⋯ menu: what
  * the phone does to it first, then that it sends (its ring shows how much) and finishes; a failed or refused one says
  * why.
  * @param {import("../types.js").AddRec} a

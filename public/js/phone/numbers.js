@@ -1,4 +1,4 @@
-// The live number step (design-surfaces.md "Phone"): the screen's three numbers as the room screen's own number tiles
+// The live number step (design.md "Phone"): the screen's three numbers as the room screen's own number tiles
 // (components.css .num-tile), and the person taps the one the screen shows. A right one confirms the claim; a wrong one
 // cancels it server side (PAIR-14), so a second guess never turns three choices into a coin toss. Markup: a.html's
 // #pick, whose skeleton tiles hold the boxes until this lands; its state: core/pick.js. Loaded on the state that needs it.
