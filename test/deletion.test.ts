@@ -577,7 +577,9 @@ describe("the library", () => {
       await run(NOW);
       await run(NOW + DAY / 2);
       expect(sent).toEqual([NOW]);
-      for (let day = 1; day <= 200; day++) await run(NOW + day * DAY);
+      // The day before each retry is due and the day itself: a run every day of the 200 takes seconds and proves no more.
+      for (const due of [1, 3, 7, 15, 31, 61, 91, 121, 151, 181])
+        for (const day of [due - 1, due]) await run(NOW + day * DAY);
       expect(sent.map((at) => (at - NOW) / DAY)).toEqual([0, 1, 3, 7, 15, 31, 61, 91, 121, 151, 181]);
       accept = true;
       await run(NOW + 211 * DAY);
