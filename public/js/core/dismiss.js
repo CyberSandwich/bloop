@@ -49,7 +49,7 @@ const release = () => {
   const run = waiting;
   waiting = [];
   // After the platform's own pointerup handling (its light dismiss) has run.
-  if (run.length) setTimeout(() => run.forEach((f) => f()));
+  if (run.length) setTimeout(() => run.forEach((f) => void f()));
 };
 addEventListener("pointerup", release, true);
 addEventListener("pointercancel", release, true);

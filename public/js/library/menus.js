@@ -9,8 +9,7 @@
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
-import { openMenu } from "../core/menu.js";
-import { openSheetMenu } from "../core/menu-sheet.js";
+import { openFileMenu } from "../core/menu-sheet.js";
 import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
@@ -112,13 +111,15 @@ function itemsFor(entries, { s, ids, arg, phone, one }) {
  *   titled?: boolean, download?: boolean, closed?: () => void}} o
  */
 function show({ label, items, at, opener, titled = false, download = false, closed }) {
-  if (store.get().layout !== "phone") return openMenu({ label, items, at, opener, look: "fm-menu", closed });
+  const phone = store.get().layout === "phone";
   // On the phone Download leaves the list for the foot bar, beside Done.
-  const foot = download ? items.find((it) => it !== "-" && it.label === M.cmd.download) : undefined;
-  return openSheetMenu({
+  const foot = phone && download ? items.find((it) => it !== "-" && it.label === M.cmd.download) : undefined;
+  return openFileMenu(phone, {
     label,
     items: items.filter((it) => it !== foot),
     done: C.act.done,
+    at,
+    opener,
     titled,
     closed,
     ...(foot && foot !== "-" ? { foot } : {}),

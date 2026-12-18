@@ -123,10 +123,10 @@ export function openMenu({ opener, at: point, label, items: list, look = "", clo
     if (restore && loose && from instanceof HTMLElement && from.isConnected) from.focus();
   });
   // `disabled` may be a getter: a kept menu re-reads it after each run.
-  const sync = () =>
-    buttons.forEach((b, i) =>
-      items[i]?.disabled ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled"),
-    );
+  const sync = () => {
+    for (const [i, b] of buttons.entries())
+      items[i]?.disabled ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled");
+  };
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
       const item = items[i];

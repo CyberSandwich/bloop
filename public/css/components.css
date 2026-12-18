@@ -1215,6 +1215,12 @@ img.thumb.loading {
     translate: 0 8px;
   }
 }
+/* a group divider, inset to the rows' text so it reads as a pause, not a box edge; every menu, on every page */
+.menu hr {
+  margin: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
 .menu-item {
   display: flex;
   align-items: center;

@@ -76,7 +76,8 @@ const table = {
     "/css/library-menus.css",
   ),
   pane: withSheets(() => import("./pane.js"), MOTION, "/css/library-pane.css"),
-  info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/library-pane.css"),
+  // library-menus.css keeps the dock from under a sheet's foot bar, where no chrome loaded it (the phone's chooser).
+  info: withSheets(() => import("./info-sheet.js"), MOTION, "/css/library-pane.css", "/css/library-menus.css"),
   large: withSheets(() => import("./large.js"), MOTION, "/css/library-pane.css", "/css/library-large.css"),
   pointer: withSheets(() => import("./pointer.js"), MOTION, DRAG),
   dnd: withSheets(() => import("./dnd.js"), MOTION, DRAG),

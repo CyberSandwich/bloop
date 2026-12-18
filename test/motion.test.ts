@@ -231,7 +231,7 @@ describe("the phone's row menu", () => {
   it("tints its row while the sheet is open and leaves the selection empty once it closes", async () => {
     let closed: (() => void) | undefined;
     vi.doMock("../public/js/core/menu-sheet.js", () => ({
-      openSheetMenu: (o: { closed?: () => void }) => {
+      openFileMenu: (_phone: boolean, o: { closed?: () => void }) => {
         closed = o.closed;
       },
     }));
