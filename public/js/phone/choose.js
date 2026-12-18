@@ -5,10 +5,11 @@
 /** @import {Tree} from "../library/tree.js" */
 import { addedRows } from "../core/add-rows.js";
 import { F } from "../core/copy-library.js";
+import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { addLine, CHOOSER } from "../core/copy-phone.js";
 import { styled } from "../core/lazy.js";
-import { openMenu } from "../core/menu.js";
+import { openFileMenu } from "../core/menu-sheet.js";
 import { fit, layoutFor } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { buttonEl, faceOf, fitSteps } from "../library/bar-button.js";
@@ -92,13 +93,15 @@ export async function mount({ render, list, drop }) {
     // A link has nowhere to be staged yet: shown in a demo, never live, off until link staging lands.
     { id: "add-link", label: CHOOSER.addLink, keys: [], when: () => false, run() {} },
     {
-      // A long press on a row: its large view (library/large.js, with its sheets).
+      // A long press on a row: its large view (library/large.js, with its sheets), or, for a file it cannot show (any
+      // deck until the phone's files have previews), its details sheet as in the Library: the info region comes too.
       id: "row-press",
       label: M.cmd.large,
       keys: [],
       when: () => true,
       run(arg) {
-        if (arg !== undefined) void need("large").then((m) => m && perform("large", pressOf(arg).id, host));
+        if (arg === undefined) return;
+        void Promise.all([need("large"), need("info")]).then(([m]) => m && perform("large", pressOf(arg).id, host));
       },
     },
     {
@@ -120,16 +123,16 @@ export async function mount({ render, list, drop }) {
     if (!a || !(opener instanceof HTMLElement)) return;
     const off = a.state === "failed" || a.state === "refused";
     const act = (/** @type {string} */ name) => () => drop.rowAction(name, a.key);
-    openMenu({
-      opener,
-      label: a.name,
-      items: [
-        ...(a.state === "ready" ? [] : [{ label: addLine(a), disabled: true, run() {} }, /** @type {const} */ ("-")]),
-        ...(a.retry ? [{ label: CHOOSER.retry, run: act("retry") }] : []),
-        ...(a.state === "paused" ? [{ label: CHOOSER.resume, run: act("choose") }] : []),
-        { label: off ? CHOOSER.remove : CHOOSER.cancel, danger: true, run: act("cancel") },
-      ],
-    });
+    const items = [
+      ...(a.state === "ready" ? [] : [{ label: addLine(a), disabled: true, run() {} }, /** @type {const} */ ("-")]),
+      ...(a.retry ? [{ label: CHOOSER.retry, run: act("retry") }] : []),
+      ...(a.state === "paused" ? [{ label: CHOOSER.resume, run: act("choose") }] : []),
+      { label: off ? CHOOSER.remove : CHOOSER.cancel, danger: true, run: act("cancel") },
+    ];
+    // The Library's row menu: a sheet on the phone, else the popover, both drawn by its menus' sheet.
+    void styled("/css/library-menus.css").then(() =>
+      openFileMenu(store.get().layout === "phone", { opener, label: a.name, items, done: C.act.done, titled: true }),
+    );
   }
 
   // The top row: Back is the page's, then the logo, the ticked files filling the room, and the adds, each its own pill.

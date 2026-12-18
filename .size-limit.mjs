@@ -14,6 +14,8 @@
 // The chooser layout pass: every page with components.css about +78 B (the held button's fill, shared with the
 // Library's Retry, and the number step's tiles filling the room); the phone +312 B more (the held Approve, the
 // legend, the Saved to Your Library toast), the library +137 B (the measured fit ladder, the pane's scaling folder).
+// The menu divider moved onto the shared .menu (it drew as a dot wherever library-menus.css was not loaded: the
+// chooser, account, admin): phone, admin, account and library +16 B each.
 import { readFileSync } from "node:fs";
 
 /** @param {string} page the built page, under dist/ */
@@ -27,13 +29,13 @@ const firstLoad = (page) => [
 export default [
   { name: "landing (/)", path: firstLoad("index.html"), limit: "14603 B", gzip: true },
   { name: "screen (/s)", path: firstLoad("s.html"), limit: "45997 B", gzip: true },
-  { name: "phone (/a)", path: firstLoad("a.html"), limit: "37313 B", gzip: true },
+  { name: "phone (/a)", path: firstLoad("a.html"), limit: "37329 B", gzip: true },
   { name: "sign-in (/signin)", path: firstLoad("signin.html"), limit: "22150 B", gzip: true },
   { name: "invite (/invite)", path: firstLoad("invite.html"), limit: "21344 B", gzip: true },
-  { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "21403 B", gzip: true },
-  { name: "account (/account)", path: firstLoad("account.html"), limit: "26821 B", gzip: true },
+  { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "21419 B", gzip: true },
+  { name: "account (/account)", path: firstLoad("account.html"), limit: "26837 B", gzip: true },
   { name: "report (/report)", path: firstLoad("report.html"), limit: "20750 B", gzip: true },
-  { name: "library (/library)", path: firstLoad("library.html"), limit: "33386 B", gzip: true },
+  { name: "library (/library)", path: firstLoad("library.html"), limit: "33402 B", gzip: true },
   // Not a first load: the animated player's vendored converter and player, fetched on intent inside the frame.
   { name: "animated player unit", path: "dist/js/vendor/pptx2html-*/*.js", limit: "200000 B", gzip: true },
 ];

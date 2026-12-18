@@ -12,35 +12,40 @@ import { isLink } from "./tree.js";
 
 /**
  * The item is the selection while its sheet is open, and the list shows it; shut, the selection is what it was (on the
- * phone a selection is ticks, so a row selected only for its sheet would stay tinted).
+ * phone a selection is ticks, so a row selected only for its sheet would stay tinted). A chooser's ticks are what Approve
+ * sends: its sheet shows the item and leaves them alone.
  * @param {string} id
  */
 function infoSheet(id) {
-  const before = store.get().sel;
-  store.set({ sel: new Set([id]) });
-  const it = store.get().tree?.byId.get(id);
+  const { sel: before, chooser, tree } = store.get();
+  const it = tree?.byId.get(id);
   if (!it) return;
+  if (!chooser) store.set({ sel: new Set([id]) });
   const card = el("div", { class: "sheet-card glass" });
-  const paint = () => card.replaceChildren(...detail(store.get(), { sheet: true, repaint: paint }));
+  const paint = () =>
+    card.replaceChildren(...detail({ ...store.get(), sel: new Set([id]) }, { sheet: true, repaint: paint }));
   paint();
-  // The item's act closes the sheet too: its click runs the command on this item first.
+  // The item's act closes the sheet too: its click runs the command on this item first. A chooser's has none, as its
+  // large view has none: what is done with the item is its page's.
   const [verb, label] = isLink(it) ? ["open", M.cmd.openLink] : ["download", V.download];
-  const act = (isLink(it) ? it.url : downloadable(it))
-    ? [
-        el("button", { class: "btn secondary", type: "button", "data-close": "", "data-act": verb, "data-arg": id }, [
-          label,
-        ]),
-      ]
-    : [];
+  const act =
+    !chooser && (isLink(it) ? it.url : downloadable(it))
+      ? [
+          el("button", { class: "btn secondary", type: "button", "data-close": "", "data-act": verb, "data-arg": id }, [
+            label,
+          ]),
+        ]
+      : [];
   const dialog = el("dialog", { class: "sheet", "aria-label": V.information }, [card, doneBar(...act)]);
-  dialog.addEventListener(
-    "close",
-    () => {
-      const { tree } = store.get();
-      store.set({ sel: new Set([...before].filter((kept) => tree?.byId.has(kept))) });
-    },
-    { once: true },
-  );
+  if (!chooser)
+    dialog.addEventListener(
+      "close",
+      () => {
+        const { tree: now } = store.get();
+        store.set({ sel: new Set([...before].filter((kept) => now?.byId.has(kept))) });
+      },
+      { once: true },
+    );
   openModal(dialog);
 }
 

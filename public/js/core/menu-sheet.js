@@ -1,9 +1,22 @@
 // The menu's phone form (core/menu.js is its desktop one): a modal sheet holding the same items as a card, a title card
 // above them when the menu is about one thing, and the sheet's foot bar under it with Done and, when given, the one action
 // the list gives up. The sheet closes before an item runs.
-import { menuKeys, menuNodes } from "./menu.js";
+import { menuKeys, menuNodes, openMenu } from "./menu.js";
 import { openModal } from "./modal.js";
 import { el } from "./ui.js";
+
+/**
+ * A file manager's menu (the Library's, the chooser's) in its layout's form: this sheet on the phone, else menu.js's
+ * popover in the file manager's look. Both are drawn by library-menus.css, which the page loads first.
+ * @param {boolean} phone
+ * @param {{label: string, items: readonly (import("./menu.js").MenuItem | "-")[], done: string,
+ *   at?: {x: number, y: number, up?: boolean}, opener?: HTMLElement, titled?: boolean,
+ *   foot?: import("./menu.js").MenuItem, closed?: () => void}} o
+ */
+export const openFileMenu = (phone, { label, items, done, at, opener, titled, foot, closed }) =>
+  phone
+    ? openSheetMenu({ label, items, done, titled, closed, ...(foot ? { foot } : {}) })
+    : openMenu({ label, items, at, opener, look: "fm-menu", closed });
 
 /**
  * @param {object} o

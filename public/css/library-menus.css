@@ -39,8 +39,8 @@
   font: inherit;
   font-size: var(--fs-13);
 }
-/* a group divider, inset to the rows' text so it reads as a pause, not a box edge */
-:is(.fm-menu, .sheet-menu, .fm-rows) hr {
+/* a group divider, inset to the rows' text so it reads as a pause, not a box edge (a popover menu's is components.css) */
+:is(.sheet-menu, .fm-rows) hr {
   margin: 4px 10px;
   border: 0;
   border-top: 1px solid var(--hairline);
