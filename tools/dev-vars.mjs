@@ -7,11 +7,11 @@ const ROOT = `${import.meta.dirname}/../`;
 
 /** The assigned names in a dotenv file, commented-out lines excluded.
  * @param {string} text */
-export const keysOf = (text) => [...text.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1] ?? "");
+const keysOf = (text) => [...text.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1] ?? "");
 
 /** Keys the example sets that the local file does not.
  * @param {string} example @param {string} local */
-export const missingKeys = (example, local) => {
+const missingKeys = (example, local) => {
   const have = new Set(keysOf(local));
   return keysOf(example).filter((k) => !have.has(k));
 };
