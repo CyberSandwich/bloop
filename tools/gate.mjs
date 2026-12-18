@@ -13,20 +13,21 @@ import { checkRefs } from "./refs.mjs";
 const TARGET_S = 60;
 const BIOME_EXT = /\.(?:[cm]?[jt]s|json|jsonc|css|html)$/;
 const BUDGETS = [
-  { file: "CLAUDE.md", max: 4500, unit: "bytes" },
-  { file: "tasks/todo.md", max: 80, unit: "lines" },
+  { file: "CLAUDE.md", max: 3000, unit: "bytes" },
+  { file: "tasks/todo.md", max: 8 * 1024, unit: "bytes" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
-  { file: "tasks/log.md", max: 40, unit: "lines" },
+  { file: "tasks/log.md", max: 6 * 1024, unit: "bytes" },
 ];
-// internal/*.md: a file grows to WARN lines, then splits before BLOCK; one past CONTENTS_AFTER lines has a Contents: line.
-const INTERNAL_WARN = 300;
-const INTERNAL_BLOCK = 500;
+// internal/*.md is capped in bytes (a line cap is dodged with long lines); one past CONTENTS_AFTER lines has a Contents: line.
+const INTERNAL_MAX_BYTES = 20 * 1024;
+// The threat table is searched by id, never read whole, and no row is dropped to fit, so it has its own cap.
+const THREATS_MAX_BYTES = 76 * 1024;
 const CONTENTS_AFTER = 100;
-// Past this many files, internal/ is sprawl around its good files: merge before adding one.
-const INTERNAL_MAX_FILES = 12;
+// Past this many files, toc.md included, internal/ is sprawl around its good files: merge before adding one.
+const INTERNAL_MAX_FILES = 6;
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
-// The threat table may be split across internal/threats*.md; every file's rows are checked.
+// The threat table: one file today; a split across internal/threats*.md would still have every row checked.
 const THREATS = /^threats.*\.md$/;
 // Shipped copy: the pages' sources, the hand pages, the client strings and the server-written mail and error pages.
 const COPY = [
@@ -64,10 +65,10 @@ const code = (line) =>
 
 /** @param {string[]} args @returns {string} */
 const git = (args) => gitIn(args).out;
-// The venture folder sits beside the main checkout.
-const VENTURE = `${MAIN}/../context`;
+// The venture's context folder, which the docs cite as `context/...`; absent in CI.
+const VENTURE = `${MAIN}/../../../../../0-system/context/work/projects/primary/bloop`;
 // The repo's decisions: a folder of .md files (nested), joined for the checks; null where the folder is absent.
-const DECISIONS = `${MAIN}/../../../../../0-system/context/work/projects/primary/bloop/product/repo-decisions`;
+const DECISIONS = `${VENTURE}/product/repo-decisions`;
 /** @returns {string | null} */
 const decisionsText = () =>
   existsSync(DECISIONS)
@@ -201,22 +202,26 @@ function refs() {
   return Promise.resolve({ code: bad.some((b) => !b.startsWith("WARN")) ? 1 : 0, out: bad.join("\n") });
 }
 
-/** Private design docs stay small enough to open whole, say what they hold, and each have a row in internal/toc.md. */
+/** Private docs stay few and small enough to open whole, say what they hold, and each have a row in internal/toc.md. */
 function internalDocs() {
   const dir = `${ROOT}internal`;
   if (!existsSync(dir)) return Promise.resolve({ code: 0, out: "" });
   const docs = readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "toc.md");
   const out = [];
   let code = 0;
-  if (docs.length + 1 > INTERNAL_MAX_FILES)
-    out.push(`WARN internal/ holds ${docs.length + 1} files, past ${INTERNAL_MAX_FILES}: merge before adding one`);
+  if (docs.length + 1 > INTERNAL_MAX_FILES) {
+    code = 1;
+    out.push(`internal/ holds ${docs.length + 1} files, cap ${INTERNAL_MAX_FILES}: merge before adding one`);
+  }
   for (const f of docs) {
     const text = readFileSync(`${dir}/${f}`, "utf8");
-    const n = text.split("\n").length - 1;
-    if (n > INTERNAL_BLOCK) {
+    const bytes = Buffer.byteLength(text);
+    const max = THREATS.test(f) ? THREATS_MAX_BYTES : INTERNAL_MAX_BYTES;
+    if (bytes > max) {
       code = 1;
-      out.push(`internal/${f} is ${n} lines, cap ${INTERNAL_BLOCK}: split it`);
-    } else if (n > INTERNAL_WARN) out.push(`WARN internal/${f} is ${n} lines, split before ${INTERNAL_BLOCK}`);
+      out.push(`internal/${f} is ${bytes} bytes, cap ${max}: cut what the code already says`);
+    }
+    const n = text.split("\n").length - 1;
     if (n > CONTENTS_AFTER && !/^Contents:/m.test(text)) out.push(`WARN internal/${f} has no Contents: line`);
   }
   const toc = existsSync(`${dir}/toc.md`) ? readFileSync(`${dir}/toc.md`, "utf8") : "";
