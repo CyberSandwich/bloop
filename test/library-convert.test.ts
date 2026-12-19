@@ -121,7 +121,7 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
       state: "skipped",
       code: "busy",
     });
-    expect((await spendFor(env, () => ({})).take("convert_user", 20, m.id)).ok).toBe(true);
+    expect((await spendFor(env, () => ({})).take("convert_user", 40, m.id)).ok).toBe(true);
   });
 
   it("CONV-11 a skip after yesterday's take is retried, a restored file's cancelled run converts", async () => {
@@ -517,9 +517,9 @@ describe("a trashed folder leaves with its files", () => {
 });
 
 describe("an admin converts under its own daily cap", () => {
-  it("COST-03 an account in ADMIN_EMAILS that spent the member's 20 a day still starts", async () => {
+  it("COST-03 an account in ADMIN_EMAILS that spent the member's 40 a day still starts", async () => {
     const m = await member("admin@example.test");
-    await spendFor(env, () => ({})).take("convert_user", 20, m.id);
+    await spendFor(env, () => ({})).take("convert_user", 40, m.id);
     const start = async () =>
       startConversion(convertDepsFor(env), {
         ownerKind: "library",
@@ -530,7 +530,7 @@ describe("an admin converts under its own daily cap", () => {
         target: { kind: "library", userId: m.id },
       });
     expect((await start()).state).toBe("queued");
-    await spendFor(env, () => ({})).take("convert_user", 79, m.id, true);
+    await spendFor(env, () => ({})).take("convert_user", 59, m.id, true);
     expect(await start()).toMatchObject({ state: "skipped", code: "daily_limit" });
   });
 });
@@ -633,8 +633,8 @@ describe("Try Again on a failed conversion", () => {
     const m = await member();
     const f = await libraryFile(m.id);
     await planted(f.id, { status: "failed", error: "interrupted" });
-    // The account's day holds 20 starts: spend them all.
-    expect((await spendFor(env, () => ({})).take("convert_user", 20, m.id)).ok).toBe(true);
+    // The account's day holds 40 starts: spend them all.
+    expect((await spendFor(env, () => ({})).take("convert_user", 40, m.id)).ok).toBe(true);
     const res = await call(m, "POST", `/api/library/${f.id}/retry`);
     expect([res.status, res.body.code]).toEqual([429, "rate_limited"]);
     expect((await derivedOf(f.id))?.status).toBe("skipped");

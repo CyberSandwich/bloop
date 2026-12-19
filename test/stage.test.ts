@@ -253,7 +253,7 @@ describe("Add a File", () => {
       scr.ref,
       m.id,
     );
-    await convertDepsFor(env).spend.take("convert_user", 20, m.id);
+    await convertDepsFor(env).spend.take("convert_user", 40, m.id);
     expect((await sweepConversions(convertDepsFor(env))).retried).toBe(0);
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
   });

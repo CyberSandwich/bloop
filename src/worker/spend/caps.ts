@@ -62,8 +62,9 @@ export const CAPS = {
   },
   convert_user_day: {
     var: "CAP_CONVERT_USER_DAY",
-    default: 20,
-    reason: "conversions per account per day; a heavy day is 5 to 10 decks",
+    default: 40,
+    reason:
+      "conversions per account per day; a heavy day is 5 to 10 decks, and a deck added on the phone counts twice (the session's copy and the Library's)",
   },
   convert_admin_day: {
     var: "CAP_CONVERT_ADMIN_DAY",
