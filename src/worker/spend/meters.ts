@@ -86,6 +86,8 @@ export interface Snapshot {
   caps: Caps;
   /** Current-period, all-scopes counts for every meter. */
   counters: Record<MeterName, PeriodCounts>;
+  /** The most conversions any one account has taken today: a number, never whose. */
+  convertUserTop: number;
   pools: Record<PoolName, PoolGauge>;
   /** Leases dropped past deadline plus grace today: a Converter that did not destroy its container. */
   leasesDroppedToday: number;
@@ -304,6 +306,15 @@ export class Ledger {
       at: now,
       caps,
       counters,
+      convertUserTop: Number(
+        this.sql
+          .exec(
+            "SELECT MAX(n) AS n FROM counter WHERE meter = 'convert_user' AND scope != ? AND period = ?",
+            ALL,
+            periodKey("day", now),
+          )
+          .toArray()[0]?.n ?? 0,
+      ),
       pools,
       leasesDroppedToday: this.get(OVERDUE_METER, ALL, periodKey("day", now)),
       leasesDroppedSeen: this.get(OVERDUE_SEEN_METER, ALL, periodKey("day", now)),

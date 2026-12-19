@@ -209,6 +209,39 @@ describe("pools, leases and the breaker", () => {
     expect(b.rows.get("convert")).toBe("off");
   });
 
+  // Break: the time held by a few running conversions counts as a day's spend, and everyone's conversions stay off until
+  // a reset.
+  it("COST-03 container seconds at the daily cap refuse and warn once, never latch convert=off, and reopen the next day", async () => {
+    const g = await fresh();
+    const b = breaker(g);
+    const cap = CAPS.container_seconds_day.default;
+    expect((await g.take("container_seconds", 5546)).ok).toBe(true);
+    await b.run();
+    expect(b.sent).toEqual([]);
+    expect((await g.take("container_seconds", cap - 5546)).ok).toBe(true);
+    await b.run();
+    await b.run();
+    expect(b.sent.map((a) => [a.kind, a.rule])).toEqual([["warn", "container_seconds_day_warn"]]);
+    expect(b.rows.get("convert")).toBeUndefined();
+    expect((await g.take("container_seconds", 1)).ok).toBe(false);
+    at(T0 + DAY);
+    expect((await g.take("container_seconds", 1)).ok).toBe(true);
+  });
+
+  // Break: an account runs into its daily conversions and the owner hears of it from the user.
+  it("COST-03 one account past 30 conversions in a day warns once; two accounts at 30 do not", async () => {
+    const g = await fresh();
+    const b = breaker(g);
+    await g.take("convert_user", 30, "a");
+    await g.take("convert_user", 30, "b");
+    await b.run();
+    expect(b.sent).toEqual([]);
+    await g.take("convert_user", 1, "a");
+    await b.run();
+    await b.run();
+    expect(b.sent).toMatchObject([{ kind: "warn", rule: "account_conversions", readings: { most: 31, cap: 40 } }]);
+  });
+
   it("COST-10 D1 rows written at the day's line trip demo=off, counted by the Worker", async () => {
     const g = await fresh();
     const b = breaker(g);

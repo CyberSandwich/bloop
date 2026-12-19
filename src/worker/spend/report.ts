@@ -10,6 +10,7 @@ import {
   PLATFORM_USD,
   PRICED,
   PRICED_METERS,
+  type Priced,
   type PricedMeter,
   p95,
   R2_STORAGE_USD_PER_GB,
@@ -112,7 +113,7 @@ export function buildReport(input: ReportInput): SpendReport {
   const month = dateKey(now).slice(0, 7);
 
   const meters = PRICED_METERS.map((meter): MeterRow => {
-    const p = PRICED[meter];
+    const p: Priced = PRICED[meter];
     const seriesName = SERIES_OF[meter];
     const theirs = seriesName ? analytics?.daily[seriesName] : undefined;
     // Counted by bloop or read from Cloudflare, whichever saw more that day: presigned PUTs never pass a meter.
@@ -143,7 +144,7 @@ export function buildReport(input: ReportInput): SpendReport {
       tripLine: trip,
       warnLine: (trip * t.warn_pct) / 100,
       wantPctOfCeiling: Math.round(pct),
-      nearCeiling: pct >= t.ceiling_watch_pct,
+      nearCeiling: !!p.flip && pct >= t.ceiling_watch_pct,
       suggestedCeiling: line.ceiling * 2,
       ceilingVar: p.ceilingVar,
     };

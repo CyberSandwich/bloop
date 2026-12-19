@@ -12,6 +12,7 @@ import {
   guestDropLines,
   type MeterName,
   PRICED,
+  type Priced,
   resolveCaps,
   resolveTrips,
   type Trips,
@@ -160,11 +161,18 @@ function evaluate(
     const r = { today: Math.round(row.today), line: Number.isFinite(row.tripLine) ? Math.round(row.tripLine) : -1 };
     // A line that is zero or not a number is a broken configuration, not a free pass: it trips at once.
     const broken = !Number.isFinite(row.tripLine) || row.tripLine <= 0;
-    if (broken || row.today >= row.tripLine)
-      trip(`${row.meter}_day`, [PRICED[row.meter].flip], `${row.label} reached its daily trip line`, r);
-    else if (row.today >= row.warnLine)
+    const { flip }: Priced = PRICED[row.meter];
+    if (flip && (broken || row.today >= row.tripLine))
+      trip(`${row.meter}_day`, [flip], `${row.label} reached its daily trip line`, r);
+    else if (!broken && row.today >= row.warnLine)
       warn(`${row.meter}_day_warn`, `${row.label} is past ${t.warn_pct} percent of its trip line`, r);
   }
+
+  if (snap.convertUserTop > t.convert_user_warn)
+    warn("account_conversions", "an account is near its daily conversions", {
+      most: snap.convertUserTop,
+      cap: snap.caps.convert_user_day,
+    });
 
   const month = { monthToDateUsd: report.monthToDateUsd, budgetUsd: report.budgetUsd };
   if (report.monthToDateUsd >= report.budgetUsd)

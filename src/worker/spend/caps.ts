@@ -146,6 +146,11 @@ export const TRIPS = {
     default: 50,
     reason: "a capped daily meter at this percent of its cap sends a warning",
   },
+  convert_user_warn: {
+    var: "BREAKER_CONVERT_USER_WARN",
+    default: 30,
+    reason: "an account past this many conversions in a day sends a warning, before convert_user_day (40) stops it",
+  },
   month_warn_pct: {
     var: "BREAKER_MONTH_WARN_PCT",
     default: 80,
@@ -418,8 +423,11 @@ export interface Priced {
   readonly ceilingVar: string;
   /** A daily hard cap on the same unit: the default ceiling never exceeds it, so the line and the cap agree. */
   readonly capDay?: CapName;
-  /** Tripped when the day's usage reaches the line. */
-  readonly flip: { readonly switch: SwitchName; readonly value: string };
+  /**
+   * Tripped when the day's usage reaches the line. Absent: the line is `capDay` itself and only warns, since the cap
+   * already refuses past it and reopens at 00:00 UTC, while a trip would stay latched for everyone.
+   */
+  readonly flip?: { readonly switch: SwitchName; readonly value: string };
 }
 
 export const PRICED = {
@@ -430,7 +438,8 @@ export const PRICED = {
     share: { var: "BREAKER_SHARE_CONTAINERS", default: 45 },
     floorVar: "BREAKER_FLOOR_CONTAINERS",
     ceilingVar: "BREAKER_CEILING_CONTAINERS",
-    flip: { switch: "convert", value: "off" },
+    // No flip: the meter holds a run's whole deadline until it ends, so a few runs at once would look like a day's spend.
+    capDay: "container_seconds_day",
   },
   r2_class_a: {
     label: "R2 class A",
@@ -498,15 +507,16 @@ export interface Line {
 /**
  * Per-day floor and ceiling of each priced meter. The floor is the meter's share of budget / 30 days, in units
  * (or its var); the ceiling is its var, or `ceiling_multiple` times the floor (at most the meter's daily cap, when it
- * has one), and never below the floor.
+ * has one), and never below the floor. A meter with no flip has its daily cap as both.
  */
 export function resolveLines(vars: Vars, trips: Trips, caps: Caps = resolveCaps(vars)): Record<PricedMeter, Line> {
   const out = {} as Record<PricedMeter, Line>;
   for (const m of PRICED_METERS) {
     const p: Priced = PRICED[m];
     const share = positiveVar(vars, p.share.var) ?? p.share.default;
-    const floor =
-      positiveVar(vars, p.floorVar) ?? Math.round(((share / 100) * trips.budget_month_usd) / 30 / p.unitUsd);
+    const derived =
+      !p.flip && p.capDay ? caps[p.capDay] : Math.round(((share / 100) * trips.budget_month_usd) / 30 / p.unitUsd);
+    const floor = positiveVar(vars, p.floorVar) ?? derived;
     const byMultiple = floor * trips.ceiling_multiple;
     const ceiling = positiveVar(vars, p.ceilingVar) ?? (p.capDay ? Math.min(byMultiple, caps[p.capDay]) : byMultiple);
     out[m] = { floor, ceiling: Math.max(floor, ceiling) };
