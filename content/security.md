@@ -145,7 +145,7 @@ When OneDrive arrives:
 - **Shoulder surfing:** a seen code is already used or soon expires, and the first phone to claim it locks the pairing.
 - **Forgotten Session:** it ends by itself when its time runs out.
 - **Unwanted content:** a Guest File never opens by itself; someone at the Screen must click Open.
-- **Wrong screen:** unregistered screens carry a warning on the phone.
+- **Wrong screen:** the phone says to approve only a Screen you can see in front of you.
 - **Lost phone:** see [Sign-In and Permissions](#permissions).
 :::
 :::open
@@ -154,7 +154,7 @@ When OneDrive arrives:
 - **Forgotten Session:** it ends by itself when its time runs out.
 - **Unwanted content:** a Guest File never opens by itself; someone at the Screen must click Open, and anyone there can press End or Report.
 - **A harmful file:** checked by its bytes, converted in an isolated machine with no internet access, and served from a separate address with no cookies.
-- **Wrong screen:** unregistered screens carry a warning on the phone.
+- **Wrong screen:** the phone says to approve only a Screen you can see in front of you.
 - **Stolen sign-in or lost phone:** end that sign-in, or sign out everywhere, from Account on any device.
 :::
 
