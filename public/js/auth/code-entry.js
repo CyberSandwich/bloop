@@ -10,6 +10,15 @@ import { clipboardText, clock, codeFailure, digitsOf, grouped, isTransport, LENG
 
 const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
 
+/** Lucide's clipboard-paste, as /code inlines it (code.html). @type {import("../types.js").IconPart[]} */
+const PASTE = [
+  "M11 14h10",
+  "M16 4h2a2 2 0 0 1 2 2v1.344",
+  "m17 18 4-4-4-4",
+  "M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113",
+  ["rect", { x: "8", y: "2", width: "8", height: "4", rx: "1" }],
+];
+
 /**
  * @param {object} o
  * @param {(code: string) => Promise<{ok: boolean, error?: string}>} o.submit the code, answered by the route
@@ -34,13 +43,16 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
   const again = el("button", { class: "btn text", type: "button", "data-feature": "code-resend", hidden: "" }, [
     COPY.codeNew,
   ]);
-  const paste = el("button", { class: "btn text", type: "button", "data-feature": "code-paste" }, [COPY.paste]);
+  const paste = el(
+    "button",
+    { class: "paste", type: "button", "aria-label": COPY.paste, "data-feature": "code-paste" },
+    [icon(PASTE)],
+  );
   paste.hidden = !navigator.clipboard?.readText;
   const node = el("form", { class: "code-step", novalidate: "" }, [
-    field,
+    el("div", { class: "paste-row" }, [field, paste]),
     error,
     el("p", { class: "small code-line" }, [wait, again]),
-    paste,
   ]);
   let tries = 0;
   let busy = false;

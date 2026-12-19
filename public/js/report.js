@@ -67,6 +67,7 @@ form.addEventListener("submit", async (e) => {
   busy = false;
   if (res.ok) {
     form.hidden = true;
+    document.body.classList.add("is-ended");
     setText(title, COPY.sentTitle);
     setText(line, category.value === "child_safety" ? COPY.sentChild : COPY.sent);
     return focusTitle(title);

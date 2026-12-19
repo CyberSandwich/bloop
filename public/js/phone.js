@@ -190,10 +190,12 @@ function render() {
 
   // The number step's own sending state writes here too (phone/numbers.js), so a render mid-pick leaves it.
   if (key !== "pick") setText(polite, key === "approving" ? "Approving" : "");
-  // A dead end (Done or Enter Code, no list) centers as one group; a session with Revoke alone does not.
+  // A message with no list (a result, a dead code, a failure) centers as one group; a session with Revoke alone does not,
+  // unless it is the ending that failed.
   document.body.classList.toggle(
     "is-ended",
-    copy.files === "none" && copy.actions.some((a) => a.id === "done" || a.id === "code"),
+    copy.files === "none" &&
+      (c.retry === actions.endSession || copy.actions.some((a) => ["done", "code", "retry"].includes(a.id))),
   );
   if (key !== c.key) {
     c.key = key;

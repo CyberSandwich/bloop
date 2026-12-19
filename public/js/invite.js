@@ -13,8 +13,9 @@ const challenge = lazyTurnstile(byId("captcha"), "invite");
 const token = location.hash.replace(/^#(t=)?/, "");
 history.replaceState(null, "", location.pathname);
 
-/** @param {string} heading @param {string} text @param {Node[]} [actions] */
-function show(heading, text, actions = []) {
+/** @param {string} heading @param {string} text @param {Node[]} [actions] @param {boolean} [ended] a message with nothing to fill in: centered */
+function show(heading, text, actions = [], ended = false) {
+  document.body.classList.toggle("is-ended", ended);
   byId("skel").hidden = true;
   title.hidden = false;
   setText(title, heading);
@@ -93,14 +94,14 @@ async function enter(challengeId) {
   code.focus();
 }
 
-const dead = () => show(COPY.inviteDead, COPY.inviteDeadLine);
+const dead = () => show(COPY.inviteDead, COPY.inviteDeadLine, [], true);
 
 async function start() {
   // An empty token is asked too: the server answers it as dead, like any unknown one.
   const res = await peekInvite(token);
   if (!res.ok) {
     if (/** @type {string} */ (res.error) === "invite_dead") return dead();
-    return show(COPY.inviteTrouble, refusalLine(res.error), [button(COPY.tryAgain, "invite-retry", start)]);
+    return show(COPY.inviteTrouble, refusalLine(res.error), [button(COPY.tryAgain, "invite-retry", start)], true);
   }
   // The peek names only a masked address, so a signed-in visitor is treated as another account: signing out is one tap.
   const member = await me();
