@@ -67,7 +67,7 @@ const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
         : "";
 
 /** A live room screen that is not registered, said from the list on (the choose and approve steps). */
-const UNREGISTERED = "This isn't a registered screen, only approve if you can see it in front of you";
+const UNREGISTERED = "Only approve if you can see this screen in front of you";
 
 /**
  * Actions run in reading order side by side, the primary last (Cancel then Approve); stacked, app.css puts the
