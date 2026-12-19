@@ -21,6 +21,7 @@ import { fileRow } from "../src/worker/library/store.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
+import { spendStub } from "../src/worker/spend/guard.ts";
 import { converterStub } from "../src/worker/stubs.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
 import {
@@ -682,6 +683,26 @@ describe("the converter", () => {
     const { conv, settled } = await libraryRun("pptx", "BLOOP-STUB:crash_once".padEnd(1000));
     expect(await conv.cancel("other")).toBe("wrong_run");
     await settled({ status: "done", attempts: 2 });
+  });
+
+  // Break: a damaged file counts as bloop failing, and a few of them turn conversion off for everyone.
+  it.each([
+    ["bomb", 0],
+    ["timeout", 1],
+  ])("COST-03 a run that fails with %s counts %i toward the breaker's trip", async (mode, faults) => {
+    const counts = async () => {
+      const { counters: c } = await spendStub(env as never).snapshot();
+      return { failed: c.conversion_failed.day, fault: c.conversion_fault.day };
+    };
+    const before = await counts();
+    const { conv, settled } = await libraryRun("pptx", `BLOOP-STUB:${mode}`.padEnd(1000));
+    await settled({ status: "failed", error: mode });
+    await vi.waitFor(async () => {
+      await runDurableObjectAlarm(conv);
+      expect((await counts()).failed).toBe(before.failed + 1);
+    });
+    await runDurableObjectAlarm(conv);
+    expect((await counts()).fault).toBe(before.fault + faults);
   });
 
   it("CONV-04 a manifest that is not ours, has an extra, missing or duplicate file, or too much is refused", async () => {

@@ -198,13 +198,19 @@ describe("pools, leases and the breaker", () => {
     expect(chain).toBeLessThanOrEqual(CAPS.lease_max_convert_seconds.min);
   });
 
-  it("COST-03 failed conversions trip convert=off only past 20 percent of at least 10", async () => {
+  // Break: a few people's damaged files turn conversion off for everyone.
+  it("COST-03 bloop's own failures trip convert=off only past 20 percent of at least 10; failures from the files only warn", async () => {
     const g = await fresh();
     const b = breaker(g);
     await g.record("conversion_failed", 9);
+    await g.record("conversion_fault", 2);
+    await b.run();
+    expect(b.sent).toEqual([]);
+    await g.record("conversion_done", 1);
     await b.run();
     expect(b.rows.has("convert")).toBe(false);
-    await g.record("conversion_done", 1);
+    expect(b.sent.map((a) => [a.kind, a.rule])).toEqual([["warn", "convert_failed_files"]]);
+    await g.record("conversion_fault", 1);
     await b.run();
     expect(b.rows.get("convert")).toBe("off");
   });

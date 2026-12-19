@@ -159,7 +159,8 @@ export const TRIPS = {
   convert_failed_pct: {
     var: "BREAKER_CONVERT_FAILED_PCT",
     default: 20,
-    reason: "failed conversions as a percent of the day's: a poison flood",
+    reason:
+      "failed conversions as a percent of the day's: bloop's own failures past it turn conversion off, all failures past it warn",
   },
   convert_failed_min: {
     var: "BREAKER_CONVERT_FAILED_MIN",
@@ -344,6 +345,8 @@ export const METERS = {
   convert_demo: { global: [day("convert_demo_day")], perScope: [day("convert_demo_ip_day")] },
   conversion_done: {},
   conversion_failed: {},
+  // The failed ones that are not the file's own doing (convert/codes.ts): what the breaker trips on.
+  conversion_fault: {},
   r2_class_a: { global: [{ period: "month", cap: "r2_class_a_month" }] },
   r2_class_b: { global: [{ period: "month", cap: "r2_class_b_month" }] },
   upload_user: { perScope: [day("upload_user_day")] },

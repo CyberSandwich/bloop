@@ -16,7 +16,7 @@ import {
   writeJob as writeRaw,
 } from "../do/converter-schema.ts";
 import type { Spend } from "../spend/client.ts";
-import { isRetryable, MAX_ATTEMPTS } from "./codes.ts";
+import { isOurFault, isRetryable, MAX_ATTEMPTS } from "./codes.ts";
 import {
   CHUNK_BYTES,
   CONTAINER_ERRORS,
@@ -334,6 +334,7 @@ export class JobRunner {
       j.recorded = true;
       await writeJob(this.d.store, j);
       await this.d.spend.record(e.state === "done" ? "conversion_done" : "conversion_failed", 1);
+      if (e.state === "failed" && isOurFault(e.code)) await this.d.spend.record("conversion_fault", 1);
     }
     await this.d.notify.terminal(j.target, j.fileId, j.version, e.state as EndState, e.code);
     if (e.state !== "done") await this.deleteWritten(j);

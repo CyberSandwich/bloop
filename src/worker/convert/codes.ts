@@ -9,6 +9,24 @@ export const isRetryable = (code: string): boolean => (RETRYABLE as readonly str
 export const UNSUPPORTED = "unsupported";
 
 /**
+ * Final failures the file itself causes (damaged, too large, not what it says). They never count toward the breaker's
+ * trip, or a few people's bad files would turn conversion off for everyone; any other code, a new one included, does.
+ */
+const FILE_FAULTS: readonly string[] = [
+  "bad_magic",
+  "bad_archive",
+  "bomb",
+  "too_large",
+  "too_many_pages",
+  "bad_page_size",
+  "bad_media",
+  "convert_failed",
+  UNSUPPORTED,
+];
+
+export const isOurFault = (code: string | null): boolean => !FILE_FAULTS.includes(code ?? "internal");
+
+/**
  * Skips that follow a day's take: the sweep leaves them to the next UTC day, since each retry would spend the
  * allowance again. The page shows them as a wait carrying their code, never as a failure the user must retry.
  */

@@ -235,11 +235,17 @@ function evaluate(
 
   const failed = day("conversion_failed");
   const total = failed + day("conversion_done");
-  if (total >= t.convert_failed_min && pct(failed, total) > t.convert_failed_pct)
-    trip("convert_failed", [{ switch: "convert", value: "off" }], "failed conversions in a day", {
-      failed,
-      total,
-    });
+  // A guard still on the version before this meter answers without it: its run must not lose every other rule.
+  const fault = snap.counters.conversion_fault?.day ?? 0;
+  if (total >= t.convert_failed_min) {
+    if (pct(fault, total) > t.convert_failed_pct)
+      trip("convert_failed", [{ switch: "convert", value: "off" }], "conversions bloop failed in a day", {
+        fault,
+        total,
+      });
+    else if (pct(failed, total) > t.convert_failed_pct)
+      warn("convert_failed_files", "failed conversions in a day, most from the files themselves", { failed, total });
+  }
 
   if (readings) {
     const { workersRequests: w, workersRequests7dMean: mean, doRequests, doGbSeconds } = readings;
