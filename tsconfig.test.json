@@ -26,6 +26,7 @@
     "test/library-present.test.ts",
     "test/library-handover.test.ts",
     "test/library-menus.test.ts",
+    "test/ui-primitives.test.ts",
     "test/dev-modes.test.ts"
   ]
 }

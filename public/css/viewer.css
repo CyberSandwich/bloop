@@ -7,13 +7,13 @@
   --pill: 60px;
   --stack: 140px;
   /* One inset all round: the bar's corner, the list's edge, the stage's edges, and the gaps between them. */
-  --top: calc(var(--inset) * 2 + var(--frame-h));
-  padding-bottom: var(--inset);
+  --top: calc(var(--inset) * 2 + env(safe-area-inset-top) + var(--frame-h));
+  padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom));
   /* A glide past the window's edge never scrolls the page. */
   overflow: clip;
 }
 [data-mode="viewer"] .pane {
-  height: calc(100dvh - var(--top) - var(--inset));
+  height: calc(100dvh - var(--top) - var(--inset) - env(safe-area-inset-bottom));
 }
 [data-mode="viewer"] .pane h1 {
   max-width: 100%;
@@ -177,7 +177,7 @@
   background: var(--glass-solid);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: var(--glass-edge), var(--sh-pill);
+  box-shadow: var(--sh-glass);
   /* --stop-o: viewer.js sets it from the pointer's distance to the top. */
   opacity: var(--stop-o, 0);
   pointer-events: none;
@@ -257,7 +257,7 @@
 .item-card .btn {
   margin-top: 20px;
 }
-/* Present and Download in one glass pill, `--inset` under the item (viewer.js sets its top). */
+/* The shared bar (.fm-controls, set by screen-paint.js) `--inset` under the item (viewer.js sets its top). */
 [data-mode="viewer"] #controls {
   position: absolute;
   width: max-content;
@@ -265,11 +265,7 @@
   left: 50%;
   z-index: var(--z-panel);
   flex-wrap: nowrap;
-  align-items: center;
   height: var(--pill);
-  padding: var(--space-2);
-  border-radius: var(--r-bar);
-  box-shadow: var(--glass-edge), var(--sh-pill);
   /* The centering, never animated: viewer.js glides the pill with `transform` (fit), so it is always this. */
   translate: -50% 0;
 }
@@ -280,18 +276,7 @@
   align-items: stretch;
   width: var(--stack);
   height: auto;
-  border-radius: var(--r-stage);
   translate: none;
-}
-.dots {
-  padding: 0 var(--space-2);
-  overflow: hidden;
-  text-align: center;
-  white-space: nowrap;
-  font-size: var(--fs-15);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 .side {
   z-index: var(--z-rail);

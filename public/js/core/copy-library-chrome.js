@@ -73,14 +73,15 @@ export const C = {
     up: "Go Up a Folder",
     jump: "Jump to a Name",
   },
-  pinnedItems: (/** @type {number} */ n) => `${plural(n, "Item")} Pinned`,
+  pinnedTitle: "Pinned",
+  pinnedItems: (/** @type {number} */ n) => plural(n, "item"),
   /** Why nothing can be added now. */
   up: {
     paused: "Uploads Are Paused",
-    pausedBody: "Your files still present and download. Try again later.",
+    pausedBody: "Files still present and download, try again later",
     full: "Not Enough Space",
-    fullBody: "Delete files or empty the trash to add more.",
+    fullBody: "Delete files or empty the trash to add more",
   },
-  prefsLost: { title: "Change Not Saved", body: "Try again in a moment." },
+  prefsLost: { title: "Not Saved", body: "Try again in a moment" },
   help: { title: "Keyboard Shortcuts" },
 };

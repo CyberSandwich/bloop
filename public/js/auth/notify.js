@@ -6,4 +6,4 @@ import { refusalLine } from "./rules.js";
 
 /** @param {{error?: string}} res @param {string} [fallback] */
 export const failed = (res, fallback = COPY.actionFailed) =>
-  toast({ title: COPY.failTitle, body: refusalLine(res.error ?? "", fallback), error: true });
+  toast({ title: COPY.failTitle, body: refusalLine(res.error ?? "", fallback), tone: "error" });

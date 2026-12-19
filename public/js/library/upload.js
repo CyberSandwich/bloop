@@ -18,10 +18,12 @@ import { el } from "../core/ui.js";
 import { createUploader } from "../core/upload.js";
 import { FORMATS } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
+import { CHROME_ICONS } from "./chrome-icons.js";
 import { register } from "./commands.js";
 import { resolveClashes } from "./dialogs.js";
 import { move } from "./list.js";
 import { paintUp } from "./media.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "./preflight.js";
 import { store } from "./state.js";
 import { fileItem } from "./tree.js";
@@ -38,6 +40,8 @@ async function makeFolder(name, parent) {
 const MOVING = new Set(["queued", "fingerprinting", "starting", "uploading", "waiting", "checking", "user-paused"]);
 /** The server holds the file: its row stands until the list read again has it. */
 const HELD = new Set(["saved", "unsettled"]);
+/** Refusals of the service, not of the file: told once per batch by `done`, never per file by `tell`. */
+const SERVICE = new Set(["service_busy", "start_failed"]);
 /** While anything converts or is checked, the list is read again after this, then twice as long each time up to the cap. */
 const POLL_FIRST_MS = 2_000;
 const POLL_MAX_MS = 30_000;
@@ -70,10 +74,11 @@ export function upItem({ id, name, bytes, parent, at, paused }) {
 
 /**
  * The tree with `rows` added where the library does not list their ids yet; a row whose folder the library does not
- * hold is listed at the top.
- * @param {Tree} tree @param {Item[]} rows @returns {Tree}
+ * hold is listed at the top. The files in `gone` (each about to be replaced by a newcomer of its name) are left out, so the
+ * newcomer takes their place instead of standing beside them until the server trashes them.
+ * @param {Tree} tree @param {Item[]} rows @param {ReadonlySet<string>} [gone] @returns {Tree}
  */
-export function withRows(tree, rows) {
+export function withRows(tree, rows, gone = new Set()) {
   // A paused row the library also lists (its file row exists while the upload is open) is the library's row, marked paused.
   /** @type {Map<string, Item>} */
   const marked = new Map();
@@ -84,8 +89,8 @@ export function withRows(tree, rows) {
   const added = rows
     .filter((r) => !tree.byId.has(r.id))
     .map((r) => (r.parent === null || tree.byId.get(r.parent)?.isFolder ? r : { ...r, parent: null }));
-  if (added.length === 0 && marked.size === 0) return tree;
-  const mark = (/** @type {Item[]} */ list) => list.map((i) => marked.get(i.id) ?? i);
+  if (added.length === 0 && marked.size === 0 && gone.size === 0) return tree;
+  const mark = (/** @type {Item[]} */ list) => list.filter((i) => !gone.has(i.id)).map((i) => marked.get(i.id) ?? i);
   const kids = new Map([...tree.kids].map(([parent, list]) => [parent, mark(list)]));
   for (const r of added) kids.set(r.parent, [...(kids.get(r.parent) ?? []), r]);
   const byId = new Map(tree.byId);
@@ -99,6 +104,29 @@ export const serverOwns = (row, tree) => tree.byId.has(row.id) && !row.paused;
 
 /** The row's id: the server's file id once the create answered, else the engine's own. @param {FileSnap} f */
 export const rowId = (f) => f.fileId ?? `up:${f.id}`;
+
+/**
+ * One toast per kind for the files the service refused: with every byte sent the upload held and only preparing failed
+ * ("Couldn't Prepare"); otherwise the bytes were not stored ("Couldn't Upload"). Retry asks again for all of a toast's files.
+ * @param {FileSnap[]} files @param {(f: FileSnap) => void} retry
+ * @returns {import("../core/toast.js").Toast[]}
+ */
+export function serviceToasts(files, retry) {
+  return [
+    { title: V.couldntPrepare, group: files.filter((f) => f.loaded >= f.size) },
+    { title: V.couldntUpload, group: files.filter((f) => f.loaded < f.size) },
+  ].flatMap(({ title, group }) => {
+    const [one] = group;
+    if (!one) return [];
+    return {
+      title,
+      body: group.length === 1 ? one.name : V.uploadedMany(group.length),
+      named: group.length === 1,
+      tone: /** @type {const} */ ("error"),
+      action: { label: V.retry, run: () => group.forEach(retry) },
+    };
+  });
+}
 
 /**
  * Binds an engine to the store. `deps` are the engine's fakes and the page's API, for the unit tests.
@@ -119,6 +147,12 @@ export function start({ engine, post = makeFolder } = {}) {
   const fresh = new Set();
   /** @type {Item[]} */
   let rows = [];
+  /**
+   * The files a Replace will trash, out of the list while their newcomer is on its way: the old file's id, the newcomer's
+   * engine id (-1 until the engine numbers it). Kept until the library stops listing the old file, or the newcomer fails.
+   * @type {Map<string, number>}
+   */
+  const replaced = new Map();
   /** @type {Batch | null} */
   let last = null;
   let wasActive = false;
@@ -134,7 +168,9 @@ export function start({ engine, post = makeFolder } = {}) {
     if (!base) return;
     for (const r of rows) if (serverOwns(r, base)) listed.add(r.id);
     rows = rows.filter((r) => !listed.has(r.id));
-    mine = withRows(base, rows);
+    const shown = new Set(base.all.map((i) => i.id));
+    for (const old of replaced.keys()) if (!shown.has(old)) replaced.delete(old);
+    mine = withRows(base, rows, new Set(replaced.keys()));
     store.set({ tree: mine });
   }
 
@@ -169,7 +205,13 @@ export function start({ engine, post = makeFolder } = {}) {
       }
       tell(f);
     }
-    const changed = next.length !== rows.length || next.some((r, i) => r !== rows[i]);
+    // A newcomer that will not land (refused, canceled, skipped) leaves the file it was to replace in its place.
+    const failed = [...replaced].filter(([, n]) => {
+      const state = b.files.find((f) => f.id === n)?.state;
+      return state !== undefined && !MOVING.has(state) && !HELD.has(state) && state !== "paused";
+    });
+    for (const [old] of failed) replaced.delete(old);
+    const changed = failed.length > 0 || next.length !== rows.length || next.some((r, i) => r !== rows[i]);
     rows = next;
     if (renamed.size) rename(renamed);
     store.set({ sent });
@@ -184,32 +226,61 @@ export function start({ engine, post = makeFolder } = {}) {
   function tell(f) {
     const key = `${f.id}:${f.state}`;
     if (told.has(key)) return;
+    if (f.state === "refused" && SERVICE.has(f.error ?? "")) return;
     if (f.state === "refused") {
       told.add(key);
       const maxMB = Math.floor((store.get().answer?.limits?.maxFileBytes ?? 0) / MIB) || undefined;
       const said = codeToast(f.name, f.error ?? "", maxMB);
       toast({
         ...said,
-        error: true,
+        tone: "error",
         ...(f.retry ? { action: { label: V.retry, run: () => up.retry(f.id) } } : {}),
       });
     } else if (f.state === "duplicate") {
       told.add(key);
       toast({
-        title: V.already(f.name),
-        body: "",
+        title: V.already,
+        body: f.name,
+        named: true,
+        tone: "warning",
+        icon: MENU_ICONS.copy,
         action: { label: V.keepBoth, run: () => up.keepBoth(f.id) },
         tappedAway: () => up.skip(f.id),
       });
     }
   }
 
+  /**
+   * The files the service refused, one toast per kind: with every byte sent the upload held and only preparing failed.
+   * Retry asks again for all of that toast's files.
+   * @param {Batch} b
+   */
+  function refusedByService(b) {
+    const mine = b.files.filter(
+      (f) => f.state === "refused" && SERVICE.has(f.error ?? "") && !told.has(`${f.id}:refused`),
+    );
+    for (const f of mine) told.add(`${f.id}:refused`);
+    for (const t of serviceToasts(mine, (f) => {
+      told.delete(`${f.id}:refused`);
+      up.retry(f.id);
+    }))
+      toast(t);
+  }
+
   /** The files a batch saved, told once it ends. @param {Batch} b */
   function done(b) {
+    refusedByService(b);
     const saved = b.files.filter((f) => HELD.has(f.state) && !told.has(`${f.id}:done`));
     for (const f of saved) told.add(`${f.id}:done`);
     const [one] = saved;
-    if (one) toast({ title: saved.length === 1 ? V.uploaded(one.name) : V.uploadedMany(saved.length), body: "" });
+    if (one)
+      toast({
+        title: V.uploaded,
+        body: saved.length === 1 ? one.name : V.uploadedMany(saved.length),
+        named: saved.length === 1,
+        tone: "success",
+        icon: CHROME_ICONS.upload,
+      });
   }
 
   /** The selection follows a row the create renamed. @param {Map<string, string>} renamed */
@@ -242,20 +313,25 @@ export function start({ engine, post = makeFolder } = {}) {
    * Asks, as a move does, about each file whose name `parent` already holds: Replace (the old file goes to the trash),
    * Keep Both (the server numbers it) or Cancel (the file is not added).
    * @param {File[]} group @param {string | null} parent
-   * @returns {Promise<{files: File[], replacing: Set<File>}>}
+   * @returns {Promise<{files: File[], replacing: Map<File, string>}>} `replacing`: each Replace and the file it trashes
    */
   async function askClashes(group, parent) {
-    const held = new Set(
-      (store.get().tree?.kids.get(parent) ?? []).filter((i) => !i.isFolder).map((i) => i.name.toLowerCase()),
+    const held = new Map(
+      (store.get().tree?.kids.get(parent) ?? []).filter((i) => !i.isFolder).map((i) => [i.name.toLowerCase(), i.id]),
     );
     const meets = group.flatMap((file, key) =>
       held.has(file.name.toLowerCase()) ? [{ key: String(key), name: file.name, folder: false, merge: false }] : [],
     );
-    if (!meets.length) return { files: group, replacing: new Set() };
+    if (!meets.length) return { files: group, replacing: new Map() };
     const where = parent === null ? F.rootName : (store.get().tree?.byId.get(parent)?.name ?? "");
     const answers = await resolveClashes(meets, where);
     const files = group.filter((_, key) => answers.get(String(key)) !== "cancel");
-    return { files, replacing: new Set(group.filter((_, key) => answers.get(String(key)) === "replace")) };
+    const replacing = new Map(
+      group.flatMap((file, key) =>
+        answers.get(String(key)) === "replace" ? [[file, held.get(file.name.toLowerCase()) ?? ""]] : [],
+      ),
+    );
+    return { files, replacing };
   }
 
   /**
@@ -266,7 +342,8 @@ export function start({ engine, post = makeFolder } = {}) {
     const s = store.get();
     const answer = s.answer;
     if (!answer) return;
-    if (answer.switches?.uploads !== "on") return void toast({ title: C.up.paused, body: C.up.pausedBody });
+    if (answer.switches?.uploads !== "on")
+      return void toast({ title: C.up.paused, body: C.up.pausedBody, tone: "warning" });
     const all = await walk(sources);
     const { limit, used, reserved } = answer.quota;
     const { maxFileBytes, folderDepth } = answer.limits;
@@ -292,7 +369,12 @@ export function start({ engine, post = makeFolder } = {}) {
       }
       const { files, replacing } = await askClashes(group, parent);
       const now = Date.now();
-      for (const id of up.add(files, parent ?? undefined, replacing)) {
+      // Out of the list before the engine's first change draws the newcomers, so the two never stand side by side.
+      for (const old of replacing.values()) replaced.set(old, -1);
+      const engineIds = up.add(files, parent ?? undefined, new Set(replacing.keys()));
+      for (const [i, id] of engineIds.entries()) {
+        const old = replacing.get(/** @type {File} */ (files[i]));
+        if (old) replaced.set(old, id);
         added.set(id, { parent, at: now });
         ids.push(`up:${id}`);
       }
@@ -330,18 +412,28 @@ export function start({ engine, post = makeFolder } = {}) {
   ]);
 
   let wait = POLL_FIRST_MS;
+  /** The last read was this poll's own: only those stretch the wait, never the reads an upload asks for. */
+  let polled = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  /** A hidden page (a covered window counts) reads when it is shown again, never skips the read for good. */
+  function poll() {
+    if (document.visibilityState !== "visible")
+      return void document.addEventListener("visibilitychange", poll, { once: true });
+    polled = true;
+    host.load();
+  }
   /**
    * While the library holds a file converting or being checked, it is read again, less often the longer that takes (the
    * page has no live feed of the server's changes yet). @param {Tree} tree the library as last read
    */
   function follow(tree) {
     clearTimeout(timer);
-    if (tree.all.some((i) => i.status === "converting" || i.status === "uploading")) {
-      timer = setTimeout(() => document.visibilityState === "visible" && host.load(), wait);
-      wait = Math.min(POLL_MAX_MS, wait * 2);
-    } else wait = POLL_FIRST_MS;
+    document.removeEventListener("visibilitychange", poll);
+    const waiting = tree.all.some((i) => i.status === "converting" || i.status === "uploading");
+    wait = waiting && polled ? Math.min(POLL_MAX_MS, wait * 2) : POLL_FIRST_MS;
+    polled = false;
+    if (waiting) timer = setTimeout(poll, wait);
   }
 
   // The list read again comes without the rows on their way: they are put back in the same pass.
@@ -349,7 +441,7 @@ export function start({ engine, post = makeFolder } = {}) {
     if (!s.tree || s.tree === mine) return;
     base = s.tree;
     follow(base);
-    if (rows.length) put();
+    if (rows.length || replaced.size) put();
   });
   // The fills and percents in the list and the pane move in place; a redraw of either paints them again.
   store.on(["sent"], (s) => paintUp(document, s.sent));
@@ -358,12 +450,8 @@ export function start({ engine, post = makeFolder } = {}) {
   handOver();
 
   return {
-    /** @param {Iterable<File>} files @param {string | null} to @param {Host} page */
-    take(files, to, page) {
-      host = page;
-      return take(files, to);
-    },
-    /** @param {Host} page */
+    take,
+    /** The page's own host, the one that reads the library again; chrome.js binds it as the page starts. @param {Host} page */
     bind(page) {
       host = page;
     },

@@ -2,11 +2,6 @@
    What those have is never written again. Set per element by script: --depth (a row's level), --w (a column's
    width, from --w-<column> on #files), --spread. The fit steps read the app's width (@container app) and the list's own
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
-/* One selection tint, scoped to what is selected: a row, and the sidebar's current place. */
-.fm-row:is(.is-sel, .is-menu),
-.fm-nav[aria-current] {
-  --sel: color-mix(in srgb, var(--robin) 24%, var(--surface));
-}
 /* An icon-only button: equal padding on both sides, or the leading-glyph padding pushes the icon off center. */
 .fm-top .framed {
   --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
@@ -222,11 +217,8 @@
     0 -2px var(--sel);
 }
 /* a row not ready (uploading, converting, failed) greys only its text: its tile is its status and stays whole */
-.fm-row.is-off :is(.row-name, .fm-c) {
+.fm-row.is-off .fm-c {
   color: var(--muted);
-}
-.fm-row.is-off .thumb {
-  opacity: 1;
 }
 .fm-indent {
   flex: none;
@@ -591,7 +583,7 @@ button.fm-add {
 .fm-main:not([data-layout="wide"]) .fm-side:empty {
   display: none;
 }
-/* the top bar: Account is text only until its first step turns it into its icon; then the wordmark goes, the labels, and
+/* the top bar: Account is text only until its first step turns it into its icon; then the labels go, and
    last Home */
 #fm-account > .icon {
   display: none;
@@ -630,12 +622,6 @@ button.fm-add {
   }
   .fm-top .fm-store {
     padding: 0 var(--inset);
-  }
-}
-/* last, Help gives way to the room the phone's four buttons need */
-@container app (max-width: 359.98px) {
-  #fm-help {
-    display: none;
   }
 }
 /* phone: no header or columns; a second line per row; the corner badge is the folder's only chevron (hover included) */

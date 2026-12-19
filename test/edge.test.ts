@@ -328,7 +328,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
   const HTML_HEADERS = {
     "Content-Type": "text/html",
     ETag: '"v1"',
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; upgrade-insecure-requests",
     "X-Frame-Options": "DENY",
   };
   const FILES: Record<string, [string, string]> = {
@@ -360,7 +360,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     "SITE-10 %s: pages keep DENY and 'none', ?proto= adds nothing, /dev and /proto answer 404",
     async (_name, vars, client) => {
       const page = await serve("/plain?proto=both", vars, client);
-      const csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+      const csp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; upgrade-insecure-requests";
       expectHas(page, { "Content-Security-Policy": csp, "X-Frame-Options": "DENY" });
       expect(await page.text()).toBe(PAGE);
       const staged = await serve("/plain?state=x", vars, client);
@@ -770,9 +770,9 @@ describe("the sign-in pages' client rules", () => {
   });
 
   it.each([
-    [1, 0, "That code didn't match. Try again."],
-    [5, 0, "Too many tries. Ask for a new code."],
-    [1, -1, "That code expired. Ask for a new one."],
+    [1, 0, "That code didn't match, try again"],
+    [5, 0, "Too many tries, ask for a new code"],
+    [1, -1, "That code expired, ask for a new one"],
   ])("AUTH-10 one server answer, on try %i with %i ms left, reads as %j", (tries, left, line) => {
     const now = Date.now();
     expect(codeFailure({ tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);

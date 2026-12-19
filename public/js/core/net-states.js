@@ -7,4 +7,4 @@ import { BLOCKED, down } from "../shared/errors.js";
 export const screenNet = (key, f) =>
   key === "service_down"
     ? { heading: "bloop Isn't Responding", line: down("Refresh this page") }
-    : { heading: BLOCKED, line: `Ask IT to allow ${f.host ?? "bloop"}, or try another network.` };
+    : { heading: BLOCKED, line: `Ask IT to allow ${f.host ?? "bloop"}, or try another network` };

@@ -118,10 +118,20 @@ const page = {
   body: new Node(),
   activeElement: null as Node | null,
   createElement: () => new Node(),
+  createElementNS: () => new Node(),
   querySelector: () => null,
 };
 
-const shown = () => page.body.children.find((n) => n.className.startsWith("toast "));
+const stackOf = () => page.body.children.find((n) => n.className === "toast-stack");
+const toasts = () => stackOf()?.children.filter((n) => n.className.split(" ")[0] === "toast") ?? [];
+const shown = () => toasts()[0];
+/** A toast is [face [tile, words], action button]. */
+const wordsOf = (t: Node | undefined) => t?.children[0]?.children[1];
+/** Lets every toast go, so the module's stack is gone for the next test. */
+const drain = () => {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(10_000);
+  vi.useRealTimers();
+};
 
 describe("toast", async () => {
   vi.stubGlobal("document", page);
@@ -131,7 +141,7 @@ describe("toast", async () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
-    vi.useRealTimers();
+    drain();
     for (const n of [...page.body.children]) n.remove();
   });
 
@@ -176,12 +186,34 @@ describe("toast", async () => {
     page.body.append(opener);
     toast({ title: "Moved", body: "One file", action: { label: "Undo", run: () => {} } });
     const t = shown() as Node;
-    const undo = t.children[2] as Node;
+    const undo = t.children[1] as Node;
     undo.focus();
     t.fire("focusin", { relatedTarget: opener });
     undo.fire("click");
     t.fire("click");
     expect(page.activeElement).toBe(opener);
+  });
+
+  it("toasts stack, newest last and nearest the edge, three at most: the oldest gives way", () => {
+    for (const title of ["a", "b", "c", "d"]) toast({ title, body: "" });
+    vi.advanceTimersByTime(200);
+    expect(toasts().map((n) => wordsOf(n)?.children[0]?.textContent)).toEqual(["b", "c", "d"]);
+  });
+
+  it("a plain toast matching one showing is not stacked again; one with an action is", () => {
+    toast({ title: "Copied", body: "2 items" });
+    toast({ title: "Copied", body: "2 items" });
+    expect(toasts()).toHaveLength(1);
+    toast({ title: "Copied", body: "2 items", action: { label: "Undo", run: () => {} } });
+    expect(toasts()).toHaveLength(2);
+  });
+
+  it("each toast keeps its own clock", () => {
+    toast({ title: "a", body: "" });
+    vi.advanceTimersByTime(3000);
+    toast({ title: "b", body: "" });
+    vi.advanceTimersByTime(2200);
+    expect(toasts().map((n) => wordsOf(n)?.children[0]?.textContent)).toEqual(["b"]);
   });
 
   it("focus that was never inside the toast is left where it is", () => {
@@ -200,20 +232,20 @@ describe("a refused sign-in request", async () => {
   const { isTransport } = await import("../public/js/auth/rules.js");
 
   afterEach(() => {
-    vi.useRealTimers();
+    drain();
     for (const n of [...page.body.children]) n.remove();
   });
 
   it.each([
-    ["offline", "Check your connection, then try again."],
-    ["rate_limited", "Too many tries. Wait a minute."],
-    ["service_down", "bloop is unavailable. Try again in a moment."],
-    ["network_blocked", "Something on this network blocked sign-in."],
+    ["offline", "Check your connection, then try again"],
+    ["rate_limited", "Too many tries, wait a minute"],
+    ["service_down", "bloop is unavailable, try again in a moment"],
+    ["network_blocked", "Something on this network blocked sign-in"],
   ])("a %s failure is a toast reading %j, not a line under the field", (error, body) => {
     vi.useFakeTimers();
-    failed({ error }, "Something on this network blocked sign-in.");
+    failed({ error }, "Something on this network blocked sign-in");
     const t = shown() as Node;
-    expect([t.children[0]?.textContent, t.children[1]?.textContent]).toEqual(["Not Done", body]);
+    expect(wordsOf(t)?.children.map((n) => n.textContent)).toEqual(["Not Done", body]);
   });
 
   it("only the network, the limit and the service are transport; a wrong code is not", () => {

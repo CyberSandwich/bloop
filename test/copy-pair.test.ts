@@ -12,7 +12,7 @@ it("a scanned screen keeps no title, no Continue and no instruction: the number 
     const c = screenCopy(key, screenFacts);
     expect(c.heading).toBe("");
     expect(c.controls).toEqual(["start_over"]);
-    expect(c.line).toBe("Waiting for Approval. Your phone shows 42.");
+    expect(c.line).toBe("Waiting for Approval, your phone shows 42");
   }
 });
 

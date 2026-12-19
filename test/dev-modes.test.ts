@@ -120,33 +120,33 @@ describe("the page", () => {
     for (const name of ["document", "location", "addEventListener", "localStorage"]) delete globals[name];
   });
 
-  /** A header with a Help link, and the document's key listeners. */
+  /** A header with an Account link, and the document's key listeners. */
   function page() {
-    const help = { replaceWith: vi.fn() };
+    const account = { before: vi.fn() };
     const keydown: ((e: unknown) => void)[] = [];
     const assign = vi.fn();
     globals.document = {
       readyState: "complete",
-      getElementById: (id: string) => (id === "fm-help" ? help : null),
+      getElementById: (id: string) => (id === "fm-account" ? account : null),
       createElement: () => ({ setAttribute() {}, addEventListener() {} }),
       addEventListener: (_: string, fn: (e: unknown) => void) => keydown.push(fn),
     };
     globals.location = { href: "http://x.test/library?state=l-list&mode=list", assign };
-    return { help, keydown, assign };
+    return { account, keydown, assign };
   }
 
-  it("swaps Help for the Mode button, and the chords switch state", async () => {
-    const { help, keydown, assign } = page();
+  it("puts the Mode button before Account, and the chords switch state", async () => {
+    const { account, keydown, assign } = page();
     await mount({ id: "l-list", search: "mode=list" });
-    const [button] = help.replaceWith.mock.calls[0] as [{ textContent: string; id: string }];
-    expect([button.textContent, button.id]).toEqual(["Mode", "fm-help"]);
+    const [button] = account.before.mock.calls[0] as [{ textContent: string; id: string }];
+    expect([button.textContent, button.id]).toEqual(["Mode", "fm-mode"]);
     keydown[0]?.({ ...key("BracketRight"), preventDefault() {} });
     expect(assign).toHaveBeenCalledWith("/library?state=l-open");
     keydown[0]?.({ ...key("BracketLeft"), preventDefault() {} });
     expect(assign).toHaveBeenLastCalledWith("/library?state=l-keys");
   });
 
-  it("leaves a page with no Help link alone", async () => {
+  it("leaves a page with no Account link alone", async () => {
     const { keydown } = page();
     (globals.document as { getElementById: () => null }).getElementById = () => null;
     await mount({ id: "l-list" });
@@ -169,8 +169,6 @@ describe("what the page loads", () => {
     };
     walk("public/js");
     expect(found).toEqual([]);
-    expect(readFileSync("public/library.html", "utf8")).toContain(
-      '<a class="framed" id="fm-help" href="/articles">Help</a>',
-    );
+    expect(readFileSync("public/library.html", "utf8")).toContain('id="fm-account"');
   });
 });

@@ -31,7 +31,7 @@ describe("the shortcuts list", () => {
 
   it("groups the rows as the item menu does, and names what has no chord in words", () => {
     const groups = shortcuts(true);
-    expect(groups.map((g) => g.length)).toEqual([3, 2, 3, 2, 2, 2, 2, 1, 1]);
+    expect(groups.map((g) => g.length)).toEqual([3, 2, 3, 2, 2, 2, 3, 1, 1]);
     expect(rows(true).get("Jump to a Name")).toBe("Type Its Name");
   });
 

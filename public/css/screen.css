@@ -16,17 +16,26 @@
   height: 100dvh;
   overflow: hidden;
 }
+/* viewport-fit=cover: the corner bar and the content stay inside a notch's and a home bar's safe area. */
 .page-screen .bar {
   position: fixed;
+  padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
+    calc(var(--inset) + env(safe-area-inset-left));
+}
+/* --k, the waiting screen's scale on a large display (fitQr sets it and clears it once the card goes). */
+.page-screen .bar,
+:is([data-mode="waiting"], [data-mode="scanned"]) :is(#stage, .hint, .code-row, #controls) {
+  zoom: var(--k, 1);
 }
 .page-screen main {
-  --top: calc(var(--inset) + var(--frame-h) + 16px);
+  --top: calc((var(--inset) + var(--frame-h) + 16px) * var(--k, 1) + env(safe-area-inset-top));
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-  padding: var(--top) var(--pad);
+  /* A short window keeps the heading's top in view and lets the foot go, never the reverse. */
+  place-items: safe center;
+  padding: var(--top) max(var(--pad), env(safe-area-inset-right)) var(--top) max(var(--pad), env(safe-area-inset-left));
 }
 /* The fitted card leaves no slack, so the title would sit 16 under the corner pills; fitQr reads this padding. */
 .page-screen main:is([data-mode="waiting"], [data-mode="scanned"]) {
@@ -59,10 +68,16 @@
 .line:empty {
   display: none;
 }
+/* No width cap: fitQr bounds the card by the height, and a capped pane would stack it on a wide screen. */
 :is([data-mode="waiting"], [data-mode="scanned"]) .pane {
-  gap: var(--space-5);
+  gap: calc(var(--space-5) * var(--k, 1));
+  max-width: none;
 }
-main:has(> .side:not([hidden])) #stage {
+/* Unseen but announced: with the list showing, while presenting (pure black leaves the heading no contrast), and
+   under a claim, which shows the match number alone. */
+main:has(> .side:not([hidden])) #stage,
+.is-presenting #stage,
+.is-claimed #stage {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -74,7 +89,7 @@ main:has(> .side:not([hidden])) #stage {
 .qr-card {
   grid-area: qr;
   position: relative;
-  border-radius: var(--r-stage);
+  border-radius: calc(var(--r-stage) * var(--k, 1));
   background: var(--surface);
   box-shadow: var(--sh-frame);
   line-height: 0;
@@ -108,7 +123,7 @@ main:has(> .side:not([hidden])) #stage {
 .ring rect {
   fill: none;
   stroke: var(--robin-deep);
-  stroke-width: 6;
+  stroke-width: calc(6px * var(--k, 1));
   stroke-linecap: round;
   transition: stroke-dasharray 1s linear;
 }
@@ -165,7 +180,7 @@ main:has(> .side:not([hidden])) #stage {
 }
 /* The longest line (about 23 em) holds one line within the QR card (fitQr sets --qr). */
 .hint {
-  font-size: clamp(13px, calc(var(--qr, 360px) / 24), 15px);
+  font-size: clamp(13px, calc(var(--qr, 360px) / 24 / var(--k, 1)), var(--fs-19));
   color: var(--muted);
 }
 [data-mode="idle"] .pane,
@@ -175,10 +190,6 @@ main:has(> .side:not([hidden])) #stage {
 .page-screen main:not([data-mode="waiting"], [data-mode="scanned"]) :is(.code-row, .hint, .qr-card) {
   display: none;
 }
-/* A scan moves nothing: the code row keeps its height, under Continue or empty. */
-[data-mode="scanned"] :is(.code-row, .hint) {
-  visibility: hidden;
-}
 :is([data-mode="waiting"], [data-mode="scanned"]) .pane {
   display: grid;
   grid-template-areas: "stage" "qr" "hint" "code";
@@ -187,8 +198,8 @@ main:has(> .side:not([hidden])) #stage {
 :is([data-mode="waiting"], [data-mode="scanned"]) #stage {
   grid-area: stage;
 }
-/* A claim shows the title and the match number alone; the line keeps the status for screen readers. */
-.is-claimed #line {
+/* Waiting's room name is for screen readers; the heading says what to do. */
+[data-mode="waiting"] #line {
   position: absolute;
   clip-path: inset(50%);
 }
@@ -196,10 +207,10 @@ main:has(> .side:not([hidden])) #stage {
    with a short window, so a phone held on its side keeps the title, the lines and the code row beside the card. Each
    item starts the column at its own width, so the code row and Continue's row sit on its left edge. */
 .is-beside .pane {
-  grid-template: 1fr auto auto auto 1fr / auto fit-content(600px);
+  grid-template: 1fr auto auto auto 1fr / auto fit-content(calc(720px * var(--k, 1)));
   grid-template-areas: "qr ." "qr stage" "qr hint" "qr code" "qr .";
-  column-gap: clamp(48px, 6vw, 112px);
-  row-gap: min(var(--space-5), 3vh);
+  column-gap: calc(clamp(48px, 6vw, 112px) * var(--k, 1));
+  row-gap: min(var(--space-5) * var(--k, 1), 3vh);
   justify-content: center;
   justify-items: start;
   text-align: left;
@@ -212,12 +223,16 @@ main:has(> .side:not([hidden])) #stage {
   line-height: 1.35;
   color: var(--ink-2);
 }
-/* A claim: the card with its number alone, centered. */
-.is-claimed.is-beside .pane {
+/* Files waiting keeps the code row's cell for Show: the row stays unseen under it. */
+[data-mode="scanned"] :is(.code-row, .hint) {
+  visibility: hidden;
+}
+/* A claim: the card with its number alone, centered, beside or stacked. */
+.is-claimed .pane {
   grid-template: 1fr / auto;
   grid-template-areas: "qr";
 }
-.is-claimed.is-beside :is(#stage, .hint, .code-row) {
+.is-claimed :is(.hint, .code-row) {
   display: none;
 }
 .is-beside h1 {

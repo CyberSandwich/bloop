@@ -1,8 +1,9 @@
-// The upload pill's face: a glass pill over the loader, with no engine behind it, so the
-// room screen's receiving pill can wear it too.
+// The upload pill's face: a toast's row (core/toast.js, whose stack it joins) with its progress as a ring around the
+// glyph tile, and no engine behind it, so the room screen's receiving pill can wear it too.
 import { splitName } from "../shared/formats.js";
-import { loader, setProgress } from "./loader.js";
+import { setProgress } from "./loader.js";
 import { still } from "./still.js";
+import { joinStack, leaveStack } from "./toast.js";
 import { el, icon, setText } from "./ui.js";
 
 const LEAVE_MS = 200;
@@ -13,7 +14,7 @@ const LEAVE_MS = 200;
  * @property {string} [line]
  * @property {number | null} [fill] 0 to 1; null while there is nothing to show yet
  * @property {import("../types.js").IconPart[] | null} [glyph] the tile's glyph
- * @property {string} [label] the progress bar's name, "Uploading Lecture 5.pptx"
+ * @property {string} [label] the progress ring's name, "Uploading Lecture 5.pptx"
  * @property {boolean} [sheen] the sweep: while bytes move, or while the work is not measurable
  * @property {boolean} [wrap] the title wraps (to two lines) instead of giving way in the middle: it ends in its own words
  * @property {(() => void) | null} [press] the pill is a button (a batch opening its sheet)
@@ -21,19 +22,18 @@ const LEAVE_MS = 200;
  */
 
 /**
- * @param {Face & {host?: {append: (node: Node) => void}}} first
+ * @param {Face} first
  * @returns {{node: HTMLElement, update: (patch: Face) => void, leave: () => void}}
  */
-export function pill({ host = document.body, ...first }) {
-  const bar = loader("", null);
+export function pill(first) {
   const tile = el("span", { class: "thumb up-tile" });
+  const ring = el("span", { class: "up-ring", role: "progressbar" }, [tile]);
   const title = el("strong", { class: "up-title" });
   const line = el("span", { class: "up-line" });
   const slot = el("span", { class: "up-slot" });
   const press = el("button", { class: "up-press", type: "button" });
   const node = el("div", { class: "up-pill glass" }, [
-    bar,
-    tile,
+    ring,
     el("span", { class: "up-text" }, [title, line]),
     press,
     slot,
@@ -57,8 +57,8 @@ export function pill({ host = document.body, ...first }) {
       press.setAttribute("aria-label", patch.title);
     }
     if (patch.line !== undefined) setText(line, patch.line);
-    if (patch.fill !== undefined) setProgress(bar, patch.fill);
-    if (patch.label !== undefined) bar.setAttribute("aria-label", patch.label);
+    if (patch.fill !== undefined) setProgress(ring, patch.fill);
+    if (patch.label !== undefined) ring.setAttribute("aria-label", patch.label);
     // Only what changed is touched: a button swapped under a finger between pointerdown and pointerup never clicks.
     if (patch.glyph !== undefined && patch.glyph !== shownGlyph) {
       shownGlyph = patch.glyph;
@@ -77,15 +77,15 @@ export function pill({ host = document.body, ...first }) {
   }
 
   update({ press: null, fill: null, sheen: false, ...first });
-  host.append(node);
+  joinStack(node);
 
   return {
     node,
     update,
     leave() {
-      if (still()) return node.remove();
+      if (still()) return leaveStack(node);
       node.classList.add("out");
-      setTimeout(() => node.remove(), LEAVE_MS);
+      setTimeout(() => leaveStack(node), LEAVE_MS);
     },
   };
 }

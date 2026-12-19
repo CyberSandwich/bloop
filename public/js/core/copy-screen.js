@@ -16,7 +16,7 @@ export const REPORT = "Report";
 /** What the logo asks before it ends the session (core/ask.js). */
 export const END_QUESTION = {
   title: "End This Session?",
-  line: "Your files leave this screen.",
+  line: "Your files leave this screen",
   action: "End Session",
 };
 
@@ -33,21 +33,22 @@ export function screenCopy(key, f) {
   const base = { line: "", controls: f.inSession ? END : [], alert: false };
   switch (key) {
     case "waiting":
-      return { ...base, heading: f.room, controls: f.demo ? ["here"] : [] };
+      // The room's name stays for screen readers (screen.css).
+      return { ...base, heading: "Scan to Present", line: f.room, controls: f.demo ? ["here"] : [] };
     case "scanned":
     case "choosing":
       return {
         ...base,
         // The number alone shows (screen.css); the line is for screen readers.
         heading: "",
-        line: `${WAITING_LINE}. Your phone shows ${f.match ?? ""}.`,
+        line: `${WAITING_LINE}, your phone shows ${f.match ?? ""}`,
         controls: ["start_over"],
       };
     case "approved":
       return {
         ...base,
         heading: "Approved",
-        line: `Opening ${file}.`,
+        line: `Opening ${file}`,
         controls: END,
       };
     case "opening":
@@ -55,7 +56,7 @@ export function screenCopy(key, f) {
         ...base,
         heading: !f.openMode || f.openMode === "protocol" ? "Opening in PowerPoint" : "Opening",
         line: f.click
-          ? `${file}. Click Open to ${!f.openMode || f.openMode === "protocol" ? "start PowerPoint" : "show it"}.`
+          ? `${file}: click Open to ${!f.openMode || f.openMode === "protocol" ? "start PowerPoint" : "show it"}`
           : file,
         controls: ["end", "download"],
       };
@@ -63,16 +64,16 @@ export function screenCopy(key, f) {
       const ends = f.endsAt;
       const after = f.guest
         ? VERIFIED.guestDelete && ends
-          ? ` bloop deletes its copy when this ends at ${ends}.`
+          ? `: bloop deletes its copy when this ends at ${ends}`
           : ""
         : VERIFIED.autoEnd && ends
-          ? ` Ends by itself at ${ends}.`
+          ? `: ends by itself at ${ends}`
           : "";
       return {
         ...base,
         // Only a protocol launch put it in PowerPoint; a fetch with no launch report says no more than it knows.
         heading: f.openMode === "protocol" ? "Open in PowerPoint" : "Opened",
-        line: `${file}.${after}`,
+        line: `${file}${after}`,
         controls: ["end", "download"],
       };
     }
@@ -80,21 +81,21 @@ export function screenCopy(key, f) {
       return {
         ...base,
         heading: "PowerPoint Didn't Open",
-        line: "Download the file, then open it from Downloads.",
+        line: "Download the file, then open it from Downloads",
         controls: ["download", "pdf", "end"],
       };
     case "pdf_fallback":
       return {
         ...base,
         heading: "Showing as a PDF",
-        line: `${file}. PowerPoint can't open it on this PC. Animations and videos won't play.`,
+        line: `${file}: PowerPoint can't open it on this PC, animations and videos won't play`,
         controls: END,
       };
     case "pdf_file":
       return {
         ...base,
         heading: "Opened as a PDF",
-        line: `${file}.`,
+        line: `${file}`,
         controls: END,
       };
     // A count and nothing else: the room never learns a name, type or picture before the tap (DROP-17).
@@ -103,7 +104,7 @@ export function screenCopy(key, f) {
       return {
         ...base,
         heading: `${n} ${n === 1 ? "File" : "Files"} Waiting`,
-        line: "Show them when you're ready.",
+        line: "Show them when you're ready",
         controls: ["open", "start_over"],
       };
     }
@@ -118,7 +119,7 @@ export function screenCopy(key, f) {
       return {
         ...base,
         heading: "Offline",
-        line: f.inSession ? "Reconnecting. You can still end from your phone." : "Reconnecting.",
+        line: f.inSession ? "Reconnecting, you can still end from your phone" : "Reconnecting",
       };
     // Until core/net-states.js is in, a plain line.
     case "service_down":
@@ -126,19 +127,19 @@ export function screenCopy(key, f) {
       return {
         ...base,
         heading: "Can't Reach bloop",
-        line: "Trying again by itself.",
+        line: "Trying again by itself",
       };
     case "rate_limited":
       return {
         ...base,
         heading: f.demo ? "Too Many Demos Right Now" : "Busy Right Now",
-        line: "Trying again by itself.",
+        line: "Trying again by itself",
       };
     case "error":
       return {
         ...base,
         heading: "Unable to Open Your File",
-        line: "Try again on your phone.",
+        line: "Try again on your phone",
         alert: true,
       };
     case "demo_open":
@@ -151,11 +152,12 @@ export function endLine(
   /** @type {import("../../../src/shared/protocol.ts").EndReason | null} */ reason,
   /** @type {{ppt: boolean, download: string | null}} */ left,
 ) {
-  return [
-    reason === "auto" ? "Time's up." : "",
-    left.ppt ? "Close PowerPoint to take your slides off this PC." : "",
-    left.download ? `Delete ${left.download} from Downloads before you leave.` : "",
+  const line = [
+    reason === "auto" ? "Time's up" : "",
+    left.ppt ? "close PowerPoint to take your slides off this PC" : "",
+    left.download ? `delete ${left.download} from Downloads before you leave` : "",
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(", ");
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }

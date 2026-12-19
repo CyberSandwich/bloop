@@ -10,6 +10,7 @@ import { TYPES } from "../shared/prefs.js";
 import { intake } from "./adding.js";
 import { perform, select } from "./commands.js";
 import { dropsOn, edgeSpeed, reorder } from "./gesture.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { walk } from "./preflight.js";
 import { savePrefs } from "./prefs.js";
 import { liveItem, typesHeld } from "./side.js";
@@ -22,6 +23,10 @@ const PIN_PAD = 8;
 /** A pinned folder takes a drop in its middle half; above and below it the drop is a place among the pins. */
 const FOLDER_MIDDLE = [0.25, 0.75];
 const GHOST_PAD = 14;
+/** Where files from the computer may land: the list, and the folder targets of the sidebar and the path dock. */
+const DESK_ZONES = "#files, #side, #dock";
+/** The list's card: files let go on it land in the folder in view; the strip of #files below it is not the list. */
+const LIST_CARD = "#list > .list";
 const EDGE_PX = 64;
 const EDGE_MAX_PX = 18;
 /** The commands a drag asks for take no host. */
@@ -150,8 +155,10 @@ function pinInto(ids, at) {
   const added = next.filter((id) => !shown.includes(id)).length;
   if (added)
     toast({
-      title: C.pinnedItems(added),
-      body: "",
+      title: C.pinnedTitle,
+      body: C.pinnedItems(added),
+      tone: "success",
+      icon: MENU_ICONS.pin,
       action: { label: M.cmd.undo, run: () => void savePrefs({ pins: before }) },
     });
 }
@@ -294,8 +301,8 @@ function deskEdge(on) {
  * Files from the computer over the page land where a move would: a folder under the pointer (a row, a pin, All Files, an
  * empty folder's Add Files) takes them, ringed as for a move; anywhere else in the list they go to the folder in view,
  * which the list card's dashed edge marks. Nothing greys or covers the rows. Trash takes none. Elsewhere (the top bar,
- * the pane, the room between) they are refused, so letting go there cancels; still `preventDefault`, or the browser
- * opens the file itself.
+ * the pane, the margins, the sidebar outside its folders) they are refused, so letting go there cancels; still
+ * `preventDefault`, or the browser opens the file itself.
  * @param {DragEvent} e
  */
 function deskOver(e) {
@@ -303,8 +310,8 @@ function deskOver(e) {
   const kids = /** @type {HTMLElement | null} */ (target?.closest(".fm-kids"))?.dataset.kids;
   // a file's row in an open folder: that folder takes it (Finder), its row ringed
   const t = /** @type {HTMLElement | null} */ (target?.closest("[data-drop]") ?? (kids ? rowEl(kids) : null));
-  const into = t?.dataset.drop === TRASH ? null : t;
-  const here = !t && !!target?.closest("#files");
+  const into = t?.dataset.drop === TRASH || !t?.closest(DESK_ZONES) ? null : t;
+  const here = !t && !!target?.closest(LIST_CARD);
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = into || here ? "copy" : "none";
   markDrop(into);
@@ -357,7 +364,7 @@ function onDrop(e) {
     // Files from the computer land in the folder marked under them, else in the one in view; the entries are read inside
     // the event, whose items are gone once it ends.
     const on = dropEl?.dataset.drop;
-    const here = e.target instanceof Element && e.target.closest("#files");
+    const here = e.target instanceof Element && e.target.closest(LIST_CARD);
     const items = [...(e.dataTransfer?.items ?? [])];
     const sources = items.flatMap((i) => i.webkitGetAsEntry?.() ?? i.getAsFile() ?? []);
     const s = store.get();

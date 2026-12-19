@@ -43,6 +43,8 @@ export function listen(host) {
   });
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || (e.target instanceof Element && e.target.closest(TYPING))) return;
+    // Selected words own Cmd/Ctrl+C and X: the browser copies them, not the selected files.
+    if ((e.metaKey || e.ctrlKey) && /^[cx]$/i.test(e.key) && !getSelection()?.isCollapsed) return;
     // A key no command has yet may be one a region registers after first paint: it is read again once they are in.
     if (loaded || commandFor(e, store.get(), isMac)) {
       if (press(e)) e.preventDefault();

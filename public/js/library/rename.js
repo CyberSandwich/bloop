@@ -89,7 +89,7 @@ export function askName(it, check, commit) {
     if (!typed || typed === it.name) return close(true);
     const why = check(it, typed);
     input.classList.toggle("is-bad", why !== null);
-    if (why !== null) return void toast({ title: why, body: "", error: true });
+    if (why !== null) return void toast({ title: why, body: "", tone: "error" });
     close(true);
     commit(typed);
   };

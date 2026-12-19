@@ -78,11 +78,11 @@ const revokeActions = (/** @type {PhoneFacts} */ f) =>
 /** What the room PC still holds, from what this session handed it; nothing for a file only the screen's page showed. */
 const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
   left?.ppt && left.download
-    ? "Close PowerPoint on the room PC and delete any download there."
+    ? "Close the file on the room PC and delete any download there"
     : left?.ppt
-      ? "Close PowerPoint on the room PC."
+      ? "Close the file on the room PC"
       : left?.download
-        ? "Delete the download on the room PC."
+        ? "Delete the download on the room PC"
         : "";
 
 /**
@@ -127,8 +127,8 @@ export function phoneCopy(key, f) {
       };
   // A live phone's line: it approves one file.
   const accountLine = VERIFIED.accountNeverReaches
-    ? "Only the file you select goes to the screen. The screen never gets your account."
-    : "Only the file you select goes to the screen.";
+    ? "Only the file you select goes to the screen, the screen never gets your account"
+    : "Only the file you select goes to the screen";
   /** The room as the title over the list (pick to approving); an unregistered one has no name `[V-7]`. */
   const room = {
     ...base,
@@ -139,14 +139,14 @@ export function phoneCopy(key, f) {
   };
   switch (key) {
     case "checking":
-      return { ...base, body: "Checking the code." };
+      return { ...base, body: "Checking the code" };
     case "pick":
-      return { ...room, files: "none", add: false, body: "Tap the screen's number, then choose your files." };
+      return { ...room, files: "none", add: false, body: "Tap the screen's number, then choose your files" };
     case "match_wrong":
       return {
         ...base,
         title: "That Wasn't the Screen's Number",
-        body: "Scan the screen again, or type its code.",
+        body: "Scan the screen again, or type its code",
         actions: [ENTER_CODE],
       };
     case "match":
@@ -161,7 +161,7 @@ export function phoneCopy(key, f) {
     case "unregistered":
       return {
         ...room,
-        warn: "This room isn't registered. Only approve if you can see the screen in front of you.",
+        warn: "This room isn't registered, only approve if you can see the screen in front of you",
         scope: accountLine,
         actions: [...disconnect, CANCEL, APPROVE],
       };
@@ -178,8 +178,8 @@ export function phoneCopy(key, f) {
         ...base,
         title: "Connect Your OneDrive",
         body: VERIFIED.oneDriveOnce
-          ? "bloop reads your files from OneDrive. You do this once, on this phone."
-          : "bloop reads your files from OneDrive.",
+          ? "bloop reads your files from OneDrive, you do this once, on this phone"
+          : "bloop reads your files from OneDrive",
         room: true,
         actions: [SEND_FILE, CANCEL, { id: "connect", label: "Connect OneDrive", kind: "primary" }],
       };
@@ -187,14 +187,14 @@ export function phoneCopy(key, f) {
       return {
         ...base,
         title: "Your IT Must Approve bloop",
-        body: "Ask your IT team to approve it, then scan again.",
+        body: "Ask your IT team to approve it, then scan again",
         actions: [DONE],
       };
     case "empty":
       return {
         ...base,
         title: "No Files Found",
-        body: "Save a file to OneDrive, then scan again.",
+        body: "Save a file to OneDrive, then scan again",
         actions: [SEND_FILE, DONE],
       };
     case "guest_add":
@@ -202,22 +202,22 @@ export function phoneCopy(key, f) {
       return {
         ...room,
         body: f.added
-          ? "Waiting for approval on the screen."
-          : `Add files from this ${f.back ? "device" : "phone"}. Only these files go to the screen.`,
+          ? "Waiting for approval on the screen"
+          : `Add files from this ${f.back ? "device" : "phone"}, only these files go to the screen`,
         actions: f.added ? (f.back ? [CANCEL, BACK] : [CANCEL]) : [],
       };
     case "guest_pass_needed":
       return {
         ...base,
         title: "Get a Guest Link First",
-        body: "Open it on this phone, then scan the code again.",
+        body: "Open it on this phone, then scan the code again",
         actions: [DONE],
       };
     case "guest_off":
       return {
         ...base,
         title: "This Room Can't Take Files",
-        body: "Files from phones are off here. Ask your IT team to turn them on.",
+        body: "Files from phones are off here, ask your IT team to turn them on",
         actions: [DONE],
       };
     case "opening":
@@ -235,14 +235,14 @@ export function phoneCopy(key, f) {
       return {
         ...base,
         title: "PowerPoint Didn't Open",
-        body: "Tap Download on the screen to open it there.",
+        body: "Tap Download on the screen to open it there",
         actions: [REVOKE],
       };
     case "pdf_fallback":
       return {
         ...base,
         title: `Showing a PDF${to("on")}`,
-        body: "PowerPoint can't open it there. Animations and videos won't play.",
+        body: "PowerPoint can't open it there, animations and videos won't play",
         actions: [REVOKE],
       };
     case "pdf_file":
@@ -252,19 +252,19 @@ export function phoneCopy(key, f) {
         ...base,
         title: SESSION_ENDED,
         body: VERIFIED.endedLink
-          ? "The screen's link to your file has stopped working."
+          ? "The screen's link to your file has stopped working"
           : f.demo
             ? ""
             : leftLine(f.left),
         actions: resultActions(f),
       };
     case "canceled":
-      return { ...base, title: "Approval Canceled", body: "Nothing was shared.", actions: resultActions(f) };
+      return { ...base, title: "Approval Canceled", body: "Nothing was shared", actions: resultActions(f) };
     case "expired":
       return {
         ...base,
         title: f.nocode ? "Scan the Code" : "This Code Has Expired",
-        body: f.nocode ? "Point your phone camera at the code." : "Scan the new code on the screen",
+        body: f.nocode ? "Point your phone camera at the code" : "Scan the new code on the screen",
         actions: [ENTER_CODE],
       };
     case "taken":
@@ -287,18 +287,18 @@ export function phoneCopy(key, f) {
       return {
         ...base,
         title: "Too Many Scans Right Now",
-        body: "Wait a minute, then scan the code again.",
+        body: "Wait a minute, then scan the code again",
         actions: [DONE],
       };
     case "busy":
       return {
         ...base,
         title: "bloop Can't Take Files Now",
-        body: "Try again in a few minutes.",
+        body: "Try again in a few minutes",
         actions: [DONE],
       };
     case "network_blocked":
-      return { ...base, title: BLOCKED, body: "Switch to mobile data, then try again.", actions: retryActions(f) };
+      return { ...base, title: BLOCKED, body: "Switch to mobile data, then try again", actions: retryActions(f) };
     case "service_down":
       return {
         ...base,
@@ -321,7 +321,7 @@ export function phoneCopy(key, f) {
       return {
         ...base,
         title: "Unable to Open Your File",
-        body: "Check the file opens on your phone, then try again.",
+        body: "Check the file opens on your phone, then try again",
         actions: retryActions(f),
       };
   }

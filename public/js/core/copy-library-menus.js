@@ -14,6 +14,7 @@ export const M = {
     copy: "Copy",
     paste: "Paste",
     undo: "Undo",
+    redo: "Redo",
     large: "Large View",
     download: "Download",
     retry: "Retry",
@@ -38,6 +39,9 @@ export const M = {
   folder: "Folder",
   uploadFiles: "Upload Files…",
   uploadFolder: "Upload Folder…",
+  /** The Upload button's own menu: the button already says Upload. */
+  pickFiles: "Files…",
+  pickFolder: "Folder…",
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
   /** The shortcuts list's names that no one command is called. */
   help: {
@@ -55,8 +59,8 @@ export const M = {
     mergeBtn: "Merge",
     replaceBtn: "Replace",
     keepBtn: "Keep Both",
-    merge: (/** @type {string} */ where) => `Merge adds the items it lacks; Replace overwrites the folder in ${where}.`,
+    merge: (/** @type {string} */ where) => `Merge adds the items it lacks; Replace overwrites the folder in ${where}`,
     replace: (/** @type {string} */ what, /** @type {string} */ where) =>
-      `Replacing it overwrites the ${what} in ${where}.`,
+      `Replacing it overwrites the ${what} in ${where}`,
   },
 };

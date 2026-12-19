@@ -64,6 +64,6 @@ export const cutShort = (endsAt, now, seconds) => endsAt < now + seconds * 1000 
 /** @param {{endsAt: number | null, now: number}} next the answer @param {number} seconds what was asked @param {string} at the end's time */
 export function capped(next, seconds, at) {
   if (next.endsAt != null && cutShort(next.endsAt, next.now, seconds)) {
-    toast({ title: `Capped at ${at}`, body: "That is the longest this session can run." });
+    toast({ title: `Capped at ${at}`, body: "That is the longest this session can run", tone: "warning" });
   }
 }

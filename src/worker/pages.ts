@@ -198,7 +198,8 @@ function wholeFile(request: Request): Request {
 }
 
 /**
- * A local HTML page under DEV_LOCAL: framable from localhost, and with the stylesheet and script of `public/proto/<name>`
+ * A local HTML page under DEV_LOCAL: framable from localhost, without the upgrade to https (Safari applies it to
+ * 127.0.0.1 too, so no file of the page loads), and with the stylesheet and script of `public/proto/<name>`
  * (those that exist) added before `</head>` when asked for, and the gallery's stage script first in the head for a
  * `?state=` (never on the gallery's own pages). Anything else is as served.
  */
@@ -212,7 +213,10 @@ async function devPage(
   if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
   const out = new Response(response.body, response);
   const csp = out.headers.get("Content-Security-Policy");
-  if (csp) out.headers.set("Content-Security-Policy", csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS));
+  if (csp) {
+    const local = csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS).replace("; upgrade-insecure-requests", "");
+    out.headers.set("Content-Security-Policy", local);
+  }
   out.headers.delete("X-Frame-Options");
   if (out.status !== 200) return out;
   const tags = proto ? await protoTags(env, request, proto) : "";

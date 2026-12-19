@@ -12,62 +12,8 @@
   color: var(--muted);
 }
 .btn.text {
-  min-height: 44px;
+  min-height: 52px;
   padding: 0 var(--space-3);
-}
-.rose.rose {
-  background: var(--rose);
-  color: var(--rose-ink);
-}
-.framed:active {
-  transform: scale(0.97);
-}
-.framed:disabled {
-  opacity: 0.38;
-  cursor: default;
-  transform: none;
-}
-@media (hover: hover) {
-  .btn.secondary:not(:disabled):hover,
-  button.framed:not(:disabled):hover,
-  a.framed:hover {
-    box-shadow: 0 0 0 1px var(--g2);
-  }
-  .btn.text:hover {
-    text-decoration: underline;
-  }
-}
-/* The house frame, design.md section 6. */
-.framed {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-width: var(--frame-h);
-  height: var(--frame-h);
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  color: var(--ink);
-  font-size: var(--fs-17);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform var(--dur-quick) var(--ease-ui);
-}
-/* A leading glyph sits concentric with the frame's rounded end: start padding (frame - glyph) / 2. */
-.framed:not(.square):has(> .icon:first-child) {
-  padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
-}
-#b-home {
-  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
-}
-.framed.square {
-  padding: 0;
 }
 
 .bar {
@@ -82,52 +28,126 @@
 .bar :is(#b-here, #b-end, #b-account) {
   margin-left: auto;
 }
-/* The phone's dialogs (Revoke's question, the Session Expiry sheet) float on this one surface, with .glass. */
+/* The bar's decorative mark, drawn only while Back is alone in it. */
+.bar > .logo[aria-hidden] {
+  margin-left: auto;
+}
+.bar:has(> :is(#b-home, #b-here, #b-end):not([hidden])) > .logo[aria-hidden] {
+  display: none;
+}
+/* The anchored menu floats on this one surface, with .glass. */
 .glass-pane {
   box-shadow: var(--glass-edge), var(--sh-pill);
 }
 /* Focus moved by a dialog's opening rings only after a key (core/ui.js sets .keyed; WCAG 2.4.7). */
-:root:not(.keyed) :is(.leave, .sheet) :focus-visible {
+:root:not(.keyed) :is(.fm-dialog, .sheet) :focus-visible {
   outline: none;
 }
-.leave {
-  width: min(100% - 2 * var(--pad), 420px);
-  padding: var(--space-5);
-  border: 0;
-  border-radius: var(--r-stage);
-  color: inherit;
-  text-align: center;
-}
-.leave:not(.glass) {
-  background: var(--surface);
-  box-shadow: var(--sh-pill);
-}
-.leave h2 {
-  font-size: var(--fs-22);
-  line-height: 1.2;
-}
-.leave p {
-  margin-top: var(--space-2);
-  color: var(--muted);
-}
-:is(.leave, .sheet)::backdrop {
+.sheet::backdrop {
   background: var(--scrim);
 }
-/* Stacked (the .buttons default, the rose primary on top) until two columns hold "End Session" with its 16 padding. */
-.leave .buttons {
-  margin-top: var(--space-5);
+/* The one dialog (core/ask.js, core/choose.js, the code step): compact glass over the scrim; the message (icon over title
+   over line, left-aligned) in its own box tinted by its tone; then any field, list, "Apply to All" and the buttons. Box,
+   list and buttons share --r-card, 8 px in from a --r-card-lg dialog: every corner concentric. */
+.fm-dialog {
+  container-type: inline-size;
+  color: var(--ink);
+  width: min(100% - 2 * var(--pad), 400px);
+  padding: 8px;
+  border: 0;
+  border-radius: var(--r-card-lg);
+  box-shadow: var(--sh-glass);
 }
-@media (min-width: 480px) {
-  .leave .buttons {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.fm-dialog[open] {
+  display: grid;
+  gap: 8px;
+}
+.fm-dialog::backdrop {
+  background: var(--scrim);
+}
+/* under 640 a dialog stands at the foot, in the thumb's reach; from there up it is centered */
+@media (max-width: 639.98px) {
+  .fm-dialog {
+    margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
   }
 }
-.leave .btn {
-  padding: 0 var(--space-4);
+.fm-dialog {
+  --tone: var(--surface);
+  --tone-ink: var(--ink-2);
 }
-/* The sheet (core/modal.js): a modal dialog holding one bubble, --pad in and --inset above the foot under 640,
-   centered from 640. The Session Expiry, upload and library sheets add their own bubble. */
+.fm-dialog:has(> .fm-msg.is-warn) {
+  --tone: var(--warn-wash);
+  --tone-ink: var(--robin-ink);
+}
+.fm-dialog:has(> .fm-msg.is-danger) {
+  --tone: color-mix(in srgb, var(--rose) 60%, var(--surface));
+  --tone-ink: var(--rose-ink);
+}
+.fm-msg {
+  display: grid;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: var(--r-card);
+  background: var(--tone);
+}
+.fm-msg > .icon {
+  width: 44px;
+  height: 44px;
+  margin-left: -3px;
+  color: var(--tone-ink);
+}
+.fm-msg.is-danger > h2 {
+  color: var(--rose-ink);
+}
+.fm-dialog h2 {
+  font-size: var(--fs-17);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.fm-dialog p {
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+}
+/* The dialog's one text field (core/ask.js, the code step): a card's corner like every shape in the dialog. */
+.fm-dialog .field {
+  border-radius: var(--r-card);
+  text-align: center;
+}
+.fm-btns {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+/* three buttons: two rows, the choice side by side (dangerous left, primary right) and Cancel across the bottom */
+.fm-btns:has(> :nth-child(3)) {
+  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: row;
+}
+.fm-btns:has(> :nth-child(3)) > [value="cancel"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+@container (max-width: 290px) {
+  .fm-btns {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+}
+.fm-btns .framed {
+  --frame-h: 44px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: var(--r-card);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: var(--fs-15);
+}
+.fm-ink.framed {
+  background: var(--ink);
+  color: var(--paper);
+}
+/* The sheet (core/modal.js): a modal dialog holding one .sheet-card and, under it, a .sheet-foot bar, --pad in and
+   --inset above the foot under 640, centered from 640. */
 .sheet {
   width: min(100% - 2 * var(--pad), 432px);
   max-width: none;
@@ -161,6 +181,64 @@
   .sheet {
     margin: auto;
   }
+}
+
+/* the phone's menu: one glass card holding the item's name as its own card above the actions (iOS action sheets), the
+   rows inset by --list-pad so a pressed row is a tile concentric with the card; under it the foot bar */
+.sheet-card {
+  max-height: calc(100dvh - 2 * var(--inset));
+  padding: 8px;
+  border-radius: var(--r-surface);
+  box-shadow: var(--sh-glass);
+  overflow: auto;
+  transition: translate var(--dur-in) var(--ease-out);
+}
+@starting-style {
+  .sheet[open] > .sheet-card {
+    translate: 0 8px;
+  }
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: var(--r-bar);
+  background: var(--surface);
+}
+.sheet-head h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-19);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* the sheet's foot bar (a menu's, or the pane's end bar) stands where the page's bottom bar does, so that bar steps out while
+   it shows; the sheet shrinks to leave it room and its card scrolls, so the foot never needs a scroll */
+.sheet[open]:has(> :is(.sheet-foot, .fm-controls)) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.sheet > .sheet-card {
+  width: 100%;
+  min-height: 0;
+}
+.sheet > :is(.sheet-foot, .fm-controls) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+}
+.sheet-foot .btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: var(--r-card);
 }
 
 /* The one loading part (core/loader.js, design.md section 6). Under reduced transparency the glass is --surface, so
@@ -255,7 +333,7 @@
   background: none;
 }
 .item:focus-visible,
-a.row:focus-visible {
+:is(a, button).row:focus-visible {
   outline: none;
   border-color: var(--ink);
 }
@@ -284,14 +362,18 @@ img.thumb.loading {
 .row.upload {
   isolation: isolate;
 }
+/* No track of its own and an ink wash for the fill, so the row's own ground (the selection's orange, a hover) shows
+   through instead of a grey block over the rows. */
 .row.upload > .loader {
+  --tint: var(--ink-a08);
   position: absolute;
   z-index: var(--z-under);
   inset: -2px;
   border-radius: inherit;
+  background: none;
 }
 /* An added file's own buttons sit at the row's right edge, beside the row and never inside it. A refused or failed
-   row is dimmed, and its line says why. */
+   row's name is muted (its tile is its status and stays whole), and its line says why. */
 li.has-tools {
   position: relative;
 }
@@ -331,9 +413,8 @@ li.has-tools {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
-.row.is-off .thumb,
 .row.is-off .row-name {
-  opacity: 0.55;
+  color: var(--muted);
 }
 .row-text .small {
   overflow: hidden;
@@ -379,9 +460,6 @@ li.has-tools {
   box-shadow: inset 0 1px var(--hairline);
 }
 /* Selected and hover are a light fill, never ink: a link row is never selected, only hovered. */
-.item[aria-current] {
-  background: var(--g-select);
-}
 @media (hover: hover) and (pointer: fine) {
   .item:not([aria-current]):hover,
   :is(label, button, a).row:hover {
@@ -391,13 +469,37 @@ li.has-tools {
 :is(.item, a.row) > .icon:last-of-type {
   color: var(--muted);
 }
+/* The selected tint, after the hover wash so it holds under a pointer. A run of ticked rows reads as one block: inner
+   corners square, the 2 px gap filled (the library's joins, by neighbour). */
+:is(.item, .row)[aria-current],
+.row:has(> input:checked) {
+  background: var(--sel);
+}
+li:has(> .row > input:checked) + li > .row:has(> input:checked) {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 -2px var(--sel);
+}
+li:has(> .row > input:checked):has(+ li > .row > input:checked) > .row {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0 2px var(--sel);
+}
+li:has(> .row > input:checked) + li:has(+ li > .row > input:checked) > .row:has(> input:checked) {
+  box-shadow:
+    0 2px var(--sel),
+    0 -2px var(--sel);
+}
+/* One page title step; a short window steps it down so the field and the actions keep their place. */
 .title {
-  font-size: var(--fs-34);
+  font-size: var(--fs-44);
   line-height: 1.05;
   letter-spacing: -0.035em;
 }
-.is-ended .title {
-  font-size: var(--fs-44);
+@media (max-height: 599.98px) {
+  .title {
+    font-size: var(--fs-34);
+  }
 }
 /* A result centers title, line and Done as one group; where the band shows, Done keeps it. */
 .is-ended .column {
@@ -445,10 +547,9 @@ li.has-tools {
 }
 .warn {
   display: flex;
-  gap: var(--space-3);
-  padding: 20px;
-  border-radius: var(--r-card);
-  background: var(--surface);
+  gap: var(--space-2);
+  font-size: var(--fs-15);
+  line-height: 1.4;
   font-weight: 600;
 }
 .scope {
@@ -472,35 +573,173 @@ li.has-tools {
 .ends.offline {
   color: var(--robin-ink);
 }
-/* core/toast.js: a .glass card in the top layer (a popover), bottom center; --toast-lift clears the panel. */
-.toast {
+/* core/toast.js's stack (a popover in the top layer) holds the toasts and core/pill.js's upload pill: newest nearest the
+   bottom edge, centered; --toast-lift clears the panel. A short landscape screen has no room under the page's centered
+   column, so the stack moves to its right edge and runs sideways. */
+.toast-stack {
+  /* the plain glass, kept for a tone to mix into (a toast cannot read the --glass it redefines) */
+  --glass-plain: var(--glass);
+  --glass-plain-solid: var(--glass-solid);
   position: fixed;
-  z-index: var(--z-toast);
   inset: auto 0 calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
-  border: 0;
-  color: inherit;
-  overflow: visible;
   display: flex;
   flex-flow: column;
-  gap: var(--space-1);
-  width: min(calc(100% - 2 * var(--pad)), 360px);
-  margin: 0 auto;
-  padding: var(--space-4) 20px;
-  border-radius: var(--r-sheet);
-  box-shadow:
-    var(--glass-edge),
-    0 0 0 1px var(--hairline);
+  gap: var(--space-2);
+  align-items: center;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: inherit;
+  pointer-events: none;
+}
+.toast-stack > * {
+  pointer-events: auto;
+}
+/* Under 640 a sheet sits at the foot, so its toast goes to the top: it never covers the field it speaks of. */
+@media (max-width: 639.98px) {
+  dialog > .toast-stack {
+    inset: calc(var(--inset) + env(safe-area-inset-top)) 0 auto;
+  }
+}
+@media (max-height: 500px) {
+  .toast-stack {
+    flex-flow: row;
+    justify-content: flex-end;
+    align-items: flex-end;
+    inset-inline: var(--pad);
+  }
+  /* Side by side they share the width: each gives way (its words ellipsize) rather than the row leaving the screen, and
+     only the newest three show. */
+  .toast-stack > :is(.toast, .up-pill) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .toast-stack > :nth-last-child(n + 4) {
+    display: none;
+  }
+}
+/* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
+   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own ink glass beside the words, as tall and
+   as round as they are (.toast-act); the pill keeps its button inside (a -2 px margin in its 8 px padding). */
+:is(.toast-face, .toast-act, .up-pill) {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
+  color: inherit;
+}
+/* The glass parts move, never the .toast holding them: an animated opacity on a parent makes it the backdrop root, and
+   the glass inside would blur nothing. */
+:is(.toast > *, .up-pill) {
   animation: toast-in var(--dur-in) var(--ease-out) both;
 }
-.toast span {
-  color: var(--muted);
-  font-size: var(--fs-15);
-}
-.toast .btn {
-  margin-top: var(--space-2);
-}
-.toast.out {
+:is(.toast.out > *, .up-pill.out) {
   animation: toast-out var(--dur-out) var(--ease-out) both;
+}
+:is(.toast, .up-pill) :is(.thumb, .up-tile) {
+  border-radius: calc(var(--r-bar) - 8px);
+}
+.up-pill .btn {
+  min-height: 44px;
+  margin: -2px -2px -2px 0;
+  padding-inline: var(--space-4);
+  border-radius: calc(var(--r-bar) - 6px);
+}
+.toast {
+  display: flex;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: min(calc(100% - 2 * var(--pad)), 480px);
+}
+.toast-face {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-right: var(--space-4);
+}
+.toast-act {
+  --glass: color-mix(in srgb, var(--ink) 70%, transparent);
+  --glass-solid: var(--ink);
+  flex: none;
+  min-height: 56px;
+  padding: 0 var(--space-5);
+  border: 0;
+  color: var(--surface);
+  font-weight: 600;
+}
+.toast-text {
+  display: flex;
+  flex: 1;
+  flex-flow: column;
+  justify-content: center;
+  min-width: 0;
+  line-height: 1.3;
+}
+/* A long file name ends in an ellipsis; .toast-live still reads the whole line. */
+.toast strong {
+  overflow: hidden;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast-text > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.toast-text > span:empty {
+  display: none;
+}
+/* A file name gives way in the middle (core/toast.js splitName): the head ellipsizes, the end and extension stay. */
+.toast-text > .named {
+  display: flex;
+}
+/* pre, not nowrap: a space where the name splits ("02 Quarterly |Report.pdf") ends the head, and nowrap drops it */
+.toast-text > .named .head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.toast-text > .named .tail {
+  white-space: pre;
+}
+/* Tones tint the words' glass and the tile with the chip colors; the action's glass stays plain. info is the plain white
+   glass. The reduced-transparency surface keeps the tint. */
+.toast[data-tone="success"] {
+  --tone: var(--mint);
+  --tone-ink: var(--mint-ink);
+}
+.toast[data-tone="warning"] {
+  --tone: var(--amber);
+  --tone-ink: var(--amber-ink);
+}
+.toast[data-tone="error"] {
+  --tone: var(--rose);
+  --tone-ink: var(--rose-ink);
+}
+.toast[data-tone]:not([data-tone="info"]) > .toast-face {
+  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white */
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--tone) 40%, white) 62%, transparent);
+  --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid));
+}
+.toast[data-tone]:not([data-tone="info"]) .thumb {
+  background: var(--tone);
+  color: var(--tone-ink);
+  box-shadow: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toast[data-tone]:not([data-tone="info"]) > .toast-face {
+    background: color-mix(in srgb, var(--tone) 40%, var(--surface));
+  }
 }
 .toast-live {
   position: fixed;
@@ -550,10 +789,24 @@ li.has-tools {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
+/* The tick is a glass circle on the thumbnail's bottom right corner (the row's 2 px border and 6 padding, then the 40 px
+   thumbnail, centered), so no slot is reserved at the row's end. */
 .tick {
-  flex: none;
+  position: absolute;
+  left: 26px;
+  top: calc(50% - 4px);
   display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--glass-solid);
+  box-shadow: var(--sh-glass);
   visibility: hidden;
+}
+.tick .icon {
+  width: 14px;
+  height: 14px;
 }
 .row:has(input:checked) .tick {
   visibility: visible;
@@ -569,6 +822,23 @@ li.has-tools {
   flex: none;
   flex-flow: column;
   margin-top: var(--space-5);
+}
+/* A page's action bar, the .fm-bar shape (library-chrome.css): glass, 6 in, concentric buttons. The DOM has the primary
+   first, so a reversed row puts it last (right); where both cannot hold their words in one row it wraps, the primary
+   above. The words are never cut. */
+:is(form, #step) > .actions {
+  flex-flow: row-reverse wrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-bar);
+  background: var(--bar-glass);
+  -webkit-backdrop-filter: var(--glass-soft-filter);
+  backdrop-filter: var(--glass-soft-filter);
+  box-shadow: var(--sh-glass);
+}
+:is(form, #step) > .actions > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
 }
 /* The band, written here once for every file (base.css lists the breakpoints): /a's buttons stay in reach, a result
    above Done is centered; the remote's list scrolls inside itself, held at two rows, with the spacer keeping the section
@@ -642,6 +912,8 @@ li.has-tools {
 .choice {
   min-height: var(--choice-h);
   border-radius: var(--r-card);
+  /* The match number is the one mono text (design.md Type); the room screen's .match is the same face. */
+  font-family: var(--mono);
 }
 /* Unfloated, the fieldset draws its legend over the grid; floated, it is laid out as a grid item and shares the row.
    12 in at every width, as the line under the choices, so both sit in from the pills' rounded ends. */
@@ -765,7 +1037,7 @@ li.has-tools {
   }
 }
 /* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
-.column:has(> .code-form) {
+.column:is(.auth, :has(> .code-form)) {
   justify-content: center;
   padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
 }
@@ -786,6 +1058,7 @@ li.has-tools {
 }
 .paste {
   flex: none;
+  order: -1;
   display: grid;
   place-items: center;
   width: 56px;
@@ -836,67 +1109,89 @@ li.has-tools {
   color: var(--ink);
   cursor: pointer;
 }
+/* In a pill or a foot bar the close is a tile concentric with it: --r-card in --r-bar, 6 px in. */
+:is(.sheet-foot, .up-pill) .close {
+  border-radius: var(--r-card);
+}
 :is(.close, .up-press):focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
 
-/* The sheet's one bubble, inside .sheet: padded, radius a button's plus its padding, rising in as a toast does. */
-.sheet-bubble {
+/* The one controls bar: glass, a button's radius plus its padding. The phone's panel, the room screen's #controls and
+   the Large View's .fm-controls are it; each page places its own. In order: count, primary, secondaries. */
+:is(.panel, .fm-controls) {
+  display: flex;
+  gap: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--r-panel);
-  animation: toast-in var(--dur-in) var(--ease-out) backwards;
 }
-
-/* The one bottom panel: floating glass --inset above the bottom and the safe area, its radius a button's plus its
-   padding. */
+.fm-controls {
+  align-items: center;
+  box-shadow: var(--sh-glass);
+}
+/* The page count: one line that keeps its width. */
+.dots {
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+/* The bottom panel floats --inset above the bottom and the safe area. */
 .panel {
   position: sticky;
   z-index: var(--z-panel);
   bottom: calc(var(--inset) + env(safe-area-inset-bottom));
-  display: flex;
-  gap: var(--space-2);
   margin-top: auto;
-  padding: var(--space-2);
-  border-radius: var(--r-panel);
   box-shadow:
     var(--glass-edge),
     0 0 0 1px var(--hairline);
 }
 
 /* The one status chip: amber is not yet, mint is available, rose is stop (design.md, Ground and surfaces). */
-.chip {
-  padding: 0 var(--space-2);
-  border-radius: var(--r-chip);
-  background: var(--amber);
-  color: var(--amber-ink);
-  font-weight: 600;
-}
-.chip.mint {
-  background: var(--mint);
-  color: var(--mint-ink);
-}
-.chip.rose {
-  background: var(--rose);
-  color: var(--rose-ink);
-}
 
-/* The one anchored menu (core/menu.js): glass over the page, placed by --left, --top and --max-h from the slot's
-   measure. A popover is `inset: 0; margin: auto` until it says otherwise. */
+/* The one anchored menu (core/menu.js): clear glass in the list's shape, its rows concentric with it, placed by --left,
+   --top and --max-h from the slot's measure. A popover is `inset: 0; margin: auto` until it says otherwise. It rises in
+   and sinks out: the popover stays in the top layer until the transition ends (ui.js linger holds its node). */
 .menu {
   position: fixed;
   inset: auto;
   left: var(--left, 0);
   top: var(--top, 0);
   display: grid;
-  min-width: 200px;
+  width: max-content;
+  min-width: 240px;
   max-height: var(--max-h, none);
   margin: 0;
-  padding: var(--space-1);
+  padding: var(--list-pad);
   overflow: auto;
   border: 0;
   border-radius: var(--r-bar);
+  box-shadow: var(--sh-glass);
   color: var(--ink);
+  transform-origin: top left;
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    opacity var(--dur-out) var(--ease-out),
+    translate var(--dur-out) var(--ease-out),
+    overlay var(--dur-out) allow-discrete,
+    display var(--dur-out) allow-discrete;
+}
+.menu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--dur-enter);
+}
+@starting-style {
+  .menu:popover-open {
+    opacity: 0;
+    translate: 0 8px;
+  }
 }
 .menu-item {
   display: flex;
@@ -910,6 +1205,8 @@ li.has-tools {
   font-size: var(--fs-16);
   text-align: left;
   cursor: pointer;
+  /* One resting offset: a focus ring appearing never moves it. */
+  outline-offset: -2px;
 }
 .menu-item .icon {
   color: var(--muted);
@@ -921,12 +1218,16 @@ li.has-tools {
   opacity: 0.38;
   cursor: default;
 }
-.menu-item[aria-checked="false"] .icon {
+.menu-item[aria-checked="false"]:not(.has-glyph) .icon,
+.menu-item.has-glyph[aria-checked="false"] .icon:last-child {
   visibility: hidden;
+}
+/* a glyph leads, so the tick is the last icon, at the end */
+.menu-item.has-glyph[aria-checked] .icon:last-child {
+  margin-left: auto;
 }
 .menu-item:focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
   .menu-item:not([aria-disabled="true"]):hover {

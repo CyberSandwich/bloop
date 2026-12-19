@@ -15,6 +15,7 @@ export const F = {
     yesterday: (/** @type {string} */ clock) => `Yesterday, ${clock}`,
   },
   days: (/** @type {number} */ n) => `${n} Days`,
+  resetCols: "Reset Columns",
   col: {
     name: "Name",
     mod: "Modified",
@@ -26,8 +27,8 @@ export const F = {
     slides: "Slides",
     days: "Days Left",
   },
-  recentsOrder: "Recents always lists the files you used last first.",
-  searchOrder: "Search lists the best matches first.",
+  recentsOrder: "Recents always lists the files you used last first",
+  searchOrder: "Search lists the best matches first",
   noMatches: "No Matches",
   hideSidebar: "Hide Sidebar",
   showSidebar: "Show Sidebar",
@@ -39,7 +40,7 @@ export const F = {
   more: "More",
   converting: "Converting",
   pct: (/** @type {number} */ n) => `${n}%`,
-  failed: "Can't Present on the Web",
+  failed: "Download Only",
   notLoaded: "Your Library Didn't Load",
   tryAgain: "Try Again",
   /** What a command is called where it is shown (a menu, a tooltip, a bar). */

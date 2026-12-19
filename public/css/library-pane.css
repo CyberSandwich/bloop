@@ -7,9 +7,6 @@
   --pane-w: 288px;
   --pane-min: 280px;
   --phone-below: 720px;
-  /* the card and the dialog: the same values as library-menus.css, so either file may load first */
-  --r-card-lg: calc(var(--r-card) + 8px);
-  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* inside a phone sheet (.sheet-card: --r-surface, 8 px padding), concentric with its corner */
   --r-sheet-inner: calc(var(--r-surface) - 8px);
   /* progress on a black button (a running retry): its fill and sheen, light on ink */
@@ -80,6 +77,10 @@
   overflow: auto;
   box-shadow: var(--sh-nav);
   outline: none;
+}
+/* nothing to show (the last selected item went to the trash): no empty card */
+.fm-pane:empty {
+  display: none;
 }
 /* a link's underline reaches every word inside it and no child can take it off: words in the box (a post) need it off here */
 a.fm-media {
@@ -294,6 +295,8 @@ a.fm-media {
 .fm-text table {
   border-collapse: collapse;
   font-size: var(--fs-13);
+  /* words stay whole; a wide table scrolls in its box */
+  overflow-wrap: normal;
 }
 .fm-text :is(th, td) {
   padding: 4px 8px;

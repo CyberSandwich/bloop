@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
 vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
-vi.mock("../public/js/core/motion.js", () => ({ fade: vi.fn(), fold: () => ({ done: Promise.resolve(), cancel() {} }), glide: vi.fn() }));
+vi.mock("../public/js/core/motion.js", () => ({
+  fade: vi.fn(),
+  fold: () => ({ done: Promise.resolve(), cancel() {} }),
+  glide: vi.fn(),
+}));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
 vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));
@@ -295,7 +299,7 @@ describe("the write path", () => {
       sent.at(-1)?.answer(200, { done: [id], refused: [] });
       await tick();
     }
-    const first = toast.mock.calls.find(([t]: [{ title: string }]) => t.title.includes("Notes"))?.[0];
+    const first = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     first.action.run();
     first.action.run();
     await tick();
@@ -303,6 +307,53 @@ describe("the write path", () => {
     expect(restores.map((s) => s.body)).toEqual([{ files: ["notes"], folders: [] }]);
     restores[0]?.answer(200, { done: ["notes"], refused: [] });
     await tick();
+  });
+
+  describe("Redo", () => {
+    const answered = async (sent: ReturnType<typeof network>) => {
+      sent.at(-1)?.answer(200, { done: ["notes"], refused: [] });
+      await tick();
+    };
+    const trashAndUndo = async (sent: ReturnType<typeof network>) => {
+      perform("trash", "notes", host);
+      await tick();
+      await answered(sent);
+      perform("undo", undefined, host);
+      await tick();
+      await answered(sent);
+    };
+
+    it("sends the change again after an Undo, and Undo then takes it back again", async () => {
+      const sent = network();
+      await trashAndUndo(sent);
+      perform("redo", undefined, host);
+      await tick();
+      await answered(sent);
+      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("notes");
+      expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Redone", tone: "success" });
+      perform("undo", undefined, host);
+      await tick();
+      await answered(sent);
+      expect(sent.map((s) => s.url)).toEqual([
+        "/api/library/trash",
+        "/api/library/restore",
+        "/api/library/trash",
+        "/api/library/restore",
+      ]);
+      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).not.toContain("notes");
+    });
+
+    it("is cleared by a new change", async () => {
+      const sent = network();
+      await trashAndUndo(sent);
+      perform("trash", "talk", host);
+      await tick();
+      sent.at(-1)?.answer(200, { done: ["talk"], refused: [] });
+      await tick();
+      perform("redo", undefined, host);
+      await tick();
+      expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/trash"]);
+    });
   });
 
   it.each([
@@ -353,7 +404,7 @@ describe("the write path", () => {
     await tick();
     sent[0]?.answer(200, { done: ["notes"], refused: [] });
     await tick();
-    const trashed = toast.mock.calls.find(([t]: [{ title: string }]) => t.title.includes("Notes"))?.[0];
+    const trashed = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
     store.set({ view: "trash" });
     perform("restore", "notes", host);
     await tick();
@@ -442,7 +493,7 @@ describe("the write path", () => {
     expect(await moving).toBe(true);
     // One toast says the rest did not move, and still offers Undo for what did.
     expect(toast.mock.calls).toHaveLength(1);
-    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Item Couldn't Be Changed", error: true });
+    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "Some Not Changed", tone: "warning" });
     toast.mock.calls.at(-1)?.[0].action.run();
     await tick();
     expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
@@ -695,6 +746,6 @@ describe("LINK-06 the write path for links", () => {
     const sent = network();
     expect(await writes.moveTo(["lk"], "dr", true, host)).toBe(false);
     expect(sent).toEqual([]);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", error: true }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Couldn't Copy Link", tone: "error" }));
   });
 });

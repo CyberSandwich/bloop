@@ -1,24 +1,21 @@
 // Adding files to /library: Upload and Add Files open the pickers, a paste of files and a drop from the computer (dnd.js
 // hands its walked files to `intake.take`) go the same way. A picker opens in the tap itself (Safari refuses one a lazy
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
-/** @import {Host} from "./commands.js" */
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { openMenu } from "../core/menu.js";
 import { toast } from "../core/toast.js";
 import { byId } from "../core/ui.js";
 import { register } from "./commands.js";
+import { LIBRARY_ICONS } from "./icons.js";
 import { ready } from "./pending.js";
 import { ACCEPT } from "./preflight.js";
 import { store } from "./state.js";
 
-/** @type {Host} */
-let host = { load() {}, ready: Promise.resolve() };
-
 /** Files from the computer, walked to their files, and the folder they land in (null: the top). */
 export const intake = {
   take: (/** @type {File[]} */ files, /** @type {string | null} */ to) =>
-    void ready("upload", C.act.upload).then((up) => up?.take(files, to, host)),
+    void ready("upload", C.act.upload).then((up) => up?.take(files, to)),
 };
 
 const pickFiles = /** @type {HTMLInputElement} */ (byId("pick"));
@@ -44,11 +41,12 @@ function canAdd() {
   const answer = store.get().answer;
   if (!answer) return false;
   const { used, reserved, limit } = answer.quota;
+  /** @type {import("../core/toast.js").Toast | null} */
   const why =
     answer.switches?.uploads !== "on"
-      ? { title: C.up.paused, body: C.up.pausedBody }
+      ? { title: C.up.paused, body: C.up.pausedBody, tone: "warning" }
       : used + reserved >= limit
-        ? { title: C.up.full, body: C.up.fullBody, error: true }
+        ? { title: C.up.full, body: C.up.fullBody, tone: "error" }
         : null;
   if (why) toast(why);
   return why === null;
@@ -73,8 +71,8 @@ function ask(to, opener) {
     label: C.act.upload,
     look: "fm-menu",
     items: [
-      { label: M.uploadFiles, run: () => pick("files", to) },
-      { label: M.uploadFolder, run: () => pick("folder", to) },
+      { label: M.pickFiles, icon: LIBRARY_ICONS.file, run: () => pick("files", to) },
+      { label: M.pickFolder, icon: LIBRARY_ICONS.folder, run: () => pick("folder", to) },
     ],
   });
 }
@@ -99,8 +97,7 @@ register([
     keys: [],
     when: () => true,
     part: "upload",
-    run(arg, page) {
-      host = page;
+    run(arg) {
       if (arg === "files" || arg === "folder") pick(arg, here());
       else ask(here(), opener("upload"));
     },
@@ -112,8 +109,7 @@ register([
     keys: [],
     when: () => true,
     part: "upload",
-    run(arg, page) {
-      host = page;
+    run(arg) {
       const to = !arg || arg === "root" ? null : arg;
       ask(to, opener("upload-to"));
     },

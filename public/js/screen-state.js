@@ -50,7 +50,7 @@ export const buttons = {
 export const reportLink = el(
   "a",
   {
-    class: "btn text",
+    class: "btn secondary",
     target: "_blank",
     rel: "noopener",
     "data-feature": "report-link",

@@ -4,11 +4,11 @@
   --robin-wash: color-mix(in srgb, var(--robin) 18%, transparent);
 }
 
-/* the band over the list's free room */
+/* the band over the list's free room: a row's corner, so it sits concentric in the list like the rows it gathers */
 .fm-marquee {
   position: absolute;
   z-index: 4;
-  border-radius: var(--r-xs);
+  border-radius: calc(var(--r-list) - var(--list-pad));
   background: var(--robin-wash);
   box-shadow: inset 0 0 0 1px var(--robin-deep);
   pointer-events: none;
@@ -26,10 +26,10 @@
   color: var(--ink);
 }
 
-/* a folder taking a drop (a move, files from the computer) */
+/* a folder taking a drop (a move, files from the computer): the selection's tint, so the orange carries through the
+   drag instead of switching to an ink ring */
 [data-drop].is-drop {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
+  background: var(--sel);
 }
 
 /* the row's drag image: the tile and name only, as wide as the name, capped at the row's width (dnd.js stackImage) */

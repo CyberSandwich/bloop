@@ -360,6 +360,8 @@ const MODES = /** @type {const} */ ([
   ["clash-folder", "Folder Clash, Merge"],
   ["clash-folder-same", "Folder Clash, Replace"],
   ["undo", "Undo Toast"],
+  ["toasts", "Toasts: Tones and the Upload Pill"],
+  ["toasts-info", "Toasts: Plain and Undo"],
   ["deep", "Deep Folder (Path Fits)"],
   ["deepest", "Deepest Folder (Path Folds)"],
   ["converting", "Converting"],
@@ -463,7 +465,7 @@ const PORTED =
     keys: { steps: [{ act: "help" }] },
     link: { steps: [{ act: "add-link" }] },
     // The header's menu opens where a right-click a little under a heading would.
-    "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"]', 10, 4] }] },
+    "columns-menu": { steps: [{ contextmenu: ['.fm-head [data-c="size"] .fm-hl', 4, 4] }] },
     "columns-menu-all": { steps: [{ contextmenu: [".fm-head-name", 10, 4] }] },
     // Moves into Archive, as a drop of the selection there does: each name Archive already holds asks first.
     dialog: { steps: moveToArchive(["p1"]) },
@@ -478,6 +480,8 @@ const PORTED =
       ],
     },
     undo: { steps: [{ act: "trash", arg: "o1" }] },
+    toasts: { steps: [{ toasts: "tones" }] },
+    "toasts-info": { steps: [{ toasts: "info" }] },
     rename: { steps: [{ ...sel("p1"), act: "rename", arg: "p1" }] },
     // A Windows device name, saved: the field (or the phone's dialog) stays, ringed, with the reason in a toast.
     "rename-refused": {

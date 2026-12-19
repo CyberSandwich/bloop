@@ -1,6 +1,7 @@
 // ask.js's wider form, for a page that needs more than one question with Cancel and an action: a message tinted by its tone
 // (a warning, a danger) over its icon, any number of buttons, an "Apply to All" box, or a list of keyed rows in place of
 // the message, or a text field. Kept apart so the pages that only ask pay for none of it.
+import { messageCard } from "./ask.js";
 import { ICONS } from "./icons.js";
 import { openModal } from "./modal.js";
 import { toast } from "./toast.js";
@@ -38,11 +39,7 @@ export function choose({ title, line, tone, mark, buttons, all, list, field }) {
         )
       : null;
     if (input) input.value = field?.value ?? "";
-    const message = el("div", { class: `fm-msg${tone ? ` is-${tone}` : ""}` }, [
-      ...(tone && mark ? [icon(mark)] : []),
-      el("h2", { id: "ask-title" }, [title]),
-      ...(line ? [el("p", {}, [line])] : []),
-    ]);
+    const message = messageCard({ title, line, tone, mark });
     const rows = el(
       "div",
       { class: "fm-rows" },
@@ -99,7 +96,7 @@ export function choose({ title, line, tone, mark, buttons, all, list, field }) {
     const takes = () => {
       const why = field?.check?.(input.value.trim()) ?? null;
       input.classList.toggle("is-bad", why !== null);
-      if (why !== null) toast({ title: why, body: "", error: true });
+      if (why !== null) toast({ title: why, body: "", tone: "error" });
       return why === null;
     };
     input.addEventListener("input", () => input.classList.remove("is-bad"));

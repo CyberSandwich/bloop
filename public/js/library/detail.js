@@ -7,7 +7,7 @@ import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
 import { toast } from "../core/toast.js";
-import { el } from "../core/ui.js";
+import { el, icon } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { sizeLabel } from "../shared/units.js";
 import { register } from "./commands.js";
@@ -15,6 +15,7 @@ import { bytesOf, infoRows } from "./info.js";
 import { linkRows } from "./link-info.js";
 import { picture } from "./list.js";
 import { bigTile, hasPic, mediaOf } from "./media.js";
+import { MENU_ICONS } from "./menu-icons.js";
 import { isLink } from "./tree.js";
 
 /** @param {string} shown @param {string} [full] */
@@ -29,8 +30,8 @@ register([
     when: (_s, arg) => arg !== undefined,
     run: (arg) =>
       void navigator.clipboard.writeText(arg ?? "").then(
-        () => toast({ title: V.copied, body: "" }),
-        () => toast({ title: V.copyFailed, body: "", error: true }),
+        () => toast({ title: V.copied, body: "", tone: "success", icon: MENU_ICONS.copy }),
+        () => toast({ title: V.copyFailed, body: "", tone: "error" }),
       ),
   },
 ]);
@@ -82,7 +83,9 @@ function retryBar(it) {
  * @param {Item} it @param {boolean} [sheet]
  */
 export function failCard(it, sheet = false) {
+  // The row menu's Get Help glyph (support mails a person), so the command looks the same everywhere.
   const help = el("button", { class: "btn secondary", type: "button", "data-act": "support", "data-arg": it.id }, [
+    icon(MENU_ICONS.mail),
     V.getHelp,
   ]);
   const running = retries.running.has(it.id);
@@ -99,7 +102,6 @@ export function failCard(it, sheet = false) {
       el("p", { class: "fm-fail" }, [F.failed]),
       ...(tries ? [el("p", { class: "small fm-tried" }, [V.retried(tries)])] : []),
       el("p", { class: "small" }, [failLine(it)]),
-      el("p", { class: "small" }, [V.stillDownloads]),
     ]),
     el("div", { class: "fm-fixb" }, sheet ? [help, retry] : [download, retry, help]),
   ]);

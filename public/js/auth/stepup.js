@@ -2,6 +2,7 @@
 // action is Use Passkey (this member has one and the browser can) or Email Me a Code; on success the queued action runs
 // once. Closing the pill, or a canceled passkey sheet, runs nothing. Needs /css/auth.css on the page.
 import { COPY } from "../core/copy-auth.js";
+import { ICONS } from "../core/icons.js";
 import { styled } from "../core/lazy.js";
 import { closeButton } from "../core/modal.js";
 import { pill } from "../core/pill.js";
@@ -55,7 +56,13 @@ async function prove() {
   return new Promise((resolve) => {
     const act = el("button", { class: "btn primary", type: "button", "data-feature": "stepup-act" }, []);
     const close = closeButton(COPY.close, { "data-feature": "stepup-close" });
-    const face = pill({ title: COPY.stepTitle, line: COPY.stepLine, wrap: true, slot: [act, close] });
+    const face = pill({
+      title: COPY.stepTitle,
+      line: COPY.stepLine,
+      glyph: ICONS["shield-check"],
+      wrap: true,
+      slot: [act, close],
+    });
     const end = (/** @type {boolean} */ proved) => {
       face.leave();
       resolve(proved);

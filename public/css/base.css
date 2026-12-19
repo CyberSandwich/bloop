@@ -95,6 +95,15 @@
   --glass-firm: rgba(255, 255, 255, 0.8);
   --glass-filter: blur(24px) saturate(2);
   --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  /* the bar and the dialogs: the softer blur and the pastel orange glass, and the shadow they share */
+  --glass-soft-filter: blur(8px) saturate(1.8);
+  --bar-glass: rgba(249, 222, 199, 0.4);
+  --bar-glass-solid: rgba(249, 222, 199, 0.92);
+  --sh-glass: var(--glass-edge), var(--sh-pill);
+  --r-card-lg: calc(var(--r-card) + 8px);
+  --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
+  /* selected: a tint, never an ink fill */
+  --sel: color-mix(in srgb, var(--robin) 24%, var(--surface));
   --glass-clear: rgba(255, 255, 255, 0.42);
   --glass-clear-filter: blur(20px) saturate(1.8) brightness(1.05);
   --nav-h: 56px;
@@ -109,7 +118,8 @@
   --r-panel: calc(var(--r-card) + var(--space-2));
   --r-surface: calc(var(--r-bar) + var(--list-pad));
   --list-pad: 8px;
-  --display: clamp(44px, 5.5vw, 96px);
+  /* Steps down with a short window too (a phone on its side), never below the page title's 34. */
+  --display: min(clamp(44px, 5.5vw, 96px), max(34px, 11vh));
   --inset: 10px;
   --frame-h: 56px;
 
@@ -290,6 +300,96 @@ h1[tabindex="-1"]:focus {
   opacity: 0.38;
   cursor: default;
   transform: none;
+}
+/* The house frame, design.md section 6. */
+.framed {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: var(--frame-h);
+  height: var(--frame-h);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--dur-quick) var(--ease-ui);
+}
+/* A leading glyph sits concentric with the frame's rounded end: start padding (frame - glyph) / 2. */
+.framed:not(.square):has(> .icon:first-child) {
+  padding-left: calc((var(--frame-h) - var(--space-5)) / 2);
+}
+.framed.square {
+  padding: 0;
+}
+.rose.rose {
+  background: var(--rose);
+  color: var(--rose-ink);
+}
+.framed:active {
+  transform: scale(0.97);
+}
+.framed:disabled {
+  opacity: 0.38;
+  cursor: default;
+  transform: none;
+}
+@media (hover: hover) {
+  .btn.secondary:not(:disabled):hover,
+  button.framed:not(:disabled):hover,
+  a.framed:hover {
+    box-shadow: 0 0 0 1px var(--g2);
+  }
+  .btn.text:hover {
+    text-decoration: underline;
+  }
+}
+/* The logo: .framed.logo in a corner bar and .logo.glass in the landing nav hold the mark alone; the footer's .brand
+   adds the name. */
+.logo,
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.logo img,
+.brand img {
+  height: var(--mark);
+  pointer-events: none;
+}
+.framed.logo,
+.fm-logo {
+  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
+}
+/* The chip: a pastel with its own ink. */
+.chip,
+.status {
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+.chip {
+  padding: 0 var(--space-2);
+  border-radius: var(--r-chip);
+}
+.chip.mint,
+.status.on {
+  background: var(--mint);
+  color: var(--mint-ink);
+}
+.chip.rose {
+  background: var(--rose);
+  color: var(--rose-ink);
 }
 /* The one glass recipe (design.md section 4). */
 .glass {

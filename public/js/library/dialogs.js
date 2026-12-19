@@ -4,8 +4,8 @@ import { choose } from "../core/choose.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { W } from "../core/copy-library-writes.js";
+import { ICONS } from "../core/icons.js";
 import { cleanLink } from "../shared/links.js";
-import { LIBRARY_ICONS } from "./icons.js";
 import { shortcuts } from "./keys.js";
 
 /** Add Link's question: the address, a refusal worded where it is no link. @returns {Promise<string | null>} null when canceled */
@@ -58,7 +58,7 @@ export async function resolveClashes(list, where) {
         : [replace, cancel, { value: "keep", label: M.clash.keepBtn, primary: true }];
     const answer = await choose({
       tone: "warn",
-      mark: LIBRARY_ICONS["triangle-alert"],
+      mark: ICONS["triangle-alert"],
       title: M.clash.title(c.name),
       line: c.merge ? M.clash.merge(where) : M.clash.replace(c.folder ? M.clash.folder : M.clash.file, where),
       buttons,
