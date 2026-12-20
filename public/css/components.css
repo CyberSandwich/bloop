@@ -24,6 +24,11 @@
 .bar :is(#b-here, #b-end, #b-account) {
   margin-left: auto;
 }
+/* The bar's buttons are white glass (base.css); --under keeps its shadow beneath the hover ring (base.css). */
+.bar > .framed:not(.rose, .fm-store) {
+  --under: var(--sh-glass);
+  box-shadow: var(--under);
+}
 /* The bar's decorative mark, drawn only while Back is alone in it. */
 .bar > .logo[aria-hidden] {
   margin-left: auto;
@@ -693,9 +698,10 @@ img.thumb.loading {
   --tone-ink: var(--rose-ink);
 }
 .toast[data-tone]:not([data-tone="info"]) > .toast-face {
-  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white */
+  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white; a toast
+     standing in the page, not the stack, has no --glass-plain-solid and takes white */
   --glass: color-mix(in srgb, color-mix(in srgb, var(--tone) 40%, white) 62%, transparent);
-  --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid));
+  --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid, white));
 }
 .toast[data-tone]:not([data-tone="info"]) .thumb {
   background: var(--tone);

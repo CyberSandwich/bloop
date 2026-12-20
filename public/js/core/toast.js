@@ -57,7 +57,8 @@ export function liftToast() {
   if (!stack) return;
   // append moves the node, and a move hides a shown popover, so showPopover goes after it.
   home().append(stack);
-  stack.showPopover();
+  // Safari before 17 has no popover: the stack's own fixed position stands in.
+  stack.showPopover?.();
   // The move drops focus (no focusout is promised) and the pointer's enter is not sent again, so a clock paused by either
   // would never restart.
   for (const s of shown) {
@@ -104,6 +105,8 @@ function announce(text, error) {
   if (live.parentNode !== home() || !live.isConnected) home().append(live);
   live.textContent = text;
 }
+// The region stands in the page from import, empty: one made in the same tick as its first words is often not announced.
+if (g.document?.body) announce("", false);
 
 /** Hands focus back as the toast that holds it goes. @param {any} made */
 function giveBack(made) {

@@ -264,9 +264,10 @@ export const tintAt = (box, row) =>
  * The selection's tint travels from `was` (`tintAt`) to `now`, the row that took it, instead of jumping: a stand-in under
  * the rows of `box` (and a copy of `carry`, a control the tint shows, such as the row's ⋯), the row's own tint held back
  * until it lands. A glide still under way is taken over from where it is.
- * @param {HTMLElement | null} now @param {DOMRect | null} was @param {HTMLElement} box @param {string} [carry]
+ * `clock` is the glide's timing (`timing()`); unset, it reads the library's tokens, defined only in its lazy CSS.
+ * @param {HTMLElement | null} now @param {DOMRect | null} was @param {HTMLElement} box @param {string} [carry] @param {KeyframeAnimationOptions} [clock]
  */
-export function tint(now, was, box, carry = "") {
+export function tint(now, was, box, carry = "", clock = undefined) {
   // Stopped, not only removed: a removed tint's animation still finishes, and its ending would clear is-arriving on a row a newer glide is heading for.
   const old = box.querySelector(":scope > .fm-cur-glide");
   for (const a of old?.getAnimations() ?? []) a.cancel();
@@ -305,7 +306,7 @@ export function tint(now, was, box, carry = "") {
   box.classList.add("fm-glide-box");
   box.append(stand);
   now.classList.add("is-arriving");
-  const run = glide(stand, was, r, true);
+  const run = glide(stand, was, r, true, clock);
   (run?.finished ?? Promise.resolve()).then(
     () => {
       stand.remove();
@@ -330,9 +331,10 @@ export function handover(held, drawn) {
 /**
  * Fades `into` in and `out` (already placed over it, in one box) away over 200 ms, opacity only; the last leaves at
  * the end unless a later change took it back (it is no longer inert). A picture is `display: contents`: its img fades.
- * @param {HTMLElement[]} into @param {HTMLElement[]} out
+ * `way` (px) also slides them along the block axis: the incoming from `way` away, the outgoing to `-way`.
+ * @param {HTMLElement[]} into @param {HTMLElement[]} out @param {number} [way]
  */
-export function crossfade(into, out) {
+export function crossfade(into, out, way = 0) {
   const opts = timing("--dur-out", "--ease-out");
   for (const n of [...into, ...out]) {
     const gone = out.includes(n);
@@ -341,7 +343,11 @@ export function crossfade(into, out) {
     // One grid cell on the stage; the preview places its last one itself.
     n.style.gridArea = "1/1";
     for (const a of face.getAnimations()) a.cancel();
-    face.animate({ opacity: gone ? [1, 0] : [0, 1] }, opts).finished.then(
+    const frames = {
+      opacity: gone ? [1, 0] : [0, 1],
+      ...(way ? { translate: gone ? ["0 0", `0 ${-way}px`] : [`0 ${way}px`, "0 0"] } : {}),
+    };
+    face.animate(frames, opts).finished.then(
       () => gone && n.inert && n.remove(),
       () => {},
     );
