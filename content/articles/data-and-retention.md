@@ -2,18 +2,18 @@
 kind: article
 order: 4
 title: Data and Retention
-description: What bloop keeps, where it is stored, how long each kind of data lasts, and who can see it. Written for IT and data protection teams.
+description: What Bloop keeps, where it is stored, how long each kind of data lasts, and who can see it. Written for IT and data protection teams.
 published: 2026-11-25
 :::preview
 ---
 
-A data protection officer asks three questions about any tool: what does it keep, where, and for how long. This article answers them for bloop in one place. The [Privacy Notice](/privacy) is the binding text; this is the reader-facing explanation.
+A data protection officer asks three questions about any tool: what does it keep, where, and for how long. This article answers them for Bloop in one place. The [Privacy Notice](/privacy) is the binding text; this is the reader-facing explanation.
 
-## What bloop Keeps {#keeps}
+## What Bloop Keeps {#keeps}
 
-bloop keeps little, and never the content of a presenter's OneDrive. The table covers what is live today. Anything that arrives with OneDrive sign-in is listed in the Privacy Notice as planned.
+Bloop keeps little, and never the content of a presenter's OneDrive. The table covers what is live today. Anything that arrives with OneDrive log-in is listed in the Privacy Notice as planned.
 
-Caption: What bloop keeps, where, and for how long
+Caption: What Bloop keeps, where, and for how long
 
 | Data | Where | Kept |
 | --- | --- | --- |
@@ -31,17 +31,17 @@ Caption: What bloop keeps, where, and for how long
 datePending: true
 ---
 
-A data protection officer asks three questions about any tool: what does it keep, where, and for how long. This article explains how bloop answers them. The [Privacy Notice](/privacy) is the binding text, and it holds every period in one table: [How Long bloop Keeps It](/privacy#retention).
+A data protection officer asks three questions about any tool: what does it keep, where, and for how long. This article explains how Bloop answers them. The [Privacy Notice](/privacy) is the binding text, and it holds every period in one table: [How Long Bloop Keeps It](/privacy#retention).
 
-## What bloop Keeps {#keeps}
+## What Bloop Keeps {#keeps}
 
-bloop keeps three kinds of data:
+Bloop keeps three kinds of data:
 
-- **A presenter's Library:** the files a signed-in presenter uploads, and the copies bloop makes to show them. They stay until the presenter deletes them.
-- **Guest Files:** a file sent from a phone that is not signed in. It is kept only for the session it was sent to.
+- **A presenter's Library:** the files a logged-in presenter uploads, and the copies Bloop makes to show them. They stay until the presenter deletes them.
+- **Guest Files:** a file sent from a phone that is not logged in. It is kept only for the session it was sent to.
 - **Records:** invites, sign-ins, sessions, reports and usage counts. Each kind is deleted on its own fixed clock.
 
-bloop does not connect to OneDrive or any other file service yet, so it holds nothing from one. The Screen is never given an account; [How bloop Works](/articles/how-bloop-works#gets) says what it gets.
+Bloop does not connect to OneDrive or any other file service yet, so it holds nothing from one. The Screen is never given an account; [How Bloop Works](/articles/how-bloop-works#gets) says what it gets.
 :::
 
 ## What a Record Holds {#records}
@@ -53,7 +53,7 @@ An IT team can ask for an export of its organization's records. It is built and 
 ## Where It Is Stored {#where}
 
 :::preview
-bloop runs on Cloudflare. Its database and guest file storage are held in Cloudflare's EU jurisdiction, and session state lives in Durable Objects in the same jurisdiction. Cloudflare is a US company, and each request is handled at the Cloudflare data center nearest the person making it. For that reason bloop says "stored in the EU" and never "UK only".
+Bloop runs on Cloudflare. Its database and guest file storage are held in Cloudflare's EU jurisdiction, and session state lives in Durable Objects in the same jurisdiction. Cloudflare is a US company, and each request is handled at the Cloudflare data center nearest the person making it. For that reason Bloop says "stored in the EU" and never "UK only".
 
 ## How Deletion Runs {#deletion}
 
@@ -67,16 +67,16 @@ Records go on a fixed clock: a daily job removes each kind of data when its peri
 
 :::
 :::open
-bloop runs on Cloudflare. Its database, Library files and Guest Files are held in Cloudflare's EU jurisdiction, and files are converted there. Cloudflare is a US company, and each request is handled at the Cloudflare data center nearest the person making it. For that reason bloop says "stored in the EU" and never "UK only".
+Bloop runs on Cloudflare. Its database, Library files and Guest Files are held in Cloudflare's EU jurisdiction, and files are converted there. Cloudflare is a US company, and each request is handled at the Cloudflare data center nearest the person making it. For that reason Bloop says "stored in the EU" and never "UK only".
 
-A few things are kept outside the EU: bloop's own logs, which hold no IP address and no URL, the converter's program image, and what Tally, Apple and Anthropic handle. [The Privacy Notice](/privacy#8.1) keeps the complete list and the legal safeguards.
+A few things are kept outside the EU: Bloop's own logs, which hold no IP address and no URL, the converter's program image, and what Tally, Apple and Anthropic handle. [The Privacy Notice](/privacy#8.1) keeps the complete list and the legal safeguards.
 
 ## A File's Life {#library}
 
 1. **Kept.** A file stays in the Library until its owner deletes it, within the limits in [the Terms](/terms#library).
 2. **Trash.** A deleted file goes to the Trash first, where its owner can restore it. When the Trash period ends, or the owner empties it, the file and its copies are deleted for good.
-3. **Unused Account.** An Account nobody signs in to gets a warning email, and is deleted unless its owner signs in before the deadline in that email.
-4. **Deleted Account.** Deleting an Account takes effect after a short grace period, and signing in before then cancels it. Then bloop deletes the Library and the Account, and sends one email to say it is done. [The Privacy Notice](/privacy#5.4) lists what goes and the little that stays.
+3. **Unused Account.** An Account nobody logs in to gets a warning email, and is deleted unless its owner logs in before the deadline in that email.
+4. **Deleted Account.** Deleting an Account takes effect after a short grace period, and logging in before then cancels it. Then Bloop deletes the Library and the Account, and sends one email to say it is done. [The Privacy Notice](/privacy#5.4) lists what goes and the little that stays.
 
 Before leaving, a presenter can download every original file and a data file with Export in Account.
 
@@ -94,17 +94,17 @@ The database keeps a short restore history for recovering from a fault, so a del
 
 ## Who Can See It {#access}
 
-The person who runs bloop can technically open any stored file, because files are encrypted at rest but not end to end: bloop's server must read them to convert and show them. bloop's admin tools open a file's contents only after it has been reported, and record every action with its reason. [The Privacy Notice](/privacy#access) has the full rule.
+The person who runs Bloop can technically open any stored file, because files are encrypted at rest but not end to end: Bloop's server must read them to convert and show them. Bloop's admin tools open a file's contents only after it has been reported, and record every action with its reason. [The Privacy Notice](/privacy#access) has the full rule.
 
 :::
 ## Roles {#roles}
 
-Today bloop is the controller of the personal data it holds, run by one named individual. Under an agreement with a university, bloop would act on the university's instructions for staff use and for guest uploads on its rooms. No such agreement exists yet. If you need one, or a data protection impact assessment, write to <{{email}}>.
+Today Bloop is the controller of the personal data it holds, run by one named individual. Under an agreement with a university, Bloop would act on the university's instructions for staff use and for guest uploads on its rooms. No such agreement exists yet. If you need one, or a data protection impact assessment, write to <{{email}}>.
 
 ## Asking for Your Data {#asking}
 
 :::preview
-A person can ask to see, correct, restrict, move or erase their data, or to object, by writing to <{{email}}>. bloop replies within one month. The [Privacy Notice](/privacy#rights) has the full list of rights and how to complain to the ICO.
+A person can ask to see, correct, restrict, move or erase their data, or to object, by writing to <{{email}}>. Bloop replies within one month. The [Privacy Notice](/privacy#rights) has the full list of rights and how to complain to the ICO.
 :::
 :::open
 A presenter can export or delete their own data in Account at any time. Anyone can ask to see, correct, restrict, move or erase their data, or to object, by writing to <{{email}}>. [The Privacy Notice](/privacy#rights) has the full list of rights, the reply time, and how to complain to the ICO.

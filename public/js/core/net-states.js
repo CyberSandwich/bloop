@@ -6,5 +6,5 @@ import { BLOCKED, down } from "../shared/errors.js";
 /** @param {"service_down" | "network_blocked"} key @param {ScreenFacts} f */
 export const screenNet = (key, f) =>
   key === "service_down"
-    ? { heading: "bloop Isn't Responding", line: down("Refresh this page") }
-    : { heading: BLOCKED, line: `Ask IT to allow ${f.host ?? "bloop"}, or try another network` };
+    ? { heading: "Bloop Isn't Responding", line: down("Refresh this page") }
+    : { heading: BLOCKED, line: `Ask IT to allow ${f.host ?? "Bloop"}, or try another network` };

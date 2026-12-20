@@ -11,7 +11,7 @@ const WHY = {
   encrypted: "Password protected",
   bad_structure: "File is damaged",
   session_full: "This session is full",
-  storage_full: "bloop can't take it right now",
+  storage_full: "Bloop can't take it right now",
   drop_disabled: "Files from phones are off here",
   file_type_refused: "Decks can't be added from a phone here",
 };

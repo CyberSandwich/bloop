@@ -59,8 +59,8 @@ const OWN = {
   quota_exceeded: [NO_SPACE_TITLE, NO_SPACE_LINE],
   library_full: ["Library Full", "Delete files you don't need"],
   rate_limited: ["Too Many Uploads", "Wait a minute"],
-  service_busy: ["bloop Is Busy", FEW_MINUTES],
-  auth_required: ["Sign In to Add Files", ""],
+  service_busy: ["Bloop Is Busy", FEW_MINUTES],
+  auth_required: ["Log In to Add Files", ""],
 };
 /** Refusals titled "Not Added": the line, or a function of the name. @type {Record<string, string | ((name: string) => string)>} */
 const CANT = {

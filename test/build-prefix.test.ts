@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
 import { buildFolder } from "../tools/build-prefix.mjs";
 import { staticHeadersFile } from "../tools/static-headers.mjs";
 
@@ -108,6 +109,16 @@ describe("the real pages", () => {
     for (const [rel, html] of pages)
       for (const [, path] of String(html).matchAll(/(?:href|src)="\/((?:v\/[0-9a-f]{12}\/)?(?:js|css)\/[^"]+)"/g))
         expect(out.has(path ?? ""), `${rel} links ${path}`).toBe(true);
+  });
+
+  it("carry the account pill as src/shared/account-pill.ts writes it, on every page with the nav", () => {
+    // The page build's output sits in public/ (gitignored), which builtFiles lists only when told which they are.
+    const site = readdirSync(join(REPO, "public"), { recursive: true, encoding: "utf8" }).filter(
+      (rel) => rel.endsWith(".html") && !/^(dev|proto)\//.test(rel),
+    );
+    const withNav = site.filter((rel) => readFileSync(join(REPO, "public", rel), "utf8").includes("nav-logo"));
+    expect(withNav.length).toBeGreaterThan(8);
+    for (const rel of withNav) expect(readFileSync(join(REPO, "public", rel), "utf8"), rel).toContain(ACCOUNT_PILL_OUT);
   });
 
   it("keep the plain sheets the Worker's own pages link", () => {

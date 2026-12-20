@@ -2,15 +2,15 @@
 kind: article
 order: 2
 title: Threat Model for IT Teams
-description: What could go wrong with bloop on a shared PC, what stops it, what is accepted, and what is still open. Written for IT and security teams.
+description: What could go wrong with Bloop on a shared PC, what stops it, what is accepted, and what is still open. Written for IT and security teams.
 published: 2026-11-25
 ---
 
-A threat model is a list of what could go wrong and what is done about it. bloop's is written down and kept next to its code. This article restates it for the people who decide whether a tool may run in their rooms: it says what is protected, how, and where the protection stops.
+A threat model is a list of what could go wrong and what is done about it. Bloop's is written down and kept next to its code. This article restates it for the people who decide whether a tool may run in their rooms: it says what is protected, how, and where the protection stops.
 
 ## How to Read It {#method}
 
-The model goes seam by seam: signing in, pairing, the file source, opening a file, guest uploads, what stays on the PC, the website, personal data, and a hostile room PC. Each threat has a name such as PAIR-03, how likely it is, how bad, what stops it, and a test.
+The model goes seam by seam: logging in, pairing, the file source, opening a file, guest uploads, what stays on the PC, the website, personal data, and a hostile room PC. Each threat has a name such as PAIR-03, how likely it is, how bad, what stops it, and a test.
 
 Each row ends in one of three states:
 
@@ -22,7 +22,7 @@ Each row ends in one of three states:
 
 In order of value:
 
-1. Microsoft sign-in tokens that could read a whole OneDrive. These exist only once OneDrive is live, which is planned and not live yet.
+1. Microsoft log-in tokens that could read a whole OneDrive. These exist only once OneDrive is live, which is planned and not live yet.
 2. The files a presenter approves.
 3. The right to put content on a room screen.
 4. The record of who opened what, where and when.
@@ -34,7 +34,7 @@ In order of value:
 - **Replay and shoulder surfing.** A code works once and lasts {{code.ttl}}. The first phone to claim it locks the pairing, and the real presenter's phone then says the code was already used. An attacker who wins the race can put their own file on that screen, which is recorded, but cannot read the presenter's files.
 - **A fake screen or a sticker over the QR.** The phone shows a number to match, and a real screen shows the same one. A sticker or poster QR is caught about 99 percent of the time. The number is a check for a person, not a secret: it does not stop a live relay, or an attacker who controls the screen in front of the victim. Rooms that are not registered carry a warning on the phone, and the prize is one file the presenter picked, with a link that dies when the session ends.
 - **Guessing a typed code.** A code is 6 characters from an alphabet of 30, about 730 million possibilities. Each address gets 10 misses per 10 minutes, counted exactly, and 20 claims per minute.
-- **Forged requests.** No ambient authority: the phone's credentials travel in a header from storage a cross-site page cannot read, the request origin must match bloop's, and a plain form post is refused.
+- **Forged requests.** No ambient authority: the phone's credentials travel in a header from storage a cross-site page cannot read, the request origin must match Bloop's, and a plain form post is refused.
 - **Forgetting.** Every session ends by itself, {{session.default}} by default and never beyond the cap.
 
 ## Files and Links {#files}
@@ -48,13 +48,13 @@ In order of value:
 
 ## The Token Store {#token-store}
 
-This part describes OneDrive sign-in, which is planned. Each user's Microsoft access is encrypted with its own AES-256-GCM key, wrapped by a key held outside the database, so a copy of the database alone yields ciphertext. The app is a confidential client, so a stolen token cannot be redeemed without the app's secret; the first step in a breach is to rotate that secret, which strands every stolen token. Access is read-only. No access token lasts more than 1 hour, and access unused for 30 days is deleted. The model states the limit plainly: someone who controls both the Cloudflare account and the deploy holds both the ciphertext and the key, and envelope encryption does not defend against that.
+This part describes OneDrive log-in, which is planned. Each user's Microsoft access is encrypted with its own AES-256-GCM key, wrapped by a key held outside the database, so a copy of the database alone yields ciphertext. The app is a confidential client, so a stolen token cannot be redeemed without the app's secret; the first step in a breach is to rotate that secret, which strands every stolen token. Access is read-only. No access token lasts more than 1 hour, and access unused for 30 days is deleted. The model states the limit plainly: someone who controls both the Cloudflare account and the deploy holds both the ciphertext and the key, and envelope encryption does not defend against that.
 
-Tapping Disconnect OneDrive on a phone deletes the stored access and every sign-in at once. Removing the app in Microsoft Entra leaves a cached Microsoft token that can work until it expires, about an hour; the pages say so rather than promise more.
+Tapping Disconnect OneDrive on a phone deletes the stored access and every log-in at once. Removing the app in Microsoft Entra leaves a cached Microsoft token that can work until it expires, about an hour; the pages say so rather than promise more.
 
 ## The Room PC {#lectern}
 
-Malware on the PC could copy a file it is shown. That is true of any presenting method, a USB stick included, and bloop limits it to one file at a time. The Screen's own credential cannot list files, choose files, or make links beyond the approved ones: at most 6 links per file, and every one is recorded. Links die at the end, and the phone's End revokes everything on the server, so the end never depends on the PC.
+Malware on the PC could copy a file it is shown. That is true of any presenting method, a USB stick included, and Bloop limits it to one file at a time. The Screen's own credential cannot list files, choose files, or make links beyond the approved ones: at most 6 links per file, and every one is recorded. Links die at the end, and the phone's End revokes everything on the server, so the end never depends on the PC.
 
 ## What Remains Open {#open}
 

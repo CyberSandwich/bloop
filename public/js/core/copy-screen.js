@@ -63,7 +63,7 @@ export function screenCopy(key, f) {
       const ends = f.endsAt;
       const after = f.guest
         ? VERIFIED.guestDelete && ends
-          ? `: bloop deletes its copy when this ends at ${ends}`
+          ? `: Bloop deletes its copy when this ends at ${ends}`
           : ""
         : VERIFIED.autoEnd && ends
           ? `: ends by itself at ${ends}`
@@ -125,7 +125,7 @@ export function screenCopy(key, f) {
     case "network_blocked":
       return {
         ...base,
-        heading: "Can't Reach bloop",
+        heading: "Can't Reach Bloop",
         line: "Trying again by itself",
       };
     case "rate_limited":

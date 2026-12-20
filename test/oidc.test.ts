@@ -203,7 +203,7 @@ it("AUTH-25 a connection needs a fresh proof, the same member's callback and a f
   }
   const done = await finish("google", await start("google", a), { email: addr() }, { sid: a.sid });
   const notice = readDevMailbox(a.email).map((x) => x.subject);
-  expect([done.location, notice]).toEqual(["/account#connect=ok", ["Google Was Connected to Your bloop Account"]]);
+  expect([done.location, notice]).toEqual(["/account#connect=ok", ["Google Was Connected to Your Bloop Account"]]);
   const taken = await finish("google", await start("google", b), {}, { sid: b.sid });
   expect([taken.location, await identities()]).toEqual(["/account#connect=failed", 1]);
   const [connection] = (await mine(a.sid)).body.connections as [{ id: string }];

@@ -24,12 +24,12 @@ const WORDS: Readonly<Record<SignInError, Words>> = {
   issuer: DEFAULT,
   exchange: DEFAULT,
   consent_declined: {
-    title: "bloop wasn't given access.",
-    body: "bloop can't read your slides without it, scan the code on the screen to try again",
+    title: "Bloop wasn't given access.",
+    body: "Bloop can't read your slides without it, scan the code on the screen to try again",
     retry: true,
   },
   admin_consent_required: {
-    title: "Your organization needs to approve bloop.",
+    title: "Your organization needs to approve Bloop.",
     body: "Ask your IT team to approve it, then scan again",
     retry: false,
   },
@@ -60,7 +60,7 @@ export function callbackErrorPage(failure: SignInError, now = new Date()): Respo
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light">
     <meta name="robots" content="noindex">
-    <title>bloop: sign in</title>
+    <title>Bloop: log in</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/site.css">

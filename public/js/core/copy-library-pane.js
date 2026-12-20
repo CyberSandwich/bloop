@@ -61,9 +61,9 @@ export const V = {
     /** @type {{saw: string, tries: number, name: string, kind: string, size: string, where: string, uploaded: string, now: string, code: string, ref: string}} */ f,
   ) =>
     [
-      "Hi bloop support,",
+      "Hi Bloop support,",
       "",
-      `My file didn't convert. bloop said: "${f.saw}"`,
+      `My file didn't convert. Bloop said: "${f.saw}"`,
       f.tries ? `I retried ${plural(f.tries, "time")} and it failed again.` : "I haven't retried yet.",
       "",
       "Details:",

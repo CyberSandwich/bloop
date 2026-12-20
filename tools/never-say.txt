@@ -3,6 +3,7 @@ as you last saved
 works anywhere
 no sign-in
 no login
+no log-in
 nothing left behind
 can't open your files anymore
 cancelled
@@ -10,6 +11,8 @@ seamless
 effortless
 sign in to the pc
 sign in to this pc
+log in to the pc
+log in to this pc
 this screen is
 too many screens
 your files leave the screen

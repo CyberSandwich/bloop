@@ -14,7 +14,7 @@ const CODE = ".code-step .code";
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
 const signin = (id, title, api, steps = []) => ({
   id,
-  group: "Sign in",
+  group: "Log in",
   title,
   surface: "signin",
   search: "",
@@ -60,51 +60,51 @@ const listed = (/** @type {object[]} */ invites) => ({
 const NEW_INVITE = [typed("#invite-email", "ada@example.test"), { click: "#send" }];
 
 export const AUTH_STATES = [
-  { ...signin("auth-restricted", "Access restricted: sign in to continue", {}), surface: "restricted" },
-  signin("auth-signin-email", "Sign in: email", {}),
+  { ...signin("auth-restricted", "Access restricted: log in to continue", {}), surface: "restricted" },
+  signin("auth-signin-email", "Log in: email", {}),
   signin(
     "auth-signin-checking",
-    "Sign in: checking the address",
+    "Log in: checking the address",
     { "POST /api/auth/code/request": () => HANG },
     TO_CODE,
   ),
   signin(
     "auth-signin-offline",
-    "Sign in: offline, a toast",
+    "Log in: offline, a toast",
     { "POST /api/auth/code/request": () => refuse("offline") },
     TO_CODE,
   ),
-  signin("auth-signin-code", "Sign in: the code", SENT, TO_CODE),
+  signin("auth-signin-code", "Log in: the code", SENT, TO_CODE),
   signin(
     "auth-signin-code-offline",
-    "Sign in: the code, offline, a toast",
+    "Log in: the code, offline, a toast",
     { ...SENT, "POST /api/auth/code/verify": () => refuse("offline") },
     [...TO_CODE, typed(CODE, "123456")],
   ),
   signin(
     "auth-signin-code-error",
-    "Sign in: a wrong code",
+    "Log in: a wrong code",
     { ...SENT, "POST /api/auth/code/verify": () => refuse("code_invalid") },
     [...TO_CODE, typed(CODE, "123456")],
   ),
   signin(
     "auth-signin-passkey-offer",
-    "Sign in: save a passkey",
+    "Log in: save a passkey",
     { ...SENT, "POST /api/auth/code/verify": () => ok({ next: "/library" }) },
     [...TO_CODE, typed(CODE, "123456")],
   ),
   signin(
     "auth-content-blocked",
-    "Sign in: the network blocks it, a toast",
+    "Log in: the network blocks it, a toast",
     { "POST /api/auth/code/request": () => BLOCKED },
     TO_CODE,
   ),
-  { ...signin("auth-revert", "Sign in: change the email back?", {}), before: hash("revert=gallery-token") },
+  { ...signin("auth-revert", "Log in: change the email back?", {}), before: hash("revert=gallery-token") },
   {
-    ...signin("auth-cookies-blocked", "Sign in: cookies are off, a notice", {}),
+    ...signin("auth-cookies-blocked", "Log in: cookies are off, a notice", {}),
     before: () => Object.defineProperty(navigator, "cookieEnabled", { value: false }),
   },
-  { ...signin("auth-oidc-failed", "Sign in: a provider did not work, a notice", {}), before: hash("oidc=failed") },
+  { ...signin("auth-oidc-failed", "Log in: a provider did not work, a notice", {}), before: hash("oidc=failed") },
   signin("auth-signin-empty-email", "Log in: no address, a warning", {}, [{ click: "#go" }]),
   signin("auth-signin-bad-email", "Log in: a bad address, a warning", {}, [typed("#email", "ada@"), { click: "#go" }]),
   signin("auth-signup-off", "Sign up: invite only, the notice and the waitlist", {}, [SIGN_UP]),
@@ -123,7 +123,7 @@ export const AUTH_STATES = [
     { ...config("open"), ...SENT, "POST /api/auth/code/verify": () => refuse("signup_full", 409) },
     [SIGN_UP, ...TO_CODE, typed(CODE, "123456")],
   ),
-  invite("auth-signed-in-other", "Invite: signed in as someone else", {
+  invite("auth-signed-in-other", "Invite: logged in as someone else", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
     "GET /api/me": () => ok({ signedIn: true }),
   }),

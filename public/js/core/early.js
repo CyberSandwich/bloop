@@ -14,7 +14,7 @@ const EARLY = [
   { id: "demo", label: "Try the Demo", kind: "text", href: "/demo" },
   { id: "waitlist", label: "Join the Waitlist", kind: "text", href: `${WAITLIST_FORM}?source=phone`, waitlist: true },
   { id: "guest", label: "Send One File", kind: "secondary" },
-  { id: "signin", label: "Sign In", kind: "primary" },
+  { id: "signin", label: "Log In", kind: "primary" },
 ];
 
 /** What /api/me said when a kept code turned out gone: a sign-in that failed must not read as done. */
@@ -27,7 +27,7 @@ function words(key) {
     return {
       ...expired,
       title: "Early Access Only",
-      body: "Sign in to present your own files, or send one file to this screen with no invite",
+      body: "Log in to present your own files, or send one file to this screen with no invite",
       actions: EARLY,
     };
   if (key === "rescan")
@@ -35,7 +35,7 @@ function words(key) {
       ...expired,
       title: "Scan the Screen Again",
       body: signedIn
-        ? "The code changed while you signed in, one scan is all it takes"
+        ? "The code changed while you logged in, one scan is all it takes"
         : "The code on the screen changed while you were away, one scan picks it up again",
     };
   return null;

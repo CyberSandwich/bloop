@@ -105,7 +105,7 @@ describe("reports", () => {
     const want = { channel: "screen", session_id: "s-new", file_id: null, reporter_email: "ada@example.test" };
     expect(row).toMatchObject({ ...want, category: "child_safety" });
     const [mail] = mails();
-    expect(mail?.subject).toBe("New bloop Report");
+    expect(mail?.subject).toBe("New Bloop Report");
     expect(mail?.text).toContain("child safety report");
     expect(mail?.text).not.toContain("private words");
   });

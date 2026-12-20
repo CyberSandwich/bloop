@@ -2,17 +2,17 @@
 kind: article
 order: 3
 title: What Stays on the PC
-description: What bloop clears on a room PC when a session ends, what a web page cannot reach, and what an IT team can do about the rest.
+description: What Bloop clears on a room PC when a session ends, what a web page cannot reach, and what an IT team can do about the rest.
 published: 2026-11-25
 ---
 
-A shared PC should not remember the last person who used it. bloop does what a web page can do toward that, and this article says where a web page stops. The short answer: bloop clears its own traces, and a downloaded copy, recent file names and browser history can stay until the PC's profile is wiped.
+A shared PC should not remember the last person who used it. Bloop does what a web page can do toward that, and this article says where a web page stops. The short answer: Bloop clears its own traces, and a downloaded copy, recent file names and browser history can stay until the PC's profile is wiped.
 
-## What bloop Clears {#cleared}
+## What Bloop Clears {#cleared}
 
 When a session ends, from the phone, from the Screen or by itself:
 
-- **On the server,** bloop drops every link, the pairing secrets, the list of files the phone was shown, and any Guest File. Links stop working the moment the session ends, so a copy of one kept in a list is dead.
+- **On the server,** Bloop drops every link, the pairing secrets, the list of files the phone was shown, and any Guest File. Links stop working the moment the session ends, so a copy of one kept in a list is dead.
 - **In the browser,** the Screen page holds only a session ID in the browser's session storage, and the links live in memory. On end the page clears them, asks the browser to clear the site's storage, and closes any PDF window it opened.
 
 The room PC never held the presenter's account, so there is no account on the PC to sign out of.
@@ -26,9 +26,9 @@ These sit outside the reach of any web page:
 - **Browser history and opened tabs,** which can include the address of a link. That link is dead after the session, but the entry remains.
 - **A Microsoft download link,** when OneDrive is live and a PC fetches through Microsoft. PowerPoint may be given such a link, and it can work for up to 1 hour.
 
-## What bloop Cannot Reach {#cannot}
+## What Bloop Cannot Reach {#cannot}
 
-A web page cannot delete files, empty a recent list or clear another program's history. bloop does not claim to, and it does not ask for a way to. The Screen says so when a session ends, with the one thing a person can do about it: "Delete {file} from Downloads before you leave."
+A web page cannot delete files, empty a recent list or clear another program's history. Bloop does not claim to, and it does not ask for a way to. The Screen says so when a session ends, with the one thing a person can do about it: "Delete {file} from Downloads before you leave."
 
 ## What IT Teams Can Do {#it}
 
@@ -42,4 +42,4 @@ Whatever you choose, test it in your own rooms: run a session, end it, sign out,
 
 ## What Is Not Measured Yet {#unmeasured}
 
-bloop has not yet measured what remains on real room PCs after sign-out and restart, including how long the Microsoft download link persists and what the download history keeps. Until it has, it claims the clearing described above and nothing beyond it. If you try bloop in your own rooms, those results are the most useful thing you can send to <{{email}}>.
+Bloop has not yet measured what remains on real room PCs after sign-out and restart, including how long the Microsoft download link persists and what the download history keeps. Until it has, it claims the clearing described above and nothing beyond it. If you try Bloop in your own rooms, those results are the most useful thing you can send to <{{email}}>.

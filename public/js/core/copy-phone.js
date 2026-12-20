@@ -7,7 +7,7 @@ import { VERIFIED } from "./verified.js";
 
 /** The waitlist form, as content/site.json names it; each link adds its ?source=. */
 export const WAITLIST_FORM = "https://tally.so/r/Yj4KAN";
-export const MAIL_SUBJECT = "bloop isn't responding";
+export const MAIL_SUBJECT = "Bloop isn't responding";
 
 const ENTER_CODE = { id: "code", label: "Enter Code", kind: /** @type {const} */ ("primary"), href: "/code" };
 /** Revokes the stored OneDrive access (/api/me/disconnect). */
@@ -169,14 +169,14 @@ export function phoneCopy(key, f) {
         ...base,
         title: "Connect Your OneDrive",
         body: VERIFIED.oneDriveOnce
-          ? "bloop reads your files from OneDrive, you do this once, on this phone"
-          : "bloop reads your files from OneDrive",
+          ? "Bloop reads your files from OneDrive, you do this once, on this phone"
+          : "Bloop reads your files from OneDrive",
         actions: [SEND_FILE, CANCEL, { id: "connect", label: "Connect OneDrive", kind: "primary" }],
       };
     case "needs_admin":
       return {
         ...base,
-        title: "Your IT Must Approve bloop",
+        title: "Your IT Must Approve Bloop",
         body: "Ask your IT team to approve it, then scan again",
         actions: [DONE],
       };
@@ -276,7 +276,7 @@ export function phoneCopy(key, f) {
     case "busy":
       return {
         ...base,
-        title: "bloop Can't Take Files Now",
+        title: "Bloop Can't Take Files Now",
         body: "Try again in a few minutes",
         actions: [DONE],
       };
@@ -285,13 +285,13 @@ export function phoneCopy(key, f) {
     case "service_down":
       return {
         ...base,
-        title: "bloop Isn't Responding",
+        title: "Bloop Isn't Responding",
         body: DOWN,
         // Plain, so it works with bloop down; phone.js adds the facts on the way to it.
         actions: [
           {
             id: "mail",
-            label: "Email bloop",
+            label: "Email Bloop",
             kind: "text",
             href: `mailto:${SUPPORT}?subject=${encodeURIComponent(MAIL_SUBJECT)}`,
           },

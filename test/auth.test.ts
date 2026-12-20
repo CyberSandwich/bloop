@@ -1183,7 +1183,7 @@ describe("invites", () => {
     expect(await count("SELECT sends AS n FROM invite WHERE id = ?", first.body.id)).toBe(1);
     await resend(first.body.id);
     await revoke(first.body.id);
-    const notices = readDevMailbox(ADMIN_ADDRESS).filter((m) => m.subject === "A bloop Invite Was Changed");
+    const notices = readDevMailbox(ADMIN_ADDRESS).filter((m) => m.subject === "A Bloop Invite Was Changed");
     const actions = await d1("SELECT action FROM admin_action WHERE target_id = ? ORDER BY id", first.body.id);
     const changes = notices.map((m) => /was (created|resent|revoked)/.exec(m.text)?.[1]);
     expect(changes).toEqual(["created", "resent", "revoked"]);
@@ -1304,7 +1304,7 @@ describe("passkeys", () => {
     expect([res.status, res.body.name]).toEqual([201, "Work Laptop"]);
     const listed = await api<J[]>("/api/me/passkeys", { ...cookie(m.sid), vars: VARS, ip: freshIp() });
     expect([listed.body.map((p) => p.name), await deviceEpoch(dbOf(env.DB), m.id)]).toEqual([["Work Laptop"], 1]);
-    expect(readDevMailbox(m.email).map((x) => x.subject)).toEqual(["A Passkey Was Added to Your bloop Account"]);
+    expect(readDevMailbox(m.email).map((x) => x.subject)).toEqual(["A Passkey Was Added to Your Bloop Account"]);
     // The epoch bump forgets known devices but not sessions: this device stays signed in, with a fresh device cookie.
     expect(res.headers.getSetCookie().some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
     expect((await me(m.sid)).signedIn).toBe(true);
@@ -1477,7 +1477,7 @@ describe("passkeys", () => {
     expect(got).toEqual([400, "code_invalid", [401, "reauth_required"]]);
     const asked = await post("/api/me/reauth/code/request", {}, cookie(stale));
     const subjects = readDevMailbox(m.email).map((x) => x.subject);
-    expect([asked.status, subjects]).toEqual([202, ["Your bloop Confirmation Code"]]);
+    expect([asked.status, subjects]).toEqual([202, ["Your Bloop Confirmation Code"]]);
     const done = await redeem("/api/me/reauth/code/verify", asked, codeOf(m.email), cookie(stale));
     expect([done.status, done.body]).toEqual([200, { reauthed: true }]);
     expect(await proofAfter(done, stale)).toEqual([before, "code", true, true]);
@@ -1505,7 +1505,7 @@ describe("AUTH-14 email change", () => {
     const asked = await ask(m.sid, to);
     expect([asked.status, Object.keys(asked.body).sort()]).toEqual([202, ["challengeId", "ttlSeconds"]]);
     const mail = [readDevMailbox(m.email), readDevMailbox(to).map((x) => x.subject)];
-    expect(mail).toEqual([[], ["Confirm Your New Email for bloop"]]);
+    expect(mail).toEqual([[], ["Confirm Your New Email for Bloop"]]);
     const done = await confirm(asked, to, m.sid);
     expect([done.status, done.body]).toEqual([200, { email: to }]);
     expect(done.headers.getSetCookie().some((c) => c.startsWith("__Host-bloop_dev="))).toBe(true);
@@ -1513,7 +1513,7 @@ describe("AUTH-14 email change", () => {
     expect(row).toEqual({ email: to, email_norm: to, device_epoch: 1 });
     expect(await signedIn(m.sid, otherDevice)).toEqual([true, false]);
     const notice = readDevMailbox(m.email);
-    expect(notice.map((x) => x.subject)).toEqual(["Your bloop Email Was Changed"]);
+    expect(notice.map((x) => x.subject)).toEqual(["Your Bloop Email Was Changed"]);
     expect(notice[0]?.text).toContain(`${to.slice(0, 1)}•••@example.test`);
     const [revert] = await d1("SELECT expires_at FROM email_code WHERE user_id = ? AND purpose = 'email_revert'", m.id);
     expect(Math.abs((revert?.expires_at as number) - (Date.now() + 7 * DAY))).toBeLessThan(HOUR);
@@ -1564,8 +1564,8 @@ describe("AUTH-14 email change", () => {
     const left = await count("SELECT count(*) AS n FROM passkey WHERE user_id = ?", m.id);
     expect([left, await count("SELECT count(*) AS n FROM phone_session WHERE user_id = ?", m.id)]).toEqual([0, 0]);
     expect([(await signInWith(before)).status, (await signInWith(after)).status]).toEqual([400, 400]);
-    const mail = readDevMailbox(m.email).filter((x) => x.subject.startsWith("Your bloop Email"));
-    expect(mail.map((x) => x.subject)).toEqual(["Your bloop Email Was Changed", "Your bloop Email Is Back"]);
+    const mail = readDevMailbox(m.email).filter((x) => x.subject.startsWith("Your Bloop Email"));
+    expect(mail.map((x) => x.subject)).toEqual(["Your Bloop Email Was Changed", "Your Bloop Email Is Back"]);
     expect(mail[1]?.text).toContain("Every passkey on the account was removed");
     const again = await post("/api/email/revert", { token });
     expect([again.status, again.body.code]).toEqual([400, "code_invalid"]);

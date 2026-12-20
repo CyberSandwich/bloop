@@ -257,7 +257,7 @@ describe("a refused sign-in request", async () => {
   it.each([
     ["offline", "You're Offline", ""],
     ["rate_limited", "Too Many Tries", "Wait a minute"],
-    ["service_down", "bloop Is Unavailable", "Try again in a moment"],
+    ["service_down", "Bloop Is Unavailable", "Try again in a moment"],
     ["email_invalid", "Invalid Email", ""],
     ["network_blocked", "This Network Blocks bloop", ""],
     ["something_else", "Didn't Work", "Try again"],

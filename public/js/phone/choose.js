@@ -141,7 +141,7 @@ export async function mount({ render, list, drop }) {
   const picked = mountPicked(store);
   picked.classList.add("fm-g2");
   const logo = el("span", { class: "framed logo fm-g1", id: "b-home" }, [
-    el("img", { src: "/favicon.svg", width: "32", height: "32", alt: "bloop" }),
+    el("img", { src: "/favicon.svg", width: "32", height: "32", alt: "Bloop" }),
   ]);
   top.append(logo, picked);
   /** The adds drawn, and what they were drawn from. @type {HTMLElement[]} */

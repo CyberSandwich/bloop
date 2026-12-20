@@ -281,7 +281,7 @@ async function groups() {
       ],
     ],
     [
-      "Account and sign-in",
+      "Account and log-in",
       [
         ...[COPY.failOther, COPY.failBlocked, ...Object.values(COPY.fail)].map(([title, body]) => ({
           title,

@@ -5,7 +5,7 @@
 export const PROVIDER = { google: "Google", microsoft: "Microsoft" };
 
 export const ACCOUNT = {
-  signedInAs: (/** @type {string} */ email) => `Signed in as ${email}`,
+  signedInAs: (/** @type {string} */ email) => `Logged in as ${email}`,
   loadFailed: "Couldn't load your account, try again",
   save: "Save",
 
@@ -28,20 +28,20 @@ export const ACCOUNT = {
   sessionUnknown: "Unknown device",
 
   passkeysTitle: "Passkeys",
-  passkeysNone: "No passkeys yet, add one to sign in with a touch",
+  passkeysNone: "No passkeys yet, add one to log in with a touch",
   passkeyAdd: "Add Passkey",
   passkeyRename: "Rename",
   passkeyRenameTitle: "Rename Passkey",
   passkeyNameLabel: "Passkey name",
   passkeyRemove: "Remove",
   passkeyRemoveTitle: "Remove This Passkey?",
-  passkeyRemoveLine: "It can't sign in anymore",
+  passkeyRemoveLine: "It can't log in anymore",
   passkeyLine: (/** @type {string} */ added, /** @type {string | null} */ used) =>
     used ? `Added ${added} · Used ${used}` : `Added ${added}`,
   passkeyOff: "This browser can't make a passkey",
 
   connectionsTitle: "Connected Accounts",
-  connectionsNone: "Sign in with a Google or Microsoft account instead of a code",
+  connectionsNone: "Log in with a Google or Microsoft account instead of a code",
   connectionLine: (
     /** @type {string | null} */ email,
     /** @type {string} */ added,
@@ -50,20 +50,20 @@ export const ACCOUNT = {
   connect: (/** @type {string} */ name) => `Connect ${name}`,
   disconnect: "Disconnect",
   disconnectTitle: (/** @type {string} */ name) => `Disconnect ${name}?`,
-  disconnectLine: "It can't sign in anymore, you can still sign in with an email code",
+  disconnectLine: "It can't log in anymore, you can still log in with an email code",
   connected: "Account Connected",
   connectedLine: "A notice was emailed",
   connectFailed: "Couldn't Connect Account",
 
   dataTitle: "Your Data",
   auditTitle: "Audit Log",
-  auditLine: "Every sign-in and change on your account",
+  auditLine: "Every log-in and change on your account",
   auditDownload: "Download",
   auditEmpty: "Audit Log Is Empty",
 
   deleteTitle: "Delete Account",
   deleteLine: (/** @type {number} */ days) =>
-    `Your files and library are deleted ${days} days after you ask, sign in before then to cancel`,
+    `Your files and library are deleted ${days} days after you ask, log in before then to cancel`,
   deleteAsk: "Delete Account?",
   deleteGo: "Delete Account",
   deletingTitle: "Deletion Scheduled",
@@ -135,13 +135,13 @@ export const ADMIN = {
   backLine: "The open pages and sign-ups stop at once",
   lockoutOn: "Turn On Lockout",
   lockoutOff: "Turn Off Lockout",
-  lockoutLine: "Only admins and test addresses can sign in",
+  lockoutLine: "Only admins and test addresses can log in",
 
   switches: "Switches",
   switchLine: (/** @type {string} */ name) => `Set ${name}`,
   stopAll: "Stop All",
   stopAsk: "Stop Everything?",
-  stopLine: "Uploads, conversion, guest drops, demo drops and exports stop at once, sign-in and mail stay on",
+  stopLine: "Uploads, conversion, guest drops, demo drops and exports stop at once, log-in and mail stay on",
   breakers: "Breakers",
   breakersNone: "No breaker is tripped",
   breakersReset: "Reset Breakers",
@@ -159,10 +159,10 @@ export const ADMIN = {
   showMore: "Show More",
   suspend: "Suspend",
   suspendAsk: "Suspend This Member?",
-  suspendLine: "They are signed out of every screen and cannot sign in, their clocks pause",
+  suspendLine: "They are signed out of every screen and cannot log in, their clocks pause",
   unsuspend: "Unsuspend",
   unsuspendAsk: "Unsuspend This Member?",
-  unsuspendLine: "They can sign in again, the time paused is given back",
+  unsuspendLine: "They can log in again, the time paused is given back",
 
   reportsNone: "No reports",
   disable: "Disable File",

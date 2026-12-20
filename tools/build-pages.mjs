@@ -257,7 +257,7 @@ export function seoHtml(page) {
       `<meta property="og:image" content="${image}">`,
       `<meta property="og:image:width" content="${site.image.width}">`,
       `<meta property="og:image:height" content="${site.image.height}">`,
-      `<meta property="og:image:alt" content="bloop: Present Anywhere">`,
+      `<meta property="og:image:alt" content="Bloop: Present Anywhere">`,
       '<meta name="twitter:card" content="summary_large_image">',
       `<meta name="twitter:title" content="${title}">`,
       `<meta name="twitter:description" content="${description}">`,

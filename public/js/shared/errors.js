@@ -62,7 +62,7 @@ export const SUPPORT = "hi@bloop.here";
 // The support line and service down's, one wording on every page (design.md section 3).
 export const orEmail = (/** @type {string} */ retry) => `${retry}, or email ${SUPPORT}`;
 // Where the actions are buttons (Try Again, Email bloop), the line names neither: DOWN alone.
-export const DOWN = "Something's wrong on bloop's side";
+export const DOWN = "Something's wrong on Bloop's side";
 export const down = (/** @type {string} */ retry) =>
   `${DOWN}, ${orEmail(retry.charAt(0).toLowerCase() + retry.slice(1))}`;
 // The one offline wording: a title where there is one, the line alone where there is not.
@@ -78,7 +78,7 @@ export const TRY_LATER = "Try again in a moment";
 /** The one string that names the session (design.md section 3). */
 export const SESSION_ENDED = "Session Ended";
 /** A 200 that is not bloop's: the network is the problem, and who can fix it is named. */
-export const BLOCKED = "This Network Blocks bloop";
+export const BLOCKED = "This Network Blocks Bloop";
 /** A file a daily cap kept from converting, on every page that says so (the library pane, the screen, the phone). */
 export const HELD = "Can't be prepared today";
 /** A file whose conversion was refused or failed for any other reason, on the screen and the phone. */

@@ -4,12 +4,12 @@ import { BLOCKED, OFFLINE_LINE, TRY_LATER } from "../shared/errors.js";
 
 export const COPY = {
   // The one answer for any address: it never says who has an account.
-  sent: "If that address can sign in, a code is on its way",
+  sent: "If that address can log in, a code is on its way",
   checking: "Checking…",
   cancel: "Cancel",
-  signInTitle: "Sign In",
+  signInTitle: "Log In",
   restrictedTitle: "Access Restricted",
-  restrictedLine: "If you've been granted early access, sign in",
+  restrictedLine: "If you've been granted early access, log in",
   codeTitle: "Check Your Email",
   inviteTrouble: "Can't Check This Invite",
   tryAgain: "Try Again",
@@ -23,11 +23,11 @@ export const COPY = {
   codeNew: "Email Me a New Code",
   emailInvalid: "Enter a valid email address",
   offline: OFFLINE_LINE,
-  blocked: "Something on this network blocked sign-in",
+  blocked: "Something on this network blocked log-in",
   limited: "Too many tries, wait a minute",
-  down: "bloop is unavailable, try again in a moment",
+  down: "Bloop is unavailable, try again in a moment",
   offerTitle: "Skip the Code Next Time",
-  offerLine: "Save a passkey on this device to sign in with a touch",
+  offerLine: "Save a passkey on this device to log in with a touch",
   offerSave: "Save Passkey",
   notNow: "Not Now",
   inviteTitle: "You're Invited",
@@ -37,7 +37,7 @@ export const COPY = {
   accept: "Accept",
   inviteDead: "This Invite Isn't Valid",
   inviteDeadLine: "It was used, it expired or it never existed, ask for a new one",
-  inviteOther: "You're Signed In as Someone Else",
+  inviteOther: "You're Logged In as Someone Else",
   inviteOtherLine: "Sign out to use this invite",
   inviteSignOut: "Sign Out and Continue",
   stepTitle: "Confirm It's You",
@@ -63,7 +63,7 @@ export const COPY = {
   fail: {
     email_invalid: ["Invalid Email", ""],
     rate_limited: ["Too Many Tries", "Wait a minute"],
-    service_down: ["bloop Is Unavailable", TRY_LATER],
+    service_down: ["Bloop Is Unavailable", TRY_LATER],
   },
   /** For a cause the table does not name: a page's own fallback (the network, the service) or this. @type {[string, string]} */
   failOther: ["Didn't Work", "Try again"],

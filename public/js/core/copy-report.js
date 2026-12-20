@@ -19,6 +19,6 @@ export const COPY = {
   sending: "Sending…",
   blocked: "Something on this network blocked the report",
   sentTitle: "Report Received",
-  sent: "Thank you, bloop reviews every report without undue delay",
-  sentChild: "Thank you, bloop reviews it first and reports it to the National Crime Agency where the law requires",
+  sent: "Thank you, Bloop reviews every report without undue delay",
+  sentChild: "Thank you, Bloop reviews it first and reports it to the National Crime Agency where the law requires",
 };

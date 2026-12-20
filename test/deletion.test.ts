@@ -50,8 +50,8 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const NOW = Date.parse("2026-06-01T03:30:00Z");
-const FAREWELL = "Your bloop Account Was Deleted";
-const WARNING = /^Your bloop Account Will Be Deleted on /;
+const FAREWELL = "Your Bloop Account Was Deleted";
+const WARNING = /^Your Bloop Account Will Be Deleted on /;
 
 afterEach(() => {
   vi.useRealTimers();
