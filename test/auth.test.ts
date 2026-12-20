@@ -952,6 +952,14 @@ describe("beta sign-up", () => {
     expect([res.status, res.body.code, await users(email)]).toEqual([400, "code_invalid", before]);
   });
 
+  it.each(["off", "admin_only"])(
+    "AUTH-31 mail switch %s: sign-up reads off, since no code could reach a new address",
+    async (mail) => {
+      const { vars } = await capped(1);
+      expect([await state(vars), await state({ ...vars, SWITCH_EMAIL: mail })]).toEqual(["open", "off"]);
+    },
+  );
+
   it("AUTH-31 cap: racing for the last place makes one member; then the page says full and no code is mailed", async () => {
     const o = await capped(1);
     expect(await state(o.vars)).toBe("open");

@@ -1,5 +1,6 @@
 // Beta sign-up (seam: auth; AUTH-31): an address with no account becomes a member by the same emailed code as a sign-in.
-// The `signup` switch opens it, and open invites plus members never pass PREVIEW_INVITE_CAP, whatever the launch mode.
+// The `signup` switch opens it while the `email` switch is on, and open invites plus members never pass
+// PREVIEW_INVITE_CAP, whatever the launch mode.
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { launchState } from "../mode.ts";
@@ -15,7 +16,8 @@ export type SignupState = "open" | "full" | "off";
 /** `fresh` for the step that creates the member, so a switch turned off holds at once. A failed settings read is off. */
 export async function signupState(env: Env, config: Config, options: { fresh?: boolean } = {}): Promise<SignupState> {
   const switches = effectiveAll(env as unknown as Record<string, unknown>, await readSettings(env, options));
-  if (switches.signup !== "on" || (await launchState(env, options)).lockout) return "off";
+  // A new address gets its code by mail only when `email` is fully on (admin_only skips it), so anything less is off.
+  if (switches.signup !== "on" || switches.email !== "on" || (await launchState(env, options)).lockout) return "off";
   const { open, members } = await usage(dbOf(env.DB), Date.now());
   return open + members < config.account.previewInviteCap ? "open" : "full";
 }
