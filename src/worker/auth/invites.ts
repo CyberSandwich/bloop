@@ -97,6 +97,12 @@ export async function usage(db: Db, now: number): Promise<Usage> {
   return row ?? { open: 0, members: 0 };
 }
 
+/** A WHERE condition that holds while open invites plus members are under the cap, for an insert that takes a place. */
+export const placeLeft = (cap: number, now: number): { sql: string; params: unknown[] } => ({
+  sql: `${OPEN_COUNT} + ${MEMBER_COUNT} < ?`,
+  params: [now, cap],
+});
+
 export interface NewInvite {
   id: string;
   token: string;

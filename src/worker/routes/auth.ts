@@ -18,6 +18,7 @@ import { beginSignIn, finishSignIn, PENDING_SECONDS, type Pending } from "../aut
 import { endSessions, type ScreenDeps, screenDeps } from "../auth/screens.ts";
 import { phoneUser, servicesFor } from "../auth/services.ts";
 import { deviceLabel, SESSION_MAX_AGE_SECONDS } from "../auth/sessions.ts";
+import { signupState } from "../auth/signup.ts";
 import type { Config, GraphConfig } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json, redirect } from "../http.ts";
@@ -95,7 +96,7 @@ export async function recordBestEffort(env: Env, event: AuditEvent): Promise<voi
 /** The routes, with the live-screen calls injected so a test can watch the disconnect's cleanup. */
 const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
   // The public Turnstile site key the sign-in and invite pages render the widget with, null while unset, and which
-  // sign-in providers are set up: booleans only, never a client id.
+  // sign-in providers are set up (booleans only, never a client id) and whether sign-up is open.
   route(
     ["GET"],
     "/api/auth/config",
@@ -104,7 +105,13 @@ const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
       const tooMany = await limited(env, "RL_AUTH", request, config);
       const { oidc, turnstileSiteKey } = config.account;
       const providers = { google: Boolean(oidc?.clients.google), microsoft: Boolean(oidc?.clients.microsoft) };
-      return tooMany ?? json({ turnstileSiteKey, providers }, 200, { "Cache-Control": "max-age=60" });
+      if (tooMany) return tooMany;
+      // The forms take their Turnstile key from here, so a failed count hides sign-up and never fails the answer.
+      const signup = await signupState(env, config).catch(() => {
+        console.error("signup_state_failed");
+        return "off" as const;
+      });
+      return json({ turnstileSiteKey, providers, signup }, 200, { "Cache-Control": "max-age=60" });
     }),
   ),
   route(["GET"], "/auth/start", "api", start),

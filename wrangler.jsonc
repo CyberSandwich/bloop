@@ -132,6 +132,8 @@
     "INACTIVE_GRACE_DAYS": "30",
     "ACCOUNT_DELETE_GRACE_DAYS": "7",
     "INVITE_TTL_DAYS": "7",
+    // Invites and beta sign-ups together.
+    "PREVIEW_INVITE_CAP": "50",
     "EMAIL_CODE_TTL_SECONDS": "600",
     "REAUTH_SECONDS": "300",
     "EMAIL_FROM": "hi@bloop.here",

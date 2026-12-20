@@ -48,6 +48,10 @@
       "values": ["on", "off"],
       "default": "on"
     },
+    "signup": {
+      "values": ["on", "off"],
+      "default": "off"
+    },
     "file_origin": {
       "values": ["workers_dev", "main", "off"],
       "default": "workers_dev"
@@ -78,6 +82,7 @@
         "email": "admin_only",
         "signin_code": "off",
         "invites": "off",
+        "signup": "off",
         "file_origin": "main"
       },
       "writes": [],

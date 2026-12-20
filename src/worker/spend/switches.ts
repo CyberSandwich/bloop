@@ -29,6 +29,7 @@ export const SWITCHES = {
   email: spec(["on", "admin_only", "off"], "on", "email"),
   signin_code: spec(["on", "off"], "on", "signin_code"),
   invites: spec(["on", "off"], "on", "invites"),
+  signup: spec(["on", "off"], "off", "signup"),
   file_origin: spec(["workers_dev", "main", "off"], "workers_dev", "file_origin"),
   export: spec(["on", "off"], "on", "export"),
   previews: spec(["on", "off"], "on", "previews"),

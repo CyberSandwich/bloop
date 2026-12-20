@@ -3,14 +3,15 @@
 import { z } from "zod";
 import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
 import { DEVICE_COOKIE, readCookie, SESSION_COOKIE, withCookies } from "../auth/cookies.ts";
-import { dbOf, isConstraintError } from "../auth/db.ts";
+import { dbOf, isConstraintError, isForeignKeyError } from "../auth/db.ts";
 import { mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
-import { acceptStatements, liveInviteById, liveInviteByToken } from "../auth/invites.ts";
+import { acceptStatements, liveInviteById, liveInviteByToken, placeLeft } from "../auth/invites.ts";
 import { resolveMember } from "../auth/member.ts";
 import { passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { servicesFor } from "../auth/services.ts";
 import { admits, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
+import { type SignupWho, signupWho } from "../auth/signup.ts";
 import { signinCode } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
 import { assertionCeremony, consumeChallenge, credentialShape, logRefusal, verifyAssertion } from "../auth/webauthn.ts";
@@ -80,7 +81,11 @@ const codeRequest = withPepper(async (request, env, config, ctx, pepper) => {
     await mailerFor(env, config, ctx),
     await ipHash(request, config),
   ];
-  const who = await signInWho(env, config, pepper, emailNorm, state);
+  const [existing, newcomer] = [
+    await signInWho(env, config, pepper, emailNorm, state),
+    await signupWho(env, config, pepper, emailNorm),
+  ];
+  const who = existing ?? newcomer;
   const known =
     who?.kind === "member" && (await isKnown(readCookie(request, DEVICE_COOKIE), pepper, who.userId, who.epoch));
   const issued = await issueCode(
@@ -90,7 +95,7 @@ const codeRequest = withPepper(async (request, env, config, ctx, pepper) => {
     config.account.codeTtlSeconds,
   );
   if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
-  if (who) {
+  if (who && who.kind !== "full") {
     const email = signinCode({ code: issued.code }, templateConfig(config));
     void mailer({ to: emailNorm, ...email, codeScope: scope });
   }
@@ -106,15 +111,23 @@ const codeVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   const row = await verifyCode(db, pepper, { id: body.value.challengeId, purpose: "signin", code: body.value.code });
   if (!row) return fail("code_invalid");
   // Eligibility is read again with a fresh mode: a code issued before a lockout or a suspension signs nobody in.
-  const who = await signInWho(env, config, pepper, row.emailNorm, await launchState(env, { fresh: true }));
+  const who =
+    (await signInWho(env, config, pepper, row.emailNorm, await launchState(env, { fresh: true }))) ??
+    (await signupWho(env, config, pepper, row.emailNorm, { fresh: true }));
   if (!who) return fail("code_invalid");
+  // The code proved the mailbox, so only its owner learns that no place is left.
+  if (who.kind === "full") return fail("signup_full");
   try {
     const cookies =
       who.kind === "member"
         ? await startSession(env, config, pepper, request, who, "code")
-        : await bootstrap(env, config, pepper, request, row.emailNorm);
+        : who.kind === "bootstrap"
+          ? await bootstrap(env, config, pepper, request, row.emailNorm)
+          : await signUp(env, config, pepper, request, row.emailNorm, who);
     return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
   } catch (error) {
+    // The last place went, or the invite died, after the check above: nothing was written.
+    if (isForeignKeyError(error)) return fail(who.kind === "signup" ? "signup_full" : "code_invalid");
     // The unique address lost a race (AUTH-20): the address has a user now, so this code signs nobody in.
     if (isConstraintError(error)) return fail("code_invalid");
     throw error;
@@ -126,6 +139,29 @@ function bootstrap(env: Env, config: Config, pepper: string, request: Request, e
   const userId = newRef();
   const insert = userInsert(dbOf(env.DB), { id: userId, email: emailNorm, emailNorm, now: Date.now() });
   return startSession(env, config, pepper, request, { userId, epoch: 0 }, "code", [insert]);
+}
+
+/** AUTH-31: the member, inserted only while a place is left (or its invite lives), and its session in one batch. */
+function signUp(
+  env: Env,
+  config: Config,
+  pepper: string,
+  request: Request,
+  emailNorm: string,
+  who: Exclude<SignupWho, { kind: "full" }>,
+): Promise<string[]> {
+  const [db, userId, now] = [dbOf(env.DB), newRef(), Date.now()];
+  const insert =
+    who.kind === "invite"
+      ? acceptStatements(db, who.invite, userId, now)
+      : [
+          userInsert(
+            db,
+            { id: userId, email: emailNorm, emailNorm, now },
+            placeLeft(config.account.previewInviteCap, now),
+          ),
+        ];
+  return startSession(env, config, pepper, request, { userId, epoch: 0 }, "code", insert);
 }
 
 const invitePeek = withConfig(async (request, env, config) => {

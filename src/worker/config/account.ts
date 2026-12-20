@@ -11,7 +11,9 @@ export const accountVars = {
   INVITE_TTL_DAYS: int(1, 30).default(7).describe("An invite link works this long."),
   PREVIEW_INVITE_CAP: int(1, 1000)
     .default(10)
-    .describe("In preview, open invites plus members may not exceed this in total (AUTH-21); open mode has no cap."),
+    .describe(
+      "Open invites plus members may not exceed this in total: invites in preview (AUTH-21), sign-up in any mode (AUTH-31).",
+    ),
   EMAIL_CODE_TTL_SECONDS: int(60, 3600).default(600).describe("An emailed code works this long."),
   REAUTH_SECONDS: int(30, 3600)
     .default(300)

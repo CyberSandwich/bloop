@@ -775,6 +775,14 @@ const forcedCode = async (emailNorm: string, known = false) => {
 };
 const verifyForced = (c: { body: J; code: string }) => redeem("/api/auth/code/verify", c, c.code);
 
+/** Open invites plus email members, as the cap counts them: a cap test sets the cap to this plus room. */
+const used = `SELECT (SELECT count(*) FROM invite WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?)
+  + (SELECT count(*) FROM app_user WHERE tid = 'email') AS n`;
+const capped = async (room: number) => {
+  const cap = (await count(used, Date.now())) + room;
+  return { vars: { ...VARS, PREVIEW_INVITE_CAP: String(cap) } };
+};
+
 describe("sign-in by code", () => {
   beforeEach(() => clearDevMailbox());
   afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
@@ -910,6 +918,63 @@ describe("bootstrap", () => {
   });
 });
 
+describe("beta sign-up", () => {
+  const turn = (value: "on" | "off") =>
+    d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('signup', ?, 0)", value);
+  const state = async (vars: Record<string, string>) =>
+    (await api<J>("/api/auth/config", { vars, ip: freshIp() })).body.signup;
+  beforeEach(async () => {
+    clearDevMailbox();
+    await d1("DELETE FROM invite");
+    await turn("on");
+  });
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('signup', 'preview_lockout', 'launch_mode')"));
+
+  it("AUTH-31 sign-up: a new address becomes a member by its code, once, and then signs in as itself", async () => {
+    const email = addr("new");
+    const done = await verify(await requestCode(email), email);
+    expect([done.status, (await me(sessionOf(done))).signedIn, await users(email)]).toEqual([200, true, 1]);
+    const again = await verify(await requestCode(email), email);
+    expect([again.status, await users(email)]).toEqual([200, 1]);
+  });
+
+  it.each([
+    ["a blocked address", async () => blocked(), async () => {}],
+    ["any address under the lockout", async () => addr(), () => setLaunchMode("preview", true)],
+    ["a suspended member", async () => (await member(addr(), { suspended_at: 1 })).email, async () => {}],
+    ["a switch turned off after the request", async () => addr(), () => turn("off")],
+  ])("AUTH-31 refused: %s holds a valid code and gets no account", async (_n, make, change) => {
+    const email = await make();
+    const before = await users(email);
+    const code = await forcedCode(email);
+    await change();
+    const res = await verifyForced(code);
+    expect([res.status, res.body.code, await users(email)]).toEqual([400, "code_invalid", before]);
+  });
+
+  it("AUTH-31 cap: racing for the last place makes one member; then the page says full and no code is mailed", async () => {
+    const o = await capped(1);
+    expect(await state(o.vars)).toBe("open");
+    const codes = [await forcedCode(addr()), await forcedCode(addr()), await forcedCode(addr())];
+    const done = await Promise.all(codes.map((c) => redeem("/api/auth/code/verify", c, c.code, o)));
+    expect(done.map((r) => r.body.code ?? r.status).sort()).toEqual([200, "signup_full", "signup_full"]);
+    const late = addr("late");
+    expect([(await requestCode(late, o)).status, readDevMailbox(late).length]).toEqual([202, 0]);
+    expect(await state(o.vars)).toBe("full");
+  });
+
+  it("AUTH-31 invite: an invited address signs up through its own invite, so it needs no second place", async () => {
+    const email = addr("invited");
+    const sql = `INSERT INTO invite (id, token_hash, email_norm, email, created_at, expires_at, sends)
+      VALUES (?, ?, ?, ?, 1, ?, 1)`;
+    await d1(sql, "i".repeat(22), "h".repeat(64), email, email, Date.now() + DAY);
+    const o = await capped(0);
+    const done = await verify(await requestCode(email, o), email, o);
+    const open = "SELECT count(*) AS n FROM invite WHERE email_norm = ? AND accepted_at IS NULL";
+    expect([done.status, await users(email), await count(open, email)]).toEqual([200, 1, 0]);
+  });
+});
+
 describe("invites", () => {
   let owner: string;
   const makeInvite = (sid: string, email: string, o: Record<string, unknown> = {}) =>
@@ -930,13 +995,6 @@ describe("invites", () => {
   const revoke = (id: string) =>
     api(`/api/admin/invites/${id}`, { method: "DELETE", body: {}, vars: VARS, ip: freshIp(), ...cookie(owner) });
   const tokenHash = async (id: string) => (await d1("SELECT token_hash FROM invite WHERE id = ?", id))[0]?.token_hash;
-  /** Open invites plus email members, as the cap counts them: a cap test sets the cap to this plus room. */
-  const used = `SELECT (SELECT count(*) FROM invite WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?)
-    + (SELECT count(*) FROM app_user WHERE tid = 'email') AS n`;
-  const capped = async (room: number) => {
-    const cap = (await count(used, Date.now())) + room;
-    return { vars: { ...VARS, PREVIEW_INVITE_CAP: String(cap) } };
-  };
 
   beforeEach(async () => {
     clearDevMailbox();
@@ -1173,10 +1231,13 @@ describe("invites", () => {
     expect((await peek(tokenOf(second.body.link))).status).toBe(200);
   });
 
-  it("AUTH-10 config: the public Turnstile site key and which providers are on are served, nothing else", async () => {
+  it("AUTH-10 config: the Turnstile site key, which providers are on and the sign-up state are served, nothing else", async () => {
     const res = await api<J>("/api/auth/config", { vars: VARS, ip: freshIp() });
     const providers = { google: false, microsoft: false };
-    expect([res.status, res.body]).toEqual([200, { turnstileSiteKey: "1x00000000000000000000AA", providers }]);
+    expect([res.status, res.body]).toEqual([
+      200,
+      { turnstileSiteKey: "1x00000000000000000000AA", providers, signup: "off" },
+    ]);
   });
 });
 
@@ -1460,6 +1521,16 @@ describe("AUTH-14 email change", () => {
     expect([res.status, Object.keys(res.body).sort()]).toEqual([202, ["challengeId", "ttlSeconds"]]);
     const sql = "SELECT count(*) AS n FROM email_code WHERE user_id = ? AND purpose = 'email_change'";
     expect([readDevMailbox(to).length, await count(sql, m.id)]).toEqual([mails, 1]);
+  });
+
+  it("AUTH-31 revert: while the old address can still take its account back, it cannot sign up as a new member", async () => {
+    const m = await member();
+    const { token } = await change(m, addr("new"));
+    await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('signup', 'on', 0)");
+    const refused = await verifyForced(await forcedCode(m.email));
+    await d1("DELETE FROM setting WHERE key = 'signup'");
+    expect([refused.body.code, await users(m.email)]).toEqual(["code_invalid", 0]);
+    expect([(await post("/api/email/revert", { token })).status, await emailOf(m.id)]).toEqual([200, m.email]);
   });
 
   it("AUTH-14 owner and fresh: another member cannot finish this member's change; request and verify both need a fresh proof; a refused verify changes nothing", async () => {

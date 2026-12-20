@@ -11,6 +11,7 @@ export const APP_ERRORS = {
   invite_refused: { status: 403 },
   invite_cap: { status: 409 },
   already_member: { status: 409 },
+  signup_full: { status: 409 },
   turnstile_failed: { status: 403 },
   reauth_required: { status: 401 },
   restore_too_late: { status: 410 },

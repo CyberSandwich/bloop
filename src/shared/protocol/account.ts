@@ -8,6 +8,7 @@ export type AccountError =
   | "invite_refused"
   | "invite_cap"
   | "already_member"
+  | "signup_full"
   | "turnstile_failed"
   | "reauth_required"
   | "restore_too_late"

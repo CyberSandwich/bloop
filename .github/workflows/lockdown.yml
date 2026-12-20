@@ -33,6 +33,7 @@ on:
           - email
           - signin_code
           - invites
+          - signup
           - file_origin
       undo:
         description: Undo the rung instead (also enables the deploy workflow again)

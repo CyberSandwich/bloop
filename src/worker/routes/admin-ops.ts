@@ -35,7 +35,7 @@ const reasonBody = z.object({ reason }).strict();
 const GATES = ["gate.ico", "gate.osa", "gate.legal"] as const;
 const FLAGS = ["preview_lockout", ...GATES] as const;
 const settingBody = z.object({ value: z.string().max(16), reason }).strict();
-/** What Stop All sets: the switches that bear cost or take files in. Mail, sign-in and invites stay, so an admin keeps a way in. */
+/** What Stop All sets: the switches that bear cost or take files in. Sign-up stops too; mail, sign-in and invites stay, so an admin keeps a way in. */
 const STOP_ALL: Readonly<Partial<Record<SwitchName, string>>> = {
   guest_files: "stopped",
   guest_drop: "off",
@@ -45,6 +45,7 @@ const STOP_ALL: Readonly<Partial<Record<SwitchName, string>>> = {
   convert_video: "off",
   export: "off",
   previews: "off",
+  signup: "off",
 };
 
 const upsert = (db: BatchDb, key: string, value: string, at: number, by: string) =>

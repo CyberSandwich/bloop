@@ -20,6 +20,10 @@ export interface BatchDb extends Db {
 export const isConstraintError = (error: unknown): boolean =>
   error instanceof Error && /UNIQUE constraint failed|FOREIGN KEY constraint failed/.test(error.message);
 
+/** A guarded insert wrote nothing, so the row that points at it had no parent. */
+export const isForeignKeyError = (error: unknown): boolean =>
+  error instanceof Error && /FOREIGN KEY constraint failed/.test(error.message);
+
 /** The one cast from the platform binding to the slice above. */
 export const dbOf = (binding: unknown): BatchDb => binding as BatchDb;
 
