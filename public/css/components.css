@@ -24,10 +24,33 @@
 .bar :is(#b-here, #b-end, #b-account) {
   margin-left: auto;
 }
-/* The bar's buttons are white glass (base.css); --under keeps its shadow beneath the hover ring (base.css). */
+/* The bar's buttons are white glass, base.css's .glass recipe kept here so pages with no bar (the landing) skip it; /s
+   End (.rose) and the library's storage meter (.fm-store) keep their own look. The hover ring adds to the shadow. */
 .bar > .framed:not(.rose, .fm-store) {
-  --under: var(--sh-glass);
-  box-shadow: var(--under);
+  box-shadow: var(--sh-glass);
+  background: var(--glass-solid);
+}
+@media (hover: hover) {
+  .bar > button.framed:not(.rose, .fm-store, :disabled):hover,
+  .bar > a.framed:not(.rose, .fm-store):hover {
+    box-shadow:
+      var(--sh-glass),
+      0 0 0 1px var(--g2);
+  }
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .bar > .framed:not(.rose, .fm-store) {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .bar > .framed:not(.rose, .fm-store) {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 /* The bar's decorative mark, drawn only while Back is alone in it. */
 .bar > .logo[aria-hidden] {

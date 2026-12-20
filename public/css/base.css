@@ -351,9 +351,7 @@ h1[tabindex="-1"]:focus {
   .btn.secondary:not(:disabled):hover,
   button.framed:not(:disabled):hover,
   a.framed:hover {
-    box-shadow:
-      var(--under, 0 0),
-      0 0 0 1px var(--g2);
+    box-shadow: 0 0 0 1px var(--g2);
   }
   .btn.text:hover {
     text-decoration: underline;
@@ -398,15 +396,12 @@ h1[tabindex="-1"]:focus {
   background: var(--rose);
   color: var(--rose-ink);
 }
-/* The one glass recipe (design.md section 4). The top bar's buttons wear it too; /s End (.rose) and the library's storage
-   meter (.fm-store) keep their own look. */
-.glass,
-.bar > .framed:not(.rose, .fm-store) {
+/* The one glass recipe (design.md section 4); components.css gives the top bar's buttons the same. */
+.glass {
   background: var(--glass-solid);
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .glass,
-  .bar > .framed:not(.rose, .fm-store) {
+  .glass {
     background: var(--glass);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
@@ -436,8 +431,7 @@ h1[tabindex="-1"]:focus {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .bar > .framed:not(.rose, .fm-store) {
+  .glass {
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
