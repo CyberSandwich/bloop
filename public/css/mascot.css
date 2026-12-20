@@ -1,0 +1,143 @@
+/* The mark (core/mascot.js), lazy: the page lays out and sizes its host (.mascot) and may set --bob, how far it rises and
+   sinks in px; this styles what mounts inside. Decorative, so nothing here takes focus. */
+.m-hero {
+  position: relative;
+  width: 100%;
+  z-index: 1;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  color: var(--black);
+}
+.m-hero.is-held {
+  cursor: grabbing;
+}
+.m-hero svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.m-in {
+  fill: var(--surface);
+}
+.m-eyes {
+  position: absolute;
+  inset: 0;
+}
+/* Each its own layer: moved, never redrawn. */
+.m-hero,
+.m-body,
+.m-eyes {
+  will-change: transform;
+}
+.m-float,
+.m-roll {
+  position: relative;
+}
+/* Afloat (set by the script for about 5 s, after it arrives or is woken) only at home; both rise and settle level, so
+   resting adds no jump. The animation's end clears the class. Reduced motion: the script never sets it. */
+.m-hero.is-afloat:not(.is-out) .m-float {
+  animation: m-bob 5s linear;
+}
+.m-hero.is-afloat:not(.is-out) .m-roll {
+  animation: m-roll 5s linear;
+}
+/* The dots it trails stay where it left them, behind everything on the page, and fade there. */
+.m-print,
+.m-wake {
+  opacity: 0;
+  color: var(--ink-2);
+  pointer-events: none;
+}
+.m-print {
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  left: 0;
+}
+/* Afloat: one disc of dots lies where it is lowest, one where it is highest. Each lights as the mark covers it, so it is
+   uncovered as the mark leaves. The timings keep step with the bob. */
+.m-wake {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% calc(-50% + var(--bob, 16px));
+}
+.m-wake.is-above {
+  translate: -50% calc(-50% - var(--bob, 16px));
+}
+.m-hero.is-afloat:not(.is-out) .is-below {
+  animation: m-wake-low 5s linear;
+}
+.m-hero.is-afloat:not(.is-out) .is-above {
+  animation: m-wake-high 5s linear;
+}
+/* One breath of 5 s: down, up, then ever smaller, level at the end. */
+@keyframes m-bob {
+  0%,
+  100% {
+    animation-timing-function: ease-in-out;
+    transform: none;
+  }
+  15% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(var(--bob, 16px));
+  }
+  45% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(calc(-1 * var(--bob, 16px)));
+  }
+  70% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(calc(0.5 * var(--bob, 16px)));
+  }
+  88% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(calc(-0.2 * var(--bob, 16px)));
+  }
+}
+@keyframes m-roll {
+  0%,
+  100% {
+    animation-timing-function: ease-in-out;
+    transform: none;
+  }
+  15% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(-3deg);
+  }
+  45% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(3deg);
+  }
+  70% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(-1.5deg);
+  }
+  88% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(0.6deg);
+  }
+}
+@keyframes m-wake-low {
+  0%,
+  35%,
+  100% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+}
+@keyframes m-wake-high {
+  0%,
+  65%,
+  100% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+}
