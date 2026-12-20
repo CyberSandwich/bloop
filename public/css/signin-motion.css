@@ -81,6 +81,22 @@
     margin-bottom: 147px;
   }
 }
+/* A toast rises over the notice at the foot, never onto it (components.css .toast-stack): the notice's height and foot. */
+@media (min-height: 600px) {
+  body:has(.notice > .toast:not(.out)) {
+    --toast-lift: calc(104px + var(--space-2));
+  }
+}
+@media (max-width: 639.98px) and (min-height: 600px) {
+  body:has(.notice > .toast:not(.out)) {
+    --toast-lift: calc(92px + var(--space-2));
+  }
+}
+@media (max-width: 379.98px) and (min-height: 600px) {
+  body:has(.notice > .toast:not(.out)) {
+    --toast-lift: calc(135px + var(--space-2));
+  }
+}
 /* The notice as low as the foot of the page, 12 px under the card. */
 @media (max-width: 639.98px) and (min-height: 600px) {
   .notice {

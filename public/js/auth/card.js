@@ -69,7 +69,8 @@ export function hold(main, change, tab) {
   tint(tab ?? null, was, tabs, "", morph());
   mascot?.makeWay();
   if (still()) return;
-  for (const [it, width] of shown(main)) if (had.get(it) !== width) fade(/** @type {HTMLElement} */ (it), false);
+  for (const [it, width] of shown(main))
+    if (had.get(it) !== width) fade(/** @type {HTMLElement} */ (it), false, morph());
   main.classList.add("is-moving");
   const run = main.animate([from, to], morph());
   growing = run;
@@ -119,9 +120,9 @@ export function dress(main) {
     const full = btn.getAttribute("aria-label") ?? wordsOf(btn).textContent ?? "";
     const style = getComputedStyle(btn);
     const room = btn.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-    /** What the face asks for now: its icon and the gap after it, and its words. */
+    /** What the face asks for now: its icon and the gap after it, and its words (an svg has no offsetWidth). */
     const need = () =>
-      [...btn.children].reduce((sum, it) => sum + /** @type {HTMLElement} */ (it).offsetWidth, 0) +
+      [...btn.children].reduce((sum, it) => sum + it.getBoundingClientRect().width, 0) +
       (btn.classList.contains("no-icon") ? 0 : Number.parseFloat(style.columnGap));
     /** @type {[boolean, string][]} */
     const faces = [

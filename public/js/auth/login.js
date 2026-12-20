@@ -83,6 +83,7 @@ async function showCode({ submit, resend, line: sentLine }) {
         tell(SIGNIN.signupFull);
         step.hidden = true;
         form.hidden = false;
+        setText(line, "");
         soldOut();
         focusTitle(title);
       }
