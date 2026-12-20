@@ -85,23 +85,6 @@
   margin-top: var(--space-4);
 }
 
-/* The provider buttons under the email form: the secondary button with the provider's own mark, which its brand
-   guidelines fix at 20px and a 12px gap, and its own wording. */
-.providers {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-.providers .btn {
-  display: flex;
-  gap: var(--space-3);
-}
-.providers img {
-  width: 20px;
-  height: 20px;
-}
-
 /* The account page and the admin tabs: grouped white cards of two-line rows with a text action at the end. */
 .column.account {
   justify-content: flex-start;

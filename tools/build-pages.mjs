@@ -35,12 +35,12 @@ const attr = (s) => esc(s).replace(/"/g, "&quot;");
  * @typedef {"preview" | "open"} Mode
  * @typedef {{ label: string, href: string, in: string[] }} Link
  * @typedef {{ file: string, path?: string, title: string, description?: string, source: string, ld?: string, noindex?: boolean,
- *   faq?: boolean }} HandPage
+ *   faq?: boolean, bare?: boolean }} HandPage
  * @typedef {{ q: string, a: string }} Faq
  * @typedef {{ name: string, origin: string, email: string, waitlist: string, about: string, image: { path: string, width: number, height: number },
  *   links: Link[], robots: { disallow: string[] }, pages: HandPage[] }} Site
  * @typedef {{ file: string, path?: string, title: string, description?: string, source: string, current?: string | undefined,
- *   noindex?: boolean, kind: "site" | "legal" | "article" | "index" | "none", published?: string | undefined,
+ *   noindex?: boolean, bare?: boolean, kind: "site" | "legal" | "article" | "index" | "none", published?: string | undefined,
  *   modified?: string | undefined, faq?: Faq[] | undefined, mode?: Mode | undefined }} Head
  */
 
@@ -147,11 +147,8 @@ function waitlistUrl(page) {
 
 /** @param {Head} page */
 export function navHtml(page) {
-  const cta =
-    page.mode === "open"
-      ? ACCOUNT_PILL_OUT
-      : `<a class="btn waitlist" href="${waitlistUrl(page)}" data-waitlist>Waitlist</a>`;
-  return fill(read("tools/pages/nav.html"), { links: linkList("nav", page), cta }).trimEnd();
+  // The account pill in both modes; the footer and the close card keep the Waitlist links.
+  return fill(read("tools/pages/nav.html"), { links: linkList("nav", page), cta: ACCOUNT_PILL_OUT }).trimEnd();
 }
 /** @param {Head} page */
 export function footerHtml(page) {
@@ -281,7 +278,7 @@ export function seoHtml(page) {
 }
 
 /** @param {Head} page @returns {Record<string, string>} */
-export const chromeFor = (page) => ({
+const fullChrome = (page) => ({
   seo: seoHtml(page),
   nav: navHtml(page),
   footer: footerHtml(page),
@@ -291,6 +288,11 @@ export const chromeFor = (page) => ({
       }
     : {}),
 });
+/** A bare page (the sign-in card) keeps its own head and has no nav or footer: it takes only its waitlist button. @param {Head} page @returns {Record<string, string>} */
+export const chromeFor = (page) =>
+  page.bare
+    ? { waitlist: fill(read("tools/pages/waitlist-link.html"), { waitlist: attr(waitlistUrl(page)) }).trimEnd() }
+    : fullChrome(page);
 
 /** The FAQ as question and answer text, read from the page's own markup so its structured data says what readers see. */
 /** @param {string} html @param {string} where @returns {Faq[]} */

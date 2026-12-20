@@ -4,7 +4,10 @@ import { HANG, ok, refuse } from "./stubs.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const KEY = "1x00000000000000000000AA";
-const config = () => ok({ turnstileSiteKey: KEY });
+/** The config the page asks for: Sign Up open, full (no place left) or off (invite only; also what the server says when it cannot count). */
+const config = (/** @type {"open" | "full" | "off"} */ signup = "off") => ({
+  "GET /api/auth/config": () => ok({ turnstileSiteKey: KEY, providers: { google: false, microsoft: false }, signup }),
+});
 const typed = (/** @type {string} */ selector, /** @type {string} */ text) => ({ type: [selector, text] });
 const CODE = ".code-step .code";
 
@@ -15,12 +18,16 @@ const signin = (id, title, api, steps = []) => ({
   title,
   surface: "signin",
   search: "",
-  api: { "GET /api/auth/config": config, "GET /api/me": () => ok({ signedIn: false }), ...api },
+  api: { ...config(), "GET /api/me": () => ok({ signedIn: false }), ...api },
   frames: () => [],
   steps,
 });
 const SENT = { "POST /api/auth/code/request": () => ok({ challengeId: "c1" }) };
 const TO_CODE = [typed("#email", "ada@example.test"), { click: "#go" }];
+const SIGN_UP = { click: "#tab-up" };
+/** The mail's link carries its token in the fragment, which stage.js leaves out of the address. */
+const hash = (/** @type {string} */ fragment) => () =>
+  history.replaceState(null, "", `${location.pathname}${location.search}#${fragment}`);
 
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
 const invite = (id, title, api, steps = []) => ({ ...signin(id, title, api, steps), surface: "invite" });
@@ -92,15 +99,30 @@ export const AUTH_STATES = [
     { "POST /api/auth/code/request": () => BLOCKED },
     TO_CODE,
   ),
+  { ...signin("auth-revert", "Sign in: change the email back?", {}), before: hash("revert=gallery-token") },
   {
-    ...signin("auth-revert", "Sign in: change the email back?", {}),
-    // The mail's link carries the token in the fragment, which stage.js leaves out of the address.
-    before: () => history.replaceState(null, "", `${location.pathname}${location.search}#revert=gallery-token`),
-  },
-  {
-    ...signin("auth-cookies-blocked", "Sign in: cookies are off", {}),
+    ...signin("auth-cookies-blocked", "Sign in: cookies are off, a notice", {}),
     before: () => Object.defineProperty(navigator, "cookieEnabled", { value: false }),
   },
+  { ...signin("auth-oidc-failed", "Sign in: a provider did not work, a notice", {}), before: hash("oidc=failed") },
+  signin("auth-signin-empty-email", "Log in: no address, a warning", {}, [{ click: "#go" }]),
+  signin("auth-signin-bad-email", "Log in: a bad address, a warning", {}, [typed("#email", "ada@"), { click: "#go" }]),
+  signin("auth-signup-off", "Sign up: invite only, the notice and the waitlist", {}, [SIGN_UP]),
+  signin("auth-signup-full", "Sign up: no place left, the notice and the waitlist", config("full"), [SIGN_UP]),
+  signin(
+    "auth-signup-unknown",
+    "Sign up: the settings did not come, reads as invite only",
+    { "GET /api/auth/config": () => refuse("service_down", 503) },
+    [SIGN_UP],
+  ),
+  signin("auth-signup-open", "Sign up: open, the email and the legal line", config("open"), [SIGN_UP]),
+  signin("auth-signup-open-code", "Sign up: open, the code", { ...config("open"), ...SENT }, [SIGN_UP, ...TO_CODE]),
+  signin(
+    "auth-signup-full-late",
+    "Sign up: the places went while the code was on its way",
+    { ...config("open"), ...SENT, "POST /api/auth/code/verify": () => refuse("signup_full", 409) },
+    [SIGN_UP, ...TO_CODE, typed(CODE, "123456")],
+  ),
   invite("auth-signed-in-other", "Invite: signed in as someone else", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
     "GET /api/me": () => ok({ signedIn: true }),

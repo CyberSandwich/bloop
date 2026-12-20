@@ -1,0 +1,141 @@
+/* What arrives on /signin after its first paint (auth/card.js loads it, with the first tap at the latest): the switch's tint
+   that slides from one side to the other, the notice at the page's foot, and where the mark stands on a phone. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.fm-glide-box {
+  isolation: isolate;
+}
+.fm-cur-glide {
+  position: absolute;
+  z-index: -1;
+  border-radius: var(--r-inner);
+  pointer-events: none;
+}
+.signin .tab[aria-pressed="true"].is-arriving {
+  background: none;
+}
+/* The notice: a toast row (components.css .toast) that stays, its words set for reading, as many lines as they need. At the
+   page's foot; in a short window it follows the card. */
+.notice {
+  position: fixed;
+  z-index: var(--z-bar);
+  inset: auto var(--space-4) calc(var(--inset) + 12px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.notice > .toast {
+  max-width: 420px;
+  pointer-events: auto;
+}
+/* its own rise (card.js), not the toast's entrance */
+.notice .toast > * {
+  align-items: center;
+  animation: none;
+  padding-block: 8px;
+  padding-right: var(--space-5);
+}
+.notice .thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  background: var(--sel);
+  color: var(--robin-ink);
+}
+.notice .thumb svg {
+  width: 48px;
+  height: 48px;
+}
+.notice .toast[data-tone]:not([data-tone="info"]) .thumb {
+  background: var(--tone);
+  color: var(--tone-ink);
+}
+.notice strong {
+  font-size: var(--fs-17);
+  line-height: 1.3;
+  white-space: normal;
+}
+.notice .toast-text {
+  padding-block: var(--space-1);
+}
+.notice .toast-text > span {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.signin:has(> form[hidden]) .notice {
+  display: none;
+}
+/* The card clears the notice under it, where the card stands at the page's foot. */
+@media (max-width: 639.98px) {
+  body:has(.notice > .toast:not(.out)) .column.signin {
+    margin-bottom: 104px;
+  }
+}
+@media (max-width: 379.98px) {
+  body:has(.notice > .toast:not(.out)) .column.signin {
+    margin-bottom: 147px;
+  }
+}
+/* The notice as low as the foot of the page, 12 px under the card. */
+@media (max-width: 639.98px) and (min-height: 600px) {
+  .notice {
+    bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 319.98px) {
+  .notice .thumb {
+    display: none;
+  }
+  .notice .toast > * {
+    padding-left: var(--space-5);
+  }
+}
+@media (max-height: 599.98px) {
+  .notice {
+    position: absolute;
+    inset: calc(100% + var(--space-3)) 0 auto;
+  }
+}
+/* A tall phone: the mark stands over the switch and travels with the card; equal rows either side keep the card centered.
+   Sized to stay on the page over the tallest card, and beside Back rather than under it. A shorter window keeps the
+   corner mark. */
+@media (min-width: 320px) and (max-width: 899.98px) and (min-height: 660px) {
+  body {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .column.signin {
+    grid-row: 2;
+  }
+  #mascot {
+    display: block;
+    grid-row: 1;
+    align-self: end;
+    /* clear of the switch under it */
+    --bob: 16px;
+    --wide: min(140px, 50dvh - 250px, 100vw - 252px);
+    width: var(--wide);
+    /* it takes no height of its own, or the equal rows would grow past the window */
+    margin: calc(-1 * var(--wide)) 0 92px;
+  }
+  .bar > .logo {
+    display: none;
+  }
+}
+/* A phone: the mark floats in the middle of the room the card leaves. */
+@media (min-width: 320px) and (max-width: 639.98px) and (min-height: 660px) {
+  body {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  #mascot {
+    --bob: 26px;
+    --wide: min(180px, 100dvh - 564px, 100vw - 160px);
+    align-self: center;
+    /* the room ends at the switch */
+    margin: 0 0 68px;
+  }
+}

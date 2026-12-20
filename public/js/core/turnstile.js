@@ -1,6 +1,5 @@
 // Turnstile, loaded on the first focus of a field (never at first paint) and run invisibly on submit. The script's URL
 // goes through the Trusted Types policy of core/tt.js; a token is single use, so every submit asks for a fresh one.
-import { createApi } from "./api.js";
 import { TURNSTILE_SCRIPT, turnstileUrl } from "./tt.js";
 
 /** @typedef {{render(host: HTMLElement, o: object): string, execute(id: string): void, reset(id: string): void}} Widget */
@@ -28,14 +27,9 @@ function load() {
 /**
  * @param {HTMLElement} host where the widget mounts (an invisible one shows nothing unless it needs a tap)
  * @param {string} action the route's action: a token made for another action is refused
+ * @param {() => Promise<string | null>} siteKey the server's key (auth/net.js), asked with the script on the first intent; a null is asked again
  */
-export function turnstile(host, action) {
-  /** The site key comes from the server's config, fetched with the script on the first intent. @type {Promise<string | null> | undefined} */
-  let key;
-  const siteKey = () =>
-    (key ??= createApi()
-      .get("/api/auth/config")
-      .then((res) => (res.ok ? (res.value.turnstileSiteKey ?? null) : null)));
+export function turnstile(host, action, siteKey) {
   /** @type {string | undefined} */
   let id;
   /** @type {{ok: (token: string) => void, fail: () => void} | null} */
@@ -52,10 +46,7 @@ export function turnstile(host, action) {
       } catch {
         return null;
       }
-      if (!sitekey) {
-        key = undefined;
-        return null;
-      }
+      if (!sitekey) return null;
       return new Promise((resolve) => {
         waiting?.fail();
         waiting = { ok: resolve, fail: () => resolve(null) };

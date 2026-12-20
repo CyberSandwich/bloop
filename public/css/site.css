@@ -110,7 +110,6 @@ html:has(.page-site) {
   }
 }
 /* The links' padding, so text to text is the links' own 36 px. */
-.btn.waitlist,
 .btn.account {
   min-height: 44px;
   padding: 0 16px;

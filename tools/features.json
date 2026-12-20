@@ -8,5 +8,5 @@
   "passkey": "save skip",
   "report": "link send",
   "restricted": "signin",
-  "signin": "email google microsoft passkey"
+  "signin": "email in passkey up waitlist"
 }

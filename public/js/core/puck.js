@@ -3,7 +3,7 @@
 // only follows: pressed flat by what is near, stretched by speed, wobbling, and always small enough for the room there
 // is. The shape never moves the ball, so the two cannot chase each other, whatever corner it is pushed into.
 
-export const PUCK = {
+const PUCK = {
   /** The longest step, in seconds; a slow frame takes several. */
   STEP: 1 / 120,
   /** What it meets pushes back: how hard, and how much of a bounce is lost, thrown and held. */

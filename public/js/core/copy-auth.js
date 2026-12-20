@@ -1,12 +1,11 @@
-// Every user-facing string of /signin, /invite, /restricted and /admin (rules: internal/design-copy.md): headings and buttons in
-// Title Case with no period, lines as sentences.
+// The strings /signin, /invite, /restricted, /admin and /account share (rules: internal/design-copy.md): headings and buttons in
+// Title Case with no period, lines as sentences. What only /signin says is in copy-signin.js, which no other page loads.
 import { BLOCKED, OFFLINE_LINE, TRY_LATER } from "../shared/errors.js";
 
 export const COPY = {
   // The one answer for any address: it never says who has an account.
   sent: "If that address can sign in, a code is on its way",
   checking: "Checking…",
-  cont: "Continue",
   cancel: "Cancel",
   signInTitle: "Sign In",
   restrictedTitle: "Access Restricted",
@@ -27,22 +26,10 @@ export const COPY = {
   blocked: "Something on this network blocked sign-in",
   limited: "Too many tries, wait a minute",
   down: "bloop is unavailable, try again in a moment",
-  // The providers' own button wording (Google: "Continue with"; Microsoft: "Sign in with").
-  withGoogle: "Continue with Google",
-  withMicrosoft: "Sign in with Microsoft",
-  oidcFailed: "Couldn't sign you in with that account, try again or use your email",
-  oidcSent: "If that account can sign in, a code is on its way to its email address",
-  noCookies: "Cookies are off, turn them on to sign in",
-  passkeyFailed: "Couldn't use a passkey, use an email code",
   offerTitle: "Skip the Code Next Time",
   offerLine: "Save a passkey on this device to sign in with a touch",
   offerSave: "Save Passkey",
   notNow: "Not Now",
-  revertTitle: "Change Your Email Back?",
-  revertLine: "Someone changed the email on your account, if it wasn't you, change it back",
-  revertDone: "Your email is back, sign in again",
-  revertDead: "That link is no longer valid",
-  revertGo: "Change It Back",
   inviteTitle: "You're Invited",
   inviteFor: (/** @type {string} */ address) => `This invite is for ${address}`,
   inviteConfirm: "By continuing you confirm you are 18 or over and accept the ",

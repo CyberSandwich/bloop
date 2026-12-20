@@ -34,6 +34,7 @@
       "ld": "site",
       "faq": true
     },
-    { "file": "404.html", "title": "bloop: Page Not Found", "source": "404", "noindex": true }
+    { "file": "404.html", "title": "bloop: Page Not Found", "source": "404", "noindex": true },
+    { "file": "signin.html", "title": "Bloop: Log In", "source": "signin", "noindex": true, "bare": true }
   ]
 }

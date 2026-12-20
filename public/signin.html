@@ -6,36 +6,43 @@
     <meta name="robots" content="noindex">
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light">
-    <title>bloop: Sign In</title>
+    <title>Bloop: Log In</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/signin.css">
     <script type="module" src="/js/signin.js"></script>
   </head>
   <body>
     <a class="skip" href="#title">Skip to Content</a>
     <header class="bar">
       <a class="framed" href="/"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</a>
+      <span class="framed logo" aria-hidden="true"><img src="/favicon.svg" width="32" height="32" alt=""><img class="name" src="/img/bloop-name.svg" width="92" height="32" alt=""></span>
     </header>
-    <main id="main" class="column auth">
-      <noscript><p class="nojs">Signing in needs JavaScript, turn it on, then try again</p></noscript>
-      <h1 class="title" id="title" tabindex="-1">Sign In</h1>
+    <div id="mascot"></div>
+    <main id="main" class="column auth signin">
+      <noscript><p class="nojs">Logging in needs JavaScript, turn it on, then try again</p></noscript>
+      <!-- biome-ignore lint/a11y/useSemanticElements: a switch of two buttons floating over the card, not a form's fieldset -->
+      <div class="tabs glass" role="group" aria-label="Log In or Sign Up">
+        <button class="tab" id="tab-in" type="button" aria-pressed="true" data-feature="signin-in">Log In</button>
+        <button class="tab" id="tab-up" type="button" aria-pressed="false" data-feature="signin-up">Sign Up</button>
+      </div>
+      <h1 class="title" id="title" tabindex="-1">Log In</h1>
       <p class="body" id="line"></p>
       <form id="email-form" novalidate>
-        <input class="field email" id="email" name="email" type="email" inputmode="email" autocomplete="username" autocorrect="off" spellcheck="false" aria-label="Email address" aria-describedby="email-error">
-        <p class="field-error" id="email-error" aria-live="polite">
-          <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          <span id="email-error-text"></span>
-        </p>
-        <div class="actions">
-          <button type="submit" class="btn primary" id="go" data-feature="signin-email" disabled>Continue</button>
-          <button type="button" class="btn secondary" id="passkey" data-feature="signin-passkey" hidden>Sign In with a Passkey</button>
-        </div>
+        <input class="field email" id="email" name="email" type="email" inputmode="email" autocomplete="username" autocorrect="off" spellcheck="false" placeholder="Email Address" aria-label="Email address" aria-describedby="email-error">
+        <p class="sr" id="email-error"></p>
+        <button type="button" class="btn primary" id="passkey" data-feature="signin-passkey" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><span class="face"><span>Log In with a Passkey</span></span></button>
+        <button type="submit" class="btn secondary" id="go" data-feature="signin-email"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg><span class="face"><span>Email a Code</span></span></button>
+        <p class="small" id="legal" hidden>By continuing you confirm you are 18 or over and accept the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Notice</a></p>
+        <!-- build:waitlist -->
+        <a class="btn primary" id="waitlist" href="https://tally.so/r/Yj4KAN?source=signin" target="_blank" rel="noopener" data-feature="signin-waitlist" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/></svg><span class="face"><span>Join the Waitlist</span></span></a>
+        <!-- /build:waitlist -->
       </form>
-      <div id="providers" class="providers" hidden></div>
       <div id="step" hidden></div>
       <div id="captcha" class="captcha"></div>
+      <div class="notice" id="notice" role="status"></div>
     </main>
   </body>
 </html>

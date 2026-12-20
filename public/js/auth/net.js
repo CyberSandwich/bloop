@@ -20,16 +20,28 @@ export const read = (path) => withProof(() => api.get(path));
 
 export const me = () => api.get("/api/me");
 export const signOut = () => api.post("/api/me/signout", {});
+/** @type {ReturnType<typeof api.get> | undefined} */
+let config;
+/** The server's public settings, asked once per page: only an answer that came is kept, so a failed ask is asked again. */
+export const authConfig = () => {
+  config ??= api.get("/api/auth/config").then((res) => {
+    if (!res.ok) config = undefined;
+    return res;
+  });
+  return config;
+};
+/** The Turnstile site key from the config, null while the config or the key is missing. @returns {Promise<string | null>} */
+const siteKey = () => authConfig().then((res) => (res.ok ? (res.value.turnstileSiteKey ?? null) : null));
 /**
  * The widget of core/turnstile.js, loaded on the first intent (a field's focus, a tap), never at first paint.
- * @param {HTMLElement} host @param {string} action
+ * @param {HTMLElement} host @param {string} action @param {() => Promise<string | null>} [key] where the site key comes from
  */
-export function lazyTurnstile(host, action) {
+export function lazyTurnstile(host, action, key = siteKey) {
   /** @type {Promise<{token: () => Promise<string | null>}> | undefined} */
   let widget;
   const load = () =>
     (widget ??= import("../core/turnstile.js").then((m) => {
-      const made = m.turnstile(host, action);
+      const made = m.turnstile(host, action, key);
       made.warm();
       return made;
     }));
@@ -53,7 +65,6 @@ export const verifyCode = (challengeId, code, next) =>
   api.post("/api/auth/code/verify", { challengeId, code, ...(next ? { next } : {}) });
 /** The code mailed after a Google or Microsoft sign-in; the sealed cookie names its challenge. @param {string} code */
 export const verifyOidc = (code) => api.post("/api/auth/oidc/verify", { code });
-export const authConfig = () => api.get("/api/auth/config");
 export const connections = () => api.get("/api/me/connections");
 /** The provider's authorize URL; the page then goes there. @param {string} provider */
 export const connectStart = (provider) => api.post(`/api/me/connections/${provider}/start`, {});
