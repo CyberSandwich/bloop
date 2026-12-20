@@ -458,7 +458,7 @@ h3 {
   text-wrap: balance;
 }
 
-/* Solid pastels, never a gradient: the tint is the card's and the glass sits on it. */
+/* The warm backdrop (design.md, Look); paper without color-mix. */
 .frag,
 .panel,
 .close-panel,
@@ -466,18 +466,50 @@ h3 {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: var(--amber);
+  background: var(--paper);
 }
-.step:nth-child(2) .frag,
-.cell:nth-child(3n + 2) .band {
-  background: var(--mint);
+.frag::before,
+.panel::before,
+.close-panel::before,
+.band::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -25%;
+  background:
+    radial-gradient(ellipse at 25% 25%, color-mix(in srgb, var(--robin-deep) 70%, transparent), transparent 58%),
+    radial-gradient(ellipse at 80% 20%, var(--robin), transparent 62%),
+    radial-gradient(ellipse at 70% 85%, color-mix(in srgb, var(--amber) 70%, var(--robin)), transparent 60%),
+    radial-gradient(ellipse at 15% 80%, color-mix(in srgb, var(--rose) 70%, var(--robin-deep)), transparent 58%),
+    var(--warn-wash);
 }
-.step:nth-child(3) .frag,
-.cell:nth-child(3n) .band {
-  background: var(--rose);
+.step:nth-child(2) .frag::before {
+  scale: -1 1;
 }
-/* Off screen or hidden tab: nobody sees the sheen move. After its animated rule, which it outranks. */
-.is-paused {
+.step:nth-child(3) .frag::before {
+  scale: 1 -1;
+}
+.panel::before {
+  scale: -1 -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .frag::before,
+  .panel::before,
+  .close-panel::before {
+    animation: drift 40s ease-in-out infinite alternate;
+  }
+}
+@keyframes drift {
+  from {
+    translate: -10% -6%;
+  }
+  to {
+    translate: 10% 6%;
+  }
+}
+/* Off screen or hidden tab: nobody sees it move. After every animated rule, which it outranks. */
+.is-paused,
+.is-paused::before {
   animation-play-state: paused;
 }
 /* Keyboard focus in the hero (2.2.2; a mouse click is not focus-visible) stops the band while it fades to ink, so
@@ -655,7 +687,6 @@ h3 {
 }
 .frag-count {
   padding: 0 var(--space-2);
-  color: var(--muted);
   font-size: var(--fs-15);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -714,6 +745,7 @@ h3 {
   border-radius: var(--r-content);
   background: var(--paper);
 }
+/* Still: six drifting bands would repaint for decoration. */
 .band {
   display: flex;
   align-items: center;
@@ -722,6 +754,15 @@ h3 {
   margin: -24px -24px 0;
   padding-inline: 24px;
   border-radius: var(--r-content) var(--r-content) 0 0;
+}
+.cell:nth-child(2n) .band::before {
+  scale: -1 1;
+}
+.cell:nth-child(n + 4) .band::before {
+  rotate: 180deg;
+}
+.cell:nth-child(3n) .band::before {
+  translate: 12%;
 }
 .band-tile {
   display: grid;

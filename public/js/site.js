@@ -21,7 +21,7 @@ if (location.hash) addEventListener("load", () => setTimeout(dropHash));
 else if (kept) addEventListener("load", () => scrollTo(0, kept));
 else scrollTo(0, 0);
 
-// The sheen runs only on screen in a visible tab.
+// The sheen and the drifts run only on screen in a visible tab.
 const shown = new Map();
 const pause = () => {
   for (const [el, on] of shown) el.classList.toggle("is-paused", !on || document.hidden);
@@ -30,7 +30,7 @@ const watch = new IntersectionObserver((es) => {
   for (const e of es) shown.set(e.target, e.isIntersecting);
   pause();
 });
-for (const el of document.querySelectorAll(".sheen")) watch.observe(el);
+for (const el of document.querySelectorAll(".sheen,.frag,.panel,.close-panel")) watch.observe(el);
 addEventListener("visibilitychange", pause);
 
 // Each why word's index, for its slice of the fill (site.css).
