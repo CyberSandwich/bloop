@@ -514,4 +514,5 @@ console.log(
     ? `gate FAILED (${failedSteps.join(", ")}) in ${total.toFixed(1)}s`
     : `gate passed in ${total.toFixed(1)}s (target ${TARGET_S}s)`,
 );
-process.exit(failedSteps.length ? 1 : 0);
+// exitCode, not exit(): on a pipe (CI) exit() drops buffered output, and with it the FAIL line that names the step.
+process.exitCode = failedSteps.length ? 1 : 0;
