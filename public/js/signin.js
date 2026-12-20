@@ -42,13 +42,20 @@ export const loadCard = () =>
 let logging;
 // With the login steps comes the server's word on Sign Up; until it answers, or when it cannot, Sign Up reads as off.
 const loadLogin = () =>
-  (logging ??= import("./auth/login.js").then((m) => {
-    m.signupIsOpen().then((open) => {
-      signupOpen = open;
-      if (view === "up" && !byId("email-form").hidden) morph(() => show("up"));
-    });
-    return m;
-  }));
+  (logging ??= import("./auth/login.js").then(
+    (m) => {
+      m.signupIsOpen().then((open) => {
+        signupOpen = open;
+        if (view === "up" && !byId("email-form").hidden) morph(() => show("up"));
+      });
+      return m;
+    },
+    (error) => {
+      // A failed load (offline) is tried again on the next tap, never kept.
+      logging = undefined;
+      throw error;
+    },
+  ));
 // After first paint, the mark too; the first tap brings the rest in at once.
 addEventListener(
   "load",
