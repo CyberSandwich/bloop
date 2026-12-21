@@ -12,7 +12,9 @@
   /* A glide past the window's edge never scrolls the page. */
   overflow: clip;
 }
+/* The stage takes the whole room beside the rail. */
 [data-mode="viewer"] .pane {
+  max-width: none;
   height: calc(100dvh - var(--top) - var(--inset) - env(safe-area-inset-bottom));
 }
 [data-mode="viewer"] .pane h1 {
@@ -104,11 +106,12 @@
 .frame picture {
   display: contents;
 }
-/* A photo or video and its loader: one box, as large as fits at --ratio (viewer.js), so nothing jumps. */
-.frame:has(> :is(.stand-in, canvas, video)) {
+/* A slide, a photo or video and its loader: one box, as large as fits at --ratio (viewer.js), past its natural size
+   too, so nothing jumps. */
+.frame:not(.is-scroll):has(> :is(.stand-in, picture, canvas, video)) {
   container-type: size;
 }
-.frame > :is(.stand-in, canvas, video, iframe) {
+.frame:not(.is-scroll) :is(.stand-in, picture > img, canvas, video, iframe) {
   width: min(100cqw, 100cqh * var(--ratio, 1.5));
   aspect-ratio: var(--ratio, 1.5);
 }

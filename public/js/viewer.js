@@ -150,6 +150,7 @@ export function createViewer(deps) {
     });
     const key = keyOf(at);
     img.addEventListener("load", () => {
+      img.style.setProperty("--ratio", String(img.naturalWidth / img.naturalHeight));
       if (n === 0 && !tall.has(key) && pageMode(img.naturalWidth, img.naturalHeight) === "scroll") {
         tall.add(key);
         framed = null;
