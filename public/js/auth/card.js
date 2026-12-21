@@ -69,7 +69,13 @@ export function hold(main, change, tab) {
   // The switch rides the card's growth, so the old rect (read before it) is higher or lower than the new tab's by the card's
   // change: the tint starts on the new tab's row, and travels along the switch only.
   const at = tab?.getBoundingClientRect();
-  tint(tab ?? null, was && at && { left: was.left, width: was.width, top: at.top, height: at.height }, tabs, "", morph());
+  tint(
+    tab ?? null,
+    was && at && { left: was.left, width: was.width, top: at.top, height: at.height },
+    tabs,
+    "",
+    morph(),
+  );
   mascot?.makeWay();
   if (still()) return;
   for (const [it, width] of shown(main))

@@ -365,7 +365,9 @@ export function mount(host, { things, changing }) {
       [left - pad, foot + pad],
     ]).filter(([, v]) => v < top || v < room[1] - r || y > foot);
     // Round two corners only along one side of the card.
-    const pairs = corners.flatMap((c) => corners.filter((d) => d !== c && (d[0] === c[0] || d[1] === c[1])).map((d) => [c, d]));
+    const pairs = corners.flatMap((c) =>
+      corners.filter((d) => d !== c && (d[0] === c[0] || d[1] === c[1])).map((d) => [c, d]),
+    );
     const ways = [[], ...corners.map((c) => [c]), ...pairs].map((w) => /** @type {Pt[]} */ ([[x, y], ...w, home]));
     const by = ways.filter(clear).sort((a, b) => length(a) - length(b))[0] ?? [[x, y], home];
     const long = length(by);
