@@ -89,7 +89,7 @@
   /* A lifted surface has no ring: the soft shade on every side draws its top edge. */
   --sh-soft: 0 0 16px var(--hairline);
   --sh-frame: var(--sh-soft), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
-  --sh-nav: var(--sh-soft), 0 4px 18px rgba(0, 0, 0, 0.05);
+  --sh-nav: var(--sh-soft), 0 4px 16px var(--hairline);
   --sh-pill: var(--sh-soft), 0 10px 30px rgba(0, 0, 0, 0.12);
 
   --glass: rgba(255, 255, 255, 0.62);
