@@ -86,9 +86,11 @@
   --rim-fade: rgba(255, 255, 255, 0.2);
   --edge-shade: rgba(0, 0, 0, 0.06);
 
-  --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
-  --sh-nav: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 4px 18px rgba(0, 0, 0, 0.05);
-  --sh-pill: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 10px 30px rgba(0, 0, 0, 0.12);
+  /* A lifted surface has no ring: the soft shade on every side draws its top edge. */
+  --sh-soft: 0 0 16px var(--hairline);
+  --sh-frame: var(--sh-soft), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
+  --sh-nav: var(--sh-soft), 0 4px 18px rgba(0, 0, 0, 0.05);
+  --sh-pill: var(--sh-soft), 0 10px 30px rgba(0, 0, 0, 0.12);
 
   --glass: rgba(255, 255, 255, 0.62);
   --glass-solid: rgba(255, 255, 255, 0.92);

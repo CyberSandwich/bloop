@@ -16,9 +16,6 @@
   overflow: hidden;
   /* A TV's GPU: the glass blurs less here. */
   --glass-filter: blur(12px) saturate(2);
-  /* Waiting's surfaces are lifted by shadow alone, no ring: a soft shade on every side keeps the top edge. */
-  --sh-soft: 0 0 16px var(--hairline);
-  --sh-lift: var(--sh-soft), 0 10px 30px color-mix(in srgb, var(--black) 12%, transparent);
 }
 /* viewport-fit=cover: the corner bar and the content stay inside a notch's and a home bar's safe area. */
 .page-screen .bar {
@@ -205,7 +202,7 @@ main:not(.is-beside) .way-or.glass,
   padding: 0.35em;
   border-radius: 0.7em;
   background: var(--surface);
-  box-shadow: var(--sh-lift);
+  box-shadow: var(--sh-pill);
   color: var(--ink);
   scale: 1;
 }
@@ -215,12 +212,7 @@ main:not(.is-beside) .way-or.glass,
   border-radius: calc(var(--r-stage) + var(--in));
 }
 :is(.count, .way-head, .way-or, .way-panel).glass {
-  box-shadow: var(--glass-edge), var(--sh-lift);
-}
-.way .qr-card {
-  box-shadow:
-    var(--sh-soft),
-    0 30px 60px -30px color-mix(in srgb, var(--black) 35%, transparent);
+  box-shadow: var(--sh-glass);
 }
 /* The steps: two white cards the QR card's kind, sharing its height beside it. */
 .steps {
@@ -245,7 +237,7 @@ main:not(.is-beside) .way-or.glass,
   padding: 1em 0.8em;
   border-radius: var(--r-stage);
   background: var(--surface);
-  box-shadow: var(--sh-lift);
+  box-shadow: var(--sh-pill);
 }
 .step-name {
   font-weight: 600;
@@ -270,7 +262,7 @@ main:not(.is-beside) .way-or.glass,
 }
 .steps .framed {
   --frame-h: max(56px, 2.4em);
-  box-shadow: var(--sh-lift);
+  box-shadow: var(--sh-pill);
   font-size: 1em;
 }
 .steps .copies {
@@ -280,7 +272,7 @@ main:not(.is-beside) .way-or.glass,
 @media (hover: hover) {
   .steps button.framed:not(:disabled):hover {
     box-shadow:
-      var(--sh-lift),
+      var(--sh-pill),
       0 0 0 1px var(--g2);
   }
 }

@@ -1147,3 +1147,9 @@ img.thumb.loading {
     background: var(--wash);
   }
 }
+/* Forced colors drop shadows and fills: what stood on its shadow gets an edge (the site's pages: site.css). */
+@media (forced-colors: active) {
+  :is(.glass, .btn, .chip, .framed, .num-tile) {
+    border: 1px solid;
+  }
+}

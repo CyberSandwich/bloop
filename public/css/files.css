@@ -8,7 +8,7 @@
   --kind-tile: #f8d5b8;
   --alert: #ff3b30;
   --sh-glass-nav: var(--glass-edge), var(--sh-nav);
-  /* a row's 40 px tile: --sh-nav's hairline with a lift scaled to the tile */
+  /* a row's 40 px tile: a hairline with a lift scaled to the tile */
   --sh-tile: 0 0 0 0.5px var(--hairline), 0 2px 6px var(--hairline);
   /* a row's tile sits the same distance in on every side, so its corner is concentric with the row's */
   --row-inset: 10px;
