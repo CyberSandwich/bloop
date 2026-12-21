@@ -268,7 +268,6 @@ main:not(.is-beside) .way-or.glass,
   display: flex;
   gap: 0.5em;
 }
-/* New Code comes first, so the code's own width never moves it. */
 .steps .framed {
   --frame-h: max(56px, 2.4em);
   box-shadow: var(--sh-lift);
@@ -288,6 +287,10 @@ main:not(.is-beside) .way-or.glass,
 .code {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
+}
+/* The next code on its way: its width is held, so New Code stays under the pointer. */
+.code:empty {
+  width: 4.4em;
 }
 .copies .done,
 .copies.is-copied .icon:not(.done) {
