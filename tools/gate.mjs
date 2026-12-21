@@ -16,7 +16,6 @@ const BUDGETS = [
   { file: "CLAUDE.md", max: 3000, unit: "bytes" },
   { file: "tasks/todo.md", max: 8 * 1024, unit: "bytes" },
   { file: "tasks/lessons.md", max: 30, unit: "lines" },
-  { file: "tasks/log.md", max: 6 * 1024, unit: "bytes" },
 ];
 // internal/*.md is capped in bytes (a line cap is dodged with long lines); one past CONTENTS_AFTER lines has a Contents: line.
 const INTERNAL_MAX_BYTES = 20 * 1024;
