@@ -265,7 +265,7 @@ export const tintAt = (box, row) =>
  * the rows of `box` (and a copy of `carry`, a control the tint shows, such as the row's ⋯), the row's own tint held back
  * until it lands. A glide still under way is taken over from where it is.
  * `clock` is the glide's timing (`timing()`); unset, it reads the library's tokens, defined only in its lazy CSS.
- * @param {HTMLElement | null} now @param {DOMRect | null} was @param {HTMLElement} box @param {string} [carry] @param {KeyframeAnimationOptions} [clock]
+ * @param {HTMLElement | null} now @param {Place | null | undefined} was @param {HTMLElement} box @param {string} [carry] @param {KeyframeAnimationOptions} [clock]
  */
 export function tint(now, was, box, carry = "", clock = undefined) {
   // Stopped, not only removed: a removed tint's animation still finishes, and its ending would clear is-arriving on a row a newer glide is heading for.
