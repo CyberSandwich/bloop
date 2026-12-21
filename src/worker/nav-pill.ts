@@ -1,13 +1,13 @@
-// The open site's account pill: "Sign In" for a visitor, "Library" for one who holds the `__Host-bloop_in` hint cookie.
-// The Worker swaps the label while serving the page, not a script, so a signed-in visitor never sees Sign In flash.
+// The site's account pill, in both launch modes: "Log In" for a visitor, "Account" for one who holds the `__Host-bloop_in` hint cookie.
+// The Worker swaps the label while serving the page, not a script, so a signed-in visitor never sees Log In flash.
 // The markup is src/shared/account-pill.ts, which the build writes too; a page that
-// does not hold it is served as written: the Sign In state, never broken.
+// does not hold it is served as written: the Log In state, never broken.
 import { ACCOUNT_PILL_IN, ACCOUNT_PILL_OUT } from "../shared/account-pill.ts";
 import { HINT_COOKIE, readCookie } from "./auth/cookies.ts";
 
 // The signed-in copy of a page is a different body under the same file, so it gets its own ETag. Without this a
 // browser holding the signed-out copy would send that ETag after signing in, the asset layer would answer 304, and
-// the visitor would keep seeing Sign In.
+// the visitor would keep seeing Log In.
 const IN = "-in";
 
 const signedIn = (request: Request): boolean => readCookie(request, HINT_COOKIE) === "1";
@@ -34,7 +34,7 @@ export function pillRequest(request: Request): Request {
   return new Request(request, { headers });
 }
 
-/** An open-mode HTML answer, varied by the cookie; a signed-in visitor's gets Library and its own ETag. */
+/** A site page's HTML answer, varied by the cookie; a signed-in visitor's gets Account and its own ETag. */
 export async function withAccountPill(request: Request, response: Response): Promise<Response> {
   if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
   const headers = new Headers(response.headers);

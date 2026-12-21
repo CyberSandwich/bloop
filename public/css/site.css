@@ -117,7 +117,7 @@ html:has(.page-site) {
   color: var(--paper);
   font-size: var(--fs-15);
 }
-/* Wider than either label (Sign In, Library), so the Worker's swap (nav-pill.ts) never moves the pair. */
+/* Wider than either label (Log In, Account), so the Worker's swap (nav-pill.ts) never moves the pair. */
 .btn.account {
   min-width: 96px;
 }

@@ -303,7 +303,8 @@ async function servePath(
   if (!variant) return asset(env, request, path);
   const viewing = state.mode !== "open" && (await adminViewing(request, env));
   if (state.mode !== "open" && !viewing) {
-    return variant.kind === "open-only" ? notFound(env, request) : asset(env, request, path);
+    if (variant.kind === "open-only") return notFound(env, request);
+    return withAccountPill(request, await asset(env, pillRequest(request), path));
   }
   const answer =
     variant.kind === "preview-only"

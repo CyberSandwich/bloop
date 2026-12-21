@@ -640,6 +640,17 @@ describe("MODE-01 gate", () => {
   });
 
   it.each(["preview", "open"] as const)(
+    "in %s the home page's account button follows the sign-in hint",
+    async (mode) => {
+      await setLaunchMode(mode);
+      const out = await page("/");
+      const back = await page("/", undefined, { headers: { Cookie: "__Host-bloop_in=1" } });
+      expect(out.body).toContain('href="/signin" data-account>Log In<');
+      expect(back.body).toContain('href="/account" data-account>Account<');
+    },
+  );
+
+  it.each(["preview", "open"] as const)(
     "MODE-01 gate: in %s the old /files address is the unknown 404 to everyone, an admin included",
     async (mode) => {
       await setLaunchMode(mode);
