@@ -214,14 +214,17 @@ async function devPage(
   if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
   const out = new Response(response.body, response);
   const csp = out.headers.get("Content-Security-Policy");
+  const tree = DEV_TREES.test(normalizePath(new URL(request.url).pathname) ?? "");
   if (csp) {
-    const local = csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS).replace("; upgrade-insecure-requests", "");
+    let local = csp.replace("frame-ancestors 'none'", DEV_FRAME_ANCESTORS).replace("; upgrade-insecure-requests", "");
+    // The gallery's frame and fit pages frame the states.
+    if (tree) local = local.replace("default-src 'none';", "default-src 'none'; frame-src 'self';");
     out.headers.set("Content-Security-Policy", local);
   }
   out.headers.delete("X-Frame-Options");
   if (out.status !== 200) return out;
   const tags = proto ? await protoTags(env, request, proto) : "";
-  const stage = state !== null && !DEV_TREES.test(normalizePath(new URL(request.url).pathname) ?? "");
+  const stage = state !== null && !tree;
   if (!tags && !stage) return out;
   const suffix = `${tags ? `-proto-${proto}` : ""}${stage ? `-state-${state}` : ""}`;
   return rewriteBody(request, out, new Headers(out.headers), suffix, (html) => {

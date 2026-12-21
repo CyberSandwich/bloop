@@ -1,21 +1,9 @@
 // The state gallery (dev only, served under DEV_LOCAL): `?state=<id>` opens the real page of that state with the same
 // `?state=` on it, and the Worker adds stage.js there. With no state it lists them all.
-import { STATES } from "./fixtures.js";
+import { PATHS, STATES } from "./fixtures.js";
 
 const wanted = new URLSearchParams(location.search).get("state");
 const state = STATES.find((s) => s.id === wanted);
-const PATH = {
-  s: "/s",
-  a: "/a",
-  code: "/code",
-  library: "/library",
-  signin: "/signin",
-  invite: "/invite",
-  restricted: "/restricted",
-  admin: "/admin",
-  account: "/account",
-  report: "/report",
-};
 
 function list() {
   const main = document.getElementById("index");
@@ -56,5 +44,5 @@ else if (state) {
   // `&proto=<name>` rides along to the real page, where the Worker adds public/proto/<name>.{css,js}.
   const proto = new URLSearchParams(location.search).get("proto");
   const extra = `${state.search ? `&${state.search}` : ""}${proto ? `&proto=${encodeURIComponent(proto)}` : ""}`;
-  location.replace(`${PATH[state.surface]}?state=${state.id}${extra}`);
+  location.replace(`${PATHS[state.surface]}?state=${state.id}${extra}`);
 } else list();

@@ -418,7 +418,12 @@ describe("the local dev loop (DEV_LOCAL)", () => {
     const real = await api("/a", { vars: local });
     expect(real.headers.get("Content-Security-Policy")).toContain(SELF_FRAMES);
     expect(real.headers.get("X-Frame-Options")).toBeNull();
-    expect((await serve("/dev/page", local)).status).toBe(200);
+    // Only the dev trees may frame (frame.html, fit.html).
+    const gallery = await serve("/dev/page", local);
+    expectHas(gallery, {
+      status: 200,
+      "Content-Security-Policy": `default-src 'none'; frame-src 'self'; ${SELF_FRAMES}; base-uri 'none'`,
+    });
     const css = await serve("/proto/x.css?proto=x", local);
     expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
   });

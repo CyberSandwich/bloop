@@ -228,6 +228,20 @@ const claim = (id, title, reply) => ({
   frames: () => [],
 });
 
+/** The page each surface's states open on. */
+export const PATHS = {
+  s: "/s",
+  a: "/a",
+  code: "/code",
+  library: "/library",
+  signin: "/signin",
+  invite: "/invite",
+  restricted: "/restricted",
+  admin: "/admin",
+  account: "/account",
+  report: "/report",
+};
+
 /** @type {ReturnType<typeof screen>[]} */
 export const STATES = [
   // Room screen: the QR and the claim
