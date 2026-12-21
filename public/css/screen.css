@@ -36,10 +36,10 @@
   place-items: safe center;
   padding: var(--top) max(var(--pad), env(safe-area-inset-right)) var(--top) max(var(--pad), env(safe-area-inset-left));
 }
-/* The group is fitted to the room (fitQr reads this padding), so its air above and below is here. On a short window it
-   gives way first: the group centers under the bar, not in the window. */
+/* The group is fitted to the room (fitQr reads this padding) and centers under the bar, not in the window: the same air
+   under the bar and at the foot, which gives way first on a short window. */
 .page-screen main[data-give] {
-  padding-block: calc(var(--top) + var(--space-5));
+  padding-block: calc(var(--top) + var(--space-5)) calc(16px + var(--space-5) + env(safe-area-inset-bottom));
 }
 .page-screen main[data-give~="space"] {
   padding-block: var(--top) calc(var(--inset) + env(safe-area-inset-bottom));
