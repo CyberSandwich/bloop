@@ -131,9 +131,12 @@ async function size() {
   } catch {
     return { code: 1, out: `size-limit gave no JSON:\n${result.out}` };
   }
-  const out = entries
-    .map((e) => `${e.passed ? "ok  " : "OVER"} ${e.name}: ${e.size} of ${e.sizeLimit} bytes gzip\n`)
-    .join("");
+  // CI's zlib packs up to 50 bytes worse than a Mac's: a page this close can pass here and fail there.
+  const mark = (/** @type {(typeof entries)[number]} */ e) => {
+    if (!e.passed) return "OVER";
+    return !process.env.CI && e.sizeLimit - e.size < 50 ? "WARN near the limit, CI may read it over:" : "ok  ";
+  };
+  const out = entries.map((e) => `${mark(e)} ${e.name}: ${e.size} of ${e.sizeLimit} bytes gzip\n`).join("");
   return { code: entries.every((e) => e.passed) ? 0 : 1, out, show: true };
 }
 
