@@ -6,7 +6,7 @@ import { build } from "./build-assets.mjs";
 
 // DEV_BUILD=1 (set by `npm run dev` only) adds public/dev/ and public/proto/ to dist/; CI and deploys never set it.
 const dev = process.env.DEV_BUILD === "1";
-// A dev build keeps earlier builds' v/ files for pages still open; DEV_PRUNE=1 (walk round) deletes them.
+// A dev build keeps earlier builds' v/ files for pages still open; DEV_PRUNE=1 deletes them.
 const keepOld = dev && process.env.DEV_PRUNE !== "1";
 
 /** @param {{ written: string[], deleted: string[] }} result */

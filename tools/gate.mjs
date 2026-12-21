@@ -2,7 +2,9 @@
 //   node tools/gate.mjs
 // Prints each step's time and the total. Exit 1 when a blocking step fails; WARN lines never fail.
 // Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the repo's decisions) skip when the file is
-// absent, as it always is in CI. The leak-check script lives outside the repo: `git config gate.leakCheck <path>` names it, unset skips the step.
+// absent, as it always is in CI. refs, internal docs and citations fail only in the main checkout and warn in a lane:
+// the docs are linked into every worktree, so one edit would fail them all. The leak-check script lives outside the
+// repo: `git config gate.leakCheck <path>` names it; unset skips the step, a path that does not exist warns.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -37,16 +39,9 @@ const COPY = [
   "src/worker/auth/templates.ts",
   "src/worker/auth/error-page.ts",
 ];
-// Files that fail `copy` today: a ratchet, so an entry leaves in the change that cleans the file (gate fails on a clean one).
-/** @type {readonly string[]} */
-const COPY_ALLOW = [];
-
 // Literals with one owner: a copy elsewhere in these paths fails the `literals` step. Each rule's owner is the only file
 // that may hold it (an owner holds none of the others' literals). Comment text is not tested.
 const LITERAL_SCOPE = ["src", "public/js", ":(exclude)public/js/vendor"];
-// Files that fail `literals` today: the same ratchet.
-/** @type {readonly string[]} */
-const LITERAL_ALLOW = [];
 const LITERAL_RULES = [
   { re: /\b86_?400_?000\b|24 \* 3_600_000|24 \* 60 \* 60 \* 1000/, owner: "public/js/shared/units.js", use: "DAY_MS" },
   { re: /\b60_000\b/, owner: "public/js/shared/units.js", use: "MINUTE_MS" },
@@ -291,7 +286,9 @@ function dependencies() {
 
 async function leak() {
   const script = git(["config", "--get", "gate.leakCheck"]);
-  if (!script || !existsSync(script)) return { code: 0, out: "skipped (gate.leakCheck unset)\n" };
+  if (!script) return { code: 0, out: "skipped (gate.leakCheck unset)\n" };
+  if (!existsSync(script))
+    return { code: 0, out: `WARN leak-check did NOT run: gate.leakCheck names ${script}, which does not exist\n` };
   const base = git(["rev-parse", "--verify", "--quiet", "origin/main"]);
   if (!base || base === git(["rev-parse", "HEAD"]))
     return { code: 0, out: "skipped (no commits ahead of origin/main)\n" };
@@ -313,40 +310,20 @@ function trackedPaths() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
-/**
- * A ratchet: an allowlisted file's findings are let through, and the list only shrinks: a listed file that is clean or
- * gone fails, so the entry is removed in the change that fixes it.
- * @param {string} name the allowlist's name @param {readonly string[]} allow
- * @param {Map<string, string[]>} found findings by file, for the files with any @param {string[]} scanned
- * @returns {string[]}
- */
-function ratchet(name, allow, found, scanned) {
-  const bad = [...found].filter(([f]) => !allow.includes(f)).flatMap(([, problems]) => problems);
-  for (const f of allow) {
-    if (!scanned.includes(f)) bad.push(`${f}: gone from the scope; remove it from ${name}`);
-    else if (!found.has(f)) bad.push(`${f}: clean now; remove it from ${name}`);
-  }
-  return bad;
-}
-
 /** A repeated literal has one owner: a copy elsewhere names the owner to import. */
 function literals() {
   const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
     (f) => /\.(?:js|ts)$/.test(f) && existsSync(`${ROOT}${f}`),
   );
-  /** @type {Map<string, string[]>} */
-  const found = new Map();
+  /** @type {string[]} */
+  const bad = [];
   for (const f of files) {
     const rules = LITERAL_RULES.filter((r) => r.owner !== f && (r.only?.test(f) ?? true));
-    /** @type {string[]} */
-    const problems = [];
     lines(readFileSync(`${ROOT}${f}`, "utf8")).forEach((line, i) => {
       const text = code(line);
-      for (const r of rules) if (r.re.test(text)) problems.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);
+      for (const r of rules) if (r.re.test(text)) bad.push(`${f}:${i + 1}: import ${r.use} from ${r.owner}`);
     });
-    if (problems.length) found.set(f, problems);
   }
-  const bad = ratchet("LITERAL_ALLOW", LITERAL_ALLOW, found, files);
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
@@ -356,19 +333,14 @@ function copy() {
     .map((l) => l.trim().toLowerCase())
     .filter((l) => l && !l.startsWith("#"));
   const files = lines(git(["ls-files", "--", ...COPY])).filter((f) => existsSync(`${ROOT}${f}`));
-  /** @type {Map<string, string[]>} */
-  const found = new Map();
+  /** @type {string[]} */
+  const bad = [];
   for (const f of files) {
     const text = readFileSync(`${ROOT}${f}`, "utf8").toLowerCase();
-    /** @type {string[]} */
-    const problems = [];
-    if (/[\u2013\u2014]/.test(text)) problems.push(`${f}: an en or em dash`);
+    if (/[\u2013\u2014]/.test(text)) bad.push(`${f}: an en or em dash`);
     for (const p of phrases)
-      if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text))
-        problems.push(`${f}: never say "${p}"`);
-    if (problems.length) found.set(f, problems);
+      if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text)) bad.push(`${f}: never say "${p}"`);
   }
-  const bad = ratchet("COPY_ALLOW", COPY_ALLOW, found, files);
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
@@ -419,6 +391,14 @@ function citations() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
+/** A step over the shared docs: outside the main checkout its failures are WARN lines.
+ * @param {() => Promise<{ code: number, out: string }>} fn */
+const mainOnly = (fn) => async () => {
+  const result = await fn();
+  if (result.code === 0 || ROOT === `${MAIN}/`) return result;
+  return { code: 0, out: result.out.replace(/^(?!WARN )(?=.)/gm, "WARN ") };
+};
+
 /** @type {{ name: string, fn: () => Promise<{ code: number, out: string, show?: boolean }> }[][]} */
 const STAGES = [
   [{ name: "format+lint", fn: format }],
@@ -431,15 +411,15 @@ const STAGES = [
     { name: "knip", fn: () => run(bin("knip"), ["--no-progress"]) },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
-    { name: "internal docs", fn: internalDocs },
-    { name: "refs", fn: refs },
+    { name: "internal docs", fn: mainOnly(internalDocs) },
+    { name: "refs", fn: mainOnly(refs) },
     { name: "threat ids", fn: threatIds },
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
     { name: "copy", fn: copy },
     { name: "literals", fn: literals },
     { name: "features", fn: features },
-    { name: "citations", fn: citations },
+    { name: "citations", fn: mainOnly(citations) },
     { name: "leak-check", fn: leak },
   ],
 ];
