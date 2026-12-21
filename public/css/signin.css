@@ -227,7 +227,9 @@ body {
     border-radius: var(--r-inner);
     font-size: var(--fs-15);
   }
-  #email-form > #email {
+  /* First in the row: the email, or the waitlist button where sign-ups are closed. */
+  #email-form > #email,
+  #email-form > #email[hidden] ~ #waitlist {
     flex: 1 0 calc(100% - var(--switch) - var(--space-2));
     margin-left: calc(var(--switch) + var(--space-2));
   }
