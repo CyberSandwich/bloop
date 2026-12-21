@@ -158,13 +158,15 @@
 }
 /* Breakpoints. A media query cannot read a property, so this is the one list; a layout class switches only here, a
    control's placement never does (a slot check measures it), and no file adds a width of its own.
-   480   two question buttons side by side
    640   a handset against wider: --inset and --pad above, the phone's buttons wrap, sheets center
+   720   the library's shortcuts list stands at the right edge
    768   the nav and the viewer's rail
    900   the phone's two columns
    1024  a desk's row columns and the legal pages' margin
    The band, written once in components.css: (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px),
-   the phone upright or on its side, where the action panel floats. */
+   the phone upright or on its side, where the action panel floats.
+   Heights: 600 short against tall (the band's side); 500 toasts side by side; 360 a sheet scrolls; 431 the
+   phone on its side (/a). Sign-in alone gives way in more steps (660, 540, 470 high; 680, 380, 320, 300, 260, 216 wide). */
 @media (min-width: 640px) {
   :root {
     --inset: 12px;
