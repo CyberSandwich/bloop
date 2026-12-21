@@ -233,6 +233,9 @@ body {
     flex: 1 0 calc(100% - var(--switch) - var(--space-2));
     margin-left: calc(var(--switch) + var(--space-2));
   }
+  #email-form > #waitlist {
+    min-height: 56px; /* the switch's */
+  }
 }
 /* Wide enough for the card to pass between Back and the corner mark. */
 @media (max-height: 469.98px) and (min-width: 680px) {
