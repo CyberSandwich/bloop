@@ -15,8 +15,7 @@ function uncopied() {
 
 /** The bar's fill is the share of the code's life left; the transition glides between the 1 s steps. */
 export function updateCount() {
-  if (!s.view?.code) return;
-  const from = s.view.code.expiresAt - CODE_TTL_MS;
+  const from = (s.view?.code?.expiresAt ?? 0) - CODE_TTL_MS;
   const left = 100 - 100 * Math.min(1, Math.max(0, (serverNow() - from) / (CODE_TTL_MS - CODE_GRACE_MS)));
   dom.count.style.setProperty("--left", String(left));
 }

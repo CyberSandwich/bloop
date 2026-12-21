@@ -26,14 +26,15 @@ function holds(/** @type {number} */ size, /** @type {boolean} */ beside) {
 }
 
 /**
- * The largest card this layout holds, a pixel a module down at a time, or 0: not even the floor, or the steps beside it
- * would be taller than it, so its panel would be uneven around it.
+ * The largest card this layout holds, a pixel a module down at a time, or 0: not even the floor (what qrSize makes of it,
+ * or a far zoomed-out page would never end), or the steps beside it would be taller than it, so its panel would be
+ * uneven around it.
  */
 function largest(/** @type {number} */ most, /** @type {boolean} */ beside) {
   let size = most;
   while (!holds(size, beside)) {
+    if (size <= qrSize(FLOOR, devicePixelRatio)) return 0;
     size = qrSize(size - 1, devicePixelRatio);
-    if (size < FLOOR) return 0;
   }
   return beside && dom.steps.offsetHeight > size + 1 ? 0 : size;
 }
