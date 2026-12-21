@@ -1,16 +1,18 @@
 // Lane worktrees with the private files an agent needs, which git never carries:
-//   node tools/wt.mjs <slug>        $TMPDIR/bloop-<slug> on lane/<slug> off origin/main, with CLAUDE.md, internal,
-//                                   tasks, .claude (the Stop hook and the --no-verify deny) and node_modules
-//                                   symlinked from the main checkout
+//   node tools/wt.mjs <slug>        ~/.local/git/bloop-wt/<slug> (or $BLOOP_WT_DIR/<slug>) on lane/<slug>, with
+//                                   CLAUDE.md, internal, tasks, .claude (the Stop hook and the --no-verify deny),
+//                                   node_modules and public/proto symlinked from the main checkout; a new lane/<slug>
+//                                   starts at origin/main, an existing one is checked out again (a lost worktree)
 //   node tools/wt.mjs done <slug>   removes that worktree and its branch; refuses a branch origin/main does not hold
 //                                   unless --force
+// Not $TMPDIR: tmp cleanup deleted live worktrees with unpushed work.
 // The symlinks are files to git, so .gitignore names them with no trailing slash.
 import { existsSync, lstatSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fail, git, MAIN } from "./lib.mjs";
 
-const LINKS = ["CLAUDE.md", "internal", "tasks", ".claude", "node_modules"];
+const LINKS = ["CLAUDE.md", "internal", "tasks", ".claude", "node_modules", "public/proto"];
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 
 const args = process.argv.slice(2);
@@ -20,10 +22,10 @@ const done = verb === "done";
 const slug = done ? maybeSlug : verb;
 if (!slug || !SLUG.test(slug)) fail("usage: node tools/wt.mjs <slug> | done <slug> [--force]  (slug: a-z, 0-9, -)");
 const branch = `lane/${slug}`;
-const path = join(resolve(process.env.TMPDIR || tmpdir()), `bloop-${slug}`);
+const path = join(resolve(process.env.BLOOP_WT_DIR || join(homedir(), ".local/git/bloop-wt")), slug);
 
 if (done) {
-  // The worktree is found by its branch, not by $TMPDIR: the owner's shell and the agent sandbox see different ones.
+  // The worktree is found by its branch, not by path: older lanes live under $TMPDIR.
   const listed = git(["worktree", "list", "--porcelain"], MAIN).out.split("\n\n");
   const mine = listed.find((entry) => entry.split("\n").includes(`branch refs/heads/${branch}`));
   const at = mine?.split("\n")[0]?.slice("worktree ".length) ?? path;
@@ -55,7 +57,13 @@ if (!lock.ok) {
   git -C "${MAIN}" merge --ff-only origin/main && npm --prefix "${MAIN}" ci --cache "$TMPDIR/npm"`);
 }
 // --no-track: setting an upstream writes .git/config, which the agent sandbox refuses.
-const added = git(["worktree", "add", "--quiet", "--no-track", "-b", branch, path, "origin/main"], MAIN);
+const exists = git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], MAIN).ok;
+const added = git(
+  exists
+    ? ["worktree", "add", "--quiet", path, branch]
+    : ["worktree", "add", "--quiet", "--no-track", "-b", branch, path, "origin/main"],
+  MAIN,
+);
 if (!added.ok) fail(added.err);
 for (const name of LINKS) {
   const target = join(MAIN, name);

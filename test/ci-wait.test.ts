@@ -41,5 +41,6 @@ describe("ci-wait landing check", () => {
     expect(onOriginMain(base, lane)).toBe(true);
     expect(onOriginMain(rivalSha, lane)).toBe(true);
     expect(onOriginMain(lost, lane)).toBe(false);
-  });
+    // About 16 git processes: near 5 s in the agent sandbox, so the default timeout flaked.
+  }, 20_000);
 });
