@@ -331,35 +331,44 @@ export function mount(host, { things, changing }) {
   }
   /** @param {number} t */
   const smooth = (t) => t * t * t * (t * (6 * t - 15) + 10);
-  /** Home from where it lies, round the card where that is in the way. @param {boolean} [quick] */
+  /** Home by the shortest way that keeps off the card: straight, or round one or two of its corners. @param {boolean} [quick] */
   function goHome(quick = false) {
     if (!puck || grip || trip.length || !away()) return;
     if (still()) return land();
     survey();
-    const pad = r + 12;
     /** @param {(b: import("./puck.js").Box) => number} pick @param {(...v: number[]) => number} f */
     const side = (pick, f) => f(...boxes.map(pick));
     const [left, top, right, foot] = [
-      side((b) => b.left - b.corner, Math.min) - pad,
-      side((b) => b.top - b.corner, Math.min) - pad,
-      side((b) => b.right + b.corner, Math.max) + pad,
-      side((b) => b.bottom + b.corner, Math.max) + pad,
+      side((b) => b.left - b.corner, Math.min),
+      side((b) => b.top - b.corner, Math.min),
+      side((b) => b.right + b.corner, Math.max),
+      side((b) => b.bottom + b.corner, Math.max),
     ];
+    /** How far from the card. @param {Pt} p */
+    const off = ([u, v]) => Math.hypot(u - Math.max(left, Math.min(u, right)), v - Math.max(top, Math.min(v, foot)));
     const { x, y } = puck;
-    /** @type {Pt[]} */
-    const by = [[x, y]];
-    const meets = Array.from({ length: 40 }, (_, i) => mix([x, y], home, i / 39)).some(
-      ([u, v]) => u > left + 8 && u < right - 8 && v > top + 8 && v < foot - 8,
-    );
-    if (meets) {
-      const below = foot < room[1] - r && Math.abs(y - foot) < Math.abs(y - top);
-      const edge = below ? foot : top;
-      const [near, then] = x > (left + right) / 2 ? [right, left] : [left, right];
-      if (below ? y < edge : y > edge) by.push([near, edge]);
-      if ((home[0] < left + pad && x > left) || (home[0] > right - pad && x < right)) by.push([then, edge]);
-    }
-    by.push(home);
-    const long = by.slice(1).reduce((sum, p, i) => sum + far(p, by[i] ?? p), 0);
+    // The way round keeps 12 px off, or as near as it lies (it rests a hairline off), so it never backs off first; but
+    // never so near it would cross the card. Squeezed nearer than that, it may not come nearer still.
+    const pad = Math.max(r + 1, Math.min(r + 12, off([x, y])));
+    /** @param {Pt[]} by */
+    const length = (by) => by.slice(1).reduce((sum, p, i) => sum + far(p, by[i] ?? p), 0);
+    /** @param {Pt} p @param {Pt} q */
+    const wide = (p, q) =>
+      Array.from({ length: 40 }, (_, k) => mix(p, q, k / 39)).every((s) => off(s) > Math.min(pad, off(p)) - 1);
+    /** @param {Pt[]} by */
+    const clear = (by) => by.every((p, i) => !i || wide(by[i - 1] ?? p, p));
+    // Under the card only where the window has room, or it lies under it already.
+    const corners = /** @type {Pt[]} */ ([
+      [left - pad, top - pad],
+      [right + pad, top - pad],
+      [right + pad, foot + pad],
+      [left - pad, foot + pad],
+    ]).filter(([, v]) => v < top || v < room[1] - r || y > foot);
+    // Round two corners only along one side of the card.
+    const pairs = corners.flatMap((c) => corners.filter((d) => d !== c && (d[0] === c[0] || d[1] === c[1])).map((d) => [c, d]));
+    const ways = [[], ...corners.map((c) => [c]), ...pairs].map((w) => /** @type {Pt[]} */ ([[x, y], ...w, home]));
+    const by = ways.filter(clear).sort((a, b) => length(a) - length(b))[0] ?? [[x, y], home];
+    const long = length(by);
     // Round again as it sets out.
     body.animate([{ transform: body.style.transform }, { transform: "none" }], timing("--dur-morph", "--ease-morph"));
     body.style.transform = "";
