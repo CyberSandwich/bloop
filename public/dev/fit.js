@@ -6,8 +6,10 @@ import { parseSize, SIZES } from "./sizes.js";
 
 /** The pinned clock every state loads with (metrics.js `?now=`). */
 const NOW = 1_800_000_000_000;
-const AT_ONCE = 4;
+const AT_ONCE = 12;
 const POLL_MS = 300;
+/** All frames share this thread: a busy one answers late, and a dropped answer would never settle. */
+const ANSWER_MS = 3000;
 const GIVE_UP_MS = 30_000;
 /** A sign-in state with steps runs a real Turnstile check, which the ready signal does not see. */
 const TURNSTILE_MS = 10_000;
@@ -57,7 +59,7 @@ async function settle(/** @type {Window} */ win, /** @type {number} */ least) {
     await sleep(POLL_MS);
     const answer = new Promise((done) => {
       answers.set(win, done);
-      setTimeout(done, POLL_MS);
+      setTimeout(done, ANSWER_MS);
     });
     win.postMessage("parity-measure", location.origin);
     const data = /** @type {any} */ (await answer);
@@ -82,6 +84,12 @@ function seen(/** @type {Element} */ el) {
   const r = el.getBoundingClientRect();
   return r.width > 1 && r.height > 1 && r.right > 0 && r.bottom > 0 ? r : null;
 }
+
+/** A link among words is held to its line, not to a button's size (WCAG 2.5.8, inline). */
+const inSentence = (/** @type {Element} */ el) => {
+  const words = (/** @type {Element | null | undefined} */ e) => (e?.textContent ?? "").replace(/\s+/g, "").length;
+  return el.localName === "a" && words(el.closest("p")) > words(el);
+};
 
 /** The four checks on a settled page. */
 function measure(/** @type {Window} */ win, /** @type {string} */ surface, /** @type {number} */ width) {
@@ -113,9 +121,14 @@ function measure(/** @type {Window} */ win, /** @type {string} */ surface, /** @
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       if (w > 0.5 && h > 0.5)
-        add(fails, "overlap", `${named(a.el)} x ${named(b.el)} (${Math.round(w)}×${Math.round(h)})`);
+        // A toast floats over the page by design.
+        add(
+          a.el.closest(".toast") || b.el.closest(".toast") ? warns : fails,
+          "overlap",
+          `${named(a.el)} x ${named(b.el)} (${Math.round(w)}×${Math.round(h)})`,
+        );
     }
-    if (a.r.width < TAP - 0.5 || a.r.height < TAP - 0.5)
+    if (!inSentence(a.el) && (a.r.width < TAP - 0.5 || a.r.height < TAP - 0.5))
       add(width >= 1024 ? warns : fails, "tap", `${named(a.el)} ${Math.round(a.r.width)}×${Math.round(a.r.height)}`);
   }
 
