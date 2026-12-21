@@ -13,9 +13,12 @@ const SHARE = 11.56 / 12;
 /** How long it lies there, once its throw is spent, before it sets out for home. */
 const HOME_WAIT_S = 0.25;
 /** The trail's dots: the grid, a dot, the strongest one afloat and in a print. */
-const DOT = { GAP: 12, SIZE: 1.4, PEAK: 0.4, PRINT: 0.36 };
-/** The prints it leaves as it moves: how many at most, how far apart in radii, how long each takes to fade. */
-const PRINT = { MOST: 12, APART: 0.5, FADE_MS: 700 };
+const DOT = { GAP: 12, SIZE: 1.4, PEAK: 0.4, PRINT: 0.2 };
+/**
+ * The prints it leaves as it moves: how many at most, how far apart in radii, how long each takes to fade. Close and
+ * faint, so where they overlap they blend into one tail; enough of them that a fast throw rarely reuses one still showing.
+ */
+const PRINT = { MOST: 24, APART: 0.25, FADE_MS: 1400 };
 /** How far the eyes go, as a share of the drawing's width, and how long they take to close most of the gap. */
 const LOOK = { REACH: 270 / 1880, REST: 196 / 1880, LAG_S: 0.05 };
 /** A pointer this many radii from its middle wakes it. */
@@ -148,7 +151,7 @@ export function mount(host, { things, changing }) {
     const [left, top] = [p[0], p[1]].map((v) => Math.round((v - half) / DOT.GAP) * DOT.GAP);
     one.el.style.transform = `translate(${left}px, ${top}px)`;
     // One fade each, played again: making one anew costs far more.
-    one.run ??= one.el.animate({ opacity: [1, 0] }, PRINT.FADE_MS);
+    one.run ??= one.el.animate({ opacity: [1, 0] }, { duration: PRINT.FADE_MS, easing: "ease-in-out" });
     one.run.effect?.updateTiming({ delay });
     one.run.currentTime = 0;
     one.run.play();
@@ -310,7 +313,8 @@ export function mount(host, { things, changing }) {
       const [lo, hi] = [long[i - 1] ?? 0, long[i] ?? 0];
       return mix(line[i - 1] ?? home, line[i] ?? home, (d - lo) / (hi - lo || 1));
     };
-    const N = 48;
+    // A keyframe a display frame: the browser joins them by straight lines, so fewer would show as a judder.
+    const N = Math.max(48, Math.ceil(ms / 16));
     const spots = Array.from({ length: N + 1 }, (_, i) => spot(Math.min(total, total * ease(i / N))));
     const frames = spots.map(([x, y], i) => ({
       transform: `${place(x, y)} rotate(${(turn * (1 - ease(i / N))).toFixed(2)}deg)`,

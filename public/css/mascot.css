@@ -143,44 +143,49 @@
     transform: rotate(0.3deg);
   }
 }
+/* Each lights as the mark comes down on it, then fades slowly as the mark leaves, gone before it comes back. */
 @keyframes m-wake-low {
   0%,
-  19%,
-  33%,
-  49%,
-  63%,
-  77%,
+  27%,
+  58%,
+  88%,
   100% {
+    animation-timing-function: ease-in-out;
     opacity: 0;
   }
   9% {
+    animation-timing-function: ease-in-out;
     opacity: 1;
   }
   41% {
+    animation-timing-function: ease-in-out;
     opacity: 0.7;
   }
   70% {
+    animation-timing-function: ease-in-out;
     opacity: 0.3;
   }
 }
 @keyframes m-wake-high {
   0%,
-  17%,
-  33%,
-  48%,
-  64%,
-  77%,
-  91%,
+  13%,
+  43%,
+  73%,
+  96%,
   100% {
+    animation-timing-function: ease-in-out;
     opacity: 0;
   }
   25% {
+    animation-timing-function: ease-in-out;
     opacity: 1;
   }
   56% {
+    animation-timing-function: ease-in-out;
     opacity: 0.5;
   }
   84% {
+    animation-timing-function: ease-in-out;
     opacity: 0.12;
   }
 }
