@@ -14,10 +14,12 @@
 .m-hero.is-held {
   cursor: grabbing;
 }
+/* The mark fills its box: the script measures it from the box. `.icon`'s glyph scale is for icons in a line, not this. */
 .m-hero svg {
   display: block;
   width: 100%;
   height: auto;
+  scale: none;
 }
 .m-in {
   fill: var(--surface);
@@ -36,13 +38,17 @@
 .m-roll {
   position: relative;
 }
-/* Afloat (set by the script for about 5 s, after it arrives or is woken) only at home; both rise and settle level, so
-   resting adds no jump. The animation's end clears the class. Reduced motion: the script never sets it. */
-.m-hero.is-afloat:not(.is-out) .m-float {
-  animation: m-bob 5s linear;
+/* Afloat (set by the script after it arrives, from the last of its fall, or when woken), for --afloat; both rise and
+   settle level, so resting adds no jump. The animation's end clears the class; the script never sets it while the mark
+   is held or thrown, nor under reduced motion. */
+.m-hero {
+  --afloat: 9s;
 }
-.m-hero.is-afloat:not(.is-out) .m-roll {
-  animation: m-roll 5s linear;
+.m-hero.is-afloat .m-float {
+  animation: m-bob var(--afloat) linear;
+}
+.m-hero.is-afloat .m-roll {
+  animation: m-roll var(--afloat) linear;
 }
 /* The dots it trails stay where it left them, behind everything on the page, and fade there. */
 .m-print,
@@ -58,7 +64,7 @@
   left: 0;
 }
 /* Afloat: one disc of dots lies where it is lowest, one where it is highest. Each lights as the mark covers it, so it is
-   uncovered as the mark leaves. The timings keep step with the bob. */
+   uncovered as the mark leaves, as strongly as far as it goes. The timings keep step with the bob. */
 .m-wake {
   position: absolute;
   top: 50%;
@@ -68,34 +74,42 @@
 .m-wake.is-above {
   translate: -50% calc(-50% - var(--bob, 16px));
 }
-.m-hero.is-afloat:not(.is-out) .is-below {
-  animation: m-wake-low 5s linear;
+.m-hero.is-afloat .is-below {
+  animation: m-wake-low var(--afloat) linear;
 }
-.m-hero.is-afloat:not(.is-out) .is-above {
-  animation: m-wake-high 5s linear;
+.m-hero.is-afloat .is-above {
+  animation: m-wake-high var(--afloat) linear;
 }
-/* One breath of 5 s: down, up, then ever smaller, level at the end. */
+/* One long breath: down, up, and so on ever smaller, level at the end. */
 @keyframes m-bob {
   0%,
   100% {
     animation-timing-function: ease-in-out;
     transform: none;
   }
-  15% {
+  9% {
     animation-timing-function: ease-in-out;
     transform: translateY(var(--bob, 16px));
   }
-  45% {
+  25% {
     animation-timing-function: ease-in-out;
     transform: translateY(calc(-1 * var(--bob, 16px)));
   }
+  41% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(calc(0.7 * var(--bob, 16px)));
+  }
+  56% {
+    animation-timing-function: ease-in-out;
+    transform: translateY(calc(-0.5 * var(--bob, 16px)));
+  }
   70% {
     animation-timing-function: ease-in-out;
-    transform: translateY(calc(0.5 * var(--bob, 16px)));
+    transform: translateY(calc(0.3 * var(--bob, 16px)));
   }
-  88% {
+  84% {
     animation-timing-function: ease-in-out;
-    transform: translateY(calc(-0.2 * var(--bob, 16px)));
+    transform: translateY(calc(-0.12 * var(--bob, 16px)));
   }
 }
 @keyframes m-roll {
@@ -104,40 +118,69 @@
     animation-timing-function: ease-in-out;
     transform: none;
   }
-  15% {
+  9% {
     animation-timing-function: ease-in-out;
     transform: rotate(-3deg);
   }
-  45% {
+  25% {
     animation-timing-function: ease-in-out;
     transform: rotate(3deg);
   }
+  41% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(-2deg);
+  }
+  56% {
+    animation-timing-function: ease-in-out;
+    transform: rotate(1.4deg);
+  }
   70% {
     animation-timing-function: ease-in-out;
-    transform: rotate(-1.5deg);
+    transform: rotate(-0.8deg);
   }
-  88% {
+  84% {
     animation-timing-function: ease-in-out;
-    transform: rotate(0.6deg);
+    transform: rotate(0.3deg);
   }
 }
 @keyframes m-wake-low {
   0%,
-  35%,
+  19%,
+  33%,
+  49%,
+  63%,
+  77%,
   100% {
     opacity: 0;
   }
-  15% {
+  9% {
     opacity: 1;
+  }
+  41% {
+    opacity: 0.7;
+  }
+  70% {
+    opacity: 0.3;
   }
 }
 @keyframes m-wake-high {
   0%,
-  65%,
+  17%,
+  33%,
+  48%,
+  64%,
+  77%,
+  91%,
   100% {
     opacity: 0;
   }
-  45% {
+  25% {
     opacity: 1;
+  }
+  56% {
+    opacity: 0.5;
+  }
+  84% {
+    opacity: 0.12;
   }
 }

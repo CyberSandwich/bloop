@@ -1,4 +1,4 @@
-// The mark, afloat beside the card: it floats in, bobs for about 5 s and rests; the eyes follow the pointer always. A
+// The mark, afloat beside the card: it floats in, bobs for about 9 s and rests; the eyes follow the pointer always. A
 // pointer that moves near it, a tap or a drag wakes it; dragged it is thrown and drifts home. Decorative (the host is
 // aria-hidden, nothing here is focusable), and a drag changes nothing else on the page. Loaded lazily, after first paint.
 // Every picture is drawn once and from then on only moved, turned, stretched or faded, which the browser does alone:
@@ -266,7 +266,7 @@ export function mount(host, { things, changing }) {
     quiet = 0;
     wakeUp();
   };
-  /** Afloat for its 5 s (mascot.css ends it and clears the class); reduced motion: it simply lies there. */
+  /** Afloat for its --afloat (mascot.css ends it and clears the class); reduced motion: it simply lies there. */
   const bob = () => hero.classList.toggle("is-afloat", !still() && !away());
   /** At home, round, and afloat once more. */
   function land() {
@@ -432,7 +432,12 @@ export function mount(host, { things, changing }) {
     enter() {
       if (!settle() || still()) return;
       hero.classList.add("is-out");
-      sail([[home[0] - 48, -r - 24], home], 2800, (t) => 1 - (1 - t) ** 3.2, -24);
+      const ms = 2800;
+      sail([[home[0] - 48, -r - 24], home], ms, (t) => 1 - (1 - t) ** 3.2, -24);
+      // Its fall barely moves in its last stretch: the bob starts there, so it flows on and never stops dead first.
+      setTimeout(() => {
+        if (!puck) hero.classList.add("is-afloat");
+      }, ms * 0.6);
     },
     /** The card changes by it: it is pushed on, or where a box now stands on it, steps out from under. */
     makeWay() {

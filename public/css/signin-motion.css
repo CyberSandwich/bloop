@@ -136,7 +136,7 @@
     --wide: min(140px, 50dvh - 250px, 100vw - 252px);
     width: var(--wide);
     /* it takes no height of its own, or the equal rows would grow past the window */
-    margin: calc(-1 * var(--wide)) 0 92px;
+    margin: calc(-1 * var(--wide)) 0 104px;
   }
   .bar > .logo {
     display: none;
