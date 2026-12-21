@@ -8,7 +8,7 @@ import { nextSeq, reportBody } from "./core/demo.js";
 import { PID_KEY, refOf, SID_KEY, sameScreen } from "./core/store.js";
 import { ENDED_HOLD_MS, ENDED_QR_RETURN_MS } from "./core/timing.js";
 import { ariaFlag, frameThrottle, isFramed, reloadOnRestore, setText, wsUrl } from "./core/ui.js";
-import { updateRing, wireCopy } from "./screen-code.js";
+import { updateCount, wireCopy } from "./screen-code.js";
 import { keyNow } from "./screen-paint.js";
 import { fitQr } from "./screen-qr.js";
 import { api, buttons, DEMO, dom, ending, pids, s, shownHere, store } from "./screen-state.js";
@@ -264,17 +264,19 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     // The bar and footer wait for the first paint only once the script runs (app.css is-booting).
     document.body.classList.add("is-booting");
     dom.main.dataset.mode = "idle";
-    dom.typedHost.textContent = location.host;
+    dom.typedSite.textContent = `${location.host}/code`;
     wire();
     // The room is main's box, whatever the window does to it.
     new ResizeObserver(frameThrottle(fitQr)).observe(dom.main);
+    // The steps' width is their words': the font arriving late changes it.
+    void document.fonts.ready.then(fitQr);
     addEventListener("online", () => s.channel?.nudge());
     addEventListener("pagehide", () => launcher.closePdf());
     reloadOnRestore();
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) s.channel?.wake();
     });
-    setInterval(() => (dom.main.dataset.mode === "waiting" ? updateRing() : undefined), 1000);
+    setInterval(() => (dom.main.dataset.mode === "waiting" ? updateCount() : undefined), 1000);
     boot();
   }
 

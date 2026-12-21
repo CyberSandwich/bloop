@@ -8,7 +8,7 @@ import { firstFile, hasPdf, screenKey } from "./core/states.js";
 import { refOf } from "./core/store.js";
 import { CODE_GRACE_MS, ENDED_QR_RETURN_MS, ENDED_SKIP_GRACE_MS, ERROR_RECOVER_MS } from "./core/timing.js";
 import { focusTitle, lostFocus, setText, show } from "./core/ui.js";
-import { drawCode, updateRing } from "./screen-code.js";
+import { drawCode, updateCount } from "./screen-code.js";
 import { fitQr } from "./screen-qr.js";
 import { after, buttons, cancel, DEMO, dom, ending, reportLink, s, serverNow } from "./screen-state.js";
 import { clockLabel } from "./shared/date.js";
@@ -127,6 +127,7 @@ export function createPaint({ viewer, launcher }) {
     dom.qrPanel.classList.toggle("is-scanned", mode === "scanned");
     const code = v?.code && mode === "waiting" ? v.code : null;
     if (code) drawCode(code);
+    show(dom.count, !!code);
     dom.qrPanel.classList.toggle("is-empty", s.shown === null);
     setText(dom.matchEl, v?.match ?? "");
     show(dom.matchEl, mode === "scanned");
@@ -182,7 +183,7 @@ export function createPaint({ viewer, launcher }) {
     const title = row instanceof HTMLElement && row.offsetParent ? row : copy.heading ? dom.heading : null;
     if (changed && title && lostFocus()) focusTitle(title);
     fitQr();
-    if (mode === "waiting") updateRing();
+    if (mode === "waiting") updateCount();
     schedule(key);
   }
 

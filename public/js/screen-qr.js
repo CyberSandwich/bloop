@@ -1,43 +1,59 @@
-// The QR card's fit: how large it is and whether the text sits beside it or under it. A slot check on the room the page
-// gives main, as the viewer's pill takes (core/placement.js), never a viewport query.
+// The QR card's fit: how large it is, whether the steps sit beside it or under it, and what gives way when the room is
+// short. A slot check on the room the page gives main, as the viewer's pill takes (core/placement.js), never a viewport
+// query.
 import { qrSize } from "./core/qr.js";
 import { dom } from "./screen-state.js";
 
-/** The card's size, its QR's and the ring's: the card is the QR. */
-const sizeQr = (/** @type {number} */ n) => ["width", "height"].map((k) => dom.qrSvg.setAttribute(k, String(n)));
+/** The card: 5 px a module at least (about 5.4 cm: a camera reads it from arm's length), and at most SHARE of main's
+ * height and MOST px, on a TV. */
+const FLOOR = 205;
+const SHARE = 0.6;
+const MOST = 720;
+/** What gives way, in this order, each on top of the last (screen.css, [data-give]): the spacing, the steps' height, the
+ * headers, the panels with the steps' words, the site's step. */
+const GIVE = ["space", "steps", "heads", "panels", "site"];
+
+/** Draws one layout and says whether main holds it. */
+function holds(/** @type {number} */ size, /** @type {boolean} */ beside) {
+  const { main, pane, qrSvg } = dom;
+  main.classList.toggle("is-beside", beside);
+  for (const side of ["width", "height"]) qrSvg.setAttribute(side, String(size));
+  // The text follows the card (screen.css).
+  pane.style.setProperty("--qr", `${size}px`);
+  const css = getComputedStyle(main);
+  const room = main.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+  return pane.offsetHeight <= room && pane.scrollWidth <= pane.clientWidth;
+}
 
 /**
- * The layout from the room each one leaves the QR: beside the text where that holds it as large as stacking would (a
- * tie goes beside), else stacked under the title. Each is measured with the card at 0, inside main's padding; beside,
- * the block is centered, so twice the card's left is the width the text leaves it. No card on the page, no layout. The
- * ring is the card's edge (its radius): its dash starts at the top center and runs clockwise.
+ * The largest card this layout holds, a pixel a module down at a time, or 0: not even the floor, or the steps beside it
+ * would be taller than it, so its panel would be uneven around it.
+ */
+function largest(/** @type {number} */ most, /** @type {boolean} */ beside) {
+  let size = most;
+  while (!holds(size, beside)) {
+    size = qrSize(size - 1, devicePixelRatio);
+    if (size < FLOOR) return 0;
+  }
+  return beside && dom.steps.offsetHeight > size + 1 ? 0 : size;
+}
+
+/**
+ * The first step of GIVE that holds the card, beside or stacked, whichever leaves it larger (a tie goes beside). A window
+ * too short even for the last keeps the floor and clips the foot (screen.css centers safely). No card, no layout: [data-give] is on main only with one.
  */
 export function fitQr() {
-  const { main, pane, qrPanel, ringRect } = dom;
+  const { main, qrPanel } = dom;
   if (!qrPanel.offsetParent) {
-    document.body.style.removeProperty("--k");
-    return main.classList.remove("is-beside");
+    main.classList.remove("is-beside");
+    return main.removeAttribute("data-give");
   }
-  // A large screen is read from further away: past 720 by 900 everything grows with the room, at most twice (screen.css).
-  const k = Math.min(2, Math.max(1, Math.min(main.clientWidth / 720, main.clientHeight / 900)));
-  document.body.style.setProperty("--k", String(k));
-  sizeQr(0);
-  main.classList.add("is-beside");
-  const side = 2 * qrPanel.offsetLeft;
-  main.classList.remove("is-beside");
-  const slot = main.clientHeight;
-  const room = slot - 2 * parseFloat(getComputedStyle(main).paddingTop);
-  // Half the slot, and at least 205 (5 px a module, about 5.4 cm: a camera reads it from arm's length) where it fits.
-  const want = Math.max(205, slot / 2);
-  const under = Math.min(want, pane.clientWidth, room - pane.offsetHeight);
-  const beside = Math.min(want, side, room);
-  main.classList.toggle("is-beside", beside >= under);
-  // The card never drops below the floor: a window too short for it clips the foot (screen.css centers safely).
-  const size = qrSize(Math.max(205, beside, under), devicePixelRatio);
-  sizeQr(size);
-  pane.style.setProperty("--qr", `${size}px`);
-  const r = parseFloat(getComputedStyle(qrPanel).borderTopLeftRadius);
-  ringRect.setAttribute("rx", String(r));
-  const perimeter = 4 * (size - 2 * r) + 2 * Math.PI * r;
-  ringRect.setAttribute("stroke-dashoffset", String((-100 * (size / 2 - r)) / perimeter));
+  const most = qrSize(Math.max(FLOOR, Math.min(main.clientHeight * SHARE, MOST)), devicePixelRatio);
+  for (let given = 0; given <= GIVE.length; given++) {
+    main.dataset.give = GIVE.slice(0, given).join(" ");
+    const [beside, under] = [largest(most, true), largest(most, false)];
+    if (!beside && !under && given < GIVE.length) continue;
+    holds(Math.max(beside, under) || qrSize(FLOOR, devicePixelRatio), beside > 0 && beside >= under);
+    return;
+  }
 }

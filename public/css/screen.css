@@ -1,7 +1,6 @@
 /* The room screen, /s (screen.js). After base.css and components.css. */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-:is([data-mode="waiting"], [data-mode="scanned"]) h1,
 .narrow-title {
   font-size: var(--fs-44);
   line-height: 1.05;
@@ -15,6 +14,11 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  /* A TV's GPU: the glass blurs less here. */
+  --glass-filter: blur(12px) saturate(2);
+  /* Waiting's surfaces are lifted by shadow alone, no ring: a soft shade on every side keeps the top edge. */
+  --sh-soft: 0 0 16px var(--hairline);
+  --sh-lift: var(--sh-soft), 0 10px 30px color-mix(in srgb, var(--black) 12%, transparent);
 }
 /* viewport-fit=cover: the corner bar and the content stay inside a notch's and a home bar's safe area. */
 .page-screen .bar {
@@ -22,13 +26,8 @@
   padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
     calc(var(--inset) + env(safe-area-inset-left));
 }
-/* --k, the waiting screen's scale on a large display (fitQr sets it and clears it once the card goes). */
-.page-screen .bar,
-:is([data-mode="waiting"], [data-mode="scanned"]) :is(#stage, .hint, .code-row, #controls) {
-  zoom: var(--k, 1);
-}
 .page-screen main {
-  --top: calc((var(--inset) + var(--frame-h) + 16px) * var(--k, 1) + env(safe-area-inset-top));
+  --top: calc(var(--inset) + var(--frame-h) + 16px + env(safe-area-inset-top));
   flex: 1;
   min-height: 0;
   display: grid;
@@ -37,9 +36,13 @@
   place-items: safe center;
   padding: var(--top) max(var(--pad), env(safe-area-inset-right)) var(--top) max(var(--pad), env(safe-area-inset-left));
 }
-/* The fitted card leaves no slack, so the title would sit 16 under the corner pills; fitQr reads this padding. */
-.page-screen main:is([data-mode="waiting"], [data-mode="scanned"]) {
-  padding-block: calc(var(--top) + var(--space-2));
+/* The group is fitted to the room (fitQr reads this padding), so its air above and below is here. On a short window it
+   gives way first: the group centers under the bar, not in the window. */
+.page-screen main[data-give] {
+  padding-block: calc(var(--top) + var(--space-5));
+}
+.page-screen main[data-give~="space"] {
+  padding-block: var(--top) calc(var(--inset) + env(safe-area-inset-bottom));
 }
 .pane {
   position: relative;
@@ -68,27 +71,27 @@
 .line:empty {
   display: none;
 }
-/* No width cap: fitQr bounds the card by the height, and a capped pane would stack it on a wide screen. */
-:is([data-mode="waiting"], [data-mode="scanned"]) .pane {
-  gap: calc(var(--space-5) * var(--k, 1));
-  max-width: none;
-}
-/* Unseen but announced: with the list showing, while presenting (pure black leaves the heading no contrast), and
-   under a claim, which shows the match number alone. */
+/* Unseen but announced: the title with the list showing, while presenting (pure black leaves the heading no contrast),
+   while waiting (the headers say it) and under a claim, which shows the match number alone; "or" where the steps are
+   under the card; and the steps' words where they gave way. */
 main:has(> .side:not([hidden])) #stage,
 .is-presenting #stage,
-.is-claimed #stage {
+[data-mode="waiting"] #stage,
+.is-claimed #stage,
+main:not(.is-beside) .way-or.glass,
+[data-give~="panels"] .step-label {
   position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
 }
 /* The QR's quiet zone is the card's padding; the card is the number tile (components.css .num-tile). */
 .qr-card {
-  grid-area: qr;
   position: relative;
+  align-self: center;
   line-height: 0;
 }
 #qr {
@@ -106,28 +109,56 @@ main:has(> .side:not([hidden])) #stage,
   opacity: 0;
 }
 /* A reloaded claim cannot redraw its code, so a live one hides its QR too: one look. */
-:is(.is-empty, .is-scanned) :is(#qr, .ring) {
+:is(.is-empty, .is-scanned) #qr {
   visibility: hidden;
 }
-.ring {
+/* A new code on its way for more than 200 ms: a ring over the blank card, in its box. */
+[data-mode="waiting"] .is-empty::after {
+  content: "";
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset: 44%;
+  border: calc(var(--qr) * 0.017) solid var(--ink-a10);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation:
+    spin 0.8s linear infinite,
+    late 0.2s step-end;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+/* The countdown: a glass bar from the bar's buttons to its corner, as tall and as round as they are. Its fill is the
+   track's whole box, slid out to the left (--left, 0 to 100: the share of the code's life left), so its round end keeps
+   its shape; it deepens from pale to the full accent as it drains. */
+.count {
+  flex: 1;
+  min-width: 0;
+  height: var(--frame-h);
+  padding: var(--space-2);
+  border-radius: var(--r-card);
+}
+.count > div {
   height: 100%;
-  overflow: visible;
-  pointer-events: none;
+  overflow: hidden;
+  border-radius: calc(var(--r-card) - var(--space-2));
+  background: var(--ink-a08);
 }
-.ring rect {
-  fill: none;
-  stroke: var(--robin-deep);
-  stroke-width: calc(6px * var(--k, 1));
-  stroke-linecap: round;
-  transition: stroke-dasharray 1s linear;
+.count i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--robin-deep) calc(100% - var(--left, 100) * 0.65%), transparent);
+  transform: translateX(calc((var(--left, 100) - 100) * 1%));
+  transition: transform 1s linear;
 }
-.ring.is-out rect {
-  visibility: hidden;
-}
-.ring.snap rect {
+.count.snap i {
   transition: none;
 }
 /* Claimed: the card, blank of its QR, shows the digits to compare (components.css .num), sized by the card (fitQr sets
@@ -139,95 +170,220 @@ main:has(> .side:not([hidden])) #stage,
   display: grid;
   place-items: center;
 }
-.code-row,
-[data-mode="scanned"] #controls {
-  grid-area: code;
+/* The two ways in, side by side or stacked (fitQr, .is-beside): each a header chip over a glass panel, the QR card in
+   one and the two steps in the other. The chips and the steps' text grow with the card (--qr) to a cap; a chip is all in
+   em, so its glyph's tile stays concentric. */
+.way {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  gap: var(--space-4);
+}
+.way-head,
+.way-or.glass {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 2.9em;
+  padding: 0 0.95em;
+  border-radius: 1.2em;
+  color: var(--ink-2);
+  font-size: clamp(var(--fs-19), var(--qr, 0px) * 0.046, var(--fs-30));
+  font-weight: 600;
+  white-space: nowrap;
+}
+.way-head {
+  padding: 0 0.75em 0 0.5em;
+}
+:is(.way-head, .steps) .icon {
+  width: 1.2em;
+  height: 1.2em;
+}
+/* The header's glyph on its white tile. */
+.way-head .icon {
+  box-sizing: content-box;
+  padding: 0.35em;
+  border-radius: 0.7em;
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+  color: var(--ink);
+  scale: 1;
+}
+.way-panel {
+  --in: var(--space-6);
+  padding: var(--in);
+  border-radius: calc(var(--r-stage) + var(--in));
+}
+:is(.count, .way-head, .way-or, .way-panel).glass {
+  box-shadow: var(--glass-edge), var(--sh-lift);
+}
+.way .qr-card {
+  box-shadow:
+    var(--sh-soft),
+    0 30px 60px -30px color-mix(in srgb, var(--black) 35%, transparent);
+}
+/* The steps: two white cards the QR card's kind, sharing its height beside it. */
+.steps {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 0.5em;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(var(--fs-22), var(--qr, 0px) * 0.054, var(--fs-40));
+}
+.step,
+.step-name {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+}
+.step {
+  padding: 1em 0.8em;
+  border-radius: var(--r-stage);
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+}
+.step-name {
+  font-weight: 600;
+  line-height: 1.35;
+}
+.step-label {
+  font-size: 0.9em;
+}
+.step-num {
+  display: grid;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 0.45em;
+  background: var(--ink-2);
+  color: var(--surface);
+  font-size: 1.1em;
 }
 .code-row {
   display: flex;
-  gap: var(--space-3);
+  gap: 0.5em;
 }
-/* New Code comes first, so the card's own width never moves it. */
-#b-copy {
-  padding: 0 var(--space-4);
-  font-size: var(--fs-22);
-  font-variant-numeric: tabular-nums;
+/* New Code comes first, so the code's own width never moves it. */
+.steps .framed {
+  --frame-h: max(56px, 2.4em);
+  box-shadow: var(--sh-lift);
+  font-size: 1em;
+}
+.steps .copies {
+  gap: 0.45em;
+  padding: 0 0.9em;
+}
+@media (hover: hover) {
+  .steps button.framed:not(:disabled):hover {
+    box-shadow:
+      var(--sh-lift),
+      0 0 0 1px var(--g2);
+  }
 }
 .code {
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
 }
-.code-card .done,
-.code-card.is-copied .icon:not(.done) {
+.copies .done,
+.copies.is-copied .icon:not(.done) {
   display: none;
 }
-.code-card.is-copied .done {
+.copies.is-copied .done {
   display: block;
 }
-.hint {
-  grid-area: hint;
+/* What gives way in a short window, one more at a time (fitQr's GIVE; "space" is also main's padding above). */
+[data-give~="space"] .way-panel {
+  --in: var(--space-4);
 }
-/* The longest line (about 23 em) holds one line within the QR card (fitQr sets --qr). */
-.hint {
-  font-size: clamp(13px, calc(var(--qr, 360px) / 24 / var(--k, 1)), var(--fs-19));
-  color: var(--muted);
+[data-give~="steps"] .step {
+  gap: 0.25em;
+  padding: 0.4em 0.8em;
+}
+[data-give~="steps"] .step-name {
+  flex-flow: row;
+}
+[data-give~="steps"] .step-num {
+  width: 1.2em;
+  height: 1.2em;
+  border-radius: 0.3em;
+  font-size: 1em;
+}
+/* The cards stand on the page, a step in one row. */
+[data-give~="panels"] .way-panel {
+  display: contents;
+}
+[data-give~="panels"] .steps {
+  height: auto;
+  font-size: var(--fs-17);
+}
+[data-give~="panels"] .step {
+  flex-flow: row;
+  padding: var(--space-2);
+}
+[data-give~="heads"] .way-head,
+[data-give~="site"] :is(.step:first-child, .step-num) {
+  display: none;
 }
 [data-mode="idle"] .pane,
 .page-screen main:not([data-mode]) .pane {
   visibility: hidden;
 }
-.page-screen main:not([data-mode="waiting"], [data-mode="scanned"]) :is(.code-row, .hint, .qr-card) {
+.page-screen main:not([data-mode="waiting"], [data-mode="scanned"]) :is(.way, .way-or) {
   display: none;
 }
-:is([data-mode="waiting"], [data-mode="scanned"]) .pane {
+[data-give] .pane {
   display: grid;
-  grid-template-areas: "stage" "qr" "hint" "code";
-  justify-items: center;
-}
-:is([data-mode="waiting"], [data-mode="scanned"]) #stage {
-  grid-area: stage;
-}
-/* Waiting's room name is for screen readers; the heading says what to do. */
-[data-mode="waiting"] #line {
-  position: absolute;
-  clip-path: inset(50%);
-}
-/* Beside, where fitQr's slot check finds it holds the QR at least as large as stacking. The gap and the lines shrink
-   with a short window, so a phone held on its side keeps the title, the lines and the code row beside the card. Each
-   item starts the column at its own width, so the code row and Continue's row sit on its left edge. */
-.is-beside .pane {
-  grid-template: 1fr auto auto auto 1fr / auto fit-content(calc(720px * var(--k, 1)));
-  grid-template-areas: "qr ." "qr stage" "qr hint" "qr code" "qr .";
-  column-gap: calc(clamp(48px, 6vw, 112px) * var(--k, 1));
-  --row: min(var(--space-5) * var(--k, 1), 3vh);
-  row-gap: var(--row);
   justify-content: center;
+  justify-items: center;
+  gap: var(--space-6);
+  max-width: none;
+}
+[data-give~="space"] .pane {
+  gap: var(--space-4);
+}
+/* Beside, "or" is centered on the panels, below the headers' row. */
+.is-beside .pane {
+  grid-auto-flow: column;
+  align-items: stretch;
+  column-gap: calc(var(--space-6) + var(--space-4));
+}
+.is-beside[data-give~="space"] .pane {
+  column-gap: var(--space-4);
+}
+.is-beside .way-or {
+  align-self: center;
+  translate: 0 calc((2.9em + var(--space-4)) / 2);
+}
+.is-beside[data-give~="heads"] .way-or {
+  translate: none;
+}
+/* Claimed: the card with its number alone, centered. Files waiting: the same card, with the count and Show beside it or
+   above and under it. */
+[data-mode="scanned"] :is(#way-scan, #way-scan > .way-panel) {
+  display: contents;
+}
+[data-mode="scanned"] :is(.way-head, .way-or, #way-type) {
+  display: none;
+}
+.is-beside[data-mode="scanned"]:not(.is-claimed) .pane {
+  grid-template: 1fr auto auto 1fr / auto auto;
+  gap: var(--space-5) clamp(48px, 6vw, 112px);
   justify-items: start;
   text-align: left;
 }
-.is-beside .qr-card {
-  align-self: center;
+.is-beside[data-mode="scanned"]:not(.is-claimed) .qr-card {
+  grid-area: 1 / 1 / -1;
 }
-/* The hint reads as the title's subline: half the row gap above it. */
-.is-beside .hint {
-  margin-top: calc(var(--row) * -0.5);
-  font-size: clamp(13px, 3vh, 22px);
-  line-height: 1.35;
-  color: var(--ink-2);
+.is-beside[data-mode="scanned"] #stage {
+  grid-area: 2 / 2;
 }
-/* Files waiting keeps the code row's cell for Show: the row stays unseen under it. */
-[data-mode="scanned"] :is(.code-row, .hint) {
-  visibility: hidden;
-}
-/* A claim: the card with its number alone, centered, beside or stacked. */
-.is-claimed .pane {
-  grid-template: 1fr / auto;
-  grid-template-areas: "qr";
-}
-.is-claimed :is(.hint, .code-row) {
-  display: none;
-}
-.is-beside h1 {
-  font-size: var(--display);
+.is-beside[data-mode="scanned"] #controls {
+  grid-area: 3 / 2;
 }
 /* Session Ended sits at the true center of the viewport, whatever the bar and footer take. */
 [data-mode="ended"] .pane {
@@ -283,17 +439,13 @@ main:has(> .side:not([hidden])) #stage,
   .page-screen:not(.is-demo) .narrow {
     display: block;
   }
-  /* A phone can be the share screen: the QR, lines and code row stay, and Approve Here sits under them (the
-     corner has no room for it beside Back at 360). */
+  /* A phone can be the share screen: Approve Here sits at the foot (the corner has no room for it beside Back at 360). */
   .is-demo #b-here {
     display: none;
   }
-  /* Claimed, the button's 52 stays empty, so the card never moves. A flex row has no line box, so the inline
-     button adds no strut below its 52. */
-  .is-demo :is([data-mode="waiting"], [data-mode="scanned"]) .phone-way {
+  .is-demo [data-mode="waiting"] .phone-way {
     display: flex;
-    justify-content: center;
-    min-height: 52px;
+    grid-area: auto / 1 / auto / -1;
   }
 }
 /* No forwards fill: it would keep containing the presenting view's fixed box. */
