@@ -54,7 +54,7 @@ export function mount(c, io) {
     stop: (timer) => clearTimeout(/** @type {number} */ (timer)),
   });
   // The click alone: a press on one number released on another clicks neither, and a wrong pick cannot be undone.
-  // `touch-action: manipulation` (components.css .num-pick) takes the tap delay away.
+  // `touch-action: manipulation` (phone.css .num-pick) takes the tap delay away.
   box.addEventListener("click", (e) => {
     const t = e.target instanceof Element ? e.target.closest(".num-tile") : null;
     if (t instanceof HTMLButtonElement && !t.disabled && t.dataset.n) void pick(t.dataset.n);

@@ -1,0 +1,129 @@
+/* What /a alone draws: the dock's room, its warning line, the session's foot row, the number step and the drop hint.
+   After components.css (.num-tile, .num) and dock.css. */
+/* The phone's states around its chooser (No Files Found, the number step) hold their actions in the dock too
+   (phone/actions.js): the column keeps the dock's room below it. The chooser itself is the Library's shell
+   (phone/choose.js), which keeps its own. */
+.page-phone:has(#dock:not([hidden])) .column {
+  padding-bottom: var(--dock-h);
+}
+.warn {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--fs-15);
+  line-height: 1.4;
+  font-weight: 600;
+}
+/* Approved: "Ends in" and Revoke share their row in equal halves (phone.js trims the words where they overflow); a
+   primary after them (the way back to the screen) wraps above, so stacked it is on top. */
+.buttons:has(> .ends:not([hidden])) {
+  flex-flow: wrap-reverse;
+}
+.buttons:has(> .ends:not([hidden])) > .btn {
+  flex: 1 1 calc(50% - var(--space-1));
+  min-width: 0;
+}
+#ends {
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+.ends.soon,
+.ends.offline {
+  color: var(--robin-ink);
+}
+/* The phone's number step (phone/numbers.js, design.md "Phone"): the three tiles alone between the top row and
+   the dock (the legend names them for a screen reader), rounded rectangles that take that room: stacked on a window
+   taller than wide, in a row on one wider, centered both ways. Each grows to about a phone's width (--pick-w) and a
+   comfortable height (--pick-h), so a big screen shows a deliberate group, not three slabs. The number scales with its
+   tile (each tile is a size container) to the same cap. A tile tapped turns ink while the pick is sent; the others
+   wait, muted. The room screen's tile stays square: it is the QR card's frame. `all: unset` drops a fieldset's border,
+   padding, margin and min-content width. */
+.num-pick {
+  --pick-w: 320px;
+  --pick-h: 240px;
+  all: unset;
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template: repeat(3, minmax(0, var(--pick-h))) auto / minmax(0, var(--pick-w));
+  place-content: center;
+  gap: var(--space-3);
+}
+@media (orientation: landscape) {
+  .num-pick {
+    grid-template: minmax(0, var(--pick-h)) auto / repeat(3, minmax(0, var(--pick-w)));
+  }
+}
+.num-pick .num-tile {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: scale var(--dur-quick) var(--ease-ui);
+}
+/* 96 px is half the capped tile's height less its rounding, so the cap and the tile's own share agree */
+.num-pick .num {
+  font-size: min(50cqh, 30cqw, 96px);
+}
+.num-pick .num-tile:active {
+  scale: 0.96;
+}
+.num-pick .num-tile:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.num-pick .num-tile.is-on {
+  background: var(--ink);
+  color: var(--paper);
+}
+.num-pick .num-tile:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+/* The step is the page's one group: the column is the whole window, less the top's room and the dock's (its
+   height over its inset, and a gap: nothing scrolls here), so the group centers on the dock's axis; the page's words above it are its legend's alone. */
+.page-phone:has(#pick:not([hidden])) .column {
+  max-width: none;
+  height: 100dvh;
+  min-height: 0;
+  padding-bottom: calc(var(--dock-h) - var(--dock-pad) + var(--inset) + var(--space-4));
+}
+.page-phone:has(#pick:not([hidden])) .column::after {
+  content: none;
+}
+.page-phone:has(#pick:not([hidden])) .flow {
+  display: none;
+}
+/* The live region is in the page from the mount; empty, it takes no row. */
+.pick-slow {
+  grid-column: 1 / -1;
+  margin-top: var(--space-3);
+  text-align: center;
+}
+.pick-slow:empty {
+  position: absolute;
+}
+/* A file dragged over /a, from 640 wide (core/drag.js); it never takes the pointer. */
+.drop-hint {
+  display: none;
+}
+@media (min-width: 640px) {
+  .drop-hint:not([hidden]) {
+    position: fixed;
+    z-index: var(--z-float);
+    inset: var(--inset);
+    display: grid;
+    place-content: center;
+    border: 2px dashed var(--ink);
+    border-radius: var(--r-sheet);
+    background: var(--glass-firm);
+    font-size: var(--fs-22);
+    font-weight: 600;
+    pointer-events: none;
+  }
+}
