@@ -7,7 +7,9 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   caseDeck,
+  caseEmbeddedFont,
   caseExternal,
+  caseHashJob,
   caseHevcPreview,
   caseIsolation,
   caseLinks,
@@ -77,12 +79,17 @@ const GROUPS = {
         `formulas.csv: the page shows the literal formulas (got ${JSON.stringify(text.slice(0, 200))})`,
       );
     });
-    await caseDeck("aptos.pptx", "pptx", 2, (got) =>
+    await caseDeck("aptos.pptx", "pptx", 2, (got, r) => {
       check(
         got.meta.fontsMissing.includes("Aptos") && got.meta.fontsMissing.includes("Aptos Display"),
         `aptos.pptx: fontsMissing ${got.meta.fontsMissing}`,
-      ),
-    );
+      );
+      // LibreOffice follows fonts.conf: the default stand-in is Noto Sans, much wider than Aptos.
+      const { fonts } = pdfFacts(r.files["doc.pdf"] ?? Buffer.alloc(0));
+      check(/Carlito/.test(fonts) && !/Noto/.test(fonts), `aptos.pptx: drawn with Carlito (got ${fonts})`);
+    });
+    await caseEmbeddedFont();
+    await caseHashJob();
     await caseDeck("deck-20.pptx", "pptx", 20, null, { timing: true });
     await caseDeck("deck-100.pptx", "pptx", 100, null, { timing: true, strictEarly: true });
     await caseDeck("plain.pptx", "pptx", 2, null, { env: { BLOOP_WIDTHS: "1280,640,320" }, widths: [1280, 640, 320] });

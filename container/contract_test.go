@@ -225,6 +225,9 @@ func TestEveryResponseCarriesABody(t *testing.T) {
 		{"PUT", "/job/input/x"},
 		{"POST", "/job/start"},
 		{"PUT", "/out/doc.pdf"},
+		{"GET", "/hash"},
+		{"POST", "/hash/start"},
+		{"GET", "/hash/result"},
 	} {
 		req := h.do(c.method, c.path, nil)
 		b := make([]byte, 1)

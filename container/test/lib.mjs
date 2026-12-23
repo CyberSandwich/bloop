@@ -122,16 +122,16 @@ export function chunkFile(file, chunk) {
   return { size, sha256: hash.digest("hex"), paths };
 }
 
-/** The upload contract: PUT each chunk, then POST /job/start. Returns the first non-200 chunk status, else the start status. */
-export function post(c, id, ext, file, { chunk } = {}) {
+/** The upload contract: PUT each chunk, then POST the start, with `more` in its body. Returns the first non-200 chunk status, else the start status. */
+export function post(c, id, ext, file, { chunk, path = "/job/start", more = {} } = {}) {
   chunk ??= DEFAULT_CHUNK;
   const { size, sha256, paths } = chunkFile(file, chunk);
   for (const [i, p] of paths.entries()) {
     const r = request(c, "PUT", `/job/input/${i}`, ["-T", p]);
     if (r.code !== 200) return r.code;
   }
-  const body = JSON.stringify({ jobId: id, ext, size, sha256, chunks: paths.length });
-  return request(c, "POST", "/job/start", ["-H", "Content-Type: application/json", "--data-binary", body]).code;
+  const body = JSON.stringify({ jobId: id, ext, size, sha256, chunks: paths.length, ...more });
+  return request(c, "POST", path, ["-H", "Content-Type: application/json", "--data-binary", body]).code;
 }
 
 export function getJSON(c, path) {

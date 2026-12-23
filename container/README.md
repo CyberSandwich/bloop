@@ -8,8 +8,8 @@ This file owns the job contract. `weekly.yml` tests the image; `container.yml` p
 
 - Base `debian:trixie-slim` (pinned by digest in `Dockerfile`), installed with `--no-install-recommends`, so no Java runtime.
 - Packages come from dated snapshot.debian.org archives (see Pinned packages). LibreOffice Impress, Writer and Calc; poppler-utils; libvips-tools with libheif and the libde265 plugin; ffmpeg.
-- Fonts: Carlito (Calibri), Caladea (Cambria), Liberation 2 (Arial, Times New Roman, Courier New), Noto core.
-- `bloopconv`, a static Go binary, built in a multi-stage build. Its one Go dependency is goldmark (pinned in `go.mod`, hashes in `go.sum`, verified in the build), which turns markdown into HTML. `docker build --target test container` runs `go vet` and `go test -race`.
+- Fonts: Carlito (Calibri), Caladea (Cambria), Liberation 2 (Arial, Times New Roman, Courier New), Liberation Sans Narrow (Arial Narrow), TeX Gyre (Century Gothic, Palatino, Bookman, Century Schoolbook), Noto core, Noto CJK (Chinese, Japanese and Korean, in no other font here; 91 MB). Caladea is Debian's package from before the font's 2020 redraw, whose widths are no longer Cambria's. `fonts.conf` names the stand-ins fontconfig does not know, Aptos among them, and keeps Liberation for Helvetica, Times and Courier. A font a pptx embeds (PowerPoint's "Embed fonts in the file") is drawn with, by LibreOffice 25.8 and later.
+- `bloopconv`, a static Go binary, built in a multi-stage build. `pdq.go` is ported from facebook/ThreatExchange and carries its BSD notice. Its one Go dependency is goldmark (pinned in `go.mod`, hashes in `go.sum`, verified in the build), which turns markdown into HTML. `docker build --target test container` runs `go vet` and `go test -race`.
 - User `conv` (uid 10001). Setuid and setgid bits are stripped. Only `/work` and `/tmp` need to be writable; the corpus runs with `--read-only --tmpfs /work --tmpfs /tmp`, which the deployed platform does not offer (see Security model).
 - `lo-registry.xcu` is copied into every job's fresh LibreOffice profile before `soffice` starts: macro security level 3, macro execution disabled, no trusted locations (`SecureURL` empty; a Go test holds these three values in the file, and the corpus macro fixtures show the effect), VBA neither loaded nor executable, links never updated on load, update checks off. A job whose profile cannot be seeded fails with `internal` and never starts `soffice`.
 
@@ -22,9 +22,12 @@ One job per container lifetime. Once a job starts, whatever its outcome, every f
 | `GET /healthz` | `200 ok` |
 | `PUT /job/input/<n>` | One chunk of the original, at most 64 MiB (`BLOOP_MAX_CHUNK`), `n` from 0, streamed to disk. May be sent again until the job starts, but not while the same `n` is still arriving (`409 chunk_in_progress`). Each chunk may use at most what is left of `BLOOP_MAX_INPUT` after the stored chunks and the room granted to chunks in flight, so parallel uploads cannot pass the cap together. `200 {"n","size"}`; `413 chunk_too_large`; `413 too_large` when the chunks together pass the input cap (the job fails); `409` after start. |
 | `POST /job/start` | JSON `{"jobId" ([A-Za-z0-9_-]{1,64}), "ext", "size", "sha256", "chunks"}`. `size` over `BLOOP_MAX_INPUT` is `413 too_large` and `chunks` over 100000 is `400`, before any chunk is read. The chunks must be 0 to `chunks - 1`, total `size`, and hash to `sha256`; otherwise `422 chunks_mismatch` or `422 sha256_mismatch` and the container is not spent, so the caller can resend. `202 {"state":"running"}` once assembled. `400` bad body, `415` extension not supported, `409` already started or a chunk still arriving. |
-| `GET /job/status` | `{"state","stage","pct","error","pages","ready"}`. `state` is `idle`, `running`, `done` or `failed`. `stage` is `inspect`, `convert`, `rasterize`, `video`, `heic` or `done`. `pct` only rises, 0 to 100. `error` is `null` or a code below. `pages` is `null` or `{"done","total"}`, the pages rendered so far out of those that will be (documents only). `ready` lists output paths fetchable before `done`: page 1's images (`s/1/<width>.webp`) and `t.webp`; for an HEVC video whose displayed long side is over `BLOOP_VIDEO_PREVIEW_WIDTH` (1280), `m/720.mp4`, `t.webp` and `meta.json` once the 720p encode is checked; they are served from their own files, which the full encode never rewrites. A job that fails withdraws them: `ready` is empty and every `/out/` path answers `409`. |
+| `GET /job/status` | `{"state","stage","pct","error","pages","ready"}`. `state` is `idle`, `running`, `done` or `failed`. `stage` is `inspect`, `convert`, `rasterize`, `video`, `heic`, `hash` or `done`. `pct` only rises, 0 to 100. `error` is `null` or a code below. `pages` is `null` or `{"done","total"}`, the pages rendered so far out of those that will be (documents only). `ready` lists output paths fetchable before `done`: page 1's images (`s/1/<width>.webp`) and `t.webp`; for an HEVC video whose displayed long side is over `BLOOP_VIDEO_PREVIEW_WIDTH` (1280), `m/720.mp4`, `t.webp` and `meta.json` once the 720p encode is checked; they are served from their own files, which the full encode never rewrites. A job that fails withdraws them: `ready` is empty and every `/out/` path answers `409`. |
 | `GET /out/manifest.json` | `409 {"error":"not_ready"}` until `done`. Then `{"v":1,"jobId","kind","pages","groups","files":[{"path","size","sha256","type"}]}`, files sorted by path. `pages` is `{"total","rendered"}` for documents, else `null`. `groups` maps each output group to `{"ok"}` or `{"ok":false,"error"}`. |
 | `GET /out/preview.json` | A manifest-shaped document (same fields as `manifest.json`, files `m/720.mp4`, `meta.json` and `t.webp`) while `ready` lists the 720p; `409 {"error":"not_ready"}` at any other time, including after `done`. |
+| `GET /hash` | `200 {"v":1}`: this image runs the hash job (below). An image from before it answers `404`. |
+| `POST /hash/start` | The body of `/job/start` and two booleans, `hashes` and `text`: what to make, at least one true. `ext` is `pdf` or `jpg` (`415` for any other). Everything else as `/job/start`, which refuses the two booleans. |
+| `GET /hash/result` | `409 {"error":"not_ready"}` until a hash job is `done`. Then `{"v":1,"jobId","check","text"}` (below). |
 | `GET /out/<path>` | One published file: a manifest entry, or before `done` one listed in `status.ready`. Anything else is `404`, or `409` before `done`; the URL is never joined to a directory. `Content-Type` from the manifest, `X-Content-SHA256`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`; ranges are honored. |
 
 The input is verified before it is consumed: the SHA-256 of the chunks in order is checked first, then they are joined into one file and each chunk is deleted. The Durable Object should pull every file, compare `sha256` and `size`, and validate again; this server validates first.
@@ -71,6 +74,15 @@ The rasterize default is 500 s: about 2.4 times the slowest measurement (300 pag
 
 Always H.264 on output, even for an H.264 input: re-encoding is the sanitizer.
 
+## Hash job
+
+A container of its own reads a finished file, `doc.pdf` or `i/1920.jpg`, and lists nothing under `/out/`. `fixtures/hash-job.json` holds the messages; both sides test against it.
+
+- `check` is `check.json`: `{"v":1,"pages":[...],"pictures":{"found","hashed","skipped","hashes":[...]}}`, each entry `{"hash","quality","turned"}`: a PDQ hash as 64 lowercase hex digits, its quality from 0 to 100, and a list of further hashes. When "skipped" is above 0, or "check" is null, the file counts as not checked.
+- `text` is `text.json`: `{"v":1,"pages":[{"n","text","cut"}]}`, the words of the pages that have any; `cut` says a page had more.
+- A part that was not asked for, or could not be made, is `null`. The job fails with a code below when nothing can be made of the file. `BLOOP_TIMEOUT_HASH` sets its time limit.
+- `go test` checks the arithmetic on pictures drawn in code, against six values from the loops of PDQ's C++ reference.
+
 ## Caps
 
 | cap | value | env | code |
@@ -111,7 +123,7 @@ For `deck`, `doc`, `sheet`, `pdf` and `text` (every one makes `t.webp`, page 1 a
 - `slides.json` `{"v":1,"widths":[...],"pages":[{"n","w","h"}],"motion":bool,"media":bool,"timing":[{"hidden","clicks","auto","triggers"}]}`: `w` and `h` are the widest rendition; `motion` is any animation or transition (OOXML and, through the converted pptx, ppt, pps, odp); `media` is any embedded audio or video. `timing` is for decks the animated view can play (a pptx or ppsx, and a ppt, pps or odp whose `deck.pptx` is kept): one entry per slide in presentation order, hidden slides included, up to one visible slide past the page cap (so a capped deck reads as one). `clicks` counts the `clickEffect` groups of the slide's main sequence, `auto` is a first effect that is with or after the previous one, `triggers` an interactive sequence, an XML that does not parse, or more than 1000 clicks (the slide cannot be stepped). Notes are never in this file.
 - `deck.pptx`, only for a `ppt`, `pps` or `odp` with motion: the pptx `soffice` re-exported, the one `timing` was read from. It is kept only when the loss check shows the re-export kept every slide and each slide's click groups. An odp is checked exactly: the `presentation:node-type="on-click"` groups of each `draw:page`'s main sequence in `content.xml` against the re-export's `clicks`. A binary ppt or pps has no check built yet, so it never gets a `deck.pptx` and stays on images. It is its own optional group `deck` in the manifest (listed only when the file exists): a failing check withholds the file and never the pages, and it needs the `slides` group.
 - `notes.json` `{"v":1,"notes":[{"n","text"}]}`: only slides that have notes, `n` the page number in `doc.pdf` (a hidden slide is not a page and takes no number; notes past the last rendered page are dropped), text at most 4000 characters, paragraphs joined by `\n`, every other control character removed. Phone only. Empty for anything but decks.
-- `meta.json` `{"v":1,"sha256","kind","fontsMissing":[...]}`: `sha256` is of the original upload. `fontsMissing` lists typefaces a deck, docx or xlsx names that are neither installed nor covered by a metric-compatible alias (Calibri to Carlito, Cambria to Caladea, Arial and Helvetica to Liberation Sans, Times New Roman to Liberation Serif, Courier New to Liberation Mono), sorted, control characters removed, each name cut to 100 characters, at most 50 names. If `fc-list` fails the list is empty (logged), never every font. Fonts in `doc`, `xls`, `ods`, `odt` and `rtf` are not read, so it is empty for them.
+- `meta.json` `{"v":1,"sha256","kind","fontsMissing":[...]}`: `sha256` is of the original upload. `fontsMissing` lists typefaces a deck, docx or xlsx names that are neither installed, nor drawn in the PDF from a copy the document embeds (`pdffonts`), nor covered by a stand-in that keeps the text where it was (`metricAliases` in `inspect.go`), sorted, control characters removed, each name cut to 100 characters, at most 50 names. If `fc-list` fails the list is empty (logged), never every font. Fonts in `doc`, `xls`, `ods`, `odt` and `rtf` are not read, so it is empty for them.
 
 For `video`: `m/0.mp4` (or `m/720.mp4` when only the 720p finished), `t.webp` (a frame at 1 s or half the duration, at most 480 wide), `meta.json` with `video {w,h,durationMs}`.
 
@@ -157,7 +169,8 @@ Outputs are judged by group: `slides` (page images, `slides.json`, and `t.webp`)
 | `plain.pptx` | the baseline: 2 pages, 3 widths each, no notes, no motion, no missing fonts; also run with `BLOOP_WIDTHS=1280,640,320` and uploaded in 1000 byte chunks |
 | `animated.pptx` | `motion` is true |
 | `notes.pptx` | notes by slide number, a 5000 character note cut to 4000, notes never in `slides.json` |
-| `aptos.pptx` | `fontsMissing` lists Aptos and Aptos Display |
+| `aptos.pptx` | `fontsMissing` lists Aptos and Aptos Display, and the PDF is drawn with Carlito, their stand-in |
+| `embedded.pptx`, `not-embedded.pptx` | made by the corpus from the image's Carlito under another name: carried in the deck it is drawn with and `fontsMissing` is empty, left out it is listed |
 | `hidden.pptx` | a hidden slide takes no page number; the note on the third slide is `n` 2, with its tab removed |
 | `notes-late.pptx` | with `BLOOP_MAX_PAGES=3`: 3 of 5 pages rendered, and the note on slide 5 is dropped |
 | `deck-20.pptx`, `deck-100.pptx`, `deck-300.pptx` | timings at 20, 100 and 300 slides; on the 100-slide deck page 1 is fetched while the job runs; the 100 and 300 slide decks also run with `--cpus 1` under the default timeouts, and must finish and validate (times recorded, not asserted) |
@@ -172,6 +185,7 @@ Outputs are judged by group: `slides` (page images, `slides.json`, and `t.webp`)
 | `bomb.pptx` | 3 GiB of zeros in 3 MB: refused as `bomb` (CONV-02) |
 | `bad-magic.pptx` | text named .pptx: `bad_magic` (DROP-15) |
 | `pages-301.pdf` | with `BLOOP_MAX_PAGES=40`: 40 pages rendered, manifest `pages` `{total: 301, rendered: 40}` |
+| `picture.pdf` | one page of words and a picture: converted, then its `doc.pdf` goes through the hash job, which gives one page, one picture and the words |
 | `big.pdf` | 110 MiB (an unreferenced padding stream): two chunks of the 64 MiB cap, assembled and converted with no network |
 
 Committed binaries, because they cannot be made reproducibly without an encoder in CI. All are small test patterns, made on a laptop:
@@ -208,7 +222,7 @@ Bumping the pin: edit the three `ARG` lines, dispatch `converter-checks` with `p
 
 Dependabot raises weekly PRs for the base image digests and `go.mod`.
 
-The deployed reference is `registry.cloudflare.com/<account>/bloop-converter@sha256:<digest>`. `wrangler.jsonc` holds it with an all-zero account id and digest (wrangler checks the shape wherever it loads the config). `tools/container-pin.mjs`, the first line of the deploy step in `ci.yml` (the only step that holds the secret), puts in the digest from `container/digest.txt`, so a pinning commit touches that one file, and the account from `CLOUDFLARE_ACCOUNT_ID`, which the repo never holds. A deploy that skipped it refuses to run, and `CONV-06` keeps the entry to a digest and never a tag.
+The deployed reference is `registry.cloudflare.com/<account>/bloop-converter@sha256:<digest>`. `wrangler.jsonc` holds it with an all-zero account id and digest (wrangler checks the shape wherever it loads the config). `tools/container-pin.mjs`, in the deploy step of `ci.yml` (the only step that holds the secret), puts in the digest from `container/digest.txt`, so a pinning commit touches that one file, and the account from `CLOUDFLARE_ACCOUNT_ID`, which the repo never holds. A deploy that skipped it refuses to run, and `CONV-06` keeps the entry to a digest and never a tag.
 
 ## Run it by hand
 

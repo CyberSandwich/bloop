@@ -78,16 +78,17 @@ var fakeFaststartMP4 = mkBoxes("ftyp", "moov", "mdat")
 
 // fakeTools stands in for every external tool, writing plausible outputs.
 type fakeTools struct {
-	mu       sync.Mutex
-	calls    []cmdSpec
-	pages    int
-	pptxOut  []byte        // what soffice writes for --convert-to pptx
-	pdfOut   []byte        // what soffice and pdftocairo write for a pdf
-	blockOn  string        // a tool that waits for ctx
-	failOn   string        // a tool that exits non-zero
-	probeIn  string        // ffprobe JSON for the upload
-	probeOut string        // ffprobe JSON for the mp4
-	delay    time.Duration // added to every call
+	mu         sync.Mutex
+	calls      []cmdSpec
+	pages      int
+	pptxOut    []byte        // what soffice writes for --convert-to pptx
+	drawnFonts string        // what pdffonts lists under its two header lines
+	pdfOut     []byte        // what soffice and pdftocairo write for a pdf
+	blockOn    string        // a tool that waits for ctx
+	failOn     string        // a tool that exits non-zero
+	probeIn    string        // ffprobe JSON for the upload
+	probeOut   string        // ffprobe JSON for the mp4
+	delay      time.Duration // added to every call
 
 	imageWidth  string // what vipsheader reports as the upload's width; empty is 4032
 	imageHeight string // its height; empty is 3024
@@ -211,6 +212,8 @@ func (f *fakeTools) run(ctx context.Context, spec cmdSpec) ([]byte, error) {
 		return os.WriteFile(path, b, 0o600)
 	}
 	switch spec.name {
+	case "pdffonts":
+		return []byte("name   type\n------ ------\n" + f.drawnFonts), nil
 	case "fc-list":
 		return []byte("Carlito\nLiberation Sans\nCaladea\nLiberation Serif,Liberation\n"), nil
 	case "soffice":

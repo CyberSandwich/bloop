@@ -121,18 +121,59 @@ function notesSlideXml(n, text) {
   return `${XML}<p:notes xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}"><p:cSld><p:spTree>${emptyGroup}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${body}</p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="4" name="Slide Number Placeholder 3"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldNum" sz="quarter" idx="5"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{00000000-1234-1234-1234-123412341234}" type="slidenum"><a:rPr lang="en-US"/><a:t>${n}</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
 }
 
+/** Where a TrueType file's table starts and how long it is. */
+function sfntTable(ttf, tag) {
+  for (let at = 12; at < 12 + 16 * ttf.readUInt16BE(4); at += 16)
+    if (ttf.toString("latin1", at, at + 4) === tag) return [ttf.readUInt32BE(at + 8), ttf.readUInt32BE(at + 12)];
+  throw new Error(`no ${tag} table`);
+}
+
+/** The font under another name of the same length, so that only the copy a deck carries can answer to it. */
+export function renamedFont(ttf, from, to) {
+  if (from.length !== to.length) throw new Error("the names differ in length");
+  const out = Buffer.from(ttf);
+  const [start, size] = sfntTable(out, "name");
+  const names = out.subarray(start, start + size);
+  const wide = (s) => Buffer.from(s, "utf16le").swap16();
+  for (const [a, b] of [
+    [Buffer.from(from), Buffer.from(to)],
+    [wide(from), wide(to)],
+  ])
+    for (let at = names.indexOf(a); at >= 0; at = names.indexOf(a, at + 1)) b.copy(names, at);
+  return out;
+}
+
+/** A TrueType file as the EOT a pptx embeds: version 0x00020001, neither compressed nor encrypted, no names. */
+export function eot(ttf) {
+  const [os2] = sfntTable(ttf, "OS/2");
+  const [headTable] = sfntTable(ttf, "head");
+  const head = Buffer.alloc(100);
+  head.writeUInt32LE(head.length + ttf.length, 0);
+  head.writeUInt32LE(ttf.length, 4);
+  head.writeUInt32LE(0x00020001, 8);
+  ttf.copy(head, 16, os2 + 32, os2 + 42); // PANOSE
+  head.writeUInt8(1, 26); // DEFAULT_CHARSET
+  head.writeUInt32LE(ttf.readUInt16BE(os2 + 4), 28); // weight
+  head.writeUInt16LE(ttf.readUInt16BE(os2 + 8), 32); // fsType
+  head.writeUInt16LE(0x504c, 34);
+  for (let i = 0; i < 4; i++) head.writeUInt32LE(ttf.readUInt32BE(os2 + 42 + 4 * i), 36 + 4 * i);
+  for (let i = 0; i < 2; i++) head.writeUInt32LE(ttf.readUInt32BE(os2 + 78 + 4 * i), 52 + 4 * i);
+  head.writeUInt32LE(ttf.readUInt32BE(headTable + 8), 60);
+  return Buffer.concat([head, ttf]);
+}
+
 /**
  * One deck. slides: [{title, lines, notes?, motion?, transition?, effect?, hidden?}]. Options: major/minor theme fonts,
  * runFont (a latin typeface on every run), externalBase (adds a linked picture and a hyperlink
- * that point at that URL with TargetMode="External").
+ * that point at that URL with TargetMode="External"), embed (runFont's own TrueType file, carried in the deck).
  */
-export function pptx(slides, { major = "Arial", minor = "Arial", runFont, externalBase } = {}) {
+export function pptx(slides, { major = "Arial", minor = "Arial", runFont, externalBase, embed } = {}) {
   const hasNotes = slides.some((s) => s.notes);
   const nm = slides.length + 2; // rId of the notes master in presentation.xml.rels
   const parts = [
     [
       "[Content_Types].xml",
-      `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${override("/ppt/presentation.xml", "presentationml.presentation.main")}${override("/ppt/slideMasters/slideMaster1.xml", "presentationml.slideMaster")}${override("/ppt/slideLayouts/slideLayout1.xml", "presentationml.slideLayout")}${override("/ppt/theme/theme1.xml", "theme")}${hasNotes ? `${override("/ppt/notesMasters/notesMaster1.xml", "presentationml.notesMaster")}${override("/ppt/theme/theme2.xml", "theme")}` : ""}${slides
+      `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${embed ? '<Default Extension="fntdata" ContentType="application/x-fontdata"/>' : ""}${override("/ppt/presentation.xml", "presentationml.presentation.main")}${override("/ppt/slideMasters/slideMaster1.xml", "presentationml.slideMaster")}${override("/ppt/slideLayouts/slideLayout1.xml", "presentationml.slideLayout")}${override("/ppt/theme/theme1.xml", "theme")}${hasNotes ? `${override("/ppt/notesMasters/notesMaster1.xml", "presentationml.notesMaster")}${override("/ppt/theme/theme2.xml", "theme")}` : ""}${slides
         .map(
           (s, i) =>
             override(`/ppt/slides/slide${i + 1}.xml`, "presentationml.slide") +
@@ -143,7 +184,7 @@ export function pptx(slides, { major = "Arial", minor = "Arial", runFont, extern
     ["_rels/.rels", rels([["rId1", "officeDocument", "ppt/presentation.xml"]])],
     [
       "ppt/presentation.xml",
-      `${XML}<p:presentation xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>${hasNotes ? `<p:notesMasterIdLst><p:notesMasterId r:id="rId${nm}"/></p:notesMasterIdLst>` : ""}<p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join("")}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
+      `${XML}<p:presentation xmlns:a="${NS_A}" xmlns:r="${NS_R}" xmlns:p="${NS_P}"${embed ? ' embedTrueTypeFonts="1"' : ""}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>${hasNotes ? `<p:notesMasterIdLst><p:notesMasterId r:id="rId${nm}"/></p:notesMasterIdLst>` : ""}<p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join("")}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>${embed ? `<p:embeddedFontLst><p:embeddedFont><p:font typeface="${esc(runFont)}"/><p:regular r:id="rId${nm + 2}"/></p:embeddedFont></p:embeddedFontLst>` : ""}</p:presentation>`,
     ],
     [
       "ppt/_rels/presentation.xml.rels",
@@ -152,8 +193,10 @@ export function pptx(slides, { major = "Arial", minor = "Arial", runFont, extern
         ...slides.map((_, i) => [`rId${i + 2}`, "slide", `slides/slide${i + 1}.xml`]),
         ...(hasNotes ? [[`rId${nm}`, "notesMaster", "notesMasters/notesMaster1.xml"]] : []),
         [`rId${nm + 1}`, "theme", "theme/theme1.xml"],
+        ...(embed ? [[`rId${nm + 2}`, "font", "fonts/font1.fntdata"]] : []),
       ]),
     ],
+    ...(embed ? [["ppt/fonts/font1.fntdata", eot(embed)]] : []),
     ["ppt/slideMasters/slideMaster1.xml", MASTER],
     [
       "ppt/slideMasters/_rels/slideMaster1.xml.rels",
@@ -272,8 +315,16 @@ export function docx(text, { externalBase, includeText } = {}) {
   return zip(parts);
 }
 
-/** A PDF with page text, optionally every kind of active content the plan refuses, and `pad` bytes in an unreferenced stream. */
-export function pdf(pages, { active = false, pad = 0 } = {}) {
+/** 200 by 160 pixels of three slopes and a disc, as the hex digits of their RGB bytes. */
+const drawnPicture = () =>
+  Array.from({ length: 200 * 160 }, (_, i) => {
+    const [x, y] = [i % 200, Math.floor(i / 200)];
+    const disc = (x - 60) ** 2 + (y - 50) ** 2 < 1200;
+    return [disc ? 240 : x, disc ? 30 : y, (x + y) >> 1].map((v) => v.toString(16).padStart(2, "0")).join("");
+  }).join("");
+
+/** A PDF with page text, optionally every kind of active content the plan refuses, one picture drawn on every page, and `pad` bytes in an unreferenced stream. */
+export function pdf(pages, { active = false, picture = false, pad = 0 } = {}) {
   const text = (s) => s.replace(/[\\()]/g, "\\$&");
   const objects = [];
   const add = (body) => objects.push(body) && objects.length;
@@ -284,12 +335,18 @@ export function pdf(pages, { active = false, pad = 0 } = {}) {
   const launch = active ? add("<< /S /Launch /F (cmd.exe) >>") : 0;
   const embedded = active ? add("<< /Type /EmbeddedFile /Length 5 >>\nstream\nhello\nendstream") : 0;
   const spec = active ? add(`<< /Type /Filespec /F (a.txt) /EF << /F ${embedded} 0 R >> >>`) : 0;
+  const hex = picture ? `${drawnPicture()}>` : "";
+  const image = picture
+    ? add(
+        `<< /Type /XObject /Subtype /Image /Width 200 /Height 160 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${hex.length} >>\nstream\n${hex}\nendstream`,
+      )
+    : 0;
   const kids = pages.map((title, i) => {
-    const body = `BT /F1 36 Tf 72 400 Td (${text(title)}) Tj ET`;
+    const body = `BT /F1 36 Tf 72 400 Td (${text(title)}) Tj ET${picture ? "\nq 300 0 0 240 72 80 cm /P1 Do Q" : ""}`;
     const content = add(`<< /Length ${Buffer.byteLength(body)} >>\nstream\n${body}\nendstream`);
     const aa = active && i === 0 ? ` /AA << /O ${launch} 0 R >>` : "";
     return add(
-      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 792 446] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >> >>${aa} >>`,
+      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 792 446] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R >>${picture ? ` /XObject << /P1 ${image} 0 R >>` : ""} >>${aa} >>`,
     );
   });
   if (pad) add(`<< /Length ${pad} >>\nstream\n${" ".repeat(pad)}\nendstream`);

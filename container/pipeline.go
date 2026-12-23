@@ -210,9 +210,10 @@ func needsPPTX(ext string) bool {
 	return false
 }
 
-// missingFontNames lists the document's fonts that are not installed. When fc-list fails it reports
-// none: claiming every font missing would be wrong, and the error is in the log.
-func (s *Server) missingFontNames(used []string) []string {
+// missingFontNames lists the document's fonts that are neither installed nor drawn in pdf, LibreOffice's own output,
+// from a copy the document carried. When fc-list fails it reports none: claiming every font missing would be wrong, and
+// the error is in the log.
+func (s *Server) missingFontNames(used []string, pdf string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.Timeouts["inspect"])
 	defer cancel()
 	out, err := s.tool(ctx, "fc-list", ":", "family")
@@ -220,7 +221,15 @@ func (s *Server) missingFontNames(used []string) []string {
 		log.Printf("fc-list: %v", err)
 		return []string{}
 	}
-	return capFonts(missingFonts(used, parseFcList(out)))
+	missing := missingFonts(used, parseFcList(out))
+	if len(missing) > 0 {
+		drawn, err := s.tool(ctx, "pdffonts", pdf)
+		if err != nil {
+			log.Printf("pdffonts: %v", err)
+		}
+		missing = notDrawn(missing, drawn)
+	}
+	return capFonts(missing)
 }
 
 func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
@@ -283,7 +292,7 @@ func (s *Server) documentJob(job jobInfo, meta *metaJSON) error {
 		}
 	}
 	if len(an.Fonts) > 0 {
-		meta.FontsMissing = s.missingFontNames(an.Fonts)
+		meta.FontsMissing = s.missingFontNames(an.Fonts, s.dir("scratch", "lo.pdf"))
 	}
 	var pages []PageDim
 	if err := s.stage("rasterize", 40, func(ctx context.Context) error {

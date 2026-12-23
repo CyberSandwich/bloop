@@ -29,7 +29,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm audit --omit=dev
 
-  # An open code-scanning or Dependabot alert fails the run, so one that nobody fixed cannot sit unseen.
+  # An open code-scanning or Dependabot alert fails the run, so one that nobody fixed cannot sit unseen. The repo's
+  # Security tab says which.
   alerts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -40,9 +41,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=100" --jq '.[] | "#\(.number) \(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"')
-          deps=$(gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" --jq '.[] | "#\(.number) \(.dependency.package.name) \(.security_advisory.severity)"')
-          if [ -n "$open$deps" ]; then echo "$open"; echo "$deps"; echo "::error::open security alerts"; exit 1; fi
+          code=$(gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=100" --jq '.[].number')
+          deps=$(gh api --paginate "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" --jq '.[].number')
+          set -- $code $deps
+          echo "$# open security alerts"
+          if [ $# -gt 0 ]; then echo "::error::$# open security alerts"; exit 1; fi
 
   # The converter image corpus (container/README.md), when container/ changed in the last week.
   container:

@@ -10,6 +10,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -333,6 +334,7 @@ func analyzeOOXML(ctx context.Context, p *pkg, maxPages int) (Analysis, error) {
 			fonts[strings.ToLower(name)] = name
 		}
 	}
+	unseen := notesThemes(p)
 	for _, f := range p.list {
 		if err := ctx.Err(); err != nil {
 			return a, err
@@ -360,7 +362,7 @@ func analyzeOOXML(ctx context.Context, p *pkg, maxPages int) (Analysis, error) {
 			for _, m := range reLatin.FindAllSubmatch(b, -1) {
 				add(string(m[1]))
 			}
-		case strings.HasPrefix(name, "ppt/theme/") || strings.HasPrefix(name, "ppt/notesSlides/") || strings.HasPrefix(name, "ppt/notesMasters/"):
+		case strings.HasPrefix(name, "ppt/theme/") && !unseen[name]:
 			b, _ := p.read(f)
 			for _, m := range reLatin.FindAllSubmatch(b, -1) {
 				add(string(m[1]))
@@ -428,6 +430,19 @@ func analyzeOOXML(ctx context.Context, p *pkg, maxPages int) (Analysis, error) {
 		return a, errBombSize
 	}
 	return a, nil
+}
+
+// notesThemes names the themes only the notes and handout pages use. PowerPoint gives those pages the Office theme
+// whatever the slides use, and no screen shows them, so their fonts are never missing.
+func notesThemes(p *pkg) map[string]bool {
+	out := map[string]bool{}
+	for _, master := range []string{"ppt/notesMasters/notesMaster1.xml", "ppt/handoutMasters/handoutMaster1.xml"} {
+		b, _ := p.part(relsName(master))
+		if r, ok := relOfType(parseRels(b), "/theme"); ok {
+			out[resolve(path.Dir(master), r.target)] = true
+		}
+	}
+	return out
 }
 
 func attrOf(el xml.StartElement, name string) string {
@@ -543,13 +558,19 @@ func capFonts(names []string) []string {
 	return out[:min(len(out), maxFontsMissing)]
 }
 
-// metricAliases are families LibreOffice renders with a metric-compatible font we ship, so a deck
-// that names them is not missing anything.
+// metricAliases are families LibreOffice draws with a font we ship that keeps the text where it was: the same widths
+// (measured against Office's own files, a line within 1.5%), or the symbols LibreOffice recodes to OpenSymbol. A deck
+// that names them is not missing anything. fontconfig picks the stand-in: its 30-metric-aliases.conf, then fonts.conf.
 var metricAliases = map[string]string{
 	"calibri": "carlito", "cambria": "caladea",
 	"arial": "liberation sans", "helvetica": "liberation sans", "arial narrow": "liberation sans narrow",
 	"times new roman": "liberation serif", "times": "liberation serif",
 	"courier new": "liberation mono", "courier": "liberation mono",
+	"calibri light": "carlito", "century gothic": "tex gyre adventor", "bookman old style": "tex gyre bonum",
+	"palatino linotype": "tex gyre pagella", "book antiqua": "tex gyre pagella",
+	"century schoolbook": "tex gyre schola", "monotype corsiva": "tex gyre chorus",
+	"symbol": "opensymbol", "webdings": "opensymbol",
+	"wingdings": "opensymbol", "wingdings 2": "opensymbol", "wingdings 3": "opensymbol",
 }
 
 // missingFonts returns the names in used that neither an installed family nor a metric alias covers.
@@ -565,6 +586,43 @@ func missingFonts(used []string, installed map[string]bool) []string {
 			continue
 		}
 		out = append(out, name)
+	}
+	return out
+}
+
+var (
+	reSubsetTag = regexp.MustCompile(`^[A-Z]{6}\+`)
+	reFaceStyle = regexp.MustCompile(`^(?:regular|roman)?(?:bold)?(?:italic|oblique)?(?:mt)?$`)
+)
+
+// fontKey is a font name as its letters and digits alone: a PDF writes "Open Sans" as OpenSans or Open-Sans.
+func fontKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, name)
+}
+
+// notDrawn drops from missing the families `pdffonts` lists in the converted PDF. None of them is installed, so the
+// only place such a font can have come from is the document, which carried it.
+func notDrawn(missing []string, pdffonts []byte) []string {
+	var faces []string
+	for i, line := range strings.Split(string(pdffonts), "\n") {
+		if f := strings.Fields(line); i > 1 && len(f) > 0 { // two header lines
+			faces = append(faces, fontKey(reSubsetTag.ReplaceAllString(f[0], "")))
+		}
+	}
+	out := []string{}
+	for _, name := range missing {
+		key := fontKey(name)
+		if !slices.ContainsFunc(faces, func(face string) bool {
+			style, ok := strings.CutPrefix(face, key)
+			return ok && key != "" && reFaceStyle.MatchString(style)
+		}) {
+			out = append(out, name)
+		}
 	}
 	return out
 }

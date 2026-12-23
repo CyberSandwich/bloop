@@ -96,6 +96,7 @@ type Server struct {
 	preview    *Manifest // a video's 720p listing while its full encode runs
 	previewDir string    // where those files are served from
 	byPath     map[string]OutFile
+	hashes     *hashResult // a finished hash job's
 
 	pages *PagesInfo // written by the pipeline goroutine only, read after it validates
 }
@@ -123,6 +124,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /job/input/{n}", s.handleChunk)
 	mux.HandleFunc("POST /job/start", s.handleStart)
 	mux.HandleFunc("GET /job/status", s.handleStatus)
+	mux.HandleFunc("GET /hash", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]int{"v": 1}) })
+	mux.HandleFunc("POST /hash/start", s.handleHashStart)
+	mux.HandleFunc("GET /hash/result", s.handleHashResult)
 	mux.HandleFunc("GET /out/manifest.json", s.handleManifest)
 	mux.HandleFunc("GET /out/{path...}", s.handleOut)
 	return mux
@@ -304,13 +308,28 @@ func (s *Server) storeChunk(w http.ResponseWriter, r *http.Request, n int, limit
 	return size, nil
 }
 
-// handleStart checks the chunks against the declared size and SHA-256, assembles the input, and
-// starts the pipeline. A mismatch leaves the container unspent so the caller can resend.
-func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
-	var req startRequest
+// readStart reads a start body into req and refuses one with a field req does not have.
+func readStart(w http.ResponseWriter, r *http.Request, req any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStartBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || !reJobID.MatchString(req.JobID) || !reSHA256.MatchString(req.SHA256) || req.Size < 1 || req.Chunks < 1 {
+	if err := dec.Decode(req); err != nil {
+		apiError(w, http.StatusBadRequest, "bad_start")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
+	var req startRequest
+	if readStart(w, r, &req) {
+		s.start(w, req, "inspect", s.process)
+	}
+}
+
+// start checks the chunks against the declared size and SHA-256, assembles the input, and has run do the job, which begins
+// in stage. A mismatch leaves the container unspent so the caller can resend.
+func (s *Server) start(w http.ResponseWriter, req startRequest, stage string, run func(jobInfo)) {
+	if !reJobID.MatchString(req.JobID) || !reSHA256.MatchString(req.SHA256) || req.Size < 1 || req.Chunks < 1 {
 		apiError(w, http.StatusBadRequest, "bad_start")
 		return
 	}
@@ -369,9 +388,9 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.started = true
 	s.starting = false
-	s.status = Status{State: stateRunning, Stage: "inspect", Ready: []string{}}
+	s.status = Status{State: stateRunning, Stage: stage, Ready: []string{}}
 	s.mu.Unlock()
-	go s.process(jobInfo{id: req.JobID, ext: ext, kind: kind, sha256: req.SHA256})
+	go run(jobInfo{id: req.JobID, ext: ext, kind: kind, sha256: req.SHA256})
 	writeJSON(w, http.StatusAccepted, map[string]string{"state": stateRunning})
 }
 

@@ -140,6 +140,21 @@ func TestAnalyzeFontsIgnoreThemeReferencesAndDeduplicate(t *testing.T) {
 	}
 }
 
+// Every deck with notes carries the Office theme for its notes pages, so without this each one names a font no slide uses.
+func TestAnalyzeFontsLeavesOutTheNotesPages(t *testing.T) {
+	theme := func(font string) string {
+		return `<a:theme xmlns:a="` + nsA + `"><a:minorFont><a:latin typeface="` + font + `"/></a:minorFont></a:theme>`
+	}
+	a := analyze(t, deck("", "", map[string]string{"slide1": "a note"},
+		[2]string{"ppt/theme/theme1.xml", theme("Arial")},
+		[2]string{"ppt/theme/theme2.xml", theme("Aptos")},
+		[2]string{"ppt/notesMasters/_rels/notesMaster1.xml.rels", rels([3]string{"rId1", "theme", "../theme/theme2.xml"})},
+	))
+	if strings.Join(a.Fonts, "|") != "Arial" {
+		t.Fatalf("fonts = %v", a.Fonts)
+	}
+}
+
 func TestAnalyzeFontsInDocxAndXlsx(t *testing.T) {
 	docx := mkZip(
 		[2]string{"word/fontTable.xml", `<w:fonts xmlns:w="w"><w:font w:name="Aptos"/></w:fonts>`},
@@ -163,6 +178,18 @@ func TestMissingFontsAcceptsMetricAliases(t *testing.T) {
 	}
 	if got := missingFonts(nil, installed); got == nil || len(got) != 0 {
 		t.Fatalf("empty input must give an empty, non-nil slice, got %#v", got)
+	}
+}
+
+// A family is drawn only by its own faces: "Aptos" in the PDF does not cover "Aptos Display".
+func TestNotDrawnMatchesAFamilyByItsFaces(t *testing.T) {
+	pdffonts := "name type\n---- ----\nBAAAAA+Aptos-BoldItalic TrueType\nCAAAAA+OpenSans TrueType\nNotoSerif-Regular TrueType\n"
+	got := notDrawn([]string{"Aptos", "Aptos Display", "Georgia", "Noto", "Open Sans"}, []byte(pdffonts))
+	if strings.Join(got, "|") != "Aptos Display|Georgia|Noto" {
+		t.Fatalf("not drawn = %v", got)
+	}
+	if got := notDrawn([]string{"Aptos"}, nil); strings.Join(got, "|") != "Aptos" {
+		t.Fatalf("with no list every font stays missing, got %v", got)
 	}
 }
 

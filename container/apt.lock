@@ -22,13 +22,16 @@ ffmpeg 7:7.1.6-0+deb13u1
 findutils 4.10.0-3
 fontconfig 2.15.0-2.3
 fontconfig-config 2.15.0-2.3
-fonts-crosextra-caladea 20200211-2
+fonts-crosextra-caladea 20130214-2.1
 fonts-crosextra-carlito 20230309-2
 fonts-liberation 1:2.1.5-3
+fonts-liberation-sans-narrow 1:1.07.6-4
 fonts-liberation2 1:2.1.5-3
+fonts-noto-cjk 1:20240730+repack1-1
 fonts-noto-core 20201225-2
 fonts-noto-mono 20201225-2
 fonts-opensymbol 4:102.12+LibO26.8.3.1-0+deb13u1
+fonts-texgyre 20180621-6
 gcc-14-base:amd64 14.2.0-19
 gnupg 2.4.7-21+deb13u1
 gnupg-l10n 2.4.7-21+deb13u1

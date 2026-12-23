@@ -47,6 +47,7 @@ var stageDefaults = map[string]time.Duration{
 	"rasterize": 500 * time.Second,
 	"video":     1440 * time.Second,
 	"heic":      60 * time.Second,
+	"hash":      300 * time.Second,
 }
 
 func loadConfig(getenv func(string) string) Config {

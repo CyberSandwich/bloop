@@ -13,6 +13,13 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bloopconv .
 FROM build AS test
 RUN go vet ./... && go test -race -count=1 ./...
 
+# Debian's Caladea before its 2020 redraw: only that one has Cambria's widths (all 325 Latin letters, digits and marks
+# measured; the redraw keeps 103), so a line of Cambria stays as long as it was. Apache-2.0.
+FROM scratch AS caladea
+ADD --checksum=sha256:da5afaaa77271c15d71c7c4262c6c7cc777de3636cafff4b23df072295ed81b0 \
+    http://snapshot.debian.org/archive/debian/20210814T212851Z/pool/main/f/fonts-crosextra-caladea/fonts-crosextra-caladea_20130214-2.1_all.deb \
+    /caladea.deb
+
 FROM debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d
 
 # Packages come from dated snapshot.debian.org archives, never the live mirrors, so a rebuild installs the same bytes.
@@ -28,6 +35,7 @@ ARG APT_LOCK=verify
 # Snapshot Release files are long expired by design, hence Check-Valid-Until; their signatures still verify.
 # apt.lock is every installed package and version (dpkg-query -W), so a package the pins do not name cannot drift.
 RUN --mount=type=bind,source=apt.lock,target=/tmp/apt.lock \
+    --mount=type=bind,from=caladea,source=/caladea.deb,target=/tmp/caladea.deb \
     printf '%s\n' \
       'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/" \
       'Suites: trixie trixie-updates' 'Components: main' \
@@ -41,8 +49,8 @@ RUN --mount=type=bind,source=apt.lock,target=/tmp/apt.lock \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       "libreoffice-impress=${LO_VERSION}" "libreoffice-writer=${LO_VERSION}" "libreoffice-calc=${LO_VERSION}" \
       poppler-utils libvips-tools libheif1 libheif-plugin-libde265 ffmpeg \
-      fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 fonts-noto-core \
-      fontconfig \
+      fonts-crosextra-carlito /tmp/caladea.deb fonts-liberation2 fonts-liberation-sans-narrow fonts-texgyre fonts-noto-core \
+      fonts-noto-cjk fontconfig \
  && dpkg-query -W -f='${binary:Package} ${Version}\n' | LC_ALL=C sort > /tmp/apt.lock.new \
  && if [ "${APT_LOCK}" = print ]; then \
       echo "=== apt.lock ==="; cat /tmp/apt.lock.new; echo "=== end ==="; \
@@ -52,10 +60,12 @@ RUN --mount=type=bind,source=apt.lock,target=/tmp/apt.lock \
     fi \
  && rm -f /tmp/apt.lock.new \
  && rm -rf /var/lib/apt/lists/* \
- && fc-cache -f \
  && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
  && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin conv \
  && install -d -o conv -g conv -m 0700 /work
+
+COPY fonts.conf /etc/fonts/conf.d/31-bloop.conf
+RUN chmod 0444 /etc/fonts/conf.d/31-bloop.conf && fc-cache -f
 
 COPY --from=build /out/bloopconv /usr/local/bin/bloopconv
 COPY lo-registry.xcu /opt/bloop/lo-registry.xcu

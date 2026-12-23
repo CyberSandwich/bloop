@@ -224,13 +224,14 @@ func TestOutputsAreNotReadyBeforeTheJobIsDone(t *testing.T) {
 }
 
 func deckWithNotes() []byte {
-	return deck(`<p:cSld/>`, `<p:cSld/>`, map[string]string{"slide1": "Remember the demo"},
+	return deck(`<p:cSld/><a:latin typeface="Embedded"/>`, `<p:cSld/>`, map[string]string{"slide1": "Remember the demo"},
 		[2]string{"ppt/theme/theme1.xml", `<a:theme xmlns:a="` + nsA + `"><a:minorFont><a:latin typeface="Aptos"/></a:minorFont><a:majorFont><a:latin typeface="Calibri"/></a:majorFont></a:theme>`})
 }
 
 func TestDeckEndToEnd(t *testing.T) {
 	t.Setenv("BLOOP_SECRET_TEST", "must-not-reach-a-tool")
 	tools := newFakeTools(2)
+	tools.drawnFonts = "BAAAAA+Embedded-Bold TrueType\n"
 	h := newHarness(t, tools)
 	body := deckWithNotes()
 	if res := h.post("job-1", "pptx", body); res.StatusCode != 202 {
@@ -286,7 +287,7 @@ func TestDeckEndToEnd(t *testing.T) {
 		t.Errorf("meta sha256 %s, want %s", mj.SHA256, sum(body))
 	}
 	if strings.Join(mj.FontsMissing, "|") != "Aptos" {
-		t.Errorf("fontsMissing = %v (Calibri has Carlito)", mj.FontsMissing)
+		t.Errorf("fontsMissing = %v (Calibri has Carlito, the PDF draws Embedded)", mj.FontsMissing)
 	}
 	if code, _, _ := h.get("/out/nope"); code != 404 {
 		t.Errorf("unknown output: %d", code)
@@ -551,11 +552,16 @@ func TestImageLargeRenditionFollowsTheUprightWidthAndNeverFailsTheJob(t *testing
 }
 
 func TestImageOverThePixelCapIsRefused(t *testing.T) {
-	h := newHarness(t, newFakeTools(0))
-	h.srv.cfg.MaxImagePx = 1000
 	heic := append([]byte{0, 0, 0, 0x14, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0, 0, 0, 0, 'm', 'i', 'f', '1'}, make([]byte, 32)...)
-	h.post("j1", "heic", heic)
-	h.mustFail(h.wait(), errBadMedia)
+	for _, side := range []string{"10001", "9223372036854775807"} {
+		t.Run(side, func(t *testing.T) {
+			tools := newFakeTools(0)
+			tools.imageWidth, tools.imageHeight = side, side
+			h := newHarness(t, tools)
+			h.post("j1", "heic", heic)
+			h.mustFail(h.wait(), errBadMedia)
+		})
+	}
 }
 
 func TestRunCmdKillsTheWholeProcessGroupAtTheDeadline(t *testing.T) {

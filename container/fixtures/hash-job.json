@@ -1,0 +1,133 @@
+{
+  "about": "The hash job's messages, with hashes of pictures drawn in code, read by container/hash-job_test.go and by the Worker's test. Not a run of the job. The first picture has all seven turned hashes, the second, a symmetric one, has three. The picture file has all seven.",
+  "hash": {
+    "v": 1
+  },
+  "document": {
+    "pages": 3,
+    "start": {
+      "jobId": "run_1",
+      "ext": "pdf",
+      "size": 48213,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "chunks": 1,
+      "hashes": true,
+      "text": true
+    },
+    "result": {
+      "v": 1,
+      "jobId": "run_1",
+      "check": {
+        "v": 1,
+        "pages": [
+          {
+            "hash": "3690dbc9eb256cd6b75c4d3364b834da9b6729adc63c30d7926d41964c368259",
+            "quality": 84,
+            "turned": []
+          },
+          {
+            "hash": "5aaf79e94fa1789e8a961a16e8f36ac1ac1ca516b516e0d0b5d6cd1c0f29d82e",
+            "quality": 89,
+            "turned": []
+          },
+          {
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "quality": 0,
+            "turned": []
+          }
+        ],
+        "pictures": {
+          "found": 3,
+          "hashed": 2,
+          "skipped": 1,
+          "hashes": [
+            {
+              "hash": "6d3d68c967cc7a7b465b3ad350f1b28eb097b7cc96248470b1678670b30e8563",
+              "quality": 100,
+              "turned": [
+                "38693d9c32992f2e130e6f8645a4e7dbe5c2e299c371d125e432d325e65bd036",
+                "6d1d973667cc8584465bc52c10f14d71b097483396247b8fb167798fb30e7a9c",
+                "386bc2633299f0f1130eb879cda4d824e5c21d66c3712edae4b22cdae65b2fc9",
+                "01fffa00f5ca17ead400a8753d66a04b67c07e5d923d9e94f942a1ea1d8bde89",
+                "54aaad55a09f42bf8155fd206833f51e32952b084768cbc1ac17f4bf48de8bdc",
+                "01ff07fff5cae815d400578a3d665fb467c081a2923d616bf9425e151d8ba176",
+                "57aa53aab49fbd40875502df68330ae1329dd4f7d768343eac170b40c8def423"
+              ]
+            },
+            {
+              "hash": "44facc0b17fe2478448ffdc0207f2424ac40b6fdb35bb265fa642b5dea214a76",
+              "quality": 57,
+              "turned": [
+                "112f995e42ab712d11daa895752a71717915e3a8e60ee730af317e08bf741f23",
+                "447a33f417fedb87448f023f207fdbdb2c404902b35b4d9afa64d4a2ea21b589",
+                "112f66a142ab8ed211da5762752a8e8e79151c57e60e18cfab3181f7bf74e0dc"
+              ]
+            }
+          ]
+        }
+      },
+      "text": {
+        "v": 1,
+        "pages": [
+          {
+            "n": 1,
+            "text": "Quarterly <results> & plans\nÉté 2026 😀",
+            "cut": false
+          },
+          {
+            "n": 3,
+            "text": "It goes on",
+            "cut": true
+          }
+        ]
+      }
+    }
+  },
+  "picture": {
+    "pages": 1,
+    "start": {
+      "jobId": "run_1",
+      "ext": "jpg",
+      "size": 9120,
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "chunks": 1,
+      "hashes": true,
+      "text": false
+    },
+    "result": {
+      "v": 1,
+      "jobId": "run_1",
+      "check": {
+        "v": 1,
+        "pages": [
+          {
+            "hash": "9710b0b2443a51556b2943ee635181ea531a875f2a3b47f6f7558eef1d863b81",
+            "quality": 91,
+            "turned": [
+              "c245e5e7116f44003e7e16bb3604dcbf264fd20a7f6e12a3b200dbba68d36ed4",
+              "97104f4d543aeeaa6b2bbc1163517e15735af8a06a3bb809f75571103d86c47e",
+              "c2451a18116ffbff3e7ee94436042b40264fadf57f6eed5cb200244568d3952b",
+              "c14c3e984a29d08b0827a05e8efd9fdb4517175c6d34f2f82de4145e65f61a6d",
+              "94597bed1ffea5de5d72f50bdba8ca8e104242893861a7ad78b1410b38a34f38",
+              "c14cd1674aab2f7c09275fa18efd60244517e8a36d340d072de4eba16df6e592",
+              "945994321ffe7a295d720af5dba835711042bdf63861585278b1bef438a3b0c7"
+            ]
+          }
+        ],
+        "pictures": {
+          "found": 0,
+          "hashed": 0,
+          "skipped": 0,
+          "hashes": []
+        }
+      },
+      "text": null
+    }
+  },
+  "nothingMade": {
+    "v": 1,
+    "jobId": "run_1",
+    "check": null,
+    "text": null
+  }
+}

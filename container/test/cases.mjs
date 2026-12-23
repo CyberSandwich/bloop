@@ -3,12 +3,13 @@ import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LINK_IMAGE_PATH, LINK_MARKER, LINK_PATH } from "../fixtures/lib.mjs";
+import { LINK_IMAGE_PATH, LINK_MARKER, LINK_PATH, pptx, renamedFont } from "../fixtures/lib.mjs";
 import {
   check,
   checkEarly,
   docker,
   expectDeckOutputs,
+  finish,
   GEN,
   getJSON,
   healthy,
@@ -246,6 +247,44 @@ export async function casePdfActive() {
   }
 }
 
+/** The hash job on the doc.pdf a conversion made: a page, its one picture and its words. */
+export async function caseHashJob() {
+  const file = join(work, "finished.pdf");
+  let made = false;
+  await caseDeck("picture.pdf", "pdf", 1, (_got, r) => {
+    writeFileSync(file, r.files["doc.pdf"]);
+    made = true;
+  });
+  if (!made) return;
+  console.log("hash job");
+  const c = start();
+  try {
+    check(await healthy(c), "hash job: container is healthy");
+    const offered = getJSON(c, "/hash");
+    check(offered.code === 200 && offered.body?.v === 1, `hash job: GET /hash (got ${JSON.stringify(offered)})`);
+    const code = post(c, "hash-job", "pdf", file, { path: "/hash/start", more: { hashes: true, text: true } });
+    if (!check(code === 202, `hash job: started (got ${code})`)) return;
+    const { status, ms } = await finish(c);
+    timings.push(`hash job: ${secs(ms)} for 1 page`);
+    const { body } = getJSON(c, "/hash/result");
+    const { found, hashed, skipped, hashes } = body?.check?.pictures ?? {};
+    check(
+      status.state === "done" && body?.jobId === "hash-job" && body.check?.pages.length === 1,
+      `hash job: done with one page (got ${JSON.stringify({ status, body })})`,
+    );
+    check(
+      found === 1 && hashed === 1 && skipped === 0 && /^[0-9a-f]{64}$/.test(hashes?.[0]?.hash),
+      `hash job: one picture, hashed (got ${JSON.stringify(body?.check)})`,
+    );
+    check(
+      JSON.stringify(body?.text?.pages) === JSON.stringify([{ n: 1, text: "Words beside a picture", cut: false }]),
+      `hash job: the words (got ${JSON.stringify(body?.text)})`,
+    );
+  } finally {
+    stop(c);
+  }
+}
+
 export async function caseTimeoutAndCaps() {
   console.log("timeout and caps");
   let c = start({ env: { BLOOP_TIMEOUT_RASTERIZE: "1" } });
@@ -396,12 +435,48 @@ export async function caseIsolation() {
     "fonts-crosextra-carlito",
     "fonts-crosextra-caladea",
     "fonts-liberation2",
+    "fonts-liberation-sans-narrow",
+    "fonts-texgyre",
     "fonts-noto-core",
+    "fonts-noto-cjk",
   ]) {
     check(new RegExp(`^${need}`, "m").test(pkgs), `image: ${need} is installed`);
   }
   const fonts = docker("run", "--rm", "--entrypoint", "fc-list", IMAGE, ":", "family").out.toLowerCase();
   for (const f of ["carlito", "caladea", "liberation sans", "noto sans"]) check(fonts.includes(f), `image: font ${f}`);
+  // fonts.conf is read, and a stand-in it names is there: a package that renames a family would undo both unseen.
+  for (const [name, want] of [
+    ["Aptos", "Carlito"],
+    ["Century Gothic", "TeX Gyre Adventor"],
+    ["Arial Narrow", "Liberation Sans Narrow"],
+    ["Helvetica", "Liberation Sans"],
+    ["Times", "Liberation Serif"],
+    ["Courier", "Liberation Mono"],
+  ]) {
+    const got = docker("run", "--rm", "--entrypoint", "fc-match", IMAGE, "-f", "%{family[0]}", name).out;
+    check(got === want, `image: ${name} is drawn with ${want} (got ${got})`);
+  }
+}
+
+/** A deck that carries its own font: LibreOffice draws with it, so nothing is missing. */
+export async function caseEmbeddedFont() {
+  const copy = `bloop-gen-${process.pid}-${uniq()}`;
+  const file = join(work, "Carlito-Regular.ttf");
+  docker("create", "--name", copy, IMAGE);
+  const copied = docker("cp", `${copy}:/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf`, file);
+  docker("rm", "-f", copy);
+  if (!check(copied.code === 0, `embedded.pptx: a font to embed (${copied.err})`)) return;
+  const embed = renamedFont(readFileSync(file), "Carlito", "Embeddo");
+  const font = { major: "Embeddo", minor: "Embeddo", runFont: "Embeddo" };
+  const slides = [{ title: "Embedded", lines: ["Drawn with the deck's own font"] }];
+  writeFileSync(join(GEN, "embedded.pptx"), pptx(slides, { ...font, embed }));
+  writeFileSync(join(GEN, "not-embedded.pptx"), pptx(slides, font));
+  await caseDeck("embedded.pptx", "pptx", 1, (got) =>
+    check(got.meta.fontsMissing.length === 0, `embedded.pptx: no missing fonts (got ${got.meta.fontsMissing})`),
+  );
+  await caseDeck("not-embedded.pptx", "pptx", 1, (got) =>
+    check(got.meta.fontsMissing.join() === "Embeddo", `not-embedded.pptx: fontsMissing ${got.meta.fontsMissing}`),
+  );
 }
 
 const LINK_FIXTURES = [
@@ -417,10 +492,11 @@ export function pdfFacts(pdf) {
   const dir = join(work, `facts-${uniq()}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "doc.pdf"), pdf);
-  const script = 'pdftotext /o/doc.pdf -; echo "@@images $(pdfimages -list /o/doc.pdf | tail -n +3 | wc -l)"';
+  const script =
+    'pdftotext /o/doc.pdf -; echo "@@images $(pdfimages -list /o/doc.pdf | tail -n +3 | wc -l)@@fonts $(pdffonts /o/doc.pdf)"';
   const out = docker("run", "--rm", "-v", `${dir}:/o:ro`, "--entrypoint", "bash", IMAGE, "-c", script).out;
-  const [text, images] = out.split("@@images ");
-  return { text, images: Number(images) };
+  const [text, images, fonts = ""] = out.split(/@@(?:images|fonts) /);
+  return { text, images: Number(images), fonts };
 }
 
 const LINK_DEFENSES = ["BlockUntrustedRefererLinks", "SecureURL", "Office.Writer/Content/Update"];

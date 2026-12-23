@@ -133,8 +133,10 @@ function declared(pptx) {
 
 /** What the SVG carries, counted outside the embedded script; and what that script would trip a strict CSP on. */
 function svgFacts(svg) {
-  const scripts = [...svg.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  const body = svg.replace(/<script\b[\s\S]*?<\/script>/g, "");
+  // Split on the script elements, their code captured: even parts are the drawing, odd parts the code.
+  const parts = svg.split(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i);
+  const scripts = parts.filter((_, i) => i % 2 === 1);
+  const body = parts.filter((_, i) => i % 2 === 0).join("");
   const code = scripts.join("\n");
   const n = (re, s = body) => (s.match(re) ?? []).length;
   return {

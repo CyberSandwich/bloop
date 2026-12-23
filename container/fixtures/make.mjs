@@ -63,6 +63,7 @@ put(
   "# Heading\n\nSome *emphasis* and a [link](https://example.com).\n\n<script>alert(1)</script>\n\n![logo](http://127.0.0.1:8099/md.png)\n",
 );
 put("pdf-js.pdf", pdf(["Active", "Content"], { active: true }));
+put("picture.pdf", pdf(["Words beside a picture"], { picture: true }));
 put("big.pdf", pdf(["Over the chunk size"], { pad: 110 << 20 }));
 put("pages-301.pdf", pdf(Array.from({ length: 301 }, (_, i) => `Page ${i + 1}`)));
 put("bad-magic.pptx", "this is plain text, not a zip archive\n");

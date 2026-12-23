@@ -422,7 +422,8 @@ func (s *Server) imageJob(job jobInfo, meta *metaJSON) error {
 			if err != nil {
 				return convertErr(err)
 			}
-			px[i], _ = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+			// Parsed at 32 bits: a side fits an int on every platform, and the product below fits an int64.
+			px[i], _ = strconv.ParseInt(strings.TrimSpace(string(out)), 10, 32)
 		}
 		if px[0] < 1 || px[1] < 1 || px[0]*px[1] > s.cfg.MaxImagePx {
 			return failed(errBadMedia, fmt.Errorf("image is %d x %d", px[0], px[1]))
