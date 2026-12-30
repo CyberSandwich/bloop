@@ -1,15 +1,11 @@
-// The phone page's list: in a session, the items shown (the files to tick are the chooser's, phone/choose.js). It also
-// asks the server for the files and their folders, and says which ticked files Approve waits for.
-/** @import {Item, ListFolder} from "../../../src/shared/protocol.ts" */
-import { thumbOf } from "../core/demo.js";
+// The phone page's list: asks the server for the files and their folders, and says which ticked files Approve waits
+// for. The rows to tick are the chooser's (phone/choose.js), a session's the items' (phone/items.js).
+/** @import {ListFolder} from "../../../src/shared/protocol.ts" */
 import { loadFiles } from "../core/files.js";
-import { linkRow, picFace, splitAt } from "../core/rows.js";
-import { byId, el } from "../core/ui.js";
-import { api, c, look } from "./page.js";
+import { api, c } from "./page.js";
 
 /** @param {{render: () => void, fail: (code: import("../../../src/shared/protocol.ts").ErrorCode, retry?: (() => void) | null) => void}} page */
 export function createList({ render, fail }) {
-  const fileList = byId("file-list");
   let listing = false;
   /** The folders the listed files sit in, as GET /api/files last answered. @type {ListFolder[]} */
   let folders = [];
@@ -36,36 +32,20 @@ export function createList({ render, fail }) {
     return total ? held.reduce((n, a) => n + a.size * Math.min(1, a.fraction ?? 0), 0) / total : 0;
   }
 
-  /** With the remote (`tap`), a file's row is a button that puts it on the screen. */
-  function buildItems(/** @type {Item[]} */ items, /** @type {boolean} */ tap) {
-    const had = document.activeElement?.getAttribute("data-id");
-    const split = splitAt(items);
-    fileList.replaceChildren(
-      ...items.map((item, i) => {
-        const face = picFace(item, thumbOf(item, look()));
-        // A link opens here, in a new tab: never a `shown` command (LINK-01), never marked as on the screen. With the
-        // remote, its tap asks the screen to open it instead (LINK-02, core/link-ask.js).
-        if (item.kind === "link")
-          return el("li", { "data-link": item.id, ...(i === split ? { class: "split" } : {}) }, [
-            linkRow(item.url, "row", face),
-          ]);
-        const button = tap && item.kind === "file";
-        /** @type {Record<string, string>} */
-        const attrs = button ? { type: "button", class: "row", "data-id": item.id } : { class: "row" };
-        return el("li", {}, [el(button ? "button" : "div", attrs, face)]);
-      }),
-    );
-    if (had) /** @type {HTMLElement | null} */ (fileList.querySelector(`[data-id="${had}"]`))?.focus();
-  }
-
-  /** The list again: the chooser ticks it afresh once it is in (all of a demo's, none of a live one's). */
+  /** The list again: the chooser ticks it afresh once it is in (a demo's deck, none of a live one's). */
   async function listFiles() {
     c.files = null;
     render();
     listing = true;
     const res = await loadFiles(api, /** @type {string} */ (c.pid));
     listing = false;
-    if (!res.ok) return fail(res.error, listFiles);
+    if (!res.ok) {
+      if (res.error === "auth_required") {
+        const me = await api.get("/api/me");
+        c.graph = me.ok && me.value?.source === "graph";
+      }
+      return fail(res.error, listFiles);
+    }
     folders = res.folders;
     c.files = res.files;
     render();
@@ -80,7 +60,6 @@ export function createList({ render, fail }) {
   }
 
   return {
-    buildItems,
     isStaged,
     holding,
     heldShare,

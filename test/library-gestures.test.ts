@@ -4,12 +4,13 @@
 // puts focus back and how one item hands over to the next. No page: stub elements and listeners. Project `node`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
+vi.mock("../public/js/core/toast.js", () => ({ solved: vi.fn(), toast: vi.fn() }));
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
-const { columnAt, covered, dropsOn, edgeSpeed, gestureOf, paneSize, reorder, sideSize } = await load("library/gesture");
-const { COLUMN_CHOICES, moved, movable, placed, savedName, swapped, toggled } = await load("library/col-order");
+const { columnAt, covered, dropsOn, edgeSpeed, gestureOf, paneSize, pressOf, reorder, sideSize } =
+  await load("library/gesture");
+const { moved, movable, placed, savedName, swapped, toggled } = await load("library/col-order");
 const { handover } = await load("core/motion");
 // core/ui.js listens on the window as it loads.
 vi.stubGlobal("addEventListener", () => {});
@@ -165,10 +166,6 @@ describe("the sizes this device keeps", () => {
 });
 
 describe("the columns an account saves", () => {
-  it("lists what the account can show, as the server accepts them", () => {
-    expect(COLUMN_CHOICES).toEqual(["mod", "created", "presented", "size", "kind", "slides"]);
-  });
-
   it.each([
     [
       "puts the shown columns in their new order",
@@ -383,7 +380,7 @@ describe("a long press", () => {
     const commands = await load("library/commands");
     menu = vi.fn<(press: unknown) => void>();
     commands.register([
-      { id: "row-press", label: "", keys: [], when: () => true, run: (arg: string) => menu(commands.pressOf(arg)) },
+      { id: "row-press", label: "", keys: [], when: () => true, run: (arg: string) => menu(pressOf(arg)) },
     ]);
     const { start } = await load("library/pointer");
     // What the modules listened for as they loaded is not the gestures'.

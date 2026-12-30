@@ -2,10 +2,12 @@
 // the timers. It wraps the pure machine; every event is committed synchronously, then its effects run.
 // Concurrency rule: async work (hashing, drawing) happens before the check-and-`apply` pair, and
 // `apply` commits before its first await, so a credential cannot go stale between check and commit.
+
 import { DurableObject } from "cloudflare:workers";
 import { encodeFrame, MAX_FRAME_BYTES } from "../../../public/js/shared/frame.js";
 import { IN_SESSION } from "../../../public/js/shared/session.js";
 import { secToMs } from "../../../public/js/shared/units.js";
+import { phoneFrameIn, screenFrameIn } from "../../shared/contract/requests.ts";
 import type {
   ClaimResponse,
   CodeView,
@@ -29,10 +31,11 @@ import { type Config, configFor } from "../config.ts";
 import { cancelConversion } from "../convert/cancel.ts";
 import { DAY_HELD } from "../convert/codes.ts";
 import { convertDepsFor } from "../convert/deps.ts";
+import { demoScope } from "../convert/start.ts";
 import type { Env } from "../env.ts";
-import { phoneFrame, screenFrame } from "../frames.ts";
 import { drawCode, drawMatch, newRef, newSecret, parseCredential, randomInt, safeEqual, sha256Hex } from "../ids.ts";
-import { type FileItemRef, fileAt, fileById, type ItemDraft } from "../items.ts";
+import { type FileItemRef, fileAt, fileById, type ItemDraft, launchIndex } from "../items.ts";
+import { heldCode } from "../machine/step.ts";
 import {
   createMachine,
   type Event,
@@ -59,11 +62,10 @@ import {
 import {
   accountEndRedo,
   cookieMismatch,
-  type NotesTarget,
-  notesTarget,
   ownerEnd,
   type Pinned,
   pinnedUser,
+  shownGuestFile,
   shownLibraryFile,
 } from "../seams/open-path/lookups.ts";
 import {
@@ -79,6 +81,7 @@ import {
 } from "../seams/pairing/idem.ts";
 import {
   accountOf,
+  type DropSwitches,
   drawChoices,
   type IdemKey,
   isAccountOwner,
@@ -94,18 +97,20 @@ import { directoryStub, userLibraryStub } from "../stubs.ts";
 import { convertGuestDecks } from "../uploads/convert-ready.ts";
 import { closeSessionUploads } from "../uploads/guest.ts";
 import { multipartOver, type UploadBucket } from "../uploads/multipart.ts";
-import { type Meta, phoneView, roomView, screenView } from "../views.ts";
+import { type Meta, maxMinutesOf, phoneView, roomView, screenView } from "../views.ts";
 import {
-  bestEffort,
+  attempt,
   closeObject,
   type EffectDeps,
   finishCorruptEnd,
+  type LostCode,
   noopSeams,
   runEffects,
   type SessionSeams,
 } from "./effects.ts";
 import { LinkLedger, type Use } from "./ledger.ts";
-import { CORRUPT_END_KEY, migrate, SCHEMA_KEY, SCHEMA_VERSION } from "./schema.ts";
+import { isRecordKey, type Kept, Records } from "./records.ts";
+import { CORRUPT_END_KEY, migrate, modulePurge, SCHEMA_KEY, SCHEMA_VERSION } from "./schema.ts";
 import {
   admit,
   closeLateHellos,
@@ -120,6 +125,8 @@ import {
 
 const HELLO_MS = 5000;
 const MAX_CODE_DRAWS = 3;
+/** A new screen waits this long for its first code before it hears that it waits, without one. */
+const FIRST_CODE_MS = 500;
 const PING = '{"v":1,"t":"ping"}';
 const PONG = '{"v":1,"t":"pong"}';
 /** The states a screen's hello may still choose its link origin in: before any link exists (FO-01). */
@@ -134,7 +141,7 @@ interface SocketAttachment {
   helloBy: number;
   /** The upgrade's address hash: a screen's becomes the link binding only once `hello` verifies the sid (OPEN-02). */
   ip: string;
-  /** The hash of its network (an IPv6 /64), which caps the sockets waiting for their `hello`. */
+  /** The hash of its network (an IPv6 /48), which caps the sockets waiting for their `hello`. */
   net: string;
   /** When `hello` verified: a socket is live from then, or from its last answered ping. */
   helloAt?: number;
@@ -142,7 +149,7 @@ interface SocketAttachment {
 
 /** `next`: the machine the event committed, which outlives `this.m` when the event closed the object. */
 type Applied =
-  | { ok: true; collided: boolean; next: Machine; minted: LinkResponse | null }
+  | { ok: true; lost: LostCode; next: Machine; minted: LinkResponse | null }
   | { ok: false; error: MachineError };
 
 type LinkVia = { method: string; client: ClientClass };
@@ -156,6 +163,8 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   private m: Machine | null;
   private readonly links: LinkLedger;
   private readonly claiming: Flights<Result<ClaimResponse>> = new Map();
+  /** What D1 must still be told, written behind whoever waits (records.ts). */
+  private readonly records: Records;
   /** Every frame to a socket goes through it, so a state burst coalesces and nothing passes a held state (O10). */
   private readonly out = new StateCoalescer<WebSocket>({
     keyOf: (ws) => (ws.deserializeAttachment() as SocketAttachment | null)?.id ?? ws,
@@ -164,6 +173,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.links = new LinkLedger(ctx.storage.kv);
+    this.records = new Records(ctx.storage.kv, (record, again) =>
+      "audit" in record
+        ? auditFor(this.env).record(record.audit, again)
+        : metricsFor(this.env).record(record.metric, again),
+    );
     migrate(ctx.storage.kv);
     this.meta = ctx.storage.kv.get<Meta>("meta") ?? null;
     this.m = ctx.storage.kv.get<Machine>("machine") ?? null;
@@ -218,9 +232,9 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   /**
-   * A live claim stores the three choices and answers them, never the match (PAIR-14); a demo answers the match. With
-   * `idem`, the answer is kept for the key and every call with it gets the first's answer and pid, not `code_taken`
-   * (`oneFlight`): the route's `idemFind` only spares the trip.
+   * A claim stores the three choices and answers them, never the match (PAIR-14). With `idem`, the answer is kept for
+   * the key and every call with it gets the first's answer and pid, not `code_taken` (`oneFlight`): the route's
+   * `idemFind` only spares the trip.
    */
   async claim(code: string, phone: PhoneInfo, idem?: IdemKey): Promise<Result<ClaimResponse>> {
     if (!idem) return this.claimOnce(code, phone);
@@ -231,7 +245,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         const opened = await this.openClaimRow(stored);
         return opened ? { ok: true, value: opened } : null;
       },
-      conflict: fail("bad_request"),
+      conflict: { ok: false, error: "idempotency_key_reused" },
     });
   }
 
@@ -248,10 +262,9 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const secret = nonce ? await claimSecret(pepper, nonce) : newSecret();
     const secretHash = await sha256Hex(secret);
     const match = drawMatch();
-    const live = this.meta.mode === "live";
-    const choices = live ? drawChoices(match, randomInt) : null;
+    const choices = drawChoices(match, randomInt);
     // A demo screen never carries an account (architecture 4.5), whatever the route resolved.
-    const userId = live ? phone.userId : null;
+    const userId = this.meta.mode === "live" ? phone.userId : null;
     const now = Date.now();
     const applied = await this.apply({
       e: "claim",
@@ -271,7 +284,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     const answer: ClaimResponse = {
       pid: `${meta.screenRef}.${secret}`,
       room: roomView(meta),
-      match: live ? null : match,
+      match: null,
       choices,
       mode: meta.mode,
       kind: phone.kind,
@@ -398,7 +411,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     );
   }
 
-  async stageSession(pid: string): Promise<Result<StageSession>> {
+  async stageSession(pid: string, starting?: DropSwitches): Promise<Result<StageSession>> {
     const auth = await this.phoneAuth(pid);
     if (!auth.ok) return auth;
     const { m, meta } = this;
@@ -407,9 +420,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!p || !this.phoneMatches(auth.hash)) return fail("pairing_invalid");
     if (m.state === "ended") return fail("session_ended");
     if (m.state !== "claimed" && m.state !== "choosing") return fail("wrong_state");
-    if (m.mode === "live" && p.confirmed === false) return { ok: false, error: "match_required" };
+    if (p.confirmed === false) return { ok: false, error: "match_required" };
+    if (meta.mode === "demo" && starting?.demoDrop === "off") return fail("drop_disabled");
     // The policy governs guests only: an owner adds files to its own list.
-    const policy = effectivePolicy(null, meta.mode, this.config().guestDrop);
+    const policy = effectivePolicy(null, meta.mode, starting?.guestDrop ?? this.config().guestDrop);
     if (p.kind === "guest" && policy === "off") return fail("drop_disabled");
     if (p.kind === "guest" && policy === "pass" && !p.passHash) return fail("pass_required");
     return {
@@ -468,10 +482,9 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return shownLibraryFile(this.m);
   }
 
-  /** Where `itemId`'s notes live, for the paired phone only (NOTES-01); a sid fails the pid's hash. Any miss is null. */
-  async notesTarget(pid: string, itemId: string): Promise<NotesTarget | null> {
-    const auth = await this.phoneAuth(pid);
-    return auth.ok && this.phoneMatches(auth.hash) ? notesTarget(this.m, itemId) : null;
+  /** As `shownLibraryFile`, for a guest's file. */
+  async shownGuestFile(): Promise<string | null> {
+    return shownGuestFile(this.m);
   }
 
   /** Whom the pairing is pinned to, for the routes' cookie check. */
@@ -516,14 +529,23 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return { ok: true, value: null };
   }
 
+  /**
+   * `endFromOwner`, only for a session the sign-in `bySession` started. Its own method: an object still on older code
+   * refuses a method it lacks, where it would ignore one more argument and end another sign-in's room.
+   */
+  async endFromSignIn(userId: string, sessionId: string, bySession: string): Promise<Result<null>> {
+    if (this.m?.pairing?.phoneSession !== bySession) return { ok: true, value: null };
+    return this.endFromOwner(userId, sessionId);
+  }
+
   /** Polling fallback. With no socket, a poll is also the rotation clock and keeps the screen open. */
   async screenView(sid: string, ip: string): Promise<Result<ScreenView>> {
     const auth = await this.screenAuth(sid);
     if (!auth.ok) return auth;
     this.bindLinksUnlessLive(ip);
-    const code = this.m?.codes.current;
+    const code = this.m && heldCode(this.m.codes);
     const due = !code || Date.now() >= code.issuedAt + secToMs(this.config().machine.codeTtlSeconds);
-    if (this.m?.state === "waiting" && due) await this.issueCode(); // rate_limited: a code is already fresh
+    if (this.m?.state === "waiting" && due) await this.issueCode(); // refused or failed: the next poll asks again
     await this.apply({ e: "socket", now: Date.now(), open: this.openSockets() });
     return { ok: true, value: this.currentScreenView() };
   }
@@ -597,9 +619,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     if (!used.ok) return this.linkRefused(used, now, via);
     const file = session && fileById(session.items, used.record.itemId);
     if (!file) return fail("link_revoked"); // ended: the file reference is gone with the session
+    // PowerPoint's own GET of the launched item is the launch: the screen's `launched` frame is lost when its socket is
+    // down. Another item's fetch is none, since `openMode` speaks of the launched one (machine/lists.ts `fallback`).
+    const launched = file.id === fileAt(session.items, launchIndex(session.items))?.id;
+    if (launched && used.record.purpose === "protocol" && via.client === "office" && via.method === "GET") {
+      await this.apply({ e: "launched", now, mode: "protocol" });
+    }
     const shown = limits.binding !== "off" && ipMatch !== null;
     if (this.auditsFetch(used.record, shown && ipMatch === false ? ipHashed : null)) {
-      await this.auditLink(m.pairing.sessionId, now, "link.fetched", {
+      this.auditLink(m.pairing.sessionId, now, "link.fetched", {
         purpose: used.record.purpose,
         count: used.record.fetches,
         ...(shown ? { ipMatch } : {}),
@@ -665,14 +693,14 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     }
 
     if (att.role === "phone") {
-      const parsed = phoneFrame.safeParse(raw);
+      const parsed = phoneFrameIn.safeParse(raw);
       if (!parsed.success) return this.drop(ws, 1008, "frame");
       if (parsed.data.t === "ping") return this.out.other(ws, PONG);
       if (att.authed) return this.drop(ws, 1008, "hello");
       return this.hello(ws, att, parsed.data.pid);
     }
 
-    const parsed = screenFrame.safeParse(raw);
+    const parsed = screenFrameIn.safeParse(raw);
     if (!parsed.success) return this.drop(ws, 1008, "frame");
     const msg = parsed.data;
     if (msg.t === "ping") return this.out.other(ws, PONG);
@@ -691,10 +719,12 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         ? await this.issueCode()
         : msg.t === "open.click"
           ? await this.apply({ e: "open.click", now, minutes: this.sessionMinutes() })
-          : await this.apply({ e: "launched", now, mode: msg.mode });
+          : msg.t === "seen"
+            ? await this.apply({ e: "seen", now, base: msg.base })
+            : await this.apply({ e: "launched", now, mode: msg.mode });
     if (!result.ok) this.out.other(ws, encodeFrame({ t: "error", code: result.error, now: Date.now() }));
     else if (tapped.length > 0 && this.m?.session && this.meta) {
-      const scope = this.ctx.storage.kv.get<string>("screenIp") ?? this.meta.screenRef;
+      const scope = this.meta.mode === "demo" ? demoScope(att.net) : att.net;
       await convertGuestDecks(this.env, this.ctx, { ids: tapped, screenRef: this.meta.screenRef, scope, accountId });
     }
   }
@@ -726,8 +756,10 @@ export class Screen extends DurableObject<Env> implements PairingStore {
 
   override async alarm(): Promise<void> {
     await this.finishCorruptEnd();
-    if (!this.m) return;
     const now = Date.now();
+    // Not awaited: a slow D1 must not hold back the session's own deadlines.
+    if (this.records.dueAt(now) !== null) this.ctx.waitUntil(this.writeRecords());
+    if (!this.m) return;
     closeLateHellos(
       this.ctx.getWebSockets().map((ws) => ({ ws, att: ws.deserializeAttachment() as SocketAttachment | null })),
       now,
@@ -746,10 +778,8 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     return result.config;
   }
 
-  /** The mode's cap: no session ends later than its approval plus this. */
   private maxMinutes(): number {
-    const cfg = this.config();
-    return this.meta?.mode === "demo" ? cfg.demoMaxMinutes : cfg.sessionMaxMinutes;
+    return maxMinutesOf(this.meta?.mode ?? "live", this.config());
   }
 
   /** The length a session starts with: the default, within the mode's cap. */
@@ -892,39 +922,68 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       // In the same synchronous step as the write: a replay must never answer a pid that no longer pairs.
       if ((m.pairing && !step.next.pairing) || (step.next.state === "ended" && m.state !== "ended")) {
         idemPurge(this.ctx.storage.kv);
+        modulePurge(this.ctx.storage.kv);
       }
     }
-    const { collided, minted } = await runEffects(
-      step.effects,
-      { meta, prev: m, next: step.next, now: ev.now },
-      this.deps(),
-    );
+    const running = runEffects(step.effects, { meta, prev: m, next: step.next, now: ev.now }, this.deps());
+    // Only on the pairing's end, and before a new code can bring the next phone: a socket opened later is still
+    // unauthed, and its hello earns pairing_invalid.
+    if (m.pairing && !step.next.pairing) this.closePhoneSockets();
+    // A drop back to waiting leaves no code; the screen gets a fresh one at once, not after the files are deleted.
+    const dropped = step.next.state === "waiting" && m.state !== "waiting" && !step.next.codes.current;
+    const [{ lost, minted }] = await Promise.all([running, dropped ? this.issueCode() : null]);
     const after = this.m;
-    if (!after) return { ok: true, collided, next: step.next, minted }; // closed: storage is gone
-    // Only on the pairing's end: a socket opened later is still unauthed, and its hello earns pairing_invalid.
-    if (m.pairing && !after.pairing) this.closePhoneSockets();
-    // A demo session that ends gives its slot back at once; the screen may go on and show a new code.
+    if (!after) return { ok: true, lost, next: step.next, minted }; // closed: storage is gone
+    // A demo session that ends gives its slot back at once; the screen may go on and show a new code. One
+    // that could not be given back runs out by its hold, and the alarm below is armed either way.
     if (meta.mode === "demo" && after.state === "ended" && m.state !== "ended") {
-      await directoryStub(this.env).demoRelease(meta.screenRef);
+      await attempt("demo.release", () => directoryStub(this.env).demoRelease(meta.screenRef));
     }
     await this.rearm();
     // The start clock just began on a screen whose hello fell back to the main origin: the hint a missed start reads (REL-16).
     if (meta.linkOrigin === "main" && after.session?.startBy != null && m.session?.startBy == null) {
       await this.apply({ e: "started", now: ev.now, cause: "fo_fallback" });
     }
-    // A drop back to waiting leaves no code; the screen gets a fresh one at once.
-    if (!collided && after.state === "waiting" && !after.codes.current && m.state !== "waiting") {
-      await this.issueCode();
-    }
-    return { ok: true, collided, next: step.next, minted };
+    return { ok: true, lost, next: step.next, minted };
   }
 
-  /** Issues a code; on a Directory collision (about 1 in 1e6) draws again. */
+  /** Keeps `record` in this synchronous step, with the alarm that writes it should this object stop first. */
+  private keep(record: Kept): void {
+    if (!this.records.add(record)) return;
+    const due = this.alarmAt();
+    if (due !== null) this.ctx.waitUntil(this.ctx.storage.setAlarm(due));
+    this.ctx.waitUntil(this.writeRecords());
+  }
+
+  private async writeRecords(): Promise<void> {
+    await this.records.flush();
+    if (this.m) await this.rearm();
+    else await this.clearStorage();
+  }
+
+  /** A closed object keeps nothing but the records D1 has not taken yet, and the alarm that writes them. */
+  private async clearStorage(): Promise<void> {
+    const { kv } = this.ctx.storage;
+    if (this.records.dueAt(Date.now()) === null) {
+      await Promise.all([this.ctx.storage.deleteAlarm(), this.ctx.storage.deleteAll()]);
+      return;
+    }
+    for (const [key] of [...kv.list()]) if (!isRecordKey(key)) kv.delete(key);
+    await this.rearm();
+  }
+
+  /**
+   * Issues a code; on a Directory collision (about 1 in 1e6) draws again. With the Directory out of reach the code before
+   * it stands, and the screen asks again at its own pace.
+   */
   private async issueCode(): Promise<Applied> {
     const length = this.config().codeLength;
     for (let draw = 0; draw < MAX_CODE_DRAWS; draw++) {
-      const applied = await this.apply({ e: "code.next", now: Date.now(), value: drawCode(length) });
-      if (!applied.ok || !applied.collided) return applied;
+      const value = drawCode(length);
+      const applied = await this.apply({ e: "code.next", now: Date.now(), value });
+      if (!applied.ok) return applied;
+      await this.apply({ e: applied.lost ? "code.lost" : "code.kept", now: Date.now(), value });
+      if (applied.lost !== "collision") return applied;
     }
     return fail("internal");
   }
@@ -952,8 +1011,25 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       if (fo) this.chooseLinkOrigin(fo);
     }
     await this.apply({ e: "socket", now: Date.now(), open: this.openSockets() });
-    this.sendState(ws, att.role);
-    if (att.role === "screen" && this.m?.state === "waiting" && !this.m.codes.current) await this.issueCode();
+    // A screen with no code yet hears its first state with the code in it: told before, the code's own frame would be
+    // held by the pacing (O10). With no code to be had, or none in time, it hears that it waits, with none.
+    const { m } = this;
+    let drawn = false;
+    let late = false;
+    if (att.role === "screen" && m?.state === "waiting" && !heldCode(m.codes)) {
+      const timer = setTimeout(() => {
+        late = true;
+        this.sendState(ws, att.role);
+      }, FIRST_CODE_MS);
+      await attempt("code.next", async () => {
+        const issued = await this.issueCode();
+        // A later ask may have replaced this code: then nothing was pushed.
+        drawn = issued.ok && !issued.lost && !!this.m && !!heldCode(this.m.codes);
+      });
+      clearTimeout(timer);
+    }
+    // After a late one the current state goes again, so the older can never be the last the screen hears.
+    if (!drawn || late) this.sendState(ws, att.role);
     await this.rearm();
   }
 
@@ -992,13 +1068,14 @@ export class Screen extends DurableObject<Env> implements PairingStore {
     for (const ws of this.ctx.getWebSockets("phone")) this.drop(ws, 1000, "done");
   }
 
-  private async auditLink(
+  /** Kept, not awaited: whoever asked for the link waits for nothing of this. */
+  private auditLink(
     sessionId: string,
     at: number,
     type: "link.minted" | "link.fetched" | "link.refused",
     detail: AuditEvent["detail"],
-  ): Promise<void> {
-    await bestEffort(auditFor(this.env).record({ sessionId, at, actor: "system", type, detail }));
+  ): void {
+    this.keep({ audit: { sessionId, at, actor: "system", type, detail } });
   }
 
   /** Whether the fetch came from the screen's address, and the refusal that mismatch earns under `enforce` (OPEN-02). */
@@ -1036,19 +1113,11 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       this.links.update(record, { refused: true });
     }
     const session = refusalSession(record, m.pairing.sessionId);
-    if (session) await this.auditLink(session, now, "link.refused", { cause: error, ...via });
+    if (session) this.auditLink(session, now, "link.refused", { cause: error, ...via });
     // The likely cause if this session never starts (REL-16); outside a session the machine refuses it, harmlessly.
     if (session === m.pairing.sessionId) await this.apply({ e: "started", now, cause: "fetch_refused" });
-    await bestEffort(
-      metricsFor(this.env).record({
-        at: now,
-        mode: meta.mode,
-        kind: m.pairing.kind,
-        roomId: meta.roomId,
-        name: "failure",
-        cause: error,
-      }),
-    );
+    const { kind } = m.pairing;
+    this.keep({ metric: { at: now, mode: meta.mode, kind, roomId: meta.roomId, name: "failure", cause: error } });
     return fail(error);
   }
 
@@ -1092,7 +1161,7 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         };
         // A bundle is the viewer's own read of an item it already shows: the answer carries it, no `open` frame.
         if (link.purpose !== "bundle") this.sendOpen(item, links);
-        await this.auditLink(m.pairing.sessionId, now, "link.minted", { purpose: link.purpose });
+        this.auditLink(m.pairing.sessionId, now, "link.minted", { purpose: link.purpose });
         return { item, links };
       },
       revokeLinks: async () => void this.links.revokeAll(),
@@ -1113,8 +1182,8 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       purge: (input) =>
         purgeGuest(
           {
-            drop: guestDropFor(this.env, this.config()),
-            audit: auditFor(this.env),
+            drop: guestDropFor(this.env),
+            audit: { record: (audit) => this.keep({ audit }) },
             now: Date.now,
             cancelConversion: (fileId) => cancelConversion(convertDepsFor(this.env), fileId, 1, "guest_end"),
             closeUploads: (sessionId, items) =>
@@ -1142,10 +1211,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
   }
 
   private deps(): EffectDeps {
+    const metrics = metricsFor(this.env);
     return {
       directory: directoryStub(this.env),
-      audit: auditFor(this.env),
-      metrics: metricsFor(this.env),
+      audit: { record: (audit) => this.keep({ audit }) },
+      metrics: {
+        record: (metric) => this.keep({ metric }),
+        activeWeek: (userId, now) => metrics.activeWeek(userId, now),
+      },
+      recorded: () => this.records.flush(),
       seams: { ...noopSeams, ...this.linkSeams(), ...this.guestSeams(), ...this.libraryScreenSeams() },
       push: (to) => this.push(to),
       deleteAll: async () => {
@@ -1156,18 +1230,14 @@ export class Screen extends DurableObject<Env> implements PairingStore {
         const release = meta?.mode === "demo" ? () => directoryStub(this.env).demoRelease(meta.screenRef) : null;
         const sockets = this.ctx.getWebSockets();
         for (const ws of sockets) this.out.closing(ws);
-        await closeObject(release, sockets, async () => {
-          await this.ctx.storage.deleteAlarm();
-          await this.ctx.storage.deleteAll();
-        });
+        await closeObject(release, sockets, () => this.clearStorage());
       },
     };
   }
 
-  /** One alarm, at the earliest of the machine's deadline and any pending hello timeout. */
-  private async rearm(): Promise<void> {
-    if (!this.m) return;
-    const times = [nextDeadline(this.m, this.config().machine)];
+  /** One alarm, at the earliest of the machine's deadline, a record to write and any pending hello timeout. */
+  private alarmAt(): number | null {
+    const times = [this.m && nextDeadline(this.m, this.config().machine), this.records.dueAt(Date.now())];
     // A corrupt end still to finish keeps the alarm due, whatever else re-arms it first.
     if (this.ctx.storage.kv.get(CORRUPT_END_KEY) !== undefined) times.push(Date.now());
     for (const ws of this.ctx.getWebSockets()) {
@@ -1175,13 +1245,15 @@ export class Screen extends DurableObject<Env> implements PairingStore {
       if (att && !att.authed && ws.readyState === OPEN) times.push(att.helloBy);
     }
     const due = times.filter((t): t is number => t !== null);
+    return due.length === 0 ? null : Math.min(...due);
+  }
+
+  private async rearm(): Promise<void> {
     const current = await this.ctx.storage.getAlarm();
-    if (due.length === 0) {
+    const next = this.alarmAt();
+    // A poll re-arms to the same time: reading the alarm is free, setting it is a write.
+    if (next === null) {
       if (current !== null) await this.ctx.storage.deleteAlarm();
-    } else {
-      // A poll re-arms to the same time: reading the alarm is free, setting it is a write.
-      const next = Math.min(...due);
-      if (current !== next) await this.ctx.storage.setAlarm(next);
-    }
+    } else if (current !== next) await this.ctx.storage.setAlarm(next);
   }
 }

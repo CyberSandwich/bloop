@@ -39,8 +39,10 @@ const arrived = () => {
   for (const repaint of boxes) repaint();
 };
 
-/** The links of the items shown, by `id:asset`, once they are in. @type {Map<string, {base: string, exp: number}>} */
+/** The links of the items shown, by `id:asset`, once they are in; "" for one refused. @type {Map<string, {base: string, exp: number}>} */
 const bases = new Map();
+/** How long an answer stands, whatever it was: the box it redraws would else ask again at once, without end. */
+const ANSWER_MS = 10_000;
 /** @type {Set<string>} */
 const asked = new Set();
 
@@ -57,7 +59,8 @@ function baseOf(it, asset, repaint) {
     asked.add(key);
     void linkOf(it.id, asset).then((link) => {
       asked.delete(key);
-      if (link) bases.set(key, link);
+      const exp = Math.max(link?.exp ?? 0, Date.now() + ANSWER_MS);
+      bases.set(key, { base: link?.base ?? held?.base ?? "", exp });
       arrived();
     });
   }
@@ -319,7 +322,9 @@ export function boxMedia(it, { large = false, sheet = false, slide = 0, repaint 
     ];
   if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb", F.failed)])];
   if (isLink(it)) return linkMedia(it, large, repaint);
-  const { show } = sourceOf(it);
+  const { show, asset } = sourceOf(it);
+  const refused = bases.get(`${it.id}:${asset}`);
+  if (refused?.base === "" && refused.exp > Date.now()) return [bigTile(it)];
   // A document is a column of pages in a wide pane; here its first only, still. A deck turns.
   if (show === "pages")
     return pagesBox(it, Math.min(slide, it.pages - 1), large, sheet && it.glyph !== "deck", repaint);

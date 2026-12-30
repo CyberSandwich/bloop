@@ -3,6 +3,7 @@
 // deck, the phone with its first preview.
 import { MINUTE_MS } from "../shared/units.js";
 import { createApi } from "./api.js";
+import { retryIn } from "./channel.js";
 
 /** @typedef {{node: HTMLCanvasElement, ratio?: number, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean}} Shot */
 
@@ -10,6 +11,11 @@ const api = createApi();
 
 /** A page that has not come by now has failed (a read is read again at the next step to it). */
 const READ_MS = MINUTE_MS;
+
+/** How often slides.json is read before the pages are given up: about 40 s of waits in all. */
+const TRIES = 6;
+/** The failures that may pass. The file origin's refusals carry no CORS header, so a dead link reads as `offline` too. */
+const PASSING = ["offline", "service_down", "internal", "network_blocked", "rate_limited"];
 
 /** The pages kept decoded either side of the one shown. */
 const WINDOW = 2;
@@ -54,23 +60,38 @@ export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidt
       if (!res.ok) throw Error(res.error);
       return res.value;
     });
-  const meta = get("slides.json", "json");
-  /** The pack to read and where each page sits in it. */
-  const where = meta.then((m) => {
-    const w = widthFor(Object.keys(m.packs), device);
-    const spans = m.offsets?.[w];
-    if (!Array.isArray(spans)) throw Error("slides.json");
-    return {
-      pack: `s/${w}.pack`,
-      spans: /** @type {[number, number][]} */ (spans),
-    };
-  });
+  /** @returns {Promise<any>} */
+  const read = (tries = 1) =>
+    get("slides.json", "json").catch(async (e) => {
+      if (abort.signal.aborted || tries === TRIES || !PASSING.includes(e.message)) throw e;
+      await new Promise((done) => setTimeout(done, retryIn(tries)));
+      return read(tries + 1);
+    });
+  /** What the deck says of itself, and from it the pack to read and where each page sits in it. */
+  function open() {
+    const meta = read();
+    const where = meta.then((m) => {
+      const w = widthFor(Object.keys(m.packs), device);
+      const spans = m.offsets?.[w];
+      if (!Array.isArray(spans)) throw Error("slides.json");
+      return {
+        pack: `s/${w}.pack`,
+        spans: /** @type {[number, number][]} */ (spans),
+      };
+    });
+    const opened = { meta, where, failed: false };
+    where.catch(() => {
+      opened.failed = true;
+    });
+    return opened;
+  }
+  let index = open();
   /** @type {Map<number, Shot>} */
   const shots = new Map();
 
   return {
     /** The per-slide builds the bundle stores, or undefined for a deck without them. */
-    timing: () => meta.then((m) => m.timing),
+    timing: () => index.meta.then((m) => m.timing),
 
     /** @param {number} n */
     shot(n) {
@@ -96,7 +117,7 @@ export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidt
         },
       };
       shots.set(n, shot);
-      where
+      index.where
         .then(({ pack, spans }) => {
           const span = spans[n - 1];
           if (!span) throw Error("page");
@@ -116,9 +137,12 @@ export function openDeck(bundle, onChange, device = devicePixelRatio * innerWidt
       return shot;
     },
 
-    /** A page that failed is read again at the next step to it, not at every paint. @param {number} n */
+    /** A page that failed, and a deck that did, is read again at the next step, not at every paint. @param {number} n */
     retry(n) {
-      if (shots.get(n)?.failed) shots.delete(n);
+      const held = shots.get(n);
+      if (held && !held.failed) return;
+      shots.delete(n);
+      if (index.failed) index = open();
     },
 
     stop() {

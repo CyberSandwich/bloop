@@ -26,14 +26,14 @@ function holds(/** @type {number} */ size, /** @type {boolean} */ beside) {
 }
 
 /**
- * The largest card this layout holds, a pixel a module down at a time, or 0: not even the floor (what qrSize makes of it,
+ * The largest card this layout holds, a pixel a module down at a time, or 0: not even `least`, the floor (what qrSize makes of it,
  * or a far zoomed-out page would never end), or the steps beside it would be taller than it, so its panel would be
  * uneven around it.
  */
-function largest(/** @type {number} */ most, /** @type {boolean} */ beside) {
+function largest(/** @type {number} */ most, /** @type {number} */ least, /** @type {boolean} */ beside) {
   let size = most;
   while (!holds(size, beside)) {
-    if (size <= qrSize(FLOOR, devicePixelRatio)) return 0;
+    if (size <= least) return 0;
     size = qrSize(size - 1, devicePixelRatio);
   }
   return beside && dom.steps.offsetHeight > size + 1 ? 0 : size;
@@ -41,6 +41,7 @@ function largest(/** @type {number} */ most, /** @type {boolean} */ beside) {
 
 /**
  * The first step of GIVE that holds the card, beside or stacked, whichever leaves it larger (a tie goes beside). A window
+ * with --qr-share (screen.css, a phone) sets the card by its width: all but the panels gives way before the card does. One
  * too short even for the last keeps the floor and clips the foot (screen.css centers safely). No card, no layout: [data-give] is on main only with one.
  */
 export function fitQr() {
@@ -49,12 +50,17 @@ export function fitQr() {
     main.classList.remove("is-beside");
     return main.removeAttribute("data-give");
   }
-  const most = qrSize(Math.max(FLOOR, Math.min(main.clientHeight * SHARE, MOST)), devicePixelRatio);
+  const share = Number(getComputedStyle(main).getPropertyValue("--qr-share"));
+  const room = Math.min(main.clientHeight * SHARE, share ? main.clientWidth * share : MOST);
+  const floor = qrSize(FLOOR, devicePixelRatio);
+  const most = qrSize(Math.max(FLOOR, room), devicePixelRatio);
   for (let given = 0; given <= GIVE.length; given++) {
     main.dataset.give = GIVE.slice(0, given).join(" ");
-    const [beside, under] = [largest(most, true), largest(most, false)];
+    // under 4: the panels still stand
+    const least = share && given < 4 ? most : floor;
+    const [beside, under] = [largest(most, least, true), largest(most, least, false)];
     if (!beside && !under && given < GIVE.length) continue;
-    holds(Math.max(beside, under) || qrSize(FLOOR, devicePixelRatio), beside > 0 && beside >= under);
+    holds(Math.max(beside, under) || floor, beside > 0 && beside >= under);
     return;
   }
 }

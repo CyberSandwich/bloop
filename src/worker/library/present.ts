@@ -1,12 +1,12 @@
 // The library's half of an approve (flow: Present from the library): what conversion already made of each approved
 // file, a conversion started for one that has none, and the last-presented stamp. Nothing here can fail the approve.
-import type { DerivedFlags, PhoneItemExtra } from "../../shared/protocol.ts";
+import type { PhoneItemExtra } from "../../shared/protocol.ts";
 import { dbOf } from "../auth/db.ts";
 import { convertDepsFor } from "../convert/deps.ts";
-import { type DerivedRow, outputsSchema, readRun } from "../convert/results.ts";
+import { convertedOf, readRun } from "../convert/results.ts";
 import { startConversion } from "../convert/start.ts";
 import type { Env } from "../env.ts";
-import { type ItemDraft, validExtra } from "../items.ts";
+import type { ItemDraft } from "../items.ts";
 import { libDbOf, markPresented } from "./store.ts";
 
 /** A library file version as an item's ref names it: `<id>:<version>`. */
@@ -19,27 +19,6 @@ const versionOf = (ref: string): Version => {
   const [fileId = "", version = ""] = ref.split(":");
   return { fileId, version: Number(version) };
 };
-
-/** The flags and phone extras of a finished conversion, or null for a row that is not done or not readable. */
-export function convertedOf(row: DerivedRow): { derived: DerivedFlags; extra: PhoneItemExtra } | null {
-  if (row.status !== "done" || row.outputs === null) return null;
-  try {
-    const outputs = outputsSchema.parse(JSON.parse(row.outputs));
-    const fonts: unknown = row.fonts_missing === null ? [] : JSON.parse(row.fonts_missing);
-    const extra = { notes: row.has_notes === 1, fontsMissing: fonts };
-    return {
-      derived: {
-        slides: outputs.groups.slides,
-        pdf: outputs.groups.pdf,
-        pages: row.pages,
-        motion: row.has_motion === 1,
-      },
-      extra: validExtra(extra) ? extra : { notes: extra.notes, fontsMissing: [] },
-    };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The approved library files with their `derived` flags when converted, their phone extras by ref, and the versions

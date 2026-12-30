@@ -22,7 +22,7 @@ const CFG: MachineConfig = {
   endedMinSeconds: 3,
 };
 const MAX_MINUTES = 90;
-/** A live claim carries the pick's choices; without them it is refused. */
+/** A claim carries the pick's choices; without them it is refused. */
 const CHOICES = ["17", "42", "85"];
 const T0 = 1_000_000;
 const DECK: FileRef = { source: "mock", ref: "deck-1", name: "Deck.pptx", type: "pptx" };
@@ -92,6 +92,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 4, arbitrary: fc.constant({ k: "next" } as const) },
   { weight: 5, arbitrary: fc.record({ k: fc.constant("claim" as const), pick: fc.nat(), guest: fc.boolean() }) },
   { weight: 1, arbitrary: fc.constant({ k: "claimBogus" } as const) },
+  plain(5, { e: "match", choice: "42" }),
   plain(2, { e: "listed", ids: [DECK.ref] }),
   plain(3, fc.boolean().map(approve)),
   plain(2, { e: "open.click", minutes: MAX_MINUTES }),
@@ -131,6 +132,7 @@ const script = fc.array(fc.record({ dt, a: action }), { maxLength: 80 });
 const APPROVED_FIRST: { dt: number; a: Action }[] = [
   { dt: 0, a: { k: "next" } },
   { dt: 0, a: { k: "claim", pick: 0, guest: false } },
+  { dt: 0, a: { k: "ev", ev: { e: "match", choice: "42" } } },
   { dt: 0, a: { k: "ev", ev: { e: "listed", ids: [DECK.ref] } } },
   { dt: 0, a: { k: "ev", ev: approve(true) } },
 ];
@@ -144,8 +146,7 @@ interface Trace {
 }
 
 /**
- * Runs a script from a fresh machine, calling `observe` after every step. A live claim waits on a pick this
- * alphabet never sends, so only a demo script reaches an approved session.
+ * Runs a script from a fresh machine, calling `observe` after every step.
  */
 function run(steps: { dt: number; a: Action }[], observe: (t: Trace) => void, mode: "live" | "demo" = "live"): Machine {
   let m = createMachine(mode, T0, CFG);
@@ -227,6 +228,26 @@ describe("machine properties", () => {
     expect(locked, "a first claim lands").toBeGreaterThan(0);
   });
 
+  // Break: the grace ran from the ask, so a slow Directory left none for a phone that had just scanned.
+  it("PAIR-01 the code before keeps its whole grace from the moment the next one shows", () => {
+    const claimAfter = (ms: number) => {
+      let m = createMachine("live", T0, CFG);
+      const swap = T0 + 45_000;
+      for (const ev of [
+        { e: "code.next", now: T0, value: "OLD" },
+        { e: "code.kept", now: T0, value: "OLD" },
+        { e: "code.next", now: T0 + 30_000, value: "NEW" },
+        { e: "code.kept", now: swap, value: "NEW" },
+      ] as const) {
+        const step = transition(m, ev, CFG);
+        if (!step.ok) throw new Error(step.error);
+        m = step.next;
+      }
+      return transition(m, claimEvent(swap + ms, "OLD", "s"), CFG).ok;
+    };
+    expect([claimAfter(9_999), claimAfter(10_000)]).toEqual([true, false]);
+  });
+
   // The length changes in the alphabet are what SESS-01 needs: none may move endsAt past approval plus the cap.
   it("PC-04 SESS-01 every approved session ends by its maximum duration, whatever length changes it saw", () => {
     let reached = 0;
@@ -272,6 +293,47 @@ describe("machine properties", () => {
 
   // refusalSession (links.ts) reads an unrevoked link with no session id as the current session's: it holds only if
   // no approved session ever gives way to another, or to none, without revoking its links.
+  it("a step that ends a pairing tells both sides before anything another service must answer; only the revoke goes first", () => {
+    const early = ["revokeLinks", "push"];
+    const paired = (o: { match?: boolean; approved?: boolean } = {}) => {
+      let m = createMachine("live", T0, CFG);
+      const code = "ABC234";
+      const events = [
+        { e: "code.next", now: T0, value: code },
+        claimEvent(T0, code, "s1"),
+        ...(o.match ? [{ e: "match", now: T0, choice: "42" }] : []),
+        ...(o.approved
+          ? [
+              { e: "listed", now: T0, ids: [DECK.ref] },
+              { ...approve(true), now: T0 },
+            ]
+          : []),
+      ];
+      for (const ev of events) {
+        const step = transition(m, ev as Event, CFG);
+        if (!step.ok) throw new Error(`${ev.e}: ${step.error}`);
+        m = step.next;
+      }
+      return m;
+    };
+    const ends: [string, Machine, Record<string, unknown>][] = [
+      ["Revoke", paired({ match: true, approved: true }), { e: "end", by: "phone" }],
+      ["Cancel", paired({ match: true }), { e: "cancel" }],
+      ["Start Over", paired({ match: true }), { e: "restart" }],
+      ["Wrong Match", paired(), { e: "match", choice: "17" }],
+    ];
+    for (const [name, m, ev] of ends) {
+      const step = transition(m, { ...ev, now: T0 + 1 } as Event, CFG);
+      if (!step.ok) throw new Error(`${name}: ${step.error}`);
+      const order = step.effects.map((e) => e.fx);
+      expect(order, name).toContain("push");
+      expect(
+        order.slice(0, order.indexOf("push")).filter((fx) => !early.includes(fx)),
+        name,
+      ).toEqual([]);
+    }
+  });
+
   it("OPEN-01 every step that leaves an approved session revokes its links", () => {
     let left = 0;
     fc.assert(

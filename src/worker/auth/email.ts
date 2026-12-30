@@ -5,19 +5,26 @@ import { type AccountConfig, accountVars } from "../config/account.ts";
 import { coreVars, isLocalOrigin } from "../config/core.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
+import { hmacHex } from "../ids.ts";
 import { readSettings } from "../settings.ts";
 import { deliveryClaims, logNotify, type Notify } from "../spend/breaker.ts";
 import { capOverridesOf } from "../spend/caps.ts";
 import type { Spend } from "../spend/client.ts";
 import { spendFor } from "../spend/guard.ts";
 import { effectiveAll } from "../spend/switches.ts";
+import { directoryStub } from "../stubs.ts";
+import { dbOf } from "./db.ts";
 import { emailSet, normalizeEmail } from "./email-norm.ts";
-import { type Email, spendAlert, spendDigest, type TemplateConfig } from "./templates.ts";
+import { type Email, moreReports, spendAlert, spendDigest, type TemplateConfig } from "./templates.ts";
 
-/** A rendered email and its one recipient. `codeScope` (the IP hash) marks a code request, which also takes `email_code`. */
+/** A rendered email and its one recipient. `codeScope` (the network hash) marks a code request, which also takes `email_code`. */
 interface Message extends Email {
   to: string;
   codeScope?: string;
+  /** The address has no account: the send counts on the month's share of people with none. */
+  stranger?: boolean;
+  /** To an address somebody typed into the report form: a few a day, whoever types it. */
+  thanks?: boolean;
 }
 
 /** The `email` switch (seam: spend): admin_only mails ADMIN_EMAILS recipients only. */
@@ -38,7 +45,37 @@ interface MailDeps {
   /** The email meters fail open, within a per-isolate cap, while their guard is unreachable (spend/client.ts). */
   spend: Pick<Spend, "take">;
   emailSwitch: EmailSwitch;
+  /** Notes whether the service took a mail, for the health answer. Never throws. */
+  note: (ok: boolean) => Promise<void>;
 }
+
+/** What admitting one message needs beside delivering it. */
+interface AdmitDeps extends MailDeps {
+  /** The scope an admin's report mails are counted under: a hash, so the guard holds no address. */
+  scopeOf: (address: string) => Promise<string>;
+  /** The mail that stands for the report mails past their allowance. */
+  moreReports: () => Promise<Email>;
+}
+
+/** The name mail's results are noted under (do/directory.ts `noteRun`). */
+export const MAIL_RUN = "mail";
+
+const noteMail =
+  (env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN">): MailDeps["note"] =>
+  (ok) =>
+    directoryStub(env)
+      .noteRun(MAIL_RUN, ok)
+      .catch(() => log({ evt: "email", kind: "note_failed" }));
+
+/**
+ * The refusals that are about one address and not the service (Email Service error codes, read 2026-12-22). Every other
+ * code is about the service, one not known here included.
+ */
+const ADDRESS_FAULTS: ReadonlySet<unknown> = new Set([
+  "E_RECIPIENT_SUPPRESSED",
+  "E_DELIVERY_FAILED",
+  "E_VALIDATION_ERROR",
+]);
 
 function switchAllows(deps: Pick<MailDeps, "account" | "emailSwitch">, to: string): boolean {
   if (deps.emailSwitch === "off") return false;
@@ -47,10 +84,35 @@ function switchAllows(deps: Pick<MailDeps, "account" | "emailSwitch">, to: strin
   return !!norm && deps.account.adminEmails.has(norm);
 }
 
-async function admit(deps: MailDeps, message: Message): Promise<boolean> {
-  if (normalizeEmail(message.to) === null || !switchAllows(deps, message.to)) return false;
-  if (message.codeScope !== undefined && !(await deps.spend.take("email_code", 1, message.codeScope)).ok) return false;
-  return (await deps.spend.take("email", 1)).ok;
+/**
+ * What to send for a report mail: itself within the admin's allowance, past it one that says more are waiting, or
+ * nothing once that one has gone. `email` bounds it too.
+ */
+async function withinReportAllowance(deps: AdmitDeps, message: Message): Promise<Message | null> {
+  const scope = await deps.scopeOf(message.to);
+  const own = await deps.spend.take("report_mail", 1, scope);
+  if (own.ok || own.reason !== "cap_hit") return message;
+  const held = await deps.spend.take("report_mail_held", 1, await deps.scopeOf(`${message.to}\n${message.text}`));
+  if (!held.ok && held.reason === "cap_hit") return null;
+  // Child safety has its own, so the first one held back is told at once whatever was announced before it.
+  const meter = message.about === "child_safety" ? "report_mail_more_child" : "report_mail_more";
+  const more = await deps.spend.take(meter, 1, scope);
+  return more.ok ? { to: message.to, ...(await deps.moreReports()) } : null;
+}
+
+/** The mail to send, or null. It is `message` itself unless a report mail was past its allowance. */
+async function admit(deps: AdmitDeps, message: Message): Promise<Message | null> {
+  const norm = normalizeEmail(message.to);
+  if (norm === null || !switchAllows(deps, message.to)) return null;
+  if (message.thanks && !(await deps.spend.take("report_thanks", 1, await deps.scopeOf(norm))).ok) return null;
+  if (message.codeScope !== undefined) {
+    // Codes to people nobody knows are counted apart, so they cannot use up what everyone else there may be mailed.
+    const scope = message.stranger ? `stranger:${message.codeScope}` : message.codeScope;
+    if (!(await deps.spend.take("email_code", 1, scope)).ok) return null;
+  }
+  if (message.stranger && !(await deps.spend.take("stranger_mail", 1)).ok) return null;
+  const send = message.about ? await withinReportAllowance(deps, message) : message;
+  return send && (await deps.spend.take("email", 1)).ok ? send : null;
 }
 
 export interface DevMail {
@@ -77,7 +139,11 @@ const log = (fields: Record<string, string>) => console.log(JSON.stringify(field
  * True when the message was handed over. Never throws: errors are logged by code only, never with the address, and a
  * suppressed recipient is the unknown-address case.
  */
-async function deliver(account: MailDeps["account"], sender: Sender | undefined, m: Message, now: number) {
+async function deliver(
+  { account, sender, note }: Pick<MailDeps, "account" | "sender" | "note">,
+  m: Message,
+  now: number,
+): Promise<boolean> {
   if (account.devMailbox) {
     devMailbox.push({ to: m.to, subject: m.subject, text: m.text, at: now });
     if (devMailbox.length > DEV_MAILBOX_CAP) devMailbox.shift();
@@ -85,15 +151,18 @@ async function deliver(account: MailDeps["account"], sender: Sender | undefined,
   }
   if (!sender) {
     log({ evt: "email", kind: "no_binding" });
+    await note(false);
     return false;
   }
   try {
     await sender.send({ to: m.to, from: account.emailFrom, subject: m.subject, text: m.text, html: m.html });
+    await note(true);
     return true;
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code;
     if (code === "E_RECIPIENT_SUPPRESSED") log({ evt: "email_suppressed" });
     else log({ evt: "email", kind: "send_failed", code: typeof code === "string" ? code : "error" });
+    if (!ADDRESS_FAULTS.has(code)) await note(false);
     return false;
   }
 }
@@ -103,25 +172,40 @@ async function deliver(account: MailDeps["account"], sender: Sender | undefined,
  * was delivered, so a caller may await it (an invite's `mailed`) or ignore it (a code request, which must not wait).
  * A refusal sends nothing and is not an error.
  */
-function mail(deps: MailDeps, ctx: WaitUntil, message: Message, now: number = Date.now()): Promise<boolean> {
+function mail(deps: AdmitDeps, ctx: WaitUntil, message: Message, now: number = Date.now()): Promise<boolean> {
   const admitted = admit(deps, message).catch(() => {
     log({ evt: "email", kind: "admit_failed" });
-    return false;
+    return null;
   });
-  ctx.waitUntil(admitted.then((ok) => (ok ? deliver(deps.account, deps.sender, message, now) : undefined)));
-  return admitted;
+  ctx.waitUntil(admitted.then((send) => (send ? deliver(deps, send, now) : undefined)));
+  return admitted.then((send) => send === message);
 }
 
 export type Mailer = (message: Message) => Promise<boolean>;
 
+/** The reports waiting in /admin, child safety apart. */
+async function openReports(env: Pick<Env, "DB">): Promise<{ childSafety: number; other: number }> {
+  const row = await dbOf(env.DB)
+    .prepare(
+      `SELECT count(*) FILTER (WHERE category = 'child_safety') AS childSafety,
+              count(*) FILTER (WHERE category != 'child_safety') AS other
+         FROM report WHERE status = 'open'`,
+    )
+    .first<{ childSafety: number; other: number }>();
+  return row ?? { childSafety: 0, other: 0 };
+}
+
 /** The request's mailer: the `email` switch and the spend client are read once, then each message goes through `mail`. */
 export async function mailerFor(env: Env, config: Config, ctx: WaitUntil): Promise<Mailer> {
   const settings = await readSettings(env);
-  const deps: MailDeps = {
+  const deps: AdmitDeps = {
+    scopeOf: (address) => hmacHex(config.hashPepper, address),
+    moreReports: async () => moreReports(await openReports(env), templateConfig(config)),
     account: config.account,
     sender: env.EMAIL as unknown as Sender | undefined,
     spend: spendFor(env, () => capOverridesOf(settings)),
     emailSwitch: effectiveAll(env as unknown as Record<string, unknown>, settings).email as EmailSwitch,
+    note: noteMail(env),
   };
   return (message) => mail(deps, ctx, message);
 }
@@ -144,7 +228,7 @@ export const templateConfig = (config: Config): TemplateConfig => ({
  */
 const breakerNotify =
   (
-    deps: Pick<MailDeps, "account" | "sender" | "emailSwitch">,
+    deps: Omit<MailDeps, "spend">,
     config: Pick<TemplateConfig, "origin">,
   ): ((message: Parameters<Notify>[0]) => Promise<void>) =>
   async (message) => {
@@ -152,8 +236,7 @@ const breakerNotify =
     if (to.length === 0) return;
     const email = message.kind === "digest" ? spendDigest(message, config) : spendAlert(message, config);
     let delivered = 0;
-    for (const address of to)
-      if (await deliver(deps.account, deps.sender, { to: address, ...email }, Date.now())) delivered++;
+    for (const address of to) if (await deliver(deps, { to: address, ...email }, Date.now())) delivered++;
     if (delivered === 0) throw new Error("alert_undelivered");
   };
 
@@ -176,7 +259,7 @@ export type Claim = (key: string) => Promise<boolean>;
  * The `email` switch is read fresh. An invalid alert var leaves the log line only.
  */
 export const cronNotify =
-  (env: { DB: unknown; EMAIL?: Sender }, claim: Claim): Notify =>
+  (env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN"> & { DB: unknown; EMAIL?: Sender }, claim: Claim): Notify =>
   async (message, key) => {
     const claimed = (claimKey: string) => claim(claimKey).catch(() => true);
     const claims = deliveryClaims(key);
@@ -199,7 +282,7 @@ export const cronNotify =
     }
     if (!tried) return;
     await breakerNotify(
-      { account, sender: env.EMAIL, emailSwitch },
+      { account, sender: env.EMAIL, emailSwitch, note: noteMail(env) },
       { origin: new URL(v.PUBLIC_ORIGIN).origin },
     )(message);
   };

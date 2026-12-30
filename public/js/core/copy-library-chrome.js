@@ -10,20 +10,24 @@ export const C = {
   clearSearch: "Clear Search",
   pinned: "Pinned",
   types: "Types",
+  /** The way to the member's own public page, in the sidebar. */
+  ownPage: "Your Page",
   add: "Add",
   resizeSidebar: "Resize Sidebar",
   pin: "Pin to Sidebar",
   unpin: "Remove from Sidebar",
   /** What each type's rows are called in the sidebar and above their list. */
   group: {
-    presentations: "Presentations",
+    presentations: "Slides",
     links: "Links",
-    images: "Images",
+    images: "Pictures",
     videos: "Videos",
     documents: "Documents",
     spreadsheets: "Spreadsheets",
     other: "Other",
   },
+  /** Slide files counted in a folder: "2 Slides" would count slides. */
+  decks: "Decks",
   /** The add actions a sidebar with room holds as rows. */
   addRow: { newFolder: "Folder", addLink: "Link", upload: "Files" },
   path: "Path",
@@ -37,7 +41,7 @@ export const C = {
   act: {
     newFolder: "New Folder",
     addLink: "Add Link",
-    upload: "Upload",
+    upload: "Add Files",
     trash: "Trash",
     moveToTrash: "Move to Trash",
     move: "Move",

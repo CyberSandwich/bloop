@@ -26,8 +26,9 @@ export async function signupState(env: Env, config: Config, options: { fresh?: b
 export type SignupWho = { kind: "invite"; invite: LiveInvite } | { kind: "signup" } | { kind: "full" };
 
 /** An account of any status, or a live revert link (AUTH-14): a new member at the old address would block the way back. */
-const TAKEN = `SELECT 1 AS hit FROM app_user WHERE email_norm = ?1
-  UNION ALL SELECT 1 FROM email_code WHERE email_norm = ?1 AND purpose = 'email_revert' AND used_at IS NULL AND expires_at > ?2`;
+export const TAKEN = `SELECT 1 AS hit FROM app_user WHERE email_norm = ?1
+  UNION ALL SELECT 1 FROM email_code WHERE email_norm = ?1 AND purpose = 'email_revert' AND used_at IS NULL AND expires_at > ?2
+    AND user_id IS NOT ?3`;
 
 /** Null when sign-up is off, or the address is blocked or taken. Every address costs the same reads (AUTH-10). */
 export async function signupWho(
@@ -42,7 +43,7 @@ export async function signupWho(
   const [db, now] = [dbOf(env.DB), Date.now()];
   const [allowed, taken, invite] = await Promise.all([
     admits(env, config, pepper, emailNorm),
-    db.prepare(TAKEN).bind(emailNorm, now).first(),
+    db.prepare(TAKEN).bind(emailNorm, now, null).first(),
     liveInviteByEmail(db, emailNorm, now),
   ]);
   if (!allowed || taken) return null;

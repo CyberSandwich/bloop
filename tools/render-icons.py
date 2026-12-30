@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """render-icons: public/js/core/icons.js, the glyphs the scripts draw, from Lucide files,
-public/js/library/icons.js, the library page's own set,
+public/js/core/message-icons.js, the message part's lazy tiles, public/js/library/icons.js, the library page's own set,
 public/js/library/chrome-icons.js, its lazy sidebar and bars, and public/js/library/menu-icons.js, its
 lazy menus, and public/js/library/pane-icons.js, its lazy pane and large view (each apart, so no page carries another's).
 
 Use: python3 -I tools/render-icons.py ICONS_DIR   (the owner's Lucide set, one <name>.svg per glyph), then
-biome format public/js/core/icons.js public/js/library/icons.js
+biome format public/js/core/icons.js public/js/core/message-icons.js public/js/library/icons.js
 public/js/library/chrome-icons.js public/js/library/menu-icons.js public/js/library/pane-icons.js.
 Each glyph's child elements and their attributes are copied as published; the pages' inline SVG carries the same.
 """
@@ -41,6 +41,26 @@ USED = {
     # auth/stepup.js's pill
     'shield-check': 'shield-check',
 }
+MESSAGE_OUT = ROOT / 'public' / 'js' / 'core' / 'message-icons.js'
+# The message part's tiles (core/message.js), whole: it loads apart from icons.js.
+MESSAGE_USED = {
+    'building-2': 'building-2',
+    'circle-check': 'circle-check',
+    'circle-x': 'circle-x',
+    'clock': 'clock',
+    'cloud-off': 'cloud-off',
+    'file-x': 'file-x',
+    'hourglass': 'hourglass',
+    'monitor': 'monitor',
+    'monitor-x': 'monitor-x',
+    'scan-line': 'scan-line',
+    'shield-x': 'shield-x',
+    'ticket': 'ticket',
+    'ticket-x': 'ticket-x',
+    'triangle-alert': 'triangle-alert',
+    'users-round': 'users-round',
+    'wifi-off': 'wifi-off',
+}
 FILES_OUT = ROOT / 'public' / 'js' / 'library' / 'icons.js'
 # Only glyphs the library page draws that USED does not hold.
 FILES_USED = {
@@ -66,6 +86,8 @@ CHROME_USED = {
     'wifi-off': 'wifi-off',
     'undo-2': 'undo-2',
     'redo-2': 'redo-2',
+    # the sidebar's way to the member's own page
+    'eye': 'eye',
 }
 MENU_OUT = ROOT / 'public' / 'js' / 'library' / 'menu-icons.js'
 # What the lazy menus draw beyond the sets above.
@@ -125,6 +147,7 @@ def write(icons, out, const, used):
 def main():
     icons = Path(sys.argv[1])
     write(icons, OUT, 'ICONS', USED)
+    write(icons, MESSAGE_OUT, 'MESSAGE_ICONS', MESSAGE_USED)
     write(icons, FILES_OUT, 'LIBRARY_ICONS', FILES_USED)
     write(icons, CHROME_OUT, 'CHROME_ICONS', CHROME_USED)
     write(icons, MENU_OUT, 'MENU_ICONS', MENU_USED)

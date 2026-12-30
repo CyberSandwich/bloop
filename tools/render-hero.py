@@ -3,9 +3,9 @@
 the desktop screenshot, public/img/hero-phone-{600,900}.HASH.{avif,webp} from the phone screenshot.
 
 Use: python3 -I tools/render-hero.py DESKTOP.png PHONE.png [AVIF_Q WEBP_Q]
-Both are real screenshots of the room screen, never headless captures, whose font rendering differs: DESKTOP from
-Chrome on a Retina Mac at 1440 CSS px wide, at least 2000 px wide; PHONE from
-an iPhone, or from Chrome on that Mac in a 390 by 711 frame, at least 900 px wide. A width above its source's is
+Both are real screenshots, never headless captures, whose font rendering differs: DESKTOP is the room screen with a
+deck open, from Chrome on a Retina Mac in a 1440 by 904 frame, at least 2000 px wide; PHONE is the phone's Approve view,
+from an iPhone, or from Chrome on that Mac in a 390 by 711 frame, at least 900 px wide. A width above its source's is
 refused, never upscaled.
 Needs ImageMagick, avifenc and cwebp. Metadata stripped; the qualities, the widths and why: design.md, Hero stage.
 Each hashed image is one `_headers` rule (tools/static-headers.mjs, 100 at most, test/build-prefix.test.ts keeps 20 spare).

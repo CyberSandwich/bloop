@@ -76,10 +76,10 @@ export const s = {
 };
 
 /**
- * Session Ended's words and countdown: the line fixed when the session ends (the launcher forgets at once), when this
+ * Session Ended's words and countdown: the line, and whether the PC holds anything, fixed when the session ends (the launcher forgets at once), when this
  * page saw the end (never before the server's), the hold, and the time of its one request per floor.
  */
-export const ending = { line: "", since: 0, hold: 0, asked: 0 };
+export const ending = { line: "", left: false, since: 0, hold: 0, asked: 0 };
 
 /** The file on stage is shown in this page, not launched in an app. */
 export const shownHere = () => liveViewable(s.view);

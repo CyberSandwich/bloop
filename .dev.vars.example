@@ -10,9 +10,6 @@ TOKEN_KEKS={"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
 COOKIE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 HASH_PEPPER=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 IT_EXPORT_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-R2_ACCOUNT_ID=00000000000000000000000000000000
-R2_ACCESS_KEY_ID=fake-r2-access-key-id
-R2_SECRET_ACCESS_KEY=fake-r2-secret-access-key
 FILE_TOKEN_KEY=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 FILE_TOKEN_KEY_PREVIOUS=DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
 CODE_PEPPER=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
@@ -29,7 +26,5 @@ TEST_EMAILS=test@example.test
 DEV_MAILBOX=1
 # Local dev loop: framing from localhost, ?proto=<name> assets from public/proto/, /dev/ pages, a fresh passkey on admin routes. Config refuses it on a deployed origin.
 DEV_LOCAL=1
-# Local R2 has no S3 endpoint to presign against; set a local origin to route presigned URLs to the dev proxy. Config refuses it on a deployed origin.
-R2_DEV_ENDPOINT=
 # Test only: a local stand-in for i.ytimg.com that the thumbnail route fetches from. Config refuses it on a deployed origin.
 YT_THUMB_ORIGIN=

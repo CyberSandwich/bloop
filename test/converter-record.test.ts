@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newRecord, readJob, type Store } from "../src/worker/do/converter-schema.ts";
+import { type JobRecord, newRecord, readJob, type Store, writeJob } from "../src/worker/do/converter-schema.ts";
 
 const spec = {
   runId: "r1",
@@ -21,6 +21,12 @@ describe("Converter record", () => {
     ["a v1 record from before byOwner", { ...newRecord(spec), v: 1, byOwner: undefined }, false],
     ["a v1 record that carries byOwner", { ...newRecord(spec), v: 1 }, true],
   ])("CONV %s is read as v2", async (_, raw, byOwner) => {
-    expect(await readJob(stored(raw))).toMatchObject({ v: 2, byOwner });
+    const job = await readJob(stored(raw));
+    expect(job).toMatchObject({ v: 2, byOwner });
+    // An older build refuses a record that names a ticket it does not know, so none is written while there is none.
+    const written: unknown[] = [];
+    const store = { put: async (_: string, value: unknown) => written.push(value) } as unknown as Store;
+    await writeJob(store, job as JobRecord);
+    expect(written[0]).not.toHaveProperty("guestTicket");
   });
 });

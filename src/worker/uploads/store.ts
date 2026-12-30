@@ -1,15 +1,19 @@
 // Every statement on `upload` and `upload_part` (migration 0005). Pure SQL over `Db`, no R2, no policy.
 // Claim rule: complete's claim (`completing_at`) holds for `CLAIM_MS`; abort and the sweeps skip a younger one.
+import { UPLOAD_RETRY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db } from "../auth/db.ts";
 import { countedFile } from "../library/store.ts";
 
 export const CLAIM_MS = 120_000;
-/** The share of one upload's part URLs that may be minted: three per part (cost-plan W7). */
-const MINTS_PER_PART = 3;
+/**
+ * Sends through the Worker one upload may make, per part: three rounds of the page's own tries of a request, so that
+ * a bad network and a resume fit inside it. A send that breaks off counts.
+ */
+export const SENDS_PER_PART = 3 * (UPLOAD_RETRY_MS.length + 1);
 
 export type Owner = { kind: "library"; userId: string } | { kind: "guest"; sessionId: string; screenRef: string };
 /** The id that scopes an Idempotency-Key and ties an upload to who may touch it. */
-export const ownerId = (o: Owner): string => (o.kind === "library" ? o.userId : o.sessionId);
+const ownerId = (o: Owner): string => (o.kind === "library" ? o.userId : o.sessionId);
 
 export interface UploadRow {
   id: string;
@@ -27,9 +31,9 @@ export interface UploadRow {
   partBytes: number;
   parts: number;
   fingerprint: string;
+  folderId: string | null;
   createdAt: number;
   expiresAt: number;
-  mints: number;
   idemKey: string | null;
   completingAt: number | null;
   completedAt: number | null;
@@ -38,11 +42,13 @@ export interface UploadRow {
 
 const COLUMNS = `id, owner_kind AS ownerKind, user_id AS userId, screen_ref AS screenRef, session_id AS sessionId,
   file_id AS fileId, bucket, r2_key AS r2Key, r2_upload_id AS r2UploadId, name, ext, bytes, part_bytes AS partBytes, parts,
-  fingerprint, created_at AS createdAt, expires_at AS expiresAt, mints, idem_key AS idemKey,
+  fingerprint, folder_id AS folderId, created_at AS createdAt, expires_at AS expiresAt, idem_key AS idemKey,
   completing_at AS completingAt, completed_at AS completedAt, aborted_at AS abortedAt`;
 
 /** Not completed and not aborted: what release, settle and the claim guard. */
 export const OPEN = "completed_at IS NULL AND aborted_at IS NULL";
+/** Reserved, and storage has not answered yet: what a takeover may release, and nothing else. */
+export const UNOPENED = "r2_upload_id = ''";
 /**
  * Open and unexpired: the one meaning of an upload that is still the client's, shared by resume, the listing and every
  * reserve guard (twin and file count). Takes the number of the bound parameter that holds now.
@@ -228,23 +234,22 @@ export async function recordPart(
 }
 
 /**
- * Adds `k` minted URLs to an open upload's count if that keeps it within its budget: three per part, plus `refill`
- * more for each URL lifetime (`ttlMs`) since create, so a resume past the budget waits instead of being locked out.
- * False: over budget now.
+ * Adds one part send to an open upload's count (the `mints` column) if that keeps it within its budget:
+ * `SENDS_PER_PART` a part, plus `refill` more for each `refillMs` since create. With no refill the budget is all the
+ * upload ever has. False: over budget now.
  */
-export async function chargeMints(
+export async function chargeSend(
   db: Db,
   id: string,
-  k: number,
   now: number,
-  budget: { ttlMs: number; refill: number },
+  budget: { refillMs: number; refill: number },
 ): Promise<boolean> {
   const res = await db
     .prepare(
-      `UPDATE upload SET mints = mints + ?2 WHERE id = ?1 AND ${OPEN}
-         AND mints + ?2 <= parts * ${MINTS_PER_PART} + ?5 * CAST((?3 - created_at) / ?4 AS INTEGER)`,
+      `UPDATE upload SET mints = mints + 1 WHERE id = ?1 AND ${OPEN}
+         AND mints < parts * ${SENDS_PER_PART} + ?4 * CAST((?2 - created_at) / ?3 AS INTEGER)`,
     )
-    .bind(id, k, now, budget.ttlMs, budget.refill)
+    .bind(id, now, budget.refillMs, budget.refill)
     .run();
   return res.meta.changes > 0;
 }
@@ -263,7 +268,7 @@ export async function claim(db: Db, id: string, now: number): Promise<boolean> {
 /** Records R2's upload id on a row create reserved before it called R2. False: the row was released meanwhile. */
 export async function setUploadId(db: Db, id: string, r2UploadId: string): Promise<boolean> {
   const res = await db
-    .prepare(`UPDATE upload SET r2_upload_id = ?2 WHERE id = ?1 AND r2_upload_id = '' AND ${OPEN}`)
+    .prepare(`UPDATE upload SET r2_upload_id = ?2 WHERE id = ?1 AND ${UNOPENED} AND ${OPEN}`)
     .bind(id, r2UploadId)
     .run();
   return res.meta.changes > 0;
@@ -322,10 +327,16 @@ export const claimFree = (claimParam: number, staleParam: number): string =>
 
 /**
  * A guest upload has no quota to settle: its `guest_item` row (the reserved bytes) closes with it, as aborted by abort,
- * a refusal or the sweep. Both statements are guarded by the same open, unclaimed upload.
+ * a refusal or the sweep. Both statements are guarded by the same open, unclaimed upload; `only` narrows it (`UNOPENED`).
  */
-export async function closeGuest(db: BatchDb, id: string, now: number, claimToken = -1): Promise<boolean> {
-  const held = `owner_kind = 'guest' AND ${OPEN} AND ${claimFree(3, 4)}`;
+export async function closeGuest(
+  db: BatchDb,
+  id: string,
+  now: number,
+  claimToken = -1,
+  only: string = OPEN,
+): Promise<boolean> {
+  const held = `owner_kind = 'guest' AND ${OPEN} AND ${claimFree(3, 4)} AND ${only}`;
   const [, closed] = await db.batch([
     db
       .prepare(

@@ -1,0 +1,182 @@
+/* The sheets of a public page (/page, Share in the library, an admin's look at a text): the name, who sees what, the files to
+   choose from, a file's words. Loaded with them, never before first paint. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+/* What a name is, or what is missing: an icon and a sentence, room kept so nothing moves. */
+.owner-says {
+  display: flex;
+  gap: var(--space-2);
+  min-height: 24px;
+  margin-top: var(--space-2);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  line-height: 24px;
+}
+.owner-says.is-good {
+  color: var(--mint-ink);
+}
+/* A sheet short of room squeezes a row down to the least its words allow, so that is all of them here. */
+.fm-dialog .owner-says {
+  min-height: auto;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--ink);
+}
+.fm-dialog .owner-says:empty {
+  display: none;
+}
+
+/* ---- The sheets: the dialog's own box, its middle scrolling so the answer stays in reach ---- */
+.owner-sheet {
+  max-height: calc(100dvh - 2 * var(--inset));
+}
+.owner-sheet:has(> .owner-scroll) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(100% - 2 * var(--space-4), 432px);
+}
+.owner-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-card);
+}
+.owner-choices.list {
+  margin: 0;
+}
+/* An answer is read whole: it wraps, where a file's name would give way in the middle. */
+.owner-choices .fm-name {
+  display: block;
+}
+.owner-choices .fm-name > * {
+  white-space: normal;
+  direction: ltr;
+}
+.owner-choices .small {
+  white-space: normal;
+}
+.owner-choices .row:has(:checked) {
+  background: var(--sel);
+}
+.owner-choices .fm-box {
+  visibility: visible;
+}
+.owner-choices .fm-pic > .thumb {
+  visibility: hidden;
+}
+.owner-choices .small:empty {
+  display: none;
+}
+.fm-dialog .owner-q {
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.fm-dialog .small.owner-q {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.owner-more {
+  justify-self: start;
+}
+.owner-tell {
+  display: grid;
+  gap: 8px;
+}
+.owner-tell[hidden] {
+  display: none;
+}
+/* One edge for a form: its words and its fields start at the left. */
+.owner-sheet .field {
+  text-align: left;
+}
+/* Files to choose from: a field that finds one, the list under it scrolling. */
+.owner-sheet.owner-picks {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.owner-pick {
+  gap: 2px;
+  background: var(--surface);
+}
+
+/* ---- The text of a file, page by page, read before it goes out ---- */
+.owner-sheet.owner-text {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100% - 2 * var(--space-4), 640px);
+}
+.owner-text > .owner-scroll {
+  gap: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  background: var(--surface);
+}
+.owner-text > .owner-scroll:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.owner-words-page {
+  padding-block: var(--space-3);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+.owner-words-page + .owner-words-page {
+  border-top: 1px solid var(--hairline);
+}
+.owner-words-page h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.owner-words-page p {
+  margin: 0;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.owner-words-page .small {
+  color: var(--muted);
+}
+.owner-sheet form:not(.fm-btns) {
+  display: grid;
+  gap: 8px;
+}
+.owner-opens {
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.sheet.owner-preview {
+  height: calc(100dvh - 2 * var(--inset));
+}
+.owner-preview > .sheet-card {
+  flex: 1;
+  overflow: hidden;
+}
+.owner-preview .owner-frame {
+  border-radius: var(--r-bar);
+  box-shadow: none;
+}
+
+/* The library has no auth.css: its two kinds of field, as they stand there. */
+.owner-sheet .field.area {
+  height: auto;
+  min-height: 104px;
+  padding-block: var(--space-4);
+  resize: vertical;
+  font-family: inherit;
+}
+.owner-sheet .select {
+  position: relative;
+  display: block;
+}
+.owner-sheet .select > .field {
+  appearance: none;
+  padding-right: 48px;
+}
+.owner-sheet .select > .icon {
+  position: absolute;
+  inset: 0 var(--space-4) 0 auto;
+  margin-block: auto;
+  pointer-events: none;
+}

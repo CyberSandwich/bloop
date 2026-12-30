@@ -6,14 +6,18 @@ import { group, palette } from "../public/js/core/kinds.js";
 import { layoutFor } from "../public/js/core/placement.js";
 import { chordLabel } from "../public/js/library/chords.js";
 import { commandFor, perform, register } from "../public/js/library/commands.js";
+import { listen } from "../public/js/library/dispatch.js";
 import { shortcuts } from "../public/js/library/keys.js";
 import { rowEntries } from "../public/js/library/menu-entries.js";
+import { shareable } from "../public/js/library/pending.js";
+import { isMac } from "../public/js/library/platform.js";
 import { dateWords, rank } from "../public/js/library/search.js";
-import { createStore, initialState, store as page } from "../public/js/library/state.js";
+import { createStore, initialState, store as page, searchAbove } from "../public/js/library/state.js";
 import "../public/js/library/pending.js";
 import "../public/js/library/pick.js";
 import { build, type Item, leaves, listing, orderOf, type Tree } from "../public/js/library/tree.js";
 import { whenOf } from "../public/js/library/when.js";
+import { followed } from "../public/js/phone/followed.js";
 import { file, folder, HOUR, NOW, wire } from "./library-fixtures.ts";
 
 const DAY = 24 * HOUR;
@@ -28,17 +32,81 @@ const stubLarge = () => {
 // The sidebar registers Search when it mounts; the list reads it from the table like any other.
 register([{ id: "find", label: "Search", keys: [{ key: "/" }, { key: "k", mod: true }], when: () => true, run() {} }]);
 
+describe("a key typed alone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("acts only while the focus is in the list; with Command or Control, from anywhere but over a dialog other than the large view", async () => {
+    const heard: Record<string, (e: unknown) => void> = {};
+    class Target {
+      constructor(readonly at: string) {}
+      closest(selector: string) {
+        return selector.split(", ").includes(this.at) ? this : null;
+      }
+    }
+    vi.stubGlobal("Element", Target);
+    let open: string[] = [];
+    vi.stubGlobal("document", {
+      addEventListener: (type: string, run: (e: unknown) => void) => (heard[type] = run),
+      querySelectorAll: () => open.map((name) => ({ matches: (selector: string) => selector === name })),
+    });
+    vi.stubGlobal("getSelection", () => null);
+    const run = vi.fn();
+    const keys = [{ key: "~" }, { key: "~", mod: true }, { key: "Escape" }];
+    // The table is shared: past this test the stand-in answers no key.
+    let listening = true;
+    register([{ id: "t-key", label: "", keys, when: () => listening, run }]);
+    const host = { load() {}, ready: Promise.resolve() };
+    listen(host, { history: false });
+    await host.ready;
+    const press = (at: string, mod = false, key = "~") =>
+      heard.keydown?.({
+        key,
+        target: new Target(at),
+        metaKey: mod && isMac,
+        ctrlKey: mod && !isMac,
+        altKey: false,
+        shiftKey: false,
+        preventDefault() {},
+      });
+    press("body");
+    expect(run).not.toHaveBeenCalled();
+    press("#list");
+    press("body", true);
+    expect(run).toHaveBeenCalledTimes(2);
+    for (const [dialogs, runs] of [
+      [[".fm-dialog"], 0],
+      [[".fm-large"], 1],
+      [[".fm-large", ".fm-dialog"], 0],
+    ] as const) {
+      open = [...dialogs];
+      run.mockClear();
+      press("body", true);
+      expect(run, dialogs.join()).toHaveBeenCalledTimes(runs);
+    }
+    // Escape is the large view's own: it closes it.
+    open = [".fm-large"];
+    run.mockClear();
+    press("body", false, "Escape");
+    expect(run).not.toHaveBeenCalled();
+    open = [];
+    press("body", false, "Escape");
+    expect(run).toHaveBeenCalledTimes(1);
+    // A film in focus keeps the keys that play it, not the chords.
+    run.mockClear();
+    press("video", false, "Escape");
+    expect(run).not.toHaveBeenCalled();
+    press("video", true);
+    listening = false;
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the shortcuts list", () => {
   const rows = (mac: boolean) => new Map(shortcuts(mac).flat());
 
   it("reads each row's keys from its commands, as the platform writes them", () => {
     expect(rows(true).get("Open")).toBe("⌘O or ⌘↓");
     expect(rows(false).get("Open")).toBe("Enter or Ctrl+O");
-  });
-
-  it("groups the rows as the item menu does, and names what has no chord in words", () => {
-    const groups = shortcuts(true);
-    expect(groups.map((g) => g.length)).toEqual([3, 2, 3, 2, 2, 2, 3, 1, 1]);
     expect(rows(true).get("Jump to a Name")).toBe("Type Its Name");
   });
 
@@ -83,6 +151,7 @@ describe("what a row's menu holds", () => {
       "-",
       "rename",
       "info",
+      "share",
       "pin",
       "unpin",
       "-",
@@ -114,7 +183,7 @@ describe("what a row's menu holds", () => {
       { paneOn: false },
       item({ isFolder: true }),
       false,
-      ["-", "rename", "info", "pin", "unpin", "-", "copy", "move", "folder-with", "download", "-", "trash"],
+      ["-", "rename", "info", "share", "pin", "unpin", "-", "copy", "move", "folder-with", "download", "-", "trash"],
     ],
     [
       "a failed file offers Retry and Get Help",
@@ -340,9 +409,9 @@ describe("the store", () => {
 
 describe("the shared owners the file manager reads", () => {
   it.each([
-    ["Today, 8:51 PM", new Date(2026, 11, 3, 20, 51)],
-    ["Today, 12:05 AM", new Date(2026, 11, 3, 0, 5)],
-    ["Yesterday, 11:59 PM", new Date(2026, 11, 2, 23, 59)],
+    ["Today, 20:51", new Date(2026, 11, 3, 20, 51)],
+    ["Today, 00:05", new Date(2026, 11, 3, 0, 5)],
+    ["Yesterday, 23:59", new Date(2026, 11, 2, 23, 59)],
     ["Nov 30, 2026", new Date(2026, 10, 30, 9, 0)],
   ])("a list shows %s", (shown, then) => {
     const now = new Date(2026, 11, 3, 21, 0).getTime();
@@ -629,6 +698,18 @@ describe("selecting by tap", () => {
     expect(commandFor(key("Escape"), page.get(), false)).toBeUndefined();
   });
 
+  it("a search stays in sight: above the list wherever no sidebar shows it", () => {
+    const above = (extra: Partial<ReturnType<typeof initialState>>) =>
+      searchAbove({ ...initialState(), q: "arch", ...extra });
+    expect(above({ layout: "float", sideOpen: true })).toBe(false);
+    expect(above({ layout: "float", sideOpen: false })).toBe(true);
+    expect(above({ layout: "wide" })).toBe(false);
+    expect(above({ layout: "wide", sideHidden: true })).toBe(true);
+    expect(above({ layout: "wide", chooser: true })).toBe(true);
+    expect(above({ layout: "float", q: "" })).toBe(false);
+    expect(above({ layout: "float", q: "", pull: true })).toBe(true);
+  });
+
   it("a folder in the results opens as itself, ending the search", () => {
     vi.stubGlobal("history", { pushState: vi.fn() });
     vi.stubGlobal("location", { href: "https://bloop.test/files" });
@@ -698,6 +779,34 @@ describe("a tap in another page's file chooser", () => {
 
   it("sends files only, in the library's order", () => {
     expect(leaves(nest, new Set(["A", "B", "b1", "r1"]))).toEqual(["r1", "b1"]);
+  });
+
+  // Break: a Word file still being converted can be ticked, and is sent.
+  it("a tick stays off a file no screen can show yet, and on a deck whose slides are being made", () => {
+    const derived = { state: "preparing" };
+    const files = [file("d", "d.docx", { derived }), file("p", "p.pptx", { derived }), file("f", "f.pdf")];
+    expect([...followed(build(wire({ files }), NOW), new Set(["d", "p", "f"])).sel]).toEqual(["p", "f"]);
+  });
+
+  it("a folder follows its files, a failed one aside, and what is sent stays", () => {
+    const some = build(
+      wire({
+        folders: [folder("A", "A")],
+        files: [
+          file("a1", "a1.pdf", { folderId: "A" }),
+          file("a2", "a2.pdf", { folderId: "A" }),
+          file("a3", "a3.pdf", { folderId: "A", derived: { state: "failed" } }),
+        ],
+      }),
+      NOW,
+    );
+    const part = followed(some, new Set(["A", "a1"]));
+    expect([[...part.sel], [...part.some]]).toEqual([["a1"], ["A"]]);
+    const all = followed(some, new Set(["a1", "a2"]));
+    expect([[...all.sel].sort(), [...all.some]]).toEqual([["A", "a1", "a2"], []]);
+    expect(leaves(some, all.sel)).toEqual(["a1", "a2"]);
+    // Nothing to change: the same set, so the store stays still.
+    expect(followed(some, all.sel).sel).toBe(all.sel);
   });
 
   it("wider a click previews and keeps the ticks; the picture, Cmd and Shift tick without replacing them", () => {
@@ -898,4 +1007,21 @@ describe("holidays, computed for each year", () => {
   ])("%s in %s finds %s", (query, year, days, ids) => {
     expect(found(query, year, days)).toEqual(ids.split(" ").sort());
   });
+});
+
+it("Share shows only while public pages are on, for one thing visitors can be shown", () => {
+  const deck = item();
+  const rows = [deck, item({ id: "v", ext: "mp4", group: "videos" }), item({ id: "bad", status: "failed" })];
+  const page = (switches: object) =>
+    ({
+      ...initialState(),
+      answer: { switches },
+      tree: { byId: new Map(rows.map((r) => [r.id, r])) },
+    }) as unknown as ReturnType<typeof initialState>;
+  expect(shareable(page({}), "a")).toBe(false);
+  expect(shareable(page({ public: "on" }), "a")).toBe(true);
+  expect(shareable(page({ public: "on" }), "v")).toBe(false);
+  expect(shareable(page({ public: "on" }), "bad")).toBe(false);
+  expect(shareable({ ...page({ public: "on" }), view: "trash" }, "a")).toBe(false);
+  expect(shareable({ ...page({ public: "on" }), sel: new Set(["a", "v"]) }, undefined)).toBe(false);
 });

@@ -11,10 +11,14 @@ import {
   sanitizeDetail,
   userScope,
 } from "./audit.ts";
-import type { Db } from "./auth/db.ts";
+import type { BatchDb, Statement } from "./auth/db.ts";
 import { auditCsvHeader, auditCsvLine, auditRecord } from "./export-format.ts";
 
 const PAGE = 500;
+
+/** A file name goes in only while its member's account stands: a write that comes after the erasure must not bring one back. */
+const named = (user: string): string =>
+  `(${user} IS NULL OR EXISTS (SELECT 1 FROM app_user WHERE id = ${user} AND status <> 'purging'))`;
 
 interface RawRow {
   id: number;
@@ -52,54 +56,66 @@ function toRow(raw: RawRow): AuditRow {
 }
 
 export class D1AuditLog implements AuditLog {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: BatchDb) {}
 
-  async record(e: AuditEvent): Promise<void> {
+  /** One batch, so a write that failed left nothing and is safe to try again. */
+  async record(e: AuditEvent, again = false): Promise<void> {
     const detail = sanitizeDetail(e.detail);
     const { session: ctx } = e;
+    // A demo session keeps no account. The user must exist, or the foreign key would drop the whole event.
+    const user = !ctx || ctx.mode === "demo" ? null : ctx.userId;
+    const statements: Statement[] = [];
     if (ctx) {
-      // A demo session keeps no account. The user must exist, or the foreign key would drop the whole event.
-      const user = ctx.mode === "demo" ? null : ctx.userId;
-      await this.db
-        .prepare(
-          `INSERT OR IGNORE INTO session (id, screen_ref, room_id, mode, kind, user_id, claimed_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, (SELECT id FROM app_user WHERE id = ?6), ?7)`,
-        )
-        .bind(e.sessionId, ctx.screenRef, ctx.roomId, ctx.mode, ctx.kind, user, e.at)
-        .run();
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO session (id, screen_ref, room_id, mode, kind, user_id, claimed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT id FROM app_user WHERE id = ?6), ?7)`,
+          )
+          .bind(e.sessionId, ctx.screenRef, ctx.roomId, ctx.mode, ctx.kind, user, e.at),
+      );
       if (e.type === "approved" && user) {
-        await this.db
-          .prepare("UPDATE session SET user_id = (SELECT id FROM app_user WHERE id = ?1) WHERE id = ?2")
-          .bind(user, e.sessionId)
-          .run();
+        statements.push(
+          this.db
+            .prepare("UPDATE session SET user_id = (SELECT id FROM app_user WHERE id = ?1) WHERE id = ?2")
+            .bind(user, e.sessionId),
+        );
       }
     }
-    await this.db
-      .prepare("INSERT INTO audit_event (session_id, at, actor, type, detail) VALUES (?, ?, ?, ?, ?)")
-      .bind(e.sessionId, e.at, e.actor, e.type, JSON.stringify(detail))
-      .run();
-    await this.updateSession(e, detail);
+    statements.push(
+      this.db
+        .prepare(
+          `INSERT INTO audit_event (session_id, at, actor, type, detail)
+           SELECT ?1, ?2, ?3, ?4, CASE WHEN ${named("?6")} THEN ?5 ELSE json_remove(?5, '$.fileName') END
+           WHERE ?7 = 0 OR NOT EXISTS (SELECT 1 FROM audit_event WHERE session_id = ?1 AND at = ?2 AND actor = ?3
+             AND type = ?4 AND json_remove(detail, '$.fileName') = json_remove(?5, '$.fileName'))`,
+        )
+        .bind(e.sessionId, e.at, e.actor, e.type, JSON.stringify(detail), user, Number(again)),
+      ...this.sessionUpdate(e, detail, user),
+    );
+    await this.db.batch(statements);
   }
 
   /** Mirrors the event into the session row the export and the retention rules read. */
-  private async updateSession(e: AuditEvent, detail: AuditEvent["detail"]): Promise<void> {
-    const sql = (set: string) => `UPDATE session SET ${set} WHERE id = ?`;
-    const run = (set: string, ...values: unknown[]) =>
-      this.db
-        .prepare(sql(set))
-        .bind(...values, e.sessionId)
-        .run();
+  private sessionUpdate(e: AuditEvent, detail: AuditEvent["detail"], user: string | null): Statement[] {
+    const set = (sql: string, ...values: unknown[]) => [
+      this.db.prepare(`UPDATE session SET ${sql} WHERE id = ?1`).bind(e.sessionId, ...values),
+    ];
     switch (e.type) {
-      case "approved":
-        await run("approved_at = ?, file_name = ?, source = ?", e.at, detail.fileName ?? null, detail.source ?? null);
-        break;
+      case "approved": {
+        const { fileName, source } = detail;
+        return set(
+          `approved_at = ?2, file_name = CASE WHEN ${named("?5")} THEN ?3 END, source = ?4`,
+          ...[e.at, fileName ?? null, source ?? null, user],
+        );
+      }
       case "link.fetched":
-        await run("first_open_at = COALESCE(first_open_at, ?), open_mode = ?", e.at, detail.purpose ?? null);
-        break;
+        return set("first_open_at = COALESCE(first_open_at, ?2), open_mode = ?3", e.at, detail.purpose ?? null);
       case "ended":
       case "canceled":
-        await run("ended_at = ?, end_reason = ?", e.at, detail.reason ?? null);
-        break;
+        return set("ended_at = ?2, end_reason = ?3", e.at, detail.reason ?? null);
+      default:
+        return [];
     }
   }
 

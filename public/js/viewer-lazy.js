@@ -1,12 +1,23 @@
 // The viewer's stand-in on the first load (design.md rule 6): the waiting screen needs no viewer, so viewer.js and its
-// parts load when a view first holds an item or the launcher hands over a link to show. Until it is in, nothing is on
-// stage; a link taken meanwhile waits and is replayed. A failed load is asked for again by the next view.
+// parts load once a phone pairs (`warm`), so they are in before its person has picked a file. Until then nothing is on
+// stage; a link taken meanwhile waits and is replayed. A failed load is asked for again by the next view. The fetch
+// PowerPoint would make is here too: the page needs it before the viewer is in.
+import { createApi } from "./core/api.js";
 import { openTarget } from "./core/demo.js";
-import { fetchOpen } from "./viewer-media.js";
 
 /** @typedef {ReturnType<typeof import("./viewer.js").createViewer>} Viewer */
 
-/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer} */
+const api = createApi();
+
+/** The fetch PowerPoint would make: a HEAD, on this origin only. @returns {boolean} */
+export function fetchOpen(/** @type {string} */ link) {
+  const url = openTarget(link, location.origin);
+  if (!url) return false;
+  void api.call("HEAD", url, { file: true });
+  return true;
+}
+
+/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer & {warm: () => void}} */
 export function createLazyViewer(deps) {
   /** @type {Viewer | null} */
   let real = null;
@@ -31,6 +42,7 @@ export function createLazyViewer(deps) {
   }
 
   return {
+    warm: load,
     render(view) {
       if (real) real.render(view);
       else if (view?.items.length) load();

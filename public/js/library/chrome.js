@@ -13,7 +13,7 @@ import { need, warm } from "./regions.js";
 import "./pick.js";
 import { mountSide } from "./side.js";
 import { mountSizes } from "./sizes.js";
-import { mountStorage } from "./storage.js";
+import { mountAdmin, mountStorage } from "./storage.js";
 import { mountStuck } from "./stuck.js";
 
 /** @param {ReturnType<typeof createStore>} state @param {Host} host */
@@ -23,6 +23,7 @@ export function mountChrome(state, host) {
   // The sidebar decides which add actions it holds, which the dock then leaves out.
   mountSide(state);
   mountDock(state);
+  mountAdmin(state);
   mountStorage(state);
   mountStuck(state);
   mountListMotion(state);

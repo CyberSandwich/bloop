@@ -19,8 +19,12 @@ export default [
   { name: "invite (/invite)", path: firstLoad("invite.html"), limit: "17797 B", gzip: true },
   { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "21419 B", gzip: true },
   { name: "account (/account)", path: firstLoad("account.html"), limit: "26837 B", gzip: true },
+  { name: "page editor (/page)", path: firstLoad("page.html"), limit: "34888 B", gzip: true },
   { name: "report (/report)", path: firstLoad("report.html"), limit: "18594 B", gzip: true },
   { name: "library (/library)", path: firstLoad("library.html"), limit: "32885 B", gzip: true },
+  // A public page's HTML comes from src/shared/public/render.ts; these are what stands beside it.
+  { name: "public page, sheet", path: "dist-public/css/visit.css", limit: "9821 B", gzip: true },
+  { name: "public page, script", path: "dist-public/js/visit.js", limit: "1322 B", gzip: true },
   // Not a first load: the animated player's vendored converter and player, fetched on intent inside the frame.
   { name: "animated player unit", path: "dist/js/vendor/pptx2html-*/*.js", limit: "160573 B", gzip: true },
 ];

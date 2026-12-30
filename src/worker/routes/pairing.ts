@@ -1,40 +1,49 @@
 // Pairing routes (architecture section 6). Each handler: config, then the CSRF checks for writes
 // (PAIR-06), then the platform rate limit, then Zod on the body, then one call into a Durable Object.
-import { z } from "zod";
+
 import { normalize } from "../../../public/js/shared/codes.js";
+import { claimBody, createBody } from "../../shared/contract/requests.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { checkOrigin, checkWrite, fail, json, readJson } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
 import { newRef } from "../ids.ts";
 import { type Route, route } from "../router.ts";
+import { type GuestPolicy, policyInForce } from "../seams/guest-drop/index.ts";
 import { claimOwner } from "../seams/pairing/idem.ts";
 import type { GuestRefusal, Result } from "../seams/pairing.ts";
+import { readSettings } from "../settings.ts";
 import { phoneIdentity } from "../source-access.ts";
+import { refusal } from "../spend/client.ts";
+import { spendWithSettings } from "../spend/guard.ts";
+import { effectiveAll } from "../spend/switches.ts";
 import { directoryStub, screenStub } from "../stubs.ts";
 import { emptyBody, ipHash, limited, netHash, respond, withConfig, withScreen, write } from "./common.ts";
 
-const mode = z.enum(["live", "demo"]);
-const createBody = z.object({ mode }).strict();
-const claimBody = z
-  .object({
-    code: z.string().max(32),
-    kind: z.enum(["owner", "guest"]).optional(),
-  })
-  .strict();
-
 const REF = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * The demo and the guest policy in force: the stricter of each var and its switch. DEMO_ENABLED=false or
+ * GUEST_DROP=off stops either, whatever its switch says.
+ */
+async function inForce(env: Env, config: Config): Promise<{ demo: boolean; guestDrop: GuestPolicy }> {
+  const switches = effectiveAll(env as unknown as Record<string, unknown>, await readSettings(env));
+  return {
+    demo: config.demoEnabled && switches.demo === "on",
+    guestDrop: policyInForce(config.guestDrop, switches.guest_drop),
+  };
+}
 
 /**
  * What the guest drop answers a guest claim on a live code, so the Directory refuses it unrouted (PAIR-15); null when
  * it admits one. A claim carries no pass, so a pass policy refuses every guest claim here, as the Screen would.
  */
-const guestRefusal = (config: Config): GuestRefusal | null =>
-  config.guestDrop === "off" ? "drop_disabled" : config.guestDrop === "pass" ? "pass_required" : null;
+const guestRefusal = (policy: GuestPolicy): GuestRefusal | null =>
+  policy === "off" ? "drop_disabled" : policy === "pass" ? "pass_required" : null;
 
 /**
  * WebSocket upgrade: the Origin must be ours; the credential is the first frame, so the URL carries only the ref.
- * `RL_UPGRADE`, its own binding so reconnects never spend a tap's, is spent per screen and network (an IPv6 /64, as
+ * `RL_UPGRADE`, its own binding so reconnects never spend a tap's, is spent per screen and network (an IPv6 /48, as
  * the Screen object's pending cap counts) before the Screen object is reached (PAIR-10).
  */
 async function upgrade(request: Request, env: Env, config: Config): Promise<Response> {
@@ -73,28 +82,42 @@ export const pairingRoutes: readonly Route[] = [
       const body = await write(request, config, createBody);
       if (!body.ok) return body.response;
       const demo = body.value.mode === "demo";
-      if (demo && !config.demoEnabled) return fail("not_found");
       const tooMany = await limited(env, demo ? "RL_DEMO_CREATE" : "RL_CREATE", request, config);
       if (tooMany) return tooMany;
+      if (demo && !(await inForce(env, config)).demo) return fail("not_found");
+      // The minute's count lets a building start at once; the hour's keeps one network to what it could always open.
+      if (!demo) {
+        const hour = await (await spendWithSettings(env)).take("screen_create", 1, await netHash(request, config));
+        if (!hour.ok && hour.reason === "cap_hit") return fail("rate_limited", undefined, hour.retryAfterSeconds);
+      }
       const screenRef = newRef();
       // The cap is the last check, so a refused create leaves nothing behind.
       if (demo) {
+        const net = await (await spendWithSettings(env)).take("demo_network", 1, await netHash(request, config));
+        if (!net.ok && net.reason === "cap_hit") return fail("rate_limited", undefined, net.retryAfterSeconds);
         const { demoHoldMs, demoMaxConcurrent, demoMaxPerIp } = config;
         const held = await directoryStub(env).demoReserve(
           screenRef,
-          await ipHash(request, config),
+          await netHash(request, config),
           demoHoldMs,
           demoMaxConcurrent,
           demoMaxPerIp,
         );
         if (!held) return fail("rate_limited");
+        const taken = await (await spendWithSettings(env)).take("demo_session", 1);
+        if (!taken.ok) {
+          await directoryStub(env).demoRelease(screenRef);
+          const { code, retryAfterSeconds } = refusal(taken);
+          return fail(code, undefined, retryAfterSeconds);
+        }
       }
       const created = await screenStub(env, screenRef).create({
         screenRef,
         mode: body.value.mode,
         roomId: null,
       });
-      return respond(created, 201);
+      if (!created.ok) return respond(created);
+      return json({ ...created.value, fo: demo ? null : config.library.fileOrigin }, 201);
     }),
   ),
 
@@ -143,10 +166,11 @@ export const pairingRoutes: readonly Route[] = [
       const phone = config.fileSource === "mock" ? null : await phoneIdentity(request, env, config);
       const userId = phone?.userId ?? null;
       const signedIn = phone !== null || config.fileSource === "mock";
-      const who = { kind, signedIn, guestRefusal: guestRefusal(config) };
-      const found = await directoryStub(env).lookup(code, hashed, Date.now(), who);
+      const allowed = await inForce(env, config);
+      const who = { kind, signedIn, account: userId, guestRefusal: guestRefusal(allowed.guestDrop) };
+      const found = await directoryStub(env).lookup(code, await netHash(request, config), Date.now(), who);
       if (!found.ok) return fail(found.error);
-      if (found.demo && !config.demoEnabled) return fail("not_found");
+      if (found.demo && !allowed.demo) return fail("not_found");
       const screen = screenStub(env, found.screenRef);
       // A replay answers the first claim, so a lost answer never reads as `code_taken` (REL-14). Routing a code
       // spends nothing, so the replay is read after the lookup that names its screen, and before the demo limit.
@@ -162,6 +186,13 @@ export const pairingRoutes: readonly Route[] = [
       if (found.demo) {
         const slow = await limited(env, "RL_DEMO_CLAIM", request, config);
         if (slow) return slow;
+      }
+      // Someone with no account: counted for their network and charged to the month's share. A member's claim never
+      // is, so guests cannot stop it.
+      if (userId === null && (kind === "guest" || found.demo)) {
+        const spend = await spendWithSettings(env);
+        const taken = await spend.take("guest_claim", 1, await netHash(request, config));
+        if (!taken.ok && taken.reason === "cap_hit") return fail("rate_limited", undefined, taken.retryAfterSeconds);
       }
       const claimed = await screen.claim(
         code,

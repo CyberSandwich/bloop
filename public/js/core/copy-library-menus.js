@@ -11,6 +11,7 @@ export const M = {
   cmd: {
     rename: "Rename",
     info: "Get Info",
+    share: "Share…",
     copy: "Copy",
     paste: "Paste",
     undo: "Undo",
@@ -37,9 +38,9 @@ export const M = {
   moveRight: "Move Right",
   folders: "Folders",
   folder: "Folder",
-  uploadFiles: "Upload Files…",
-  uploadFolder: "Upload Folder…",
-  /** The Upload button's own menu: the button already says Upload. */
+  uploadFiles: "Add Files",
+  uploadFolder: "Add Folder",
+  /** The Add Files button's own menu: the button already says Add. */
   pickFiles: "Files…",
   pickFolder: "Folder…",
   nItems: (/** @type {number} */ n) => plural(n, "Item"),

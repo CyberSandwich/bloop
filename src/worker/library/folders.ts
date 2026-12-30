@@ -3,9 +3,13 @@
 // the moved folder's own subtree with a recursive CTE, and the UPDATE repeats that test, so two racing moves cannot form
 // a loop. A trashed folder stamps its whole subtree in one batch (`trashed_via` names the top folder), and a restore
 // reads that mark, so the subtree comes back in one step.
+
 import { DAY_MS } from "../../../public/js/shared/units.js";
+import type { CLASHES } from "../../shared/contract/values.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { newRef } from "../ids.ts";
+import { followLibrary } from "../public/follow.ts";
+import { replaceSource } from "../public/store.ts";
 import {
   makeLinksDue,
   moveLinkStatement,
@@ -74,41 +78,24 @@ export async function pathOf(db: Db, userId: string, id: string): Promise<{ id: 
   return results;
 }
 
-/**
- * The folders directly inside `parentId` (null: the root), or in the trash view the trash's top folders. A trashed
- * folder that is due (Delete Now, or its time passed) is already going, so it is not listed.
- */
-export async function childFolders(
-  db: Db,
-  userId: string,
-  parentId: string | null,
-  view: "files" | "trash",
-  now: number,
-  reverse = false,
-): Promise<FolderWire[]> {
-  const trash = view === "trash";
+/** The trash's top folders. One that is due (Delete Now, or its time passed) is already going, so it is not listed. */
+export async function trashFolders(db: Db, userId: string, now: number): Promise<FolderWire[]> {
   const { results } = await db
     .prepare(
       `SELECT f.id, f.name, f.purge_after AS purgeAfter,
          (SELECT count(*) FROM library_file x WHERE x.user_id = f.user_id AND ${countedFile("x.status")}
-            AND ${trash ? "x.trashed_via = f.id" : "x.folder_id = f.id AND x.trashed_at IS NULL"})
-         + (SELECT count(*) FROM library_folder c WHERE c.user_id = f.user_id
-            AND ${trash ? "c.trashed_via = f.id" : "c.parent_id = f.id AND c.trashed_at IS NULL"})
-         + (SELECT count(*) FROM library_link k WHERE k.user_id = f.user_id
-            AND ${trash ? "k.trashed_via = f.id" : "k.folder_id = f.id AND k.trashed_at IS NULL"}) AS items
-       FROM library_folder f WHERE f.user_id = ?1 AND ${
-         trash
-           ? "f.trashed_at IS NOT NULL AND f.trashed_via IS NULL AND f.purge_after > ?2"
-           : "f.trashed_at IS NULL AND f.parent_id IS ?2"
-       }`,
+            AND x.trashed_at IS NOT NULL AND x.trashed_via = f.id)
+         + (SELECT count(*) FROM library_folder c WHERE c.user_id = f.user_id AND c.trashed_via = f.id)
+         + (SELECT count(*) FROM library_link k WHERE k.user_id = f.user_id AND k.trashed_via = f.id) AS items
+       FROM library_folder f
+       WHERE f.user_id = ?1 AND f.trashed_at IS NOT NULL AND f.trashed_via IS NULL AND f.purge_after > ?2`,
     )
-    .bind(userId, trash ? now : parentId)
+    .bind(userId, now)
     .all<{ id: string; name: string; items: number; purgeAfter: number | null }>();
-  // Natural order, like the files' name sort; folders stay above the files whatever the sort and its direction.
-  const order = (a: { name: string }, b: { name: string }) => natural.compare(a.name, b.name) * (reverse ? -1 : 1);
+  // Natural order, like the page's name sort.
   return results
-    .sort((a, b) => order(a, b) || (a.id < b.id ? -1 : 1))
-    .map(({ purgeAfter, ...f }) => (trash && purgeAfter !== null ? { ...f, purgeAfter } : f));
+    .sort((a, b) => natural.compare(a.name, b.name) || (a.id < b.id ? -1 : 1))
+    .map(({ purgeAfter, ...f }) => (purgeAfter !== null ? { ...f, purgeAfter } : f));
 }
 
 /** Every live folder, for the move sheet and the whole-library read. */
@@ -206,7 +193,6 @@ export interface Batch {
 }
 
 /** What to do with a name the destination already holds. `merge` joins a folder into the folder of that name. */
-export const CLASHES = ["keep_both", "replace", "merge"] as const;
 export type Clash = (typeof CLASHES)[number];
 
 /** The rows of `ids`, in the caller's order; each id with no row goes to `refused` as `not_found`. */
@@ -328,7 +314,7 @@ export function trashFolder(
   return [
     db
       .prepare(
-        `UPDATE library_file SET trashed_at = ?3, purge_after = ?4, trashed_via = ?2, selected_at = NULL
+        `UPDATE library_file SET trashed_at = ?3, purge_after = ?4, trashed_via = ?2
          WHERE user_id = ?1 AND trashed_at IS NULL AND folder_id IN (${BELOW_2}) AND ${landed}`,
       )
       .bind(...binds),
@@ -484,8 +470,10 @@ export async function moveItems(
     }
     const slot = fileSlot(f.name, suffixed);
     landing.push({ id: f.id, at: statements.push(moveFile(db, userId, f.id, to, slot.name)) - 1 });
-    for (const old of slot.replaced)
+    for (const old of slot.replaced) {
       replacing.push({ id: old, at: statements.push(replaceFile(db, userId, old, f.id, to, now, due)) - 1 });
+      statements.push(...replaceSource(db, userId, old, f.id, now));
+    }
   }
   const linkSlot = placing(heldLinks.results, onClash === "replace" ? "replace" : "keep_both");
   for (const l of named(links, linkRows, refused)) {
@@ -495,8 +483,10 @@ export async function moveItems(
     }
     const slot = linkSlot(l.name, numbered);
     landing.push({ id: l.id, at: statements.push(moveLinkStatement(db, userId, l.id, to, slot.name)) - 1 });
-    for (const old of slot.replaced)
+    for (const old of slot.replaced) {
       replacing.push({ id: old, at: statements.push(replaceLinkStatement(db, userId, old, l.id, to, now, due)) - 1 });
+      statements.push(...replaceSource(db, userId, old, l.id, now));
+    }
   }
   const folderSlot = placing(heldFolders.results, onClash);
   for (const f of named(folders, folderRows, refused)) {
@@ -516,6 +506,7 @@ export async function moveItems(
       replacing.push({ id: old, at: statements.push(...trash) - 1 });
     }
   }
+  if (replacing.length > 0) statements.push(...followLibrary(db, userId, now));
   const results = statements.length ? await db.batch(statements) : [];
   for (const { id, at } of landing) {
     if (results[at]?.meta.changes === 1) done.push(id);
@@ -531,8 +522,8 @@ export async function moveItems(
 }
 
 /**
- * Files and folders into the trash with everything inside, due `trashDays` on. Files lose their Up Next tick (a presenter
- * must not be handed a file the owner cannot see); the files and folders already in the trash keep their own clock.
+ * Files and folders into the trash with everything inside, due `trashDays` on; the files and folders already in the trash
+ * keep their own clock.
  * Each id is judged alone: one that is not the owner's, or not live, is `not_found` and the rest go in one batch.
  * `within` (an Undo's): a folder holding a live row that is neither in it nor named is refused `folder_changed`, in the
  * same batch that would trash it (LIB-12).
@@ -582,7 +573,7 @@ export async function trashItems(
     ...filesDone.map((f) => trashStatement(db, userId, f.id, now, trashDays)),
     ...linksDone.map((l) => trashLinkStatement(db, userId, l.id, now, trashDays)),
   );
-  const results = statements.length ? await db.batch(statements) : [];
+  const results = statements.length ? await db.batch([...statements, ...followLibrary(db, userId, now)]) : [];
   // Not `changes === 0`: a folder a named ancestor already trashed changes nothing and is done.
   const changed = new Set(
     checks

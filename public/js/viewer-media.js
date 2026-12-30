@@ -1,12 +1,14 @@
-// What the viewer puts on the stage besides pages: a photo read by script and drawn on a canvas, a video (viewer-video.js),
-// and the fetch PowerPoint would make. Each is a Shot the viewer keeps by the item's id.
+// What the viewer puts on the stage besides pages: a photo read by script and drawn on a canvas, and a video
+// (viewer-video.js). Each is a Shot the viewer keeps by the item's id.
 /** @import {Sound} from "../../src/shared/protocol.ts" */
 import { createApi } from "./core/api.js";
-import { openTarget } from "./core/demo.js";
-import { MEDIA_READ_MS } from "./core/timing.js";
 import { el } from "./core/ui.js";
+import { MINUTE_MS } from "./shared/units.js";
 
 const api = createApi();
+
+/** A photo's read on the stage, which may be large on a slow link. */
+const MEDIA_READ_MS = 5 * MINUTE_MS;
 
 /** @typedef {{play: boolean, sound: Sound}} Tune */
 /** @typedef {{node?: HTMLCanvasElement | HTMLVideoElement, ratio?: number | null, ready: boolean, failed: boolean, fraction: number | null, stop: () => void, stopped?: boolean, tune?: (want: Tune, retune: (next: Tune) => void) => void}} Shot */
@@ -36,8 +38,8 @@ export function shoot(url, onProgress, onDone) {
       canvas.width = 0;
     },
   };
-  api
-    .call("GET", url, {
+  const read = () =>
+    api.call("GET", url, {
       file: true,
       as: "blob",
       signal: abort.signal,
@@ -46,7 +48,10 @@ export function shoot(url, onProgress, onDone) {
         shot.fraction = f;
         onProgress(shot);
       },
-    })
+    });
+  // Read once more by the same link: a new one would spend the item's few.
+  read()
+    .then((res) => (res.ok || abort.signal.aborted ? res : new Promise((done) => setTimeout(done, 1000)).then(read)))
     .then((res) => {
       if (!res.ok) throw Error(res.error);
       return createImageBitmap(res.value, { imageOrientation: "from-image" });
@@ -88,12 +93,4 @@ export function film(url, onChange) {
     },
   );
   return shot;
-}
-
-/** The fetch PowerPoint would make: a HEAD, on this origin only. @returns {boolean} */
-export function fetchOpen(/** @type {string} */ link) {
-  const url = openTarget(link, location.origin);
-  if (!url) return false;
-  void api.call("HEAD", url, { file: true });
-  return true;
 }

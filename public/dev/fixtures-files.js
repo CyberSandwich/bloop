@@ -8,7 +8,7 @@ import * as E from "../js/library/edits.js";
 import { FORMATS, isFormat } from "../js/shared/formats.js";
 import { DAY_MS, GIB, HOUR_MS, KIB } from "../js/shared/units.js";
 import { routes as uploadRoutes } from "./fixtures-upload.js";
-import { HANG, ok } from "./stubs.js";
+import { HANG, ok, refuse } from "./stubs.js";
 
 /** The moment every file manager state runs at (stage.js pins the clock to it): the ages below are before it. */
 const NOW = new Date(2026, 11, 2, 10, 40).getTime();
@@ -40,7 +40,7 @@ const SEED = [
   ["ar4", "Budget 2025.xlsx", "ar2", 7700, 64],
   ["ar5", "Lecture 5 - Trade and Tariffs.pptx", "ar", 720, 11260, { pages: 3 }],
   ["dr", "Drafts", null, 144, 0, { folder: true }],
-  ["p1", "Lecture 5 - Trade and Tariffs.pptx", null, 1.15, 14540, { pages: 5 }],
+  ["p1", "Lecture 5 - Trade and Tariffs.pptx", null, 1.15, 14540, { pages: 5, fonts: ["Aptos", "Aptos Display"] }],
   [
     "p2",
     "Quarterly Review for the Economics Department Board 2026.pptx",
@@ -167,7 +167,6 @@ function file(id, name, folder, age, kb, x) {
     updatedAt: NOW - age * HOUR_MS,
     ...(x.shown ? { lastPresentedAt: x.shown } : {}),
     ...(folder ? { folderId: folder } : {}),
-    selected: false,
     disabled: false,
     ...(x.failed && x.failed !== true ? { refusal: x.failed } : {}),
     derived: {
@@ -180,6 +179,7 @@ function file(id, name, folder, age, kb, x) {
             ? "none"
             : "ready",
       ...(x.pages ? { pages: x.pages } : {}),
+      ...(x.fonts ? { fontsMissing: x.fonts } : {}),
       ...(x.info ? { info: x.info } : {}),
       ...(x.converting ? { done, total } : {}),
     },
@@ -188,7 +188,7 @@ function file(id, name, folder, age, kb, x) {
 }
 
 /** The library as the tree route answers it. */
-function tree(seed = SEED) {
+export function tree(seed = SEED) {
   const live = seed
     .filter(([, , , , , x]) => !x?.folder)
     .map(([id, name, folder, age, kb, x]) => file(id, name, folder, age, kb, x ?? {}));
@@ -219,9 +219,15 @@ function tree(seed = SEED) {
       folders: TRASHED_FOLDERS,
     },
     quota: { used: own + trashBytes + 1.02 * GIB, reserved: 0, limit: 5 * GIB },
-    limits: { maxFileBytes: 500 * 1024 * KIB, folderDepth: 8 },
+    limits: {
+      maxFileBytes: 500 * 1024 * KIB,
+      folderDepth: 8,
+      maxFolders: 500,
+      trashDays: 30,
+      largeFileChoiceBytes: 30 * 1024 * KIB,
+    },
     prefs: { pins: ["w4", "ar"] },
-    switches: { previews: "on", uploads: "on" },
+    switches: { previews: "on", uploads: "on", export: "on" },
     account: { state: "active", admin: true },
   };
 }
@@ -276,12 +282,12 @@ function writeRoutes(live, ids) {
   };
   let made = 0;
   let madeLinks = 0;
-  /** @param {string} id */
-  const rename = (id) =>
-    route(
-      (w, b) => E.renamed(w, id, { name: E.fullName(w, id, b.name) }),
-      () => ({}),
-    );
+  /** @param {string} id @param {"files" | "folders" | "links"} kind */
+  const rename = (id, kind) => (/** @type {any} */ b) => {
+    if (!live.wire?.[kind].some((/** @type {any} */ row) => row.id === id)) return refuse("not_found", 404);
+    live.wire = E.renamed(live.wire, id, { name: E.fullName(live.wire, id, b.name) });
+    return ok(kind === "folders" ? {} : live.wire[kind].find((/** @type {any} */ row) => row.id === id));
+  };
   return {
     "POST /api/library/trash": route((w, b) => E.trashed(w, all(b), NOW, 30)),
     "POST /api/library/restore": route((w, b) => E.restored(w, all(b))),
@@ -313,11 +319,11 @@ function writeRoutes(live, ids) {
       live.wire = E.withLink(live.wire, { ...added, ...(b.folderId ? { folderId: b.folderId } : {}) });
       return ok({ ...added, ...(b.folderId ? { folderId: b.folderId } : {}) });
     },
-    ...Object.fromEntries(LINKS.map(([id]) => [`PATCH /api/library/links/${id}`, rename(id)])),
+    ...Object.fromEntries(LINKS.map(([id]) => [`PATCH /api/library/links/${id}`, rename(id, "links")])),
     ...Object.fromEntries(
       ids.flatMap((id) => [
-        [`PATCH /api/library/${id}`, rename(id)],
-        [`PATCH /api/library/folders/${id}`, rename(id)],
+        [`PATCH /api/library/${id}`, rename(id, "files")],
+        [`PATCH /api/library/folders/${id}`, rename(id, "folders")],
       ]),
     ),
   };
@@ -362,12 +368,12 @@ const MODES = /** @type {const} */ ([
   ["clash-folder", "Folder Clash, Merge"],
   ["clash-folder-same", "Folder Clash, Replace"],
   ["undo", "Undo Toast"],
-  ["toasts", "Toasts: Tones and the Upload Pill"],
+  ["toasts", "Toasts: Tones"],
   ["toasts-info", "Toasts: Plain and Undo"],
   ["toasts-all", "Toasts: All"],
   ["deep", "Deep Folder (Path Fits)"],
   ["deepest", "Deepest Folder (Path Folds)"],
-  ["converting", "Converting"],
+  ["converting", "Preparing"],
   ["failed", "Conversion Failed"],
   ["upload", "Uploading"],
   ["large", "Large View"],
@@ -397,12 +403,15 @@ const EXTRAS = [
   ["picked-link", "A YouTube link selected", "list", null, null],
   ["recents-selected", "Recents, one selected", "recents", null, "selected"],
   ["deepest-selected", "Deepest folder, one selected", "deepest", null, "selected"],
+  ["info", "A file's details", "list", null, null],
+  ["info-failed", "A failed file's details", "failed", null, null],
   ["long", "A long list", "list", null, "long"],
   ["short", "A short window", "list", [1280, 480], null],
   ["large-portrait", "Large view, a portrait picture", "large", null, "portrait"],
   ["large-text", "Large view, a text file", "large", null, "text"],
   ["large-present", "Large view, presenting a picture", "large", null, "present"],
   ["large-text-present", "Large view, presenting a text file", "large", null, "text-present"],
+  ["public", "Public pages are on", "list", null, null],
   ["columns-menu", "Columns menu on a column's heading", "list", null, null],
   ["columns-menu-all", "Columns menu off a column", "list", null, null],
 ];
@@ -446,6 +455,7 @@ const PORTED =
       })),
     },
     empty: { tree: emptyTree },
+    public: { tree: () => ({ ...tree(), switches: { ...tree().switches, public: "on" } }) },
     // Drafts holds nothing: the folder's one Add Files row.
     "empty-folder": { search: "f=dr" },
     trash: { steps: [GO_TRASH] },
@@ -463,6 +473,9 @@ const PORTED =
     "picked-folder": { steps: [sel("ar")] },
     // The stored picture with Play over it (LINKS: the fixture picture stands in for the site's).
     "picked-link": { steps: [sel("l3")] },
+    // The phone's sheet; the pane where there is one.
+    info: { steps: [{ act: "info", arg: "p1" }] },
+    "info-failed": { steps: [{ act: "info", arg: "p4" }] },
     ticked: { steps: [{ click: `${ROW_P1} ${PIC}` }] },
     multi: { steps: ["p2", "i1", "i2"].map((id) => ({ click: `[data-id="${id}"] ${PIC}` })) },
     // A row, then select mode (the phone's Select button, which a wide window has none of).
@@ -537,7 +550,7 @@ const state = (id, title, mode, size, content) => {
       ...MINTS,
       ...writeRoutes(live, ITEM_IDS),
       // The account's saved preferences take every change, so a drag of a column or a pin stays where it was dropped.
-      "PUT /api/me/prefs": () => ok({}),
+      "PUT /api/me/prefs": (/** @type {any} */ patch) => ok({ prefs: patch }),
       "GET /api/library/tree": () => {
         if (ported?.hang) return HANG;
         live.wire ??= make();

@@ -31,22 +31,29 @@ function staticGraph(entry: string): Set<string> {
 }
 
 describe("the first load of /library", () => {
-  it("lists every region of the table", () => {
+  it("reaches no region, nor the table, by a static import", () => {
+    // The list is read from the table's text: an empty one would pass below.
     expect(regions.length).toBeGreaterThan(10);
     expect(regions).toContain(`${LIBRARY}/chrome.js`);
     expect(regions).toContain(`${LIBRARY}/pane.js`);
-  });
-
-  it("reaches no region, nor the table, by a static import", () => {
     const graph = staticGraph(`${JS}/library.js`);
     expect(graph.size).toBeGreaterThan(10);
     expect([...graph].filter((f) => regions.includes(f) || tables.includes(f))).toEqual([]);
   });
+});
 
-  it("asks for the library before it fetches the first region", () => {
-    const boot = readFileSync(`${JS}/library.js`, "utf8");
-    expect(boot.indexOf("mountRead(")).toBeGreaterThan(0);
-    expect(boot.indexOf("mountRead(")).toBeLessThan(boot.indexOf('import("./library/'));
+describe("the phone's chooser", () => {
+  it("loads nothing that registers the Library's keys, which would wipe its ticks", () => {
+    const entry = `${JS}/phone/choose.js`;
+    const code = readFileSync(entry, "utf8");
+    const asked = [...code.matchAll(/import\("(\.[^"]+)"\)/g)].map((m) => resolve(dirname(entry), m[1] ?? ""));
+    const needed = [...code.matchAll(/need\("(\w+)"\)/g)].map(
+      (m) => `${LIBRARY}/${m[1] === "info" ? "info-sheet" : m[1]}.js`,
+    );
+    expect(asked.length).toBeGreaterThan(0);
+    expect(needed.length).toBeGreaterThan(2);
+    const loaded = [entry, ...asked, ...needed].flatMap((f) => [...staticGraph(f)]);
+    expect(loaded.filter((f) => f === `${LIBRARY}/keys.js` || f === `${LIBRARY}/pending.js`)).toEqual([]);
   });
 });
 
@@ -173,6 +180,29 @@ describe("the library read", () => {
     const { store } = mount({ ok: false, error: "service_down", status: 503 });
     await vi.waitFor(() => expect(store.get().error).toBe("service_down"));
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("the way to Admin in the top bar", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is hidden in the page, and shows once the library's answer says admin", async () => {
+    const link = { hidden: / id="fm-admin"[^>]* hidden>/.test(readFileSync("public/library.html", "utf8")) };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "fm-admin" ? link : null) });
+    vi.stubGlobal("addEventListener", () => {});
+    // By URL: this project is type-checked without the DOM library, so the import must not be followed.
+    const top = new URL("../public/js/library/storage.js", import.meta.url).href;
+    const { mountAdmin } = (await import(/* @vite-ignore */ top)) as { mountAdmin(state: unknown): void };
+    const store = createStore(initialState());
+    const shown = [!link.hidden];
+    mountAdmin(store);
+    shown.push(!link.hidden);
+    for (const admin of [false, true, false]) {
+      store.set({ answer: { account: { state: "active", admin } } as never });
+      store.flush();
+      shown.push(!link.hidden);
+    }
+    expect(shown).toEqual([false, false, false, true, false]);
   });
 });
 

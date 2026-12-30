@@ -14,4 +14,4 @@ const TYPED = /** @type {Partial<Record<PhoneStateKey, string>>} */ ({
   framed: "Open this page directly",
   service_down: down("Try again"),
 });
-export const typedError = (/** @type {PhoneStateKey} */ key) => TYPED[key] ?? "Unable to check the code, try again";
+export const typedError = (/** @type {PhoneStateKey} */ key) => TYPED[key] ?? "Couldn't check the code, try again";

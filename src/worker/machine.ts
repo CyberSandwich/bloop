@@ -20,10 +20,10 @@ import type {
   Shown,
 } from "../shared/protocol.ts";
 import type { ItemDraft, ItemRef } from "./items.ts";
-import { control, end, fetched, launched, length, started } from "./machine/control.ts";
+import { control, end, fetched, launched, length, seen, started } from "./machine/control.ts";
 import { linkOpen, linkOpened } from "./machine/link.ts";
 import { approve, derivedHeld, derivedQueued, derivedReady, fallback, listed, openClick } from "./machine/lists.ts";
-import { cancel, claim, codeNext, match, restart, socket, timer } from "./machine/pairing.ts";
+import { cancel, claim, codeKept, codeLost, codeNext, match, restart, socket, timer } from "./machine/pairing.ts";
 import { stageAdd, stageReady, stageRemove } from "./machine/stage.ts";
 import { closeAtFor, fail, SECOND } from "./machine/step.ts";
 
@@ -32,6 +32,10 @@ export interface Code {
   issuedAt: number;
   /** Hard expiry: issuedAt + (ttl + grace). A code is never claimable at or after it. */
   expiresAt: number;
+  /** The Directory has not said it took the code: no view shows it. Absent once it has. */
+  pending?: true;
+  /** When it took the place of the code before, whose grace runs from here; absent on codes stored without it. */
+  keptAt?: number;
 }
 export interface FileRef {
   source: "mock" | "graph" | "guest" | "library";
@@ -62,8 +66,8 @@ export interface StagedRow {
   ready: boolean;
 }
 
-/** Why an approved session never started (REL-16): the last cause seen before its start deadline. */
-export type StartCause = "launch_no_fetch" | "fetch_refused" | "fo_fallback" | "timeout";
+/** Why an approved session never started (REL-16): the last cause seen before its start deadline or its earlier end. */
+export type StartCause = "launch_no_fetch" | "fetch_refused" | "fo_fallback" | "timeout" | "ended_early";
 
 /** Who sent a `control`: the phone's remote (pid) or the screen's own tap (sid). */
 type Sender = "phone" | "screen";
@@ -74,7 +78,7 @@ export interface Machine {
   codes: { current: Code | null; previous: Code | null };
   /** Issue times in the last minute. */
   codeRequests: number[];
-  /** Set by a claim. Kept through `ended` (secretHash, kind, match, sessionId only) so the phone can still read "ended". */
+  /** Set by a claim. Kept through `ended` (secretHash, kind, match, sessionId, downloaded, launched only) so the phone can still read "ended". */
   pairing: {
     sessionId: string;
     kind: Kind;
@@ -84,14 +88,18 @@ export interface Machine {
     listed: string[];
     userId: string | null;
     passHash: string | null;
-    /** Live: false until the phone picks the match from `choices`. Absent on a pairing stored before the pick: confirmed. */
+    /** False until the phone picks the match from `choices`. Absent on a pairing stored before the pick: confirmed. */
     confirmed?: boolean;
-    /** The three choices in display order, live and unconfirmed only. */
+    /** The three choices in display order. */
     choices?: string[] | null;
     /** The claiming sign-in's `phone_session.public_id`, pinned with `userId`; null with no user. */
     phoneSession?: string | null;
     /** Files this phone added that are whole and checked, awaiting approval; never in a screen's view (DROP-17). */
     staged: StagedRow[];
+    /** A download link was asked for by this pairing's screen; absent until the first, so stored data stays valid. */
+    downloaded?: boolean;
+    /** The screen handed a file to PowerPoint; absent until then, as above. */
+    launched?: boolean;
   } | null;
   /** The approved items, in `orderItems` order. Exists from `offered` (guest) or from approval; approvedAt and endsAt are null while offered. */
   session: {
@@ -112,6 +120,8 @@ export interface Machine {
     linkOpen?: LinkOpen | null;
     /** The machine's `v` after the phone last changed `shown`: a screen report on an older view would rewind it. */
     phoneV?: number;
+    /** The newest view the screen says it drew; below `phoneV`, the phone's turn is not on the screen yet. */
+    screenV?: number;
     /** Phone-only data per item id, kept apart from the items so the screen's view cannot carry it. */
     extra?: Record<string, PhoneItemExtra>;
     /** When the first `shown` applied; never moved after. */
@@ -139,6 +149,8 @@ export interface Machine {
 
 export type Event =
   | { e: "code.next"; now: number; value: string } // value drawn by the caller
+  | { e: "code.kept"; now: number; value: string } // the Directory took this code: the screen may show it
+  | { e: "code.lost"; now: number; value: string } // the Directory did not take it: no phone could claim by it
   | {
       e: "claim";
       now: number;
@@ -151,7 +163,7 @@ export type Event =
       /** The claiming sign-in's public id, kept only with a user. */
       phoneSession?: string | null;
       passHash: string | null;
-      /** Live: the three drawn choices, the match among them; a live claim without them is `bad_request`. Demo: none. */
+      /** The three drawn choices, the match among them; a claim without them is `bad_request`. */
       choices?: string[] | null;
     }
   | { e: "match"; now: number; choice: string } // the phone's pick of the number on the screen
@@ -177,6 +189,7 @@ export type Event =
   | { e: "launched"; now: number; mode: OpenMode }
   | { e: "fetched"; now: number }
   | { e: "control"; now: number; from: Sender; seq: number; shown: Shown; base?: number } // the phone's remote, or the screen's own tap; base: the v of the screen's last view
+  | { e: "seen"; now: number; base: number } // the screen drew the view with this v
   | { e: "link.open"; now: number; item: string } // the phone asks the screen to open a link item
   | { e: "link.opened"; now: number; n: number; opened: boolean; refused?: true } // the screen's answer to ask `n`
   | { e: "length"; now: number; seconds: number; maxMinutes: number } // the phone sets the end; maxMinutes: the mode's cap
@@ -197,7 +210,14 @@ export type AuditType =
   | "ended"
   | "guest.deleted"
   | "session.length";
-export type MetricName = "scan_to_open_ms" | "approve_to_open_ms" | "failure" | "fallback" | "session_minutes";
+export type MetricName =
+  | "scan_to_open_ms"
+  | "approve_to_open_ms"
+  | "failure"
+  | "fallback"
+  | "session_minutes"
+  | "start_ok"
+  | "start_failed";
 
 export type Effect =
   | { fx: "directory.put"; code: string; expiresAt: number }
@@ -257,6 +277,10 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
   switch (ev.e) {
     case "code.next":
       return codeNext(m, ev, cfg);
+    case "code.kept":
+      return codeKept(m, ev);
+    case "code.lost":
+      return codeLost(m, ev);
     case "claim":
       return claim(m, ev, cfg);
     case "match":
@@ -291,6 +315,8 @@ function apply(m: Machine, ev: Event, cfg: MachineConfig): Step {
       return derivedQueued(m, ev);
     case "control":
       return control(m, ev);
+    case "seen":
+      return seen(m, ev);
     case "link.open":
       return linkOpen(m, ev);
     case "link.opened":

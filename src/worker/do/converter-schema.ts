@@ -13,6 +13,8 @@ const ticket = z.strictObject({
   meter: z.literal("container_seconds"),
   n: z.number().int().positive(),
 });
+/** The same seconds on the guests' share (a run for someone with no account). */
+const guestTicket = ticket.extend({ meter: z.literal("guest_container_seconds") });
 const groups = z.array(z.enum(["slides", "pdf", "notes", "media", "image", "deck"]));
 
 const TERMINAL_STATES = ["done", "failed", "skipped", "cancelled"] as const;
@@ -60,6 +62,7 @@ const jobRecordSchema = z.strictObject({
   enqueuedAt: int,
   leaseId: z.string().nullable(),
   secondsTicket: ticket.nullable(),
+  guestTicket: guestTicket.nullable().default(null),
   secondsTaken: int,
   takenAt: int,
   deadline: int,
@@ -127,7 +130,31 @@ export async function readJob(store: Store): Promise<JobRecord | null> {
 
 const isV1 = (raw: unknown): raw is { v: 1; byOwner?: boolean } => (raw as { v?: unknown } | null)?.v === 1;
 
-export const writeJob = (store: Store, job: JobRecord): Promise<void> => store.put(RECORD_KEY, job);
+/** No ticket, no key: an older build refuses a record that names it, and an undo must not fail members' runs. */
+export const writeJob = (store: Store, { guestTicket, ...job }: JobRecord): Promise<void> =>
+  store.put(RECORD_KEY, guestTicket ? { ...job, guestTicket } : job);
+
+/** What one attempt holds and has done: empty at enqueue, and again when the run starts over. */
+export const freshAttempt = () =>
+  ({
+    leaseId: null,
+    secondsTicket: null,
+    guestTicket: null,
+    secondsTaken: 0,
+    takenAt: 0,
+    deadline: 0,
+    startedAt: 0,
+    inputDone: 0,
+    unit: 0,
+    plan: null,
+    lastStage: null,
+    lastPct: 0,
+    lastDone: 0,
+    lastPushAt: 0,
+    infraErrors: 0,
+    released: false,
+    preview: "none",
+  }) satisfies Partial<JobRecord>;
 
 export const newRecord = (spec: EnqueueSpec): JobRecord => ({
   v: 2,
@@ -142,27 +169,12 @@ export const newRecord = (spec: EnqueueSpec): JobRecord => ({
   scope: spec.scope,
   byOwner: spec.byOwner,
   enqueuedAt: spec.enqueuedAt,
-  leaseId: null,
-  secondsTicket: null,
-  secondsTaken: 0,
-  takenAt: 0,
-  deadline: 0,
-  startedAt: 0,
-  inputDone: 0,
+  ...freshAttempt(),
   sha256: null,
-  unit: 0,
-  plan: null,
-  lastStage: null,
-  lastPct: 0,
-  lastDone: 0,
-  lastPushAt: 0,
   lastHeartbeat: 0,
   written: [],
   stored: [],
-  infraErrors: 0,
-  released: false,
   recorded: false,
-  preview: "none",
   weight: 1,
   end: null,
 });

@@ -1,5 +1,6 @@
-// The search field pulled down above the list on the phone, and the query it shares with any other field (the sidebar's):
-// the fields hold the one query, and the pulled one opens with a pull gesture, `/` or Cmd K, or while it holds a query.
+// The search field pulled down above the list, and the query it shares with any other field (the sidebar's): the fields hold
+// the one query. The pulled one opens on the phone with a pull gesture, `/` or Cmd K, and anywhere while a query is on and
+// no sidebar shows it (state.js searchAbove).
 /** @import {createStore} from "./state.js" */
 /** @import {Host} from "./commands.js" */
 
@@ -9,6 +10,7 @@ import { CHROME_ICONS } from "./chrome-icons.js";
 import { register } from "./commands.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { need, warm } from "./regions.js";
+import { searchAbove } from "./state.js";
 
 const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
 
@@ -54,10 +56,12 @@ export function mountPull(state, pull, aside) {
     input.addEventListener("input", () => search(input.value));
     input.addEventListener("keydown", (e) => e.key === "Escape" && input.blur());
   }
+  // In use it stays, also while its last letter is deleted to type another word.
+  pulled.addEventListener("focus", () => state.set({ pull: true }));
   state.on(["q"], (s) => {
     for (const input of inputs) if (input.value !== s.q) input.value = s.q;
   });
-  state.on(["pull", "q"], (s) => pull.classList.toggle("is-open", s.pull || s.q !== ""));
+  state.on(["pull", "q", "layout", "sideOpen", "sideHidden"], (s) => pull.classList.toggle("is-open", searchAbove(s)));
   const reveal = () => {
     const s = state.get();
     if (!s.pull && s.layout === "phone" && scrollY <= 0) state.set({ pull: true });
@@ -67,13 +71,16 @@ export function mountPull(state, pull, aside) {
   addEventListener("touchmove", (e) => (e.touches[0]?.clientY ?? 0) - touchY > PULL_PX && reveal(), { passive: true });
   addEventListener("wheel", (e) => e.deltaY < WHEEL_UP && reveal(), { passive: true });
 
-  /** Focuses the field in sight: the pulled one on the phone, else `aside`'s, brought into sight first. @param {Host} host */
-  function focusField(host) {
-    const open = state.get().layout === "phone" || !aside;
-    if (open) state.set({ pull: true });
-    else aside.show(host);
+  /** Whether the pulled field is the one to use: on the phone, and wherever it already stands open. */
+  const above = () => state.get().layout === "phone" || searchAbove(state.get());
+
+  /** Focuses the field to use: the pulled one, else `aside`'s, brought into sight first. @param {Host} host @param {boolean} pulls */
+  function focusField(host, pulls) {
+    const other = pulls ? undefined : aside;
+    if (other) other.show(host);
+    else state.set({ pull: true });
     state.flush();
-    (open ? pulled : aside.input).focus();
+    (other?.input ?? pulled).focus();
   }
   register([
     {
@@ -82,7 +89,7 @@ export function mountPull(state, pull, aside) {
       label: C.search,
       keys: [{ key: "/" }, { key: "k", mod: true }],
       when: () => true,
-      run: (_arg, host) => focusField(host),
+      run: (_arg, host) => focusField(host, above()),
     },
     {
       id: "clear-q",
@@ -90,8 +97,9 @@ export function mountPull(state, pull, aside) {
       keys: [],
       when: () => true,
       run(_arg, host) {
+        const pulls = above();
         search("");
-        focusField(host);
+        focusField(host, pulls);
       },
     },
   ]);

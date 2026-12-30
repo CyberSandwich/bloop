@@ -1,14 +1,15 @@
 // The auth routes the pages call, with their shapes (src/shared/protocol/account.ts): one file, so a change of the
 // server's contract is one edit here.
+/** @import {BodyOf} from "../../../src/shared/protocol.ts" */
 import { createApi } from "../core/api.js";
 import { APP_ERRORS } from "../shared/errors-app.js";
-import { withStepUp } from "./rules.js";
+import { withStepUp } from "./again.js";
 
 /** The account codes (reauth_required, invite_cap, restore_too_late) reach a page as themselves, not as bad_request. */
 export const api = createApi({ extra: APP_ERRORS });
 
 /**
- * A write that may ask for a fresh proof (rules.js withStepUp); the step-up module loads only then.
+ * A write that may ask for a fresh proof (again.js withStepUp); the step-up module loads only then.
  * @template {{ok: boolean, error?: string}} R
  * @param {() => Promise<R>} call
  * @returns {Promise<R>}
@@ -70,9 +71,11 @@ export const connections = () => api.get("/api/me/connections");
 export const connectStart = (provider) => api.post(`/api/me/connections/${provider}/start`, {});
 /** @param {string} id */
 export const disconnect = (id) => api.call("DELETE", `/api/me/connections/${encodeURIComponent(id)}`);
-/** A report; the key makes a resend of the same form the same report. @param {object} body @param {string} key */
+/** A report; the key makes a resend of the same form the same report. @param {BodyOf<"POST", "/api/reports">} body @param {string} key */
 export const sendReport = (body, key) =>
   api.call("POST", "/api/reports", { body, headers: { "Idempotency-Key": key } });
+/** What the form is about, as visitors read it. @param {string} query */
+export const namedReport = (query) => api.get(`/api/reports/named?${query}`);
 /** @param {string} token */
 export const peekInvite = (token) => api.post("/api/invite/peek", { token });
 /** @param {string} token @param {string} turnstile */

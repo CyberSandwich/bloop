@@ -5,10 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
-const { createBuilds } = await load("core/builds");
-const { createAnimator, walk } = await load("viewer-animated");
+const { createBuilds, walk } = await load("core/builds");
+const { createAnimator } = await load("viewer-animated");
 
-// A deck of three pages with 2, 0 and 3 builds, as the frame resolves a place once it is ready.
+// A deck of three pages with 2, 0 and 3 builds, as the frame resolves a place once it is known.
 const CLICKS = [2, 0, 3];
 type At = { page: number; step: number; steps: number };
 const frameUp = (page: number, step: number): At => {
@@ -41,12 +41,38 @@ describe("the builds on the page", () => {
     const b = createBuilds((p: number, s: number) => (up ? frameUp(p, s) : null));
     b.hear({ page: 1, step: 2, steps: 2 });
     b.settle(0, 2);
-    expect(b.shown()).toEqual({ step: 2, steps: 0 });
+    expect(b.shown()).toEqual({ step: 2, steps: 2 });
     // The turn does not report a step 0 over the stored one.
     expect(b.reports(turn(false, 0))).toBe(false);
     up = true;
     expect([b.ready(0), b.step, b.steps]).toEqual([0, 2, 2]);
     expect(b.shown()).toEqual({ step: 2, steps: 2 });
+  });
+
+  // A reload at a page's start told the phone it has no builds, so its Next turned the page.
+  it("until the builds are known here, the count the phone holds for the page stands, and Next walks it", () => {
+    const b = images();
+    b.hear({ page: 3, step: 0, steps: 4 });
+    b.settle(2, 0);
+    expect(b.reports(turn(false, 2))).toBe(false);
+    expect([b.shown(), walk({ page: 3, step: b.step, steps: b.steps }, 1, 5)]).toEqual([
+      { step: 0, steps: 4 },
+      { page: 3, step: 1 },
+    ]);
+    b.settle(2, 1);
+    expect(b.shown()).toEqual({ step: 1, steps: 4 });
+    b.settle(3, 0);
+    expect(b.shown()).toEqual({ step: 0, steps: 0 });
+  });
+
+  // A player that came after the wait put the slide back to its first build.
+  it("a player that comes late takes up the build the page had reached", () => {
+    const b = ready();
+    b.settle(0, 1);
+    b.late();
+    expect(b.steps).toBe(0);
+    b.ready(0);
+    expect(b.step).toBe(1);
   });
 
   it("a phone's turn is reported only when it landed with other builds than it was told", () => {
@@ -113,6 +139,8 @@ const TIMING = [{ clicks: 2 }, { clicks: 0, hidden: true }, { clicks: 1 }];
 let opened: Fake[];
 let failed: string[];
 let readied: number;
+let staged: number;
+let late: number;
 
 function fake(bundle: string): Fake {
   const added: string[] = [];
@@ -136,6 +164,12 @@ function animator() {
     ready: () => {
       readied += 1;
     },
+    staged: () => {
+      staged += 1;
+    },
+    late: () => {
+      late += 1;
+    },
     failed: (key: string) => failed.push(key),
     open: (bundle: string) => fake(bundle),
   });
@@ -153,7 +187,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   opened = [];
   failed = [];
-  readied = 0;
+  readied = staged = late = 0;
   vi.stubGlobal("location", { origin: "https://app.example.test" });
 });
 afterEach(() => {
@@ -183,17 +217,34 @@ describe("the animator", () => {
     expect(opened).toHaveLength(0);
   });
 
-  it("is on images until the frame is ready, then resolves places with their builds (a hidden slide is no page)", async () => {
+  it("is on images until its timing is known, then resolves places with their builds (a hidden slide is no page)", async () => {
     const a = animator();
     a.sync(target(), 1, 0);
+    expect([a.resolve("k1", 1, 1), a.clicks("k1", 1)]).toEqual([null, null]);
     await flush();
-    expect(a.resolve("k1", 1, 1)).toBeNull();
-    last().onReady?.();
     expect(readied).toBe(1);
     expect(a.resolve("k1", 1, 1)).toEqual({ page: 1, step: 1, steps: 2 });
     expect(a.resolve("k1", 1, -1)).toEqual({ page: 1, step: 2, steps: 2 });
     expect(a.resolve("k1", 1, 3)).toEqual({ page: 2, step: 0, steps: 1 });
     expect(a.resolve("another", 1, 1)).toBeNull();
+    // A page's image has every build on it: the room must not see it before they are called.
+    expect([a.clicks("k1", 1), a.clicks("k1", 2), a.clicks("another", 1)]).toEqual([2, 1, null]);
+    last().onReady?.();
+    expect(readied).toBe(1);
+  });
+
+  // A slow deck left the room on a loader for as long as its download took.
+  it("a player that is not ready in time leaves the page to its image, and takes the builds back once it is", async () => {
+    const a = animator();
+    a.sync(target(), 1, 0);
+    await flush();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(late).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([late, a.resolve("k1", 1, 1), a.clicks("k1", 1)]).toEqual([1, null, 0]);
+    last().onReady?.();
+    last().onState?.({ page: 1, step: 0, steps: 2, running: false });
+    expect([readied, staged, a.resolve("k1", 1, 1)?.steps]).toEqual([2, 1, 2]);
   });
 
   it("keeps one frame at a time: another item's deck ends the first", async () => {
@@ -246,18 +297,27 @@ describe("the animator", () => {
     expect(opened).toHaveLength(0);
   });
 
-  it("the frame takes the stage at the first move after it is ready, when it reaches the place moved to", async () => {
+  // A reload at a page's start, or a file come back to: the image has every build on it, the phone says none yet.
+  it("a page with builds still to show takes the stage as soon as the frame is there", async () => {
     const a = animator();
     a.sync(target(), 1, 0);
     await flush();
     last().onReady?.();
-    // Ready and still on the first place: the images stay.
     last().onState?.({ page: 1, step: 0, steps: 2, running: false });
+    expect(a.live()).toBe(true);
+  });
+
+  it("with every build shown the images stay until a move; the frame takes the stage at the place moved to", async () => {
+    const a = animator();
+    a.sync(target(), 1, 2);
+    await flush();
+    last().onReady?.();
+    last().onState?.({ page: 1, step: 2, steps: 2, running: false });
     expect(a.live()).toBe(false);
     a.sync(target(), 1, 1);
     expect(last().go).toHaveBeenLastCalledWith(1, 1);
     // A state that is not the place moved to is not it.
-    last().onState?.({ page: 1, step: 0, steps: 2, running: false });
+    last().onState?.({ page: 1, step: 2, steps: 2, running: false });
     expect(a.live()).toBe(false);
     last().onState?.({ page: 1, step: 1, steps: 2, running: true });
     expect(a.live()).toBe(true);
@@ -267,11 +327,11 @@ describe("the animator", () => {
   it("a move made before the frame was ready takes the stage when it comes up at that place", async () => {
     const a = animator();
     a.sync(target(), 1, 0);
-    a.sync(target(), 2, 0);
+    a.sync(target(), 2, 1);
     await flush();
-    expect(last().go).toHaveBeenCalledWith(2, 0);
+    expect(last().go).toHaveBeenCalledWith(2, 1);
     last().onReady?.();
-    last().onState?.({ page: 2, step: 0, steps: 1, running: false });
+    last().onState?.({ page: 2, step: 1, steps: 1, running: false });
     expect(a.live()).toBe(true);
   });
 

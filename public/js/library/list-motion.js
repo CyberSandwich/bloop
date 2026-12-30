@@ -39,8 +39,11 @@ let closing = false;
 
 const kidsOf = (/** @type {HTMLElement} */ card, /** @type {string} */ id) =>
   /** @type {HTMLElement | null} */ (card.querySelector(`.fm-kids[data-kids="${CSS.escape(id)}"]`));
-const chevOf = (/** @type {HTMLElement} */ card, /** @type {string} */ id) =>
-  card.querySelector(`.fm-row[data-id="${CSS.escape(id)}"] .fm-chev`);
+/** A folder row's arrow: at the row's end in a chooser, else the badge on its picture. */
+const chevOf = (/** @type {HTMLElement} */ card, /** @type {string} */ id) => {
+  const row = card.querySelector(`.fm-row[data-id="${CSS.escape(id)}"]`);
+  return row?.querySelector(".fm-act > .icon") ?? row?.querySelector(".fm-mark > .icon") ?? null;
+};
 
 /**
  * A redraw that changes what is in front moves the rows instead of swapping them. A folder closing folds its rows shut

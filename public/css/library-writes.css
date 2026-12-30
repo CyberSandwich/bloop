@@ -20,6 +20,11 @@
   caret-color: var(--robin-deep);
   cursor: text;
 }
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .row .fm-rename {
+    height: 44px;
+  }
+}
 .row .fm-rename.is-bad,
 .fm-dialog .fm-field.is-bad {
   box-shadow: inset 0 0 0 var(--r-2xs) var(--rose-ink);

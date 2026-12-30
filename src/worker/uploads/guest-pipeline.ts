@@ -32,6 +32,8 @@ export type GuestOwner = Extract<store.Owner, { kind: "guest" }>;
 export interface GuestLimits extends GuestCaps {
   /** The screen's largest file (GUEST_MAX_BYTES, or the demo cap). */
   maxFileBytes: number;
+  /** The network hash a guest's new file counts against; null where guests' use must not stop the caller. */
+  network: string | null;
 }
 
 /** Creates a guest upload, or resumes the live one of the same file (UP-09). `req.ext` is the type the name declares. */
@@ -71,31 +73,47 @@ export async function createGuest(
   } catch {
     return no("internal");
   }
-  if (refused === "twin") return (await resume(d, owner, req)) ?? no("upload_busy");
+  if (refused === "twin") return (await resume(d, owner, req)) ?? no("service_busy");
   if (refused) return no(refused);
   const release = () => store.closeGuest(d.db, row.id, d.now());
 
+  // After the reserve, so a resumed file counts once; a create that R2 or the screen then refuses gives it back.
+  const counted = limits.network === null ? null : await d.spend.take("guest_drop", 1, limits.network);
+  if (counted && !counted.ok) {
+    await release();
+    return spendFailure(counted);
+  }
+  const uncount = async () => {
+    if (counted) await d.spend.refund(counted.ticket);
+  };
+  const undo = async () => {
+    await uncount();
+    await release();
+  };
+
   const classA = await d.spend.charge("A", 1);
   if (!classA.ok) {
-    await release();
+    await undo();
     return spendFailure(classA);
   }
   let r2UploadId: string;
   try {
     r2UploadId = await d.guestMp.create(row.r2Key);
   } catch {
-    await release();
+    await undo();
     return no("internal");
   }
   if (!(await store.setUploadId(d.db, row.id, r2UploadId))) {
-    // No row names this multipart (it was closed meanwhile), so the ordering rule has nothing to guard.
+    // No row names this multipart (it was closed meanwhile), so the ordering rule has nothing to guard. The answer is a
+    // twin's upload, as in createLibrary.
     await d.guestMp.abort(row.r2Key, r2UploadId);
-    return no("upload_gone");
+    await undo();
+    return (await resume(d, owner, req)) ?? no("service_busy");
   }
   const created = await store.get(d.db, row.id);
   if (!created) return no("internal");
   const answer = await answerFor(d, created);
-  return answer.ok ? yes({ created: true, answer: answer.value }) : answer;
+  return answer.ok ? yes({ created: true, answer: answer.value, uncount }) : answer;
 }
 
 export type GuestAnswer =

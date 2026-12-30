@@ -1,29 +1,18 @@
 // The phone's list and the approve that names some of its entries. The Worker resolves the items from the source
 // itself: the client sends ids and nothing else about them (SRC-01, SRC-02).
-import { z } from "zod";
+
+import { isNative } from "../../../public/js/shared/formats.js";
+import { approveBody } from "../../shared/contract/requests.ts";
 import type { FilesResponse, Mode } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
-import { MAX_ITEMS } from "../items.ts";
 import { prepareItems, stampPresented, startMissing } from "../library/present.ts";
 import { type Route, route } from "../router.ts";
 import { accountOf } from "../seams/pairing.ts";
 import { type Access, accessFor, listEntries, resolveListed } from "../source-access.ts";
-import { convertGuestDecks } from "../uploads/convert-ready.ts";
-import { ipHash, limited, pinHeld, respond, screenFor, withConfig, write } from "./common.ts";
-
-const distinct = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
-
-// The listed ids and the phone's own staged ones, distinct and 1 to MAX_ITEMS together; checked here so a repeat costs
-// no source listing before the machine would refuse it.
-const approveBody = z
-  .object({
-    ids: z.array(z.string().min(1).max(256)).max(MAX_ITEMS).refine(distinct).default([]),
-    staged: z.array(z.string().min(1).max(64)).max(MAX_ITEMS).refine(distinct).default([]),
-  })
-  .strict()
-  .refine((b) => b.ids.length + b.staged.length >= 1 && b.ids.length + b.staged.length <= MAX_ITEMS);
+import { convertGuestDecks, convertScope } from "../uploads/convert-ready.ts";
+import { limited, netHash, pinHeld, respond, screenFor, withConfig, write } from "./common.ts";
 
 type Phone = {
   ok: true;
@@ -32,7 +21,7 @@ type Phone = {
   mode: Mode;
   /** The pairing's own signed-in account (`accountOf`), the one a staged file is metered on. */
   accountId: string | null;
-  /** A live pairing whose match the phone has not picked yet; the Screen object refuses it list and approve. */
+  /** A pairing whose match the phone has not picked yet; the Screen object refuses it list and approve. */
   unconfirmed: boolean;
 };
 
@@ -60,7 +49,7 @@ async function phoneAccess(
     access,
     mode: view.value.mode,
     accountId: accountOf({ kind: view.value.kind, userId: pinned.userId }),
-    unconfirmed: view.value.mode === "live" && !view.value.confirmed,
+    unconfirmed: !view.value.confirmed,
   };
 }
 
@@ -81,10 +70,10 @@ export const fileRoutes: readonly Route[] = [
       const listed = await listEntries(phone.access);
       if (!listed.ok) return fail(listed.error);
       // The Screen object keeps the ids it was shown: approve in a live session accepts only those. Folder ids are
-      // never among them, so no folder can be approved.
+      // never among them, so no folder can be approved, nor is a file no screen can show before it is converted.
       const told = await phone.screen.stub.listed(
         phone.screen.credential,
-        listed.entries.map((e) => e.id),
+        listed.entries.filter((e) => e.kind === "link" || !e.preparing || isNative(e.type)).map((e) => e.id),
       );
       const answer: FilesResponse = {
         items: listed.entries,
@@ -114,7 +103,7 @@ export const fileRoutes: readonly Route[] = [
           await convertGuestDecks(env, ctx, {
             ids: staged,
             screenRef: ref,
-            scope: await ipHash(request, config),
+            scope: convertScope(await netHash(request, config), phone.access.ctx.mode === "demo"),
             accountId: phone.accountId,
           });
         }

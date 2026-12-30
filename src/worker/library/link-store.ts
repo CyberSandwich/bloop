@@ -6,7 +6,7 @@ import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
 import { folderName, numbered } from "./names.ts";
-import { chunks, marks, PARENT_LIVE, RESTORE_MARGIN_MS } from "./store.ts";
+import { chunks, marks, PARENT_LIVE, type Pinned, RESTORE_MARGIN_MS } from "./store.ts";
 
 export interface LinkRow {
   id: string;
@@ -44,6 +44,27 @@ export async function allLinks(db: Db, userId: string, view: "files" | "trash"):
        ORDER BY created_at, id`,
     )
     .bind(userId)
+    .all<LinkRow>();
+  return results;
+}
+
+/**
+ * A live link read on behalf of a phone session: the link not in the trash, its owner active and unsuspended, and that
+ * session alive (the same pin as a file's, store.ts `PINNED_SQL`). ?2 is the session's public id, ?3 the time.
+ */
+const PINNED_LINK_SQL = `library_link.trashed_at IS NULL
+  AND EXISTS (SELECT 1 FROM app_user u WHERE u.id = library_link.user_id AND u.status = 'active' AND u.suspended_at IS NULL)
+  AND EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = library_link.user_id
+    AND s.expires_at > ?3 AND s.last_seen_at + ${IDLE_DAYS * DAY_MS} > ?3)`;
+
+/** The links a room may be shown for the pinned owner, newest first: all of them, or only `id`. */
+export async function roomLinks(db: Db, userId: string, pinned: Pinned, id: string | null = null): Promise<LinkRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${COLUMNS} FROM library_link WHERE user_id = ?1 AND ${PINNED_LINK_SQL} AND (?4 IS NULL OR id = ?4)
+       ORDER BY created_at DESC, id`,
+    )
+    .bind(userId, pinned.publicId, pinned.now, id)
     .all<LinkRow>();
   return results;
 }
@@ -174,24 +195,11 @@ export async function makeLinksDue(
   return n;
 }
 
-/**
- * The key of a live link's asset for the member whose session minted a token: the owner active and unsuspended, the link
- * not in the trash, and that session still alive (the same pin as a file, store.ts `PINNED_SQL`).
- */
-export async function linkAssetKey(
-  db: Db,
-  id: string,
-  rel: "icon" | "pic",
-  session: { publicId: string; now: number },
-): Promise<string | null> {
+/** The key of a live link's asset for the member whose session minted a token (`PINNED_LINK_SQL`). */
+export async function linkAssetKey(db: Db, id: string, rel: "icon" | "pic", session: Pinned): Promise<string | null> {
   const row = await db
-    .prepare(
-      `SELECT l.${rel}_key AS key FROM library_link l JOIN app_user u ON u.id = l.user_id
-       WHERE l.id = ?1 AND l.trashed_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL
-         AND EXISTS (SELECT 1 FROM phone_session s WHERE s.public_id = ?2 AND s.user_id = l.user_id
-           AND s.expires_at > ?3 AND s.last_seen_at + ?4 > ?3)`,
-    )
-    .bind(id, session.publicId, session.now, IDLE_DAYS * DAY_MS)
+    .prepare(`SELECT ${rel}_key AS key FROM library_link WHERE id = ?1 AND ${PINNED_LINK_SQL}`)
+    .bind(id, session.publicId, session.now)
     .first<{ key: string | null }>();
   return row?.key ?? null;
 }

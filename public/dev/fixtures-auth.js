@@ -18,11 +18,13 @@ const signin = (id, title, api, steps = []) => ({
   title,
   surface: "signin",
   search: "",
-  api: { ...config(), "GET /api/me": () => ok({ signedIn: false }), ...api },
+  api: { ...config(), "GET /api/me": () => ok({ source: "library", signedIn: false }), ...api },
   frames: () => [],
   steps,
 });
-const SENT = { "POST /api/auth/code/request": () => ok({ challengeId: "c1" }) };
+/** What mailing a code answers. */
+const CODE_SENT = { challengeId: "gallery-challenge-0001", ttlSeconds: 600 };
+const SENT = { "POST /api/auth/code/request": () => ok(CODE_SENT) };
 const TO_CODE = [typed("#email", "ada@example.test"), { click: "#go" }];
 const SIGN_UP = { click: "#tab-up" };
 /** The mail's link carries its token in the fragment, which stage.js leaves out of the address. */
@@ -32,7 +34,7 @@ const hash = (/** @type {string} */ fragment) => () =>
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
 const invite = (id, title, api, steps = []) => ({ ...signin(id, title, api, steps), surface: "invite" });
 
-const INVITES = [
+export const INVITES = [
   { id: "i1", email: "grace@example.test", status: "open", expiresAt: Date.now() + 5 * DAY },
   { id: "i2", email: "alan@example.test", status: "accepted", expiresAt: Date.now() + 2 * DAY },
   {
@@ -41,7 +43,14 @@ const INVITES = [
     status: "expired",
     expiresAt: Date.now() - DAY,
   },
-];
+].map((i) => ({
+  ...i,
+  note: null,
+  createdAt: i.expiresAt - 7 * DAY,
+  lastSentAt: i.expiresAt - 7 * DAY,
+  sends: 1,
+}));
+
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
 export const admin = (id, title, api, steps = []) => ({
   id,
@@ -49,11 +58,11 @@ export const admin = (id, title, api, steps = []) => ({
   title,
   surface: "admin",
   search: "",
-  api: { "GET /api/me": () => ok({ signedIn: true, admin: true, passkeys: 1 }), ...api },
+  api: { "GET /api/me": () => ok({ source: "library", signedIn: true, admin: true, passkeys: 1 }), ...api },
   frames: () => [],
   steps,
 });
-const listed = (/** @type {object[]} */ invites) => ({
+export const listed = (/** @type {object[]} */ invites) => ({
   "GET /api/admin/invites": () =>
     ok({ invites, usage: { open: invites.length, members: 3, cap: 25 }, you: "admin@example.test" }),
 });
@@ -75,6 +84,7 @@ export const AUTH_STATES = [
     TO_CODE,
   ),
   signin("auth-signin-code", "Log in: the code", SENT, TO_CODE),
+  signin("auth-signin-code-none", "Log in: the code, none came", SENT, [...TO_CODE, { wait: CODE, later: 31_000 }]),
   signin(
     "auth-signin-code-offline",
     "Log in: the code, offline, a toast",
@@ -90,8 +100,18 @@ export const AUTH_STATES = [
   signin(
     "auth-signin-passkey-offer",
     "Log in: save a passkey",
-    { ...SENT, "POST /api/auth/code/verify": () => ok({ next: "/library" }) },
+    { ...SENT, "POST /api/auth/code/verify": () => ok({ signedIn: true, next: "/library" }) },
     [...TO_CODE, typed(CODE, "123456")],
+  ),
+  signin(
+    "auth-signin-passkey-failed",
+    "Log in: the passkey was not saved",
+    {
+      ...SENT,
+      "POST /api/auth/code/verify": () => ok({ signedIn: true, next: "/library" }),
+      "POST /api/me/passkeys/options": () => refuse("service_down", 503),
+    },
+    [...TO_CODE, typed(CODE, "123456"), { click: "[data-feature='passkey-save']" }],
   ),
   signin(
     "auth-content-blocked",
@@ -100,6 +120,15 @@ export const AUTH_STATES = [
     TO_CODE,
   ),
   { ...signin("auth-revert", "Log in: change the email back?", {}), before: hash("revert=gallery-token") },
+  {
+    ...signin(
+      "auth-revert-limited",
+      "Log in: change the email back, too many tries",
+      { "POST /api/email/revert": () => refuse("rate_limited", 429) },
+      [{ click: "[data-feature='email-revert']" }],
+    ),
+    before: hash("revert=gallery-token"),
+  },
   {
     ...signin("auth-cookies-blocked", "Log in: cookies are off, a notice", {}),
     before: () => Object.defineProperty(navigator, "cookieEnabled", { value: false }),
@@ -125,7 +154,7 @@ export const AUTH_STATES = [
   ),
   invite("auth-signed-in-other", "Invite: logged in as someone else", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
-    "GET /api/me": () => ok({ signedIn: true }),
+    "GET /api/me": () => ok({ source: "library", signedIn: true }),
   }),
   invite("auth-invite-open", "Invite: open", {
     "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
@@ -133,12 +162,24 @@ export const AUTH_STATES = [
   invite("auth-invite-dead", "Invite: used, expired or unknown", {
     "POST /api/invite/peek": () => refuse("invite_dead", 410),
   }),
+  invite("auth-invite-trouble", "Invite: it cannot be read now", {
+    "POST /api/invite/peek": () => refuse("service_down", 503),
+  }),
+  invite(
+    "auth-invite-later",
+    "Invite: the address is not admitted now",
+    {
+      "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
+      "POST /api/invite/accept": () => refuse("invite_not_admitted", 403),
+    },
+    [{ click: "[data-feature='invite-accept']" }],
+  ),
   invite(
     "auth-invite-code",
     "Invite: the code",
     {
       "POST /api/invite/peek": () => ok({ valid: true, hint: "a•••@example.test" }),
-      "POST /api/invite/accept": () => ok({ challengeId: "c1" }),
+      "POST /api/invite/accept": () => ok(CODE_SENT),
     },
     [{ click: "[data-feature='invite-accept']" }],
   ),
@@ -155,7 +196,13 @@ export const AUTH_STATES = [
     "Admin invites: created, mail not sent",
     {
       ...listed(INVITES),
-      "POST /api/admin/invites": () => ok({ link: "https://example.test/invite#gallery-token", mailed: false }),
+      "POST /api/admin/invites": () =>
+        ok({
+          id: "i4",
+          link: "https://example.test/invite#gallery-token",
+          expiresAt: Date.now() + 7 * DAY,
+          mailed: false,
+        }),
     },
     NEW_INVITE,
   ),

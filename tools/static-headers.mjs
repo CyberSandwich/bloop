@@ -27,7 +27,8 @@ const PAGES = [
   ["/signin", "auth"],
   ["/invite", "auth"],
   ["/account", "auth"],
-  ["/admin", "auth"],
+  ["/admin", "preview"],
+  ["/page", "preview"],
   ["/report", "report"],
   ["/library", "library"],
 ];
@@ -39,6 +40,13 @@ const lines = (headers, detach = []) => [
   ...detach.map((name) => `  ! ${name}`),
   ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`),
 ];
+
+/** The `_headers` of dist-public/ (build-assets.mjs `visitorFiles`). @param {string[]} rels */
+export function visitorHeadersFile(rels) {
+  const units = [...immutableUnits(rels).keys()].map((unit) => immutable(`/${unit}`));
+  const blocks = [["/*", ...lines(headersFor("landing")), `  ${REVALIDATE}`], ...units];
+  return `${blocks.map((b) => b.join("\n")).join("\n\n")}\n`;
+}
 
 /**
  * The `_headers` text for the static assets: one block per rule, each page detaching what it replaces.

@@ -61,10 +61,12 @@ export const ERRORS = {
 export const SUPPORT = "hi@bloop.here";
 // The support line and service down's, one wording on every page (design.md section 3).
 export const orEmail = (/** @type {string} */ retry) => `${retry}, or email ${SUPPORT}`;
-// Where the actions are buttons (Try Again, Email bloop), the line names neither: DOWN alone.
-export const DOWN = "Something's wrong on Bloop's side";
+/** How a failure of the service's own ends, on every page that says it; a page with a mail app links the address. */
+export const IF_IT_LASTS = `if this lasts, email ${SUPPORT}`;
+// Bloop being down has two wordings, everywhere: no answer came is "Bloop Isn't Responding", one that says it is busy is
+// "Bloop Is Busy". This is the first as a sentence, for a page with no title to put it in.
 export const down = (/** @type {string} */ retry) =>
-  `${DOWN}, ${orEmail(retry.charAt(0).toLowerCase() + retry.slice(1))}`;
+  `Bloop isn't responding, ${orEmail(retry.charAt(0).toLowerCase() + retry.slice(1))}`;
 // The one offline wording: a title where there is one, the line alone where there is not.
 export const OFFLINE_TITLE = "You're Offline";
 export const OFFLINE_LINE = "Check your connection, then try again";

@@ -1,8 +1,11 @@
 // The phone's feed (public/js/phone/feed.js): what the file manager's tree builds from it, so the chooser lists the
 // phone's files with no case of its own. Project `node`.
 import { describe, expect, it } from "vitest";
+import { fontsLine } from "../public/js/core/copy-fonts.js";
+import { V } from "../public/js/core/copy-library-pane.js";
 import { build } from "../public/js/library/tree.js";
 import { feedOf, sentOf } from "../public/js/phone/feed.js";
+import { HELD } from "../public/js/shared/errors.js";
 
 const NOW = 1_000_000;
 const demo = { mode: "demo", kind: "owner" } as const;
@@ -52,9 +55,31 @@ describe("the phone's feed", () => {
     expect(t.byId.get("demo-link")?.url).toBe("https://example.com/talk");
   });
 
-  it("live shows no links", () => {
+  it("a deck keeps the fonts its conversion lacked, and the line names a family once", () => {
+    const deck = { ...entries[0], fontsMissing: ["Aptos", "Aptos Display"] };
+    const fonts = tree({ entries: [deck], adds: [], view: live }).byId.get("demo-deck")?.fonts ?? [];
+    expect(fontsLine(fonts)).toBe("Aptos is missing here, so text may move");
+    expect(fontsLine([...fonts, "Georgia"])).toBe("Aptos and Georgia are missing here, so text may move");
+    expect(fontsLine([...fonts, "Georgia", "Verdana"])).toMatch(/^Aptos and 2 more fonts are/);
+    expect(fontsLine([])).toBe("");
+  });
+
+  // Break: a deck whose slides are not made yet reads as ready.
+  it("a deck still preparing says so", () => {
+    const t = tree({ entries: [{ ...entries[0], preparing: true }], adds: [], view: live });
+    expect(t.byId.get("demo-deck")?.status).toBe("converting");
+  });
+
+  // Break: a deck held to the next day reads as ready, or as on its way.
+  it("a deck a daily cap stopped has the code whose words are Can't be prepared today", () => {
+    const t = tree({ entries: [{ ...entries[0], held: "day" }], adds: [], view: live });
+    const deck = t.byId.get("demo-deck");
+    expect([deck?.status, V.heldWhy[deck?.code ?? ""]]).toEqual(["converting", HELD]);
+  });
+
+  it("live shows a link by its title, its address kept for the line under it", () => {
     const t = tree({ entries, folders: [], adds: [], view: live });
-    expect(t.byId.has("demo-link")).toBe(false);
+    expect(t.byId.get("demo-link")).toMatchObject({ name: "A Talk", url: "https://example.com/talk", thumb: null });
     expect(t.byId.get("demo-deck")?.thumb).toBeNull();
   });
 

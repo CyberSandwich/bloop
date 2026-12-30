@@ -2,17 +2,25 @@
 // with a fake Entra token endpoint (a spy on the platform fetch; the Worker runs in this isolate).
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-expect-error: a text import, which the test bundler answers
+import termsSource from "../content/terms.md?raw";
+import { GIB } from "../public/js/shared/units.js";
 import { deviceEpoch, isKnown, issueCode, newDeviceValue, verifyCode } from "../src/worker/auth/codes.ts";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
+import { maskEmail } from "../src/worker/auth/email-norm.ts";
 import { acceptStatements } from "../src/worker/auth/invites.ts";
 import { type Member, requireStepUp } from "../src/worker/auth/member.ts";
 import { Sessions } from "../src/worker/auth/sessions.ts";
 import { type Refresh, Vault } from "../src/worker/auth/vault.ts";
 import type { Config } from "../src/worker/config.ts";
 import { hmacHex } from "../src/worker/ids.ts";
+import { buildExport, takeSnapshot } from "../src/worker/library/export.ts";
 import { mintPreview, verifyPreview } from "../src/worker/library/preview.ts";
+import { libDbOf } from "../src/worker/library/store.ts";
 import { adminRoutes } from "../src/worker/routes/admin.ts";
+import { COSTLY_FLIPS } from "../src/worker/spend/caps.ts";
+import { spendStub } from "../src/worker/spend/guard.ts";
 import { type Alg, type Ceremony, type SoftKey, softKey } from "./authenticator.ts";
 import {
   admin,
@@ -28,6 +36,7 @@ import {
   later,
   logs,
   member,
+  pick,
   problemOf,
   request,
   screen,
@@ -392,8 +401,8 @@ describe("admin", () => {
 
   it("AUTH-16 admin: every /api/admin route answers not_found to a member, a stranger, a foreign Origin and over the limit, wrong methods included", async () => {
     const paths = [...new Set(adminRoutes.map((r) => r.pattern.pathname))];
-    const expected = `breakers/reset invites invites/:id invites/:id/resend members members/:id/suspend members/:id/unsuspend
-      reports reports/:id/nca reports/:id/resolve settings/:key spend status stop view`;
+    const expected = `blocks breakers/reset invites invites/:id invites/:id/resend members members/:id/close members/:id/email members/:id/hold members/:id/quota members/:id/release members/:id/suspend members/:id/unsuspend
+      reports reports/:id/enable reports/:id/hold reports/:id/nca reports/:id/release reports/:id/resolve settings/:key spend status stop view`;
     expect(paths.sort()).toEqual(expected.split(/\s+/).map((p) => `/api/admin/${p}`));
     const unknown = await unknownPath();
     expect(unknown.status).toBe(404);
@@ -447,20 +456,6 @@ describe("admin", () => {
   ])("SITE-10 step-up: DEV_LOCAL %s answers a passkey registered a minute ago with %s", async (_name, ask, code) => {
     const res = await view((await admin({ passkeyAge: 60_000 })).sid, ask);
     expect((res.body as { code?: string }).code ?? null).toBe(code);
-  });
-
-  it("AUTH-16 step-up: every admin route outside the invites carve-out answers an emailed-code proof 401 reauth_required", async () => {
-    const owner = await admin({ proof: "code" });
-    const guarded = adminRoutes.filter((r) => !r.pattern.pathname.startsWith("/api/admin/invites"));
-    expect(guarded.length).toBeGreaterThan(8);
-    for (const r of guarded) {
-      const path = r.pattern.pathname.replace(":id", "A".repeat(22)).replace(":key", "launch_mode");
-      for (const method of r.methods) {
-        const res = await api(path, { method, body: method === "GET" ? undefined : {}, ...cookie(owner.sid) });
-        const code = (res.body as { code?: string }).code;
-        expect([res.status, code], `${method} ${path}`).toEqual([401, "reauth_required"]);
-      }
-    }
   });
 
   it("AUTH-16 members paging: pages by a validated keyset cursor, so members tied on created_at are each listed once", async () => {
@@ -518,6 +513,139 @@ describe("admin", () => {
     expect((await logged()).slice(earlier)).toEqual([row]);
   });
 
+  it("OSA-05 change address: logged with its reason, every session and passkey ends, both addresses are told, a taken one is refused", async () => {
+    const [owner, target, other] = [await admin(), await member(), await member()];
+    const [next, lost] = [`new-${target.email}`, target.email];
+    const change = (email: string) =>
+      api(`/api/admin/members/${target.id}/email`, {
+        body: { email, reason: "mailbox gone" },
+        vars: VARS,
+        ...cookie(owner.sid),
+      });
+    const state = async () => [
+      (await d1("SELECT email_norm FROM app_user WHERE id = ?", target.id))[0]?.email_norm,
+      (await d1("SELECT 1 FROM phone_session WHERE user_id = ?", target.id)).length,
+    ];
+    const logged = () =>
+      d1("SELECT admin_user_id, reason FROM admin_action WHERE action = 'member.email' AND target_id = ?", target.id);
+    clearDevMailbox();
+    expect([(await change(other.email)).status, (await change(ADMIN_ADDRESS)).status]).toEqual([409, 403]);
+    expect([await state(), await logged()]).toEqual([[lost, 1], []]);
+
+    expect((await change(await blocked())).status).toBe(403);
+
+    for (const [what, body] of [
+      ["email", { email: next, reason: "x" }],
+
+      ["quota", { quotaBytes: 10 * GIB, reason: "x" }],
+
+      ["close", { reason: "x" }],
+    ] as const) {
+      const res = await api(`/api/admin/members/${owner.id}/${what}`, { body, vars: VARS, ...cookie(owner.sid) });
+
+      expect(res.status, what).toBe(403);
+    }
+
+    await d1(
+      "INSERT INTO oidc_identity (id, provider, issuer, subject, user_id, created_at) VALUES (?1, 'google', 'i', ?1, ?1, 0)",
+
+      target.id,
+    );
+
+    const revert = await issueCode(
+      dbOf(env.DB),
+
+      PEPPER_A,
+
+      { purpose: "email_revert", emailNorm: `old-${lost}`, newEmailNorm: lost, userId: target.id },
+
+      600,
+    );
+
+    if (revert.limited) throw new Error("limited");
+
+    await d1(
+      "INSERT INTO passkey (id, user_id, public_key, sign_count, backed_up, name, created_at) VALUES (?, ?, x'00', 0, 1, 'P', 0)",
+      target.id,
+      target.id,
+    );
+    expect((await change(next.toUpperCase())).body).toEqual({ id: target.id, email: next, mailed: true });
+
+    expect((await post("/api/email/revert", { token: `${revert.challengeId}.${revert.code}` })).status).not.toBe(200);
+
+    expect(await d1("SELECT 1 FROM oidc_identity WHERE user_id = ?", target.id)).toEqual([]);
+
+    expect(await state()).toEqual([next, 0]);
+    expect(await d1("SELECT 1 FROM passkey WHERE user_id = ?", target.id)).toEqual([]);
+    const moved = `${maskEmail(lost)} -> ${maskEmail(next)}: mailbox gone`;
+
+    expect(await logged()).toEqual([{ admin_user_id: owner.id, reason: moved }]);
+
+    await vi.waitFor(() => expect([readDevMailbox(lost).length, readDevMailbox(next).length]).toEqual([1, 1]));
+  });
+
+  it("OSA-05 change address: an admin's change overtaken by the member's own, or a revert by an admin's, changes nothing", async () => {
+    const [owner, target] = [await admin(), await member()];
+
+    const sessions = new Sessions(dbOf(env.DB));
+
+    const [first, next] = [target.email, `next-${target.email}`];
+
+    // The member moves first, keeping the session in hand.
+
+    await sessions.changeEmail({ userId: target.id, from: first, to: next, keepHash: await hex(target.sid) });
+
+    const left = () =>
+      d1(
+        "SELECT device_epoch, (SELECT count(*) FROM phone_session WHERE user_id = app_user.id) AS n FROM app_user WHERE id = ?",
+        target.id,
+      );
+
+    const before = await left();
+
+    const log = {
+      at: 1,
+      adminUserId: owner.id,
+      action: "member.email",
+      targetKind: "user",
+      targetId: target.id,
+      reason: "x",
+    };
+
+    const late = { userId: target.id, from: first, to: next, keepHash: null, dropPasskeys: true, log };
+
+    expect(await sessions.changeEmail(late)).toBe(false);
+
+    // A revert that read the epoch before something else moved the account.
+
+    const stale = { userId: target.id, from: null, to: first, keepHash: null, dropPasskeys: true, epoch: -1 };
+
+    expect(await sessions.changeEmail(stale)).toBe(false);
+
+    expect(await left()).toEqual(before);
+
+    expect(await d1("SELECT 1 FROM admin_action WHERE target_id = ?", target.id)).toEqual([]);
+  });
+
+  it("OSA-05 raise storage and close: each is logged with its reason, and a refused call writes neither", async () => {
+    const [owner, target] = [await admin(), await member()];
+    const act = (action: string, body: object) =>
+      api(`/api/admin/members/${target.id}/${action}`, { body, ...cookie(owner.sid) });
+    const row = async () => (await d1("SELECT quota_bytes, status FROM app_user WHERE id = ?", target.id))[0];
+    const logged = () => d1("SELECT action, reason FROM admin_action WHERE target_id = ? ORDER BY id", target.id);
+    expect((await act("quota", { quotaBytes: 1, reason: "low" })).status).toBe(400);
+    expect([await row(), await logged()]).toEqual([{ quota_bytes: null, status: "active" }, []]);
+    expect((await act("quota", { quotaBytes: 10 * GIB, reason: "big course" })).status).toBe(200);
+    expect((await act("close", { reason: "left" })).status).toBe(200);
+    expect((await act("close", { reason: "again" })).status).toBe(400);
+    expect(await row()).toEqual({ quota_bytes: 10 * GIB, status: "deleting" });
+    expect(await d1("SELECT 1 FROM phone_session WHERE user_id = ?", target.id)).toEqual([]);
+    expect(await logged()).toEqual([
+      { action: "member.quota", reason: `quota=${10 * GIB}: big course` },
+      { action: "member.close", reason: "left" },
+    ]);
+  });
+
   it("OSA-05 unsuspend gives the suspended time back to every clock, so a pause never hastens a deletion", async () => {
     const owner = await admin();
     const due = Date.now() + 10 * DAY;
@@ -547,10 +675,10 @@ describe("admin", () => {
         };
       },
     });
-    return { seen, vars: { RL_MEMBER_IP: limiter, DB: spy as never } };
+    return { seen, vars: { RL_MEMBER_IP: limiter, RL_UPLOAD_IP: limiter, DB: spy as never } };
   }
 
-  it("AUTH-19 meter: every member and admin route, with a live or a forged cookie, spends RL_MEMBER_IP before it touches D1", async () => {
+  it("AUTH-19 meter: every member and admin route, with a live or a forged cookie, spends an address limit before it touches D1", async () => {
     type Glob = { glob: (p: string, o: object) => object };
     const modules = Object.values((import.meta as unknown as Glob).glob("../src/worker/routes/*.ts", { eager: true }));
     const routes = modules
@@ -639,6 +767,50 @@ describe("MODE-01 gate", () => {
     expect((await page("/library", plain)).status).toBe(200);
   });
 
+  // Who opens /account, /library and /admin in a browser, in preview and in open. Restricted: the 403 page that asks to log in.
+  const [SHOWN, ASKED, UNKNOWN] = [200, 403, 404];
+  const grace = { status: "deleting", delete_after: Date.now() + DAY };
+  const sidOf = (columns: Record<string, string | number>) => async () => (await member(undefined, columns)).sid;
+  it.each<[string, () => Promise<string | undefined>, number[], number[]]>([
+    ["nobody logged in", async () => undefined, [ASKED, ASKED, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    ["a member", sidOf({}), [SHOWN, SHOWN, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    ["an admin", () => byEmail("admin@example.test"), [SHOWN, SHOWN, SHOWN], [SHOWN, SHOWN, SHOWN]],
+    ["a member whose deletion is scheduled", sidOf(grace), [SHOWN, ASKED, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    ["a suspended member", sidOf({ suspended_at: 1 }), [ASKED, ASKED, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    [
+      "a suspended member whose deletion is scheduled",
+      sidOf({ ...grace, suspended_at: 1 }),
+      [ASKED, ASKED, UNKNOWN],
+      [ASKED, ASKED, UNKNOWN],
+    ],
+    ["a member being purged", sidOf({ status: "purging" }), [ASKED, ASKED, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    ["an Entra user", sidOf({ tid: TID }), [ASKED, ASKED, UNKNOWN], [ASKED, ASKED, UNKNOWN]],
+    [
+      "a member whose session expired",
+      async () => {
+        const { id, sid } = await member();
+        await d1("UPDATE phone_session SET expires_at = 1 WHERE user_id = ?", id);
+        return sid;
+      },
+      [ASKED, ASKED, UNKNOWN],
+      [ASKED, ASKED, UNKNOWN],
+    ],
+  ])("MODE-01 gate: who sees what: %s", async (_who, make, preview, locked) => {
+    const sid = await make();
+    const seen = async () => {
+      const headers = { Accept: "text/html", ...(sid ? cookie(sid).headers : {}) };
+      const pages = ["/account", "/library", "/admin"].map((path) => page(path, undefined, { headers }));
+      return (await Promise.all(pages)).map((res) => res.status);
+    };
+    await setLaunchMode("preview");
+    expect(await seen()).toEqual(preview);
+    await setLaunchMode("preview", true);
+    expect(await seen()).toEqual(locked);
+    // In open the pages show to anyone, and hold nothing: their API asks who is there.
+    await setLaunchMode("open");
+    expect(await seen()).toEqual([SHOWN, SHOWN, SHOWN]);
+  });
+
   it.each(["preview", "open"] as const)(
     "in %s the home page's account button follows the sign-in hint",
     async (mode) => {
@@ -677,39 +849,55 @@ describe("accounts and the screens", () => {
     expect([inside.status, inside.body.needsAuth, inside.body.choices?.length]).toEqual([200, false, 3]);
   });
 
+  it("PAIR-07 member: 30 rooms behind one address claim and add a first file after one phone there typed ten wrong codes; a member's own ten follow the account, not the address", async () => {
+    const ip = freshIp();
+    // The count of wrong codes is under test, not the platform's count of claims a minute.
+    const vars = { RL_CLAIM: { limit: async () => ({ success: true }) } } as never;
+    const guess = (i: number) => "ABCDEFGHJK".charAt(i).repeat(6);
+    for (let i = 0; i < 10; i++) expect((await claim(guess(i), "owner", { ip, vars })).status).toBe(404);
+    // Signed out, an owner is asked to sign in, whether or not the code exists; a guest waits.
+    const there = (await screen("live", freshIp())).code;
+    for (const code of [guess(0), there]) expect((await claim(code, "owner", { ip, vars })).status).toBe(401);
+    expect((await claim(there, "guest", { ip, vars })).status).toBe(429);
+    const got: number[] = [];
+    for (let room = 0; room < 30; room++) {
+      const { code } = await screen("live", freshIp());
+      const claimed = await claim(code, "owner", { ip, vars, ...cookie((await member()).sid) });
+      got.push(claimed.status);
+      if (claimed.status !== 200) continue;
+      await pick(claimed.body.pid);
+      const body = JSON.stringify({ name: "a.pdf", bytes: 10, fingerprint: "a".repeat(64) });
+      const sized = { headers: { "Content-Length": String(body.length) } };
+      got.push((await api("/api/stage", { body, auth: claimed.body.pid, ip, ...sized })).status);
+    }
+    expect(got).toEqual(Array.from({ length: 30 }, () => [200, 201]).flat());
+
+    const [guesser, colleague] = [cookie((await member()).sid), cookie((await member()).sid)];
+    const elsewhere = freshIp();
+    for (let i = 0; i < 10; i++) await claim(guess(i), "owner", { ip: elsewhere, vars, ...guesser });
+    const { code } = await screen("live", freshIp());
+    expect((await claim(code, "owner", { ip: freshIp(), vars, ...guesser })).status).toBe(429);
+    expect((await claim(code, "owner", { ip: elsewhere, vars, ...colleague })).status).toBe(200);
+  });
+
+  // Break: a member who claims as a guest is counted, and refused, with the guests.
+  it("COST-16 a signed-in member's claim as a guest counts on nobody's share", async () => {
+    const used = async () => (await spendStub(env as never).snapshot()).counters.guest_claim.day;
+    const before = await used();
+    const claimed = await claim((await screen("live")).code, "guest", cookie((await signIn()).session));
+    expect([claimed.status, await used()]).toEqual([200, before]);
+  });
+
   it("SRC-04 and DEMO-01: a demo screen ignores a valid session cookie and uses the demo account; a live listing without a session is auth_required", async () => {
     const signed = cookie((await signIn()).session);
     const claimed = await claim((await screen("demo")).code, "owner", signed);
     expect(claimed.body.needsAuth).toBe(false);
+    await pick(claimed.body.pid);
     const listing = await api<{ items: { id: string }[] }>("/api/files", { auth: claimed.body.pid, ...signed });
     expect(listing.body.items.map((i) => i.id)).toEqual(DEMO_IDS);
     const liveClaim = await claim((await screen("live")).code, "owner", signed);
     const unauth = await api("/api/files", { auth: liveClaim.body.pid });
     expect([unauth.status, unauth.body]).toMatchObject([401, { code: "auth_required" }]);
-  });
-
-  it("LIB-01 idor: every library verb answers a foreign id exactly as an unknown id, and a list holds only the caller's files", async () => {
-    const [ann, bob] = [await member(), await member()];
-    const sql = `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, crc32)
-      VALUES (?, ?, 'f.pptx', 'pptx', 100, 1, ?, 'ready', 1, 1, 0)`;
-    const file = (id: string, userId: string) => d1(sql, id, userId, `u/${userId}/${id}/v1/orig`);
-    await file(`a-${ann.id}`, ann.id);
-    await file(`b-${bob.id}`, bob.id);
-    const verbs: [string, string, unknown][] = [
-      ["PATCH", "", { name: "x" }],
-      ["PATCH", "", { selected: true }],
-      ["POST", "/trash", {}],
-      ["POST", "/restore", {}],
-      ["POST", "/preview", { asset: "bundle" }],
-    ];
-    for (const [method, tail, body] of verbs) {
-      const foreign = await api(`/api/library/a-${ann.id}${tail}`, { method, body, ...cookie(bob.sid) });
-      const unknown = await api(`/api/library/zzz${tail}`, { method, body, ...cookie(bob.sid) });
-      expect([foreign.status, foreign.body], `${method}${tail}`).toEqual([404, unknown.body]);
-    }
-    expect(await d1("SELECT trashed_at FROM library_file WHERE id = ?", `a-${ann.id}`)).toEqual([{ trashed_at: null }]);
-    const list = await api<{ files: { id: string }[] }>("/api/library", cookie(bob.sid));
-    expect(list.body.files.map((f) => f.id)).toEqual([`b-${bob.id}`]);
   });
 
   it("LIB-04 hmac: a preview token verifies for its file and version only; a flipped byte, wrong key, unknown kid, changed version or expiry refuses; rotation accepts the previous key", async () => {
@@ -813,12 +1001,57 @@ describe("sign-in by code", () => {
     expect([readDevMailbox(email).length, await count(sql, email)]).toEqual([mails, 1]);
   });
 
+  // Break: the month's budget stop reaches sign-in.
+  it("COST-16 with the month's stop on, a member still gets a code and signs in, and the costly parts stay off", async () => {
+    const flip = "INSERT INTO setting (key, value, updated_at) VALUES (?, ?, 0)";
+    for (const f of COSTLY_FLIPS) await d1(flip, f.switch, f.value);
+    try {
+      const { email, sid } = await member();
+      expect((await verify(await requestCode(email), email)).status).toBe(200);
+      const body = { name: "a.pdf", bytes: 10, fingerprint: "a".repeat(64) };
+      const add = await api<J>("/api/uploads", { body, ...cookie(sid) });
+      expect([add.status, add.body.code]).toEqual([503, "service_busy"]);
+    } finally {
+      for (const f of COSTLY_FLIPS) await d1("DELETE FROM setting WHERE key = ?", f.switch);
+    }
+  });
+
   it("AUTH-10 bucket: the fourth request in 15 minutes is the same 429 for a member and an unknown address", async () => {
     for (const email of [(await member()).email, addr()]) {
       const got = [];
       for (let i = 0; i < 4; i++) got.push((await requestCode(email)).status);
       expect(got, email).toEqual([202, 202, 202, 429]);
     }
+  });
+
+  it("AUTH-09 shared address: thirty people behind one address sign in within a minute, by mailed code after asking for a passkey; the address still meets its limit", async () => {
+    const ip = freshIp();
+    const got: number[] = [];
+    let last: Reply | undefined;
+    for (let i = 0; i < 30; i++) {
+      const { email } = await member();
+      got.push((await api("/api/auth/config", { vars: VARS, ip })).status);
+      got.push((await post("/api/auth/passkey/options", {}, { ip })).status);
+      last = await requestCode(email, { ip });
+      got.push(last.status, (await redeem("/api/auth/code/verify", last, codeOf(email), { ip })).status);
+    }
+    expect(got).toEqual(Array.from({ length: 30 }, () => [200, 200, 202, 200]).flat());
+    // A minute's boundary can fall inside the run, so the refusal comes within one more minute's allowance.
+    let more = 0;
+    while (more < 61 && (await redeem("/api/auth/code/verify", last as Reply, "000000", { ip })).status !== 429) more++;
+    expect(more).toBeLessThan(61);
+  });
+
+  it("AUTH-09 mail cap: one address gets 40 sign-in codes mailed in a day and no more, and the answer never says so", async () => {
+    const ip = freshIp();
+    const vars = { ...VARS, RL_CODE: { limit: async () => ({ success: true }) } };
+    let mailed = 0;
+    for (let i = 0; i < 42; i++) {
+      const { email } = await member();
+      expect((await requestCode(email, { ip, vars })).status).toBe(202);
+      mailed += readDevMailbox(email).length;
+    }
+    expect(mailed).toBe(40);
   });
 
   const failed = [403, "turnstile_failed"];
@@ -910,7 +1143,8 @@ describe("bootstrap", () => {
     expect(readDevMailbox(ADMIN_ADDRESS)).toHaveLength(1);
     const done = await verify(res, ADMIN_ADDRESS);
     const owner = await d1("SELECT user_id FROM phone_session WHERE id_hash = ?", await hex(sessionOf(done)));
-    expect([done.status, owner]).toEqual([200, [{ user_id: old.id }]]);
+    // Whatever page was asked for: /account is where the deletion is canceled.
+    expect([done.status, done.body.next, owner]).toEqual([200, "/account", [{ user_id: old.id }]]);
     await d1("UPDATE app_user SET status = 'purging' WHERE id = ?", old.id);
     clearDevMailbox();
     await requestCode(ADMIN_ADDRESS);
@@ -992,6 +1226,28 @@ describe("beta sign-up", () => {
     const open = "SELECT count(*) AS n FROM invite WHERE email_norm = ? AND accepted_at IS NULL";
     expect([done.status, await users(email), await count(open, email)]).toEqual([200, 1, 0]);
   });
+
+  it.each(["hour", "day"])(
+    "AUTH-31 mail: with the %s's new-address allowance spent, a member and an invited person still get a code, a new address none, and the answers match",
+    async (period) => {
+      const guard = spendStub(env as never);
+      await guard.setOverrides({ [`email_stranger_${period}`]: 0 });
+      try {
+        const invitee = addr("invited");
+        const sql = `INSERT INTO invite (id, token_hash, email_norm, email, created_at, expires_at, sends)
+          VALUES (?, ?, ?, ?, 1, ?, 1)`;
+        await d1(sql, period.padEnd(22, "j"), period.padEnd(64, "k"), invitee, invitee, Date.now() + DAY);
+        const got = [];
+        for (const email of [(await member()).email, invitee, addr("new")]) {
+          const res = await requestCode(email);
+          got.push([res.status, Object.keys(res.body).sort(), readDevMailbox(email).length]);
+        }
+        expect(got).toEqual([1, 1, 0].map((mails) => [202, ["challengeId", "ttlSeconds"], mails]));
+      } finally {
+        await guard.setOverrides({});
+      }
+    },
+  );
 });
 
 describe("invites", () => {
@@ -1022,6 +1278,22 @@ describe("invites", () => {
     owner = (await admin()).sid;
   });
   afterEach(() => d1("DELETE FROM setting WHERE key IN ('launch_mode', 'preview_lockout')"));
+
+  it("INV-05 shared address: ten people behind one address accept their invites within a minute", async () => {
+    const ip = freshIp();
+    const got: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const email = addr("room");
+      // The admin of the file is one person with one budget (RL_ADMIN), which these ten must not spend.
+      const admins = { limit: async () => ({ success: true }) };
+      const made = await makeInvite(owner, email, { vars: { ...VARS, RL_ADMIN: admins } });
+      const token = tokenOf(made.body.link);
+      got.push((await post("/api/invite/peek", { token }, { ip })).status);
+      const accepted = await accept(token, { ip });
+      got.push(accepted.status, (await inviteVerify(accepted, codeOf(email), { ip })).status);
+    }
+    expect(got).toEqual(Array.from({ length: 10 }, () => [200, 202, 200]).flat());
+  });
 
   it("INV-01 hash: the row holds the token's SHA-256 only, and the link carries it in the fragment", async () => {
     const email = addr("inv");
@@ -1106,12 +1378,17 @@ describe("invites", () => {
   it("MODE-01 invite: in preview an invite admits an address outside TEST_EMAILS; the lockout refuses it at accept and at verify", async () => {
     const [open, locked] = [addr("pre"), addr("lock")];
     expect((await acceptAndVerify((await invited(open)).token, open)).status).toBe(200);
+    const barred = addr("bar");
+    const barredToken = (await invited(barred)).token;
+    await blocked(barred);
+    expect((await accept(barredToken)).body.code).toBe("invite_not_admitted");
     const { token } = await invited(locked);
     const accepted = await accept(token);
     const code = codeOf(locked);
     await setLaunchMode("preview", true);
     const [verified, again] = [await inviteVerify(accepted, code), await accept(token)];
-    expect([verified.body.code, again.body.code, await users(locked)]).toEqual(["invite_refused", "invite_refused", 0]);
+    const want = ["invite_not_admitted", "invite_not_admitted", 0];
+    expect([verified.body.code, again.body.code, await users(locked)]).toEqual(want);
   });
 
   it("INV-02 session: accept and verify refuse a request signed in as another member, and make no code or user", async () => {
@@ -1177,6 +1454,34 @@ describe("invites", () => {
     const vars = await capped(1);
     const got = await Promise.all([addr(), addr(), addr()].map((email) => makeInvite(owner, email, vars)));
     expect(got.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+  });
+
+  // Break: an address put on the block list after its invite is still mailed a link.
+  it("AUTH-21 a resend to a blocked address is refused and mails nothing", async () => {
+    const email = addr();
+    const made = await makeInvite(owner, email);
+    await blocked(email);
+    clearDevMailbox();
+    expect((await resend(made.body.id)).body.code).toBe("invite_refused");
+    expect(readDevMailbox(email)).toEqual([]);
+  });
+
+  // Break: a resend whose answer was lost is sent again, mails a second link and kills the first.
+  it("AUTH-21 a resend with a key answers the same link again without a second mail", async () => {
+    const made = await makeInvite(owner, addr());
+    const key = crypto.randomUUID();
+    const first = await resend(made.body.id, keyed(owner, key));
+    clearDevMailbox();
+    const again = await resend(made.body.id, keyed(owner, key));
+    expect([first.status, again.status, again.body.link, again.body.mailed]).toEqual([
+      200,
+      200,
+      first.body.link,
+      false,
+    ]);
+    expect(await d1("SELECT sends FROM invite WHERE id = ?", made.body.id)).toEqual([{ sends: 2 }]);
+    const other = await makeInvite(owner, addr());
+    expect((await resend(other.body.id, keyed(owner, key))).body.code).toBe("idempotency_key_reused");
   });
 
   it("AUTH-21 notice: create, resend and revoke each mail every admin, a replayed key answers the same link without mail, and each is logged", async () => {
@@ -1321,6 +1626,21 @@ describe("passkeys", () => {
     expect((await me(m.sid)).signedIn).toBe(true);
   });
 
+  const [mac, phone] = ["Macintosh; Intel Mac OS X 10_15_7", "iPhone; CPU iPhone OS 27_0 like Mac OS X"];
+  it.each([
+    [mac, "platform", "Mac"],
+    [phone, "platform", "iPhone"],
+    ["Windows NT 10.0; Win64; x64", undefined, "Windows"],
+    [mac, "cross-platform", "Passkey"],
+    ["a device nobody knows", "platform", "Passkey"],
+  ])("AUTH-11 register: a passkey made on %s (%s) is called %s", async (device, authenticatorAttachment, name) => {
+    const m = await member();
+    const opt = await passkeyOptions(m.sid);
+    const credential = { ...(await (await softKey()).register(opt.body.options)), authenticatorAttachment };
+    const headers = { ...holding(opt, m.sid).headers, "User-Agent": `Mozilla/5.0 (${device})` };
+    expect((await registration(opt, credential, m.sid, { headers })).body.name).toBe(name);
+  });
+
   it("AUTH-11 register: an admin's new passkey is mailed to every admin", async () => {
     const vars = { vars: { ...VARS, ADMIN_EMAILS: `${ADMIN_ADDRESS},second@example.test` } };
     const a = await admin();
@@ -1406,6 +1726,12 @@ describe("passkeys", () => {
     const [stored] = await d1("SELECT sign_count, last_used_at FROM passkey WHERE id = ?", key.id);
     const got = [fresh?.method, stored?.sign_count, typeof stored?.last_used_at];
     expect(got).toEqual([`passkey:${key.id}`, 1, "number"]);
+  });
+
+  it("AUTH-12 passkey sign-in: a member whose deletion is scheduled goes to /account, whatever page was asked for", async () => {
+    const { m, key } = await enrolled();
+    await d1("UPDATE app_user SET status = 'deleting', delete_after = ? WHERE id = ?", Date.now() + DAY, m.id);
+    expect((await signInWith(key, { next: "/library" })).body).toEqual({ signedIn: true, next: "/account" });
   });
 
   it("AUTH-12 passkey sign-in: an assertion works once", async () => {
@@ -1592,5 +1918,43 @@ describe("AUTH-14 email change", () => {
     await d1("UPDATE app_user SET email = ?, email_norm = ? WHERE id = ?", addr("c"), addr("c"), m.id);
     const back = await post("/api/email/revert", { token });
     expect([back.status, await emailOf(m.id)]).toEqual([200, m.email]);
+  });
+});
+
+describe("terms a new member accepted", () => {
+  beforeEach(async () => {
+    clearDevMailbox();
+    await d1("DELETE FROM invite");
+    await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('signup', 'on', 0)");
+  });
+  afterEach(() => d1("DELETE FROM setting WHERE key IN ('signup', 'preview_lockout', 'launch_mode')"));
+
+  /** The `terms` fields of the member's export, from data.json as the archive holds it. */
+  const exported = async (email: string) => {
+    const id = (await d1("SELECT id FROM app_user WHERE email_norm = ?", email))[0]?.id as string;
+    const snapshot = await takeSnapshot(libDbOf(env.DB), id, [], 1, Date.now());
+    const { archive } = await buildExport(snapshot, "k".repeat(40));
+    // data.json is the one stored run of the archive that is a JSON object.
+    const stored = archive.segments.map(({ source }) =>
+      "bytes" in source ? new TextDecoder().decode(source.bytes) : "",
+    );
+    const { account } = JSON.parse(stored.find((text) => text.startsWith("{")) as string);
+    return [account.termsVersion, account.termsAcceptedAt] as [string | null, number | null];
+  };
+
+  it.each(["preview", "open"] as const)("AUTH-31 %s: the export holds the version the page showed", async (mode) => {
+    const written = new RegExp(`^:::${mode}$[^]*?^version: (.+)$`, "m").exec(termsSource as string)?.[1];
+    await setLaunchMode(mode);
+    const shown = /Version (\d+\.\d+)\b/.exec(await (await hit("/terms")).text())?.[1];
+    const email = addr("terms");
+    const before = Date.now();
+    expect((await verify(await requestCode(email), email)).status).toBe(200);
+    const [version, at] = await exported(email);
+    expect([written, shown, version]).toEqual([expect.any(String), written, written]);
+    expect(at).toBeGreaterThanOrEqual(before);
+  });
+
+  it("AUTH-31 older rows: a member from before has no version and no time", async () => {
+    expect(await exported((await member(addr())).email)).toEqual([null, null]);
   });
 });

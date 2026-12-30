@@ -8,6 +8,7 @@
     "test/setup.ts",
     "test/env.d.ts",
     "test/*.test.ts",
+    "test/public/*.test.ts",
     "vitest.config.ts",
     "src/worker/seams/file-source/assets.d.ts"
   ],

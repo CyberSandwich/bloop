@@ -94,6 +94,14 @@
   background: none;
   box-shadow: none;
 }
+/* a picked row's bar travels with its tint (components.css --pick-bar) */
+#list .fm-cur-glide::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pick-bar);
+}
 .fm-row.is-sel.is-arriving .fm-more {
   visibility: hidden;
 }

@@ -12,9 +12,14 @@
   display: block;
 }
 
-/* A file on its way shows its ring whole: its row's tint says it is ticked, so the tick box keeps off its figure. */
-.fm-pic:has(> .fm-conv) > .fm-box {
+/* A file on its way shows its ring whole: its row's tint says it is ticked, so the tick box keeps off its figure. One that
+   cannot be ticked until it is prepared has no box, and its line says why at every width. */
+.fm-pic:has(> .fm-conv) > .fm-box,
+.no-tick > .fm-pic > .fm-box {
   display: none;
+}
+.is-making .fm-line2 {
+  display: block;
 }
 
 /* Add Link and Add File end the row, each the Library's top-row pill; with the ticked files gone (a fit step), the first
@@ -45,6 +50,10 @@
 .fm-picked:not(:has(> .fm-pic)) {
   justify-content: center;
 }
+/* The pane says the same words where it stands. */
+.fm-app:has(.fm-right:not([hidden]) .fm-pane-none) .fm-picked:not(:has(> .fm-pic)) {
+  visibility: hidden;
+}
 .fm-picked > .fm-pic {
   --tile: var(--pick-tile);
   cursor: default;
@@ -61,9 +70,27 @@
   text-align: center;
 }
 
+/* A link's whole host, however long (LINK-01): its end says whose site it is. */
+.is-link .fm-line2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* The page's words over the list (a guest's line, the unregistered warning). */
 .fm-files > .flow:has(> :is(.body:not(:empty), .warn:not([hidden]))) {
   margin-bottom: var(--space-4);
+}
+
+/* The fonts the ticked decks miss (phone/fonts.js), over Approve. */
+.fm-fonts {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--r-card);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.fm-fonts:empty {
+  display: none;
 }
 
 /* A chooser's ticks change only by a tap: none of the Library's resizes (library/gesture.js), so no divider. */
@@ -127,6 +154,13 @@
   flex: 1;
   flex-direction: column-reverse;
   align-items: stretch;
+}
+/* A phone sideways: a pane whose tile went (library-pane.css) ends with a whole detail row (45 px each, the first under
+   60 px of name), never half of one. */
+@media (max-height: 420px) and (max-width: 1023.98px) {
+  #fm-main > .fm-right > .fm-pane:has(> .fm-media > .fm-big) {
+    max-height: calc(60px + round(down, var(--room) - 60px, 45px));
+  }
 }
 #fm-main > .fm-right {
   --right-foot: max(var(--inset), var(--dock-h) - var(--dock-pad) + 2 * var(--inset));

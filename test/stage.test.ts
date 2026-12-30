@@ -2,28 +2,39 @@
 // staged together), a guest's screen tap approves its own, and every end of a session purges them. Each case names the
 // break that must turn it red.
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import { UPLOAD_RETRY_MS } from "../public/js/shared/units.js";
 import { dbOf } from "../src/worker/auth/db.ts";
+import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { notifierFor } from "../src/worker/convert/notify.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
+import worker from "../src/worker/index.ts";
 import { addFile } from "../src/worker/library/add.ts";
 import { originalKey } from "../src/worker/library/purge.ts";
-import { spendFor } from "../src/worker/spend/guard.ts";
+import { spendFor, spendStub } from "../src/worker/spend/guard.ts";
 import { screenStub, userLibraryStub } from "../src/worker/stubs.ts";
+import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
+import { createGuest } from "../src/worker/uploads/guest-pipeline.ts";
+import { SENDS_PER_PART } from "../src/worker/uploads/store.ts";
 import {
   api,
   call,
   claim,
+  cookie,
   d1,
+  fetchLink,
   hex,
   links,
   member,
   ORIGIN,
+  opened,
   pair,
+  pick,
   r2Has,
+  request,
   screen,
   screenObject,
   screenSocket,
@@ -42,12 +53,13 @@ const createStage = async (pid: string, name: string, bytes: number, seed: strin
   const sized = o.vars
     ? { vars: o.vars, headers: { "Content-Length": String(new TextEncoder().encode(body).length) } }
     : {};
-  return api<{ uploadId: string; fileId: string; code?: string }>("/api/stage", { body, auth: pid, ...sized });
+  const from = o.ip ? { ip: o.ip } : {};
+  return api<{ uploadId: string; fileId: string; code?: string }>("/api/stage", { body, auth: pid, ...sized, ...from });
 };
-type CreateOptions = { extra?: object; vars?: Record<string, string> };
+type CreateOptions = { extra?: object; vars?: Record<string, string>; ip?: string };
 /** One file staged to the ready state. */
-async function stage(pid: string, name = "a.pdf", bytes: Uint8Array = validPdf()) {
-  const done = await stagePut(pid, bytes, { name });
+async function stage(pid: string, name = "a.pdf", bytes: Uint8Array = validPdf(), ip?: string) {
+  const done = await stagePut(pid, bytes, { name, ...(ip ? { ip } : {}) });
   expect([done.status, done.body.state], JSON.stringify(done.body)).toEqual([200, "ready"]);
   return { fileId: done.fileId as string, uploadId: done.uploadId as string };
 }
@@ -74,24 +86,140 @@ type Live = Awaited<ReturnType<typeof live>>;
 const spentGuestDay = async (scr: Live["scr"]) => {
   const scope = await runInDurableObject(
     screenObject(scr.ref),
-    (_, s) => s.storage.kv.get<string>("screenIp") ?? scr.ref,
+    (_, s) => ((s.getWebSockets("screen")[0] as WebSocket).deserializeAttachment() as { net: string }).net,
   );
   for (let i = 0; i < 10; i++) await convertDepsFor(env).spend.take("convert_guest", 1, scope);
 };
-/** A deck staged and opened on its screen under conversion, once its derived row exists. */
-const openedDeck = (pid: string, sock: Live["sock"]) =>
+/**
+ * Once the deck's run has a place in its pool, waits for one or was stopped. Before that no lease shows it: a later case
+ * that finds the pool empty could still lose the one public place to it, and wait a minute for the next try.
+ */
+const runAsked = (fileId: string) =>
+  vi.waitFor(
+    async () =>
+      expect(
+        await d1("SELECT 1 FROM derived WHERE file_id = ? AND (status != 'queued' OR stage IS NOT NULL)", fileId),
+      ).toHaveLength(1),
+    { timeout: 20_000 },
+  );
+/**
+ * A deck staged and opened on its screen under conversion, once its run has asked for its place. The run's first alarm
+ * reads the switch again, so a case that waits for what the run does waits in `then`, while the switch is still on.
+ */
+const openedDeck = (pid: string, sock: Live["sock"], then?: (fileId: string) => Promise<void>) =>
   withConvertOn(async () => {
     const staged = await stage(pid, "d.pptx", validDeck());
     sock.send({ t: "open.click" });
     await sock.waitFor((f) => f.t === "open");
-    await vi.waitFor(async () =>
-      expect(await d1("SELECT 1 FROM derived WHERE file_id = ?", staged.fileId)).toHaveLength(1),
-    );
+    await runAsked(staged.fileId);
+    await then?.(staged.fileId);
     return staged;
   });
 /** Why the screen's first item is held, if it is. */
 const heldOn = async (scr: Live["scr"]) =>
   (await api<{ items: { held?: string }[] }>("/api/screen/state", { auth: scr.sid })).body.items[0]?.held;
+// The page's engine, loaded by a glob so that its browser types stay out of the Worker's type check.
+type Glob = { glob: (path: string, options: object) => Record<string, unknown> };
+type Engine = {
+  createUploader: (options: object) => {
+    add: (files: File[]) => number[];
+    retry: (id: number) => void;
+  };
+};
+const engine = Object.values((import.meta as unknown as Glob).glob("../public/js/core/upload.js", { eager: true }));
+const { createUploader } = engine[0] as Engine;
+// biome-ignore lint/suspicious/noExplicitAny: a snapshot is read by field
+type Snap = any;
+/** The waits the page puts between tries and probes: run at once. Its stall and call timeouts keep their length. */
+const PAGE_WAITS = new Set([1000, 3000, 9000, 15_000]);
+/**
+ * The phone page's own upload engine against this Worker. `net.cuts` parts in a row break off after 1,000 bytes: the
+ * Worker gets a short body, the page a network error.
+ */
+function pageUpload(pid: string) {
+  const net = { cuts: 0, sends: 0 };
+  const files: Snap[] = [];
+  const events = { addEventListener: () => {}, removeEventListener: () => {} };
+  const send = async (url: string, headers: Record<string, string>, blob: Blob) => {
+    const whole = new Uint8Array(await blob.arrayBuffer());
+    net.sends++;
+    const cut = net.cuts > 0;
+    if (cut) net.cuts--;
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(cut ? whole.slice(0, 1000) : whole);
+        c.close();
+      },
+    });
+    const all = { ...headers, Origin: ORIGIN, "Content-Length": String(whole.length) };
+    const res = await call(new Request(`${ORIGIN}${url}`, { method: "PUT", headers: all, body }));
+    return { res, cut, text: await res.text() };
+  };
+  const xhr = () => {
+    const headers: Record<string, string> = {};
+    let url = "";
+    let answer: Response | null = null;
+    const x = {
+      status: 0,
+      responseText: "",
+      upload: { onprogress: null },
+      onload: null as null | (() => void),
+      onerror: null as null | (() => void),
+      onabort: null as null | (() => void),
+      open: (_method: string, to: string) => {
+        url = to;
+      },
+      setRequestHeader: (name: string, value: string) => {
+        headers[name] = value;
+      },
+      getResponseHeader: (name: string) => answer?.headers.get(name) ?? null,
+      send: (blob: Blob) => {
+        void send(url, headers, blob).then((out) => {
+          if (out.cut && out.res.status !== 410) return x.onerror?.();
+          answer = out.res;
+          x.status = out.res.status;
+          x.responseText = out.text;
+          x.onload?.();
+        });
+      },
+      abort: () => x.onabort?.(),
+    };
+    return x;
+  };
+  const deps = {
+    fetch: (path: string, init: RequestInit = {}) =>
+      call(new Request(`${ORIGIN}${path}`, { ...init, headers: { ...(init.headers as object), Origin: ORIGIN } })),
+    xhr,
+    now: () => Date.now(),
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, PAGE_WAITS.has(ms) ? 1 : ms),
+    clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
+    uuid: () => crypto.randomUUID(),
+    subtle: crypto.subtle,
+    win: { ...events, location: { origin: ORIGIN } },
+    doc: { ...events, visibilityState: "visible" },
+    vibrate: () => 0,
+  };
+  const uploader = createUploader({
+    guest: { pid },
+    deps,
+    onChange: (batch: { files: Snap[] }) => files.splice(0, files.length, ...batch.files),
+  });
+  /** The one file, once it has ended. */
+  const ended = () =>
+    vi.waitFor(
+      () => {
+        expect(["saved", "refused", "paused"]).toContain(files[0]?.state);
+        return files[0] as Snap;
+      },
+      { timeout: 4000, interval: 10 },
+    );
+  const add = (name = "page.pdf") => {
+    const bytes = new TextEncoder().encode(`%PDF-1.4\n%${"x".repeat(4000)}\n%%EOF\n`);
+    return uploader.add([new File([bytes], name)])[0] as number;
+  };
+  return { net, uploader, add, ended };
+}
+
 /** A signed-in member's phone paired as owner on a live screen, on the library source. */
 const memberOwner = async () => {
   const paired = await pairedMember();
@@ -115,7 +243,7 @@ async function stageAs(pid: string, sid: string, bytes: Uint8Array = validPdf(),
     json({ name, bytes: bytes.length, fingerprint: fingerprint ?? (await hex(`${pid}${name}`)) }),
   );
   const { uploadId, fileId } = made.body;
-  const part = await exports.default.fetch(
+  const part = await call(
     new Request(`${ORIGIN}/api/stage/${uploadId}/parts/1`, {
       method: "PUT",
       headers: { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" },
@@ -131,6 +259,39 @@ const approveStaged = (pid: string, sid: string, ids: string[], staged: string[]
   api("/api/approve", as(sid, { body: { ids, staged }, auth: pid, ...(ip ? { ip } : {}) }));
 
 describe("Add a File", () => {
+  // Break: a switch flipped in an incident is read only at the claim, or strands an upload already sending.
+  it.each([
+    ["guest_drop", "off", "guest", "drop_disabled"],
+    ["guest_drop", "pass", "guest", "drop_disabled"],
+    ["demo_drop", "off", "demo-owner", "drop_disabled"],
+  ] as const)(
+    "DROP-06 %s=%s refuses a paired %s phone's next file (%s); one already sending finishes or is cancelled",
+    async (key, value, kind, code) => {
+      const { pid } = await live(kind);
+      const bytes = validPdf();
+      const [sending, dropped] = [
+        (await createStage(pid, "a.pdf", bytes.length, `a-${pid}`)).body.uploadId,
+        (await createStage(pid, "b.pdf", bytes.length, `b-${pid}`)).body.uploadId,
+      ];
+      await d1("INSERT INTO setting (key, value, updated_at) VALUES (?, ?, 0)", key, value);
+      try {
+        const next = await createStage(pid, "c.pdf", bytes.length, `c-${pid}`);
+        expect([next.status, next.body.code]).toEqual([403, code]);
+        const part = new Request(`${ORIGIN}/api/stage/${sending}/parts/1`, {
+          method: "PUT",
+          headers: { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" },
+          body: bytes,
+        });
+        expect((await call(part)).status).toBe(200);
+        const done = await api(`/api/stage/${sending}/complete`, { body: {}, auth: pid });
+        expect([done.status, done.body.state]).toEqual([200, "ready"]);
+        expect((await api(`/api/stage/${dropped}`, { method: "DELETE", auth: pid })).status).toBe(204);
+      } finally {
+        await d1("DELETE FROM setting WHERE key = ?", key);
+      }
+    },
+  );
+
   it("DROP-05 a session's staged bytes stop at the session cap, and the refusal leaves nothing behind", async () => {
     const { pid } = await live("guest");
     const bytes = validPdf();
@@ -198,6 +359,29 @@ describe("Add a File", () => {
     );
   });
 
+  // Break: a database fault while a deck asks to convert answers 500 for a file that is stored and staged.
+  it("CONV a deck whose conversion cannot be asked for is still added", async () => {
+    const { pid } = await live("demo-owner");
+    const DB = new Proxy(env.DB, {
+      get(db, key) {
+        if (key === "prepare")
+          return (sql: string) => {
+            if (sql.startsWith("SELECT id, type, r2_key FROM guest_item")) throw new Error("D1 is down");
+            return db.prepare(sql);
+          };
+        const own = Reflect.get(db, key);
+        return typeof own === "function" ? own.bind(db) : own;
+      },
+    });
+    // The finish sent again asks again.
+    await withConvertOn(async () => {
+      const { uploadId } = await stage(pid, "d.pptx", validDeck());
+      const sent = { body: "{}", auth: pid, vars: { DB } as never, headers: { "Content-Length": "2" } };
+      const done = await api(`/api/stage/${uploadId}/complete`, sent);
+      expect([done.status, done.body.state]).toEqual([200, "ready"]);
+    });
+  });
+
   // Break: a deck a daily cap stopped is never told to the screen, which reads "Preparing" for the whole session.
   it("CONV a guest deck the daily cap stopped is held on the screen, and preparing again once its retry starts", async () => {
     const { pid, sock, scr } = await live("guest");
@@ -245,7 +429,8 @@ describe("Add a File", () => {
   // would stay stopped, or start although its account's day is spent.
   it("CONV a busy signed-in owner's staged deck is retried by the sweep and metered on the account", async () => {
     const { pid, m, scr } = await memberOwner();
-    const deck = await stage(pid, "d.pptx", validDeck());
+    // Not a deck: one starts as it is added, and its row would meet the planted one.
+    const deck = await stage(pid);
     await d1(
       `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at, guest_screen, guest_scope, guest_user)
        VALUES (?, 1, 'guest', 'skipped', 'busy', 0, 'old-run', 1, 1, ?, 'ip-hash-x', ?)`,
@@ -256,6 +441,52 @@ describe("Add a File", () => {
     await convertDepsFor(env).spend.take("convert_user", 40, m.id);
     expect((await sweepConversions(convertDepsFor(env))).retried).toBe(0);
     expect(await d1("SELECT error FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ error: "daily_limit" }]);
+  });
+
+  // Break: one screen that cannot be told holds up every guest file behind it.
+  it("CONV a guest file the sweep cannot restart does not hold up the next; when it is the only one, the job fails", async () => {
+    const [first, second] = [await live("guest"), await live("guest")];
+    const pdf = (tag: string) => new TextEncoder().encode(`%PDF-1.4\n%restart ${tag}\n%%EOF\n`);
+    const decks = [await stage(first.pid, "a.pdf", pdf("a")), await stage(second.pid, "b.pdf", pdf("b"))];
+    for (const [i, { scr }] of [first, second].entries())
+      await d1(
+        `INSERT INTO derived (file_id, version, owner_kind, status, error, attempts, run_id, created_at, updated_at, guest_screen, guest_scope)
+         VALUES (?, 1, 'guest', 'skipped', 'busy', 0, 'old-run', ?, 1, ?, ?)`,
+        decks[i]?.fileId,
+        i + 1,
+        scr.ref,
+        `ip-restart-${i}`,
+      );
+    const sweep = () =>
+      withConvertOn(() => {
+        const deps = convertDepsFor(env);
+        const guestQueued: ConvertDeps["guestQueued"] = async (ref, id) => {
+          if (ref === first.scr.ref) throw new Error("no screen");
+          return deps.guestQueued(ref, id);
+        };
+        return sweepConversions({
+          ...deps,
+          guestQueued,
+          converter: () => ({ enqueue: async () => "queued" }),
+        } as never);
+      });
+    expect((await sweep()).retried).toBe(1);
+    await d1("UPDATE derived SET status = 'done' WHERE file_id = ?", decks[1]?.fileId);
+    await expect(sweep()).rejects.toThrow("every row failed");
+    // Break: no Converter answers, a waiting file is refused as `busy` again, and that refusal counts as a success.
+    await d1(
+      "UPDATE derived SET status = 'running', run_id = 'r', updated_at = ? WHERE file_id = ?",
+      Date.now() - 3_600_000,
+      decks[1]?.fileId,
+    );
+    const away = async () => {
+      throw new Error("no converter");
+    };
+    const deps = { ...convertDepsFor(env), guestQueued: async () => {}, guestEnded: async () => {} };
+    await expect(
+      withConvertOn(() => sweepConversions({ ...deps, converter: () => ({ check: away, enqueue: away }) } as never)),
+    ).rejects.toThrow("every row failed");
+    for (const deck of decks) await d1("UPDATE derived SET status = 'done' WHERE file_id = ?", deck.fileId);
   });
 
   // Break: the sweep fails a guest run whose Converter record is gone and tells nobody, so the file reads "Preparing".
@@ -319,6 +550,23 @@ describe("Add a File", () => {
     await d1("UPDATE guest_item SET deleted_at = NULL WHERE id = ?", deck.fileId);
     await finish(scr.ref);
     expect((await items(scr.sid))[0]?.derived).toMatchObject({ pages: 3 });
+  });
+
+  // Break: the deck starts only at the approval and the room waits; or its end came before the approval, when no session
+  // was there to hear it, and the screen stays on "Preparing" for good.
+  it("CONV an owner's staged deck converts as it is added, and one done by the approval shows its pages", async () => {
+    const { pid, m, scr } = await memberOwner();
+    const deck = await stage(pid, "d.pptx", validDeck());
+    await vi.waitFor(
+      async () =>
+        expect(await d1("SELECT status FROM derived WHERE file_id = ?", deck.fileId)).toEqual([{ status: "done" }]),
+      { timeout: 4000, interval: 200 },
+    );
+    expect((await approveStaged(pid, m.sid, [], [deck.fileId])).status).toBe(200);
+    await vi.waitFor(async () => {
+      const { items } = (await api<{ items: { derived?: object }[] }>("/api/screen/state", { auth: scr.sid })).body;
+      expect(items[0]?.derived).toBeTruthy();
+    });
   });
 
   // Break: the create takes a guest's deck whatever the convert switch says.
@@ -613,20 +861,381 @@ describe("Add a File", () => {
     expect((await view(pid)).staged).toHaveLength(1);
   });
 
-  it("DROP-05 the budget counts both ledgers: a legacy guest_file row spends it", async () => {
+  // Break: a repeated create answers the upload without telling the screen, and the whole file is sent for nothing.
+  it("UP-09 a create that ended before the screen knew its file is finished by its retry, and the file lands", async () => {
+    const { scr, pid } = await live("guest");
+    const bytes = validPdf();
+    const seed = `untold-${pid}`;
+    const session = await screenObject(scr.ref).stageSession(pid);
+    if (!session.ok) throw new Error(session.error);
+    const owner = { kind: "guest" as const, sessionId: session.value.sessionId, screenRef: scr.ref };
+    const file = {
+      name: "u.pdf",
+      bytes: bytes.length,
+      fingerprint: await hex(seed),
+      idemKey: null,
+      ext: "pdf" as const,
+    };
+    const limits = { maxFileBytes: 1e8, budgetBytes: 1e12, sessionBytes: 1e8, network: null };
+    const config = parseConfig(env as never);
+    if (!config.ok) throw new Error(config.problems.join());
+    const first = await createGuest(await uploadDepsFor(env, config.config), owner, file, limits);
+    if (!first.ok) throw new Error(first.error);
+    const id = first.value.answer.uploadId;
+    expect((await view(pid)).staged).toEqual([]);
+
+    const again = await createStage(pid, "u.pdf", bytes.length, seed);
+    expect([again.status, again.body.uploadId]).toEqual([200, id]);
+    expect((await view(pid)).staged).toMatchObject([{ id: again.body.fileId }]);
+    const headers = { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" };
+    const part = await call(new Request(`${ORIGIN}/api/stage/${id}/parts/1`, { method: "PUT", headers, body: bytes }));
+    expect(part.status).toBe(200);
+    expect((await api(`/api/stage/${id}/complete`, { body: {}, auth: pid })).body).toMatchObject({ state: "ready" });
+  });
+
+  // Break: the create ends with its caller, between its reservation and the screen's list.
+  it("UP-09 a create goes on when its caller drops: the runtime holds it until the screen knows the file", async () => {
+    const { pid } = await live("guest");
+    const body = JSON.stringify({ name: "w.pdf", bytes: 64, fingerprint: await hex(`held-${pid}`) });
+    const held: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => held.push(p), passThroughOnException: () => {} };
+    const req = request("/api/stage", { body, auth: pid, headers: { "Content-Length": String(body.length) } });
+    void worker.fetch(req as Request<unknown, IncomingRequestCfProperties>, env, ctx as unknown as ExecutionContext);
+    await vi.waitFor(() => expect(held).not.toEqual([]));
+    await Promise.all(held);
+    expect((await view(pid)).staged).toHaveLength(1);
+  });
+
+  // Break: a phone that used up its sends resumes the same spent upload, or keeps a row nothing can finish.
+  it("DROP-05 a file whose sends are used up leaves the pairing, and adding it again starts afresh", async () => {
     const { pid } = await live("guest");
     const bytes = validPdf();
-    await d1(
-      "INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at) VALUES ('legacy-1', 'g/legacy-1', ?, 'pdf', '', 'f.pdf', ?)",
-      bytes.length,
-      Date.now(),
-    );
+    const seed = `spent-${pid}`;
+    const first = (await createStage(pid, "s.pdf", bytes.length, seed)).body.uploadId;
+    const send = async () => {
+      const headers = { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" };
+      const res = await call(
+        new Request(`${ORIGIN}/api/stage/${first}/parts/1`, { method: "PUT", headers, body: bytes }),
+      );
+      await res.text();
+      return res.status;
+    };
+    for (let i = 0; i < SENDS_PER_PART; i++) expect(await send()).toBe(200);
+    expect(await send()).toBe(410);
+    expect((await view(pid)).staged).toEqual([]);
+    const again = await createStage(pid, "s.pdf", bytes.length, seed);
+    expect([again.status, again.body.uploadId === first]).toEqual([201, false]);
+  });
+
+  // Break: the Worker allows fewer sends than the page's own retries make on a bad network.
+  it("DROP-05 the page's upload lands after two full rounds of cut sends", async () => {
+    const { pid } = await live("guest");
+    const page = pageUpload(pid);
+    page.net.cuts = 2 * (UPLOAD_RETRY_MS.length + 1);
+    page.add();
+    expect((await page.ended()).state).toBe("saved");
+    expect(page.net.sends).toBe(2 * (UPLOAD_RETRY_MS.length + 1) + 1);
+  });
+
+  // Break: the upload closes and the phone's row stays on uploading, with nothing to say and nothing to press.
+  it("DROP-05 a file whose upload closed ends as refused, and Try Again sends it", async () => {
+    const { pid } = await live("guest");
+    const page = pageUpload(pid);
+    page.net.cuts = SENDS_PER_PART;
+    const id = page.add();
+    expect(await page.ended()).toMatchObject({ state: "refused", error: "upload_gone", retry: true });
+    page.uploader.retry(id);
+    await vi.waitFor(async () => expect((await page.ended()).state).toBe("saved"), { timeout: 4000, interval: 10 });
+  });
+
+  // Break: the phone says only that the file could not be added, and offers a Try Again that cannot work today.
+  it("DROP-05 a file past the day's count says why and offers no Try Again", async () => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ guest_drop_net_day: 0 });
+    // The wait is what is left of the UTC day, and the page sits out a short one instead of refusing: noon keeps it long.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date().setUTCHours(12, 0, 0, 0) });
     try {
-      const vars = { GUEST_STORAGE_BUDGET_BYTES: String(bytes.length + 5) };
-      const res = await createStage(pid, "b.pdf", bytes.length, `budget-${pid}`, { vars });
-      expect([res.status, res.body.code]).toEqual([507, "storage_full"]);
+      const { pid } = await live("guest");
+      const page = pageUpload(pid);
+      page.add();
+      const ended = await page.ended();
+      expect(ended).toMatchObject({ state: "refused", error: "limit_reached" });
+      expect(ended.retry).toBeFalsy();
     } finally {
-      await d1("DELETE FROM guest_file WHERE session_id = 'legacy-1'");
+      vi.useRealTimers();
+      await guard.setOverrides({});
+    }
+  });
+
+  // Break: a file the screen had no room for still uses up one of the network's files for the day.
+  it("DROP-05 a create the screen refuses gives its count back", async () => {
+    const full = await live("guest");
+    for (let i = 0; i < 12; i++) {
+      await stage(full.pid, `n${i}.pdf`, new TextEncoder().encode(`%PDF-1.4\n%${i}\n%%EOF\n`));
+    }
+    // The ledger forgets the files and the screen still holds them, so the reserve passes and the screen refuses.
+    await d1("UPDATE guest_item SET deleted_at = ? WHERE deleted_at IS NULL", Date.now());
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ guest_drop_net_day: 1 });
+    try {
+      const ip = "2001:db8:5:9::1";
+      const extra = await createStage(full.pid, "n12.pdf", 20, `n12-${full.pid}`, { ip });
+      expect([extra.status, extra.body.code]).toEqual([409, "session_full"]);
+      const next = await live("guest");
+      expect((await createStage(next.pid, "a.pdf", 20, `a-${next.pid}`, { ip })).status).toBe(201);
+    } finally {
+      await guard.setOverrides({});
+    }
+  });
+
+  /** Runs `body` with these caps lowered, then lifts them. */
+  const capped = async (caps: Record<string, number>, body: () => Promise<void>) => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides(caps);
+    try {
+      await body();
+    } finally {
+      await guard.setOverrides({});
+    }
+  };
+  const used = async (meter: "convert_guest" | "convert_demo" | "container_seconds") =>
+    (await spendStub(env as never).snapshot()).counters[meter].day;
+
+  // Break: one network's guests, or all of them together, convert without end.
+  it("COST-16 guest conversions stop at a day's total for all guests", async () => {
+    await capped({ convert_guest_day: (await used("convert_guest")) + 1 }, async () => {
+      const [a, b] = [await live("guest"), await live("guest")];
+      await openedDeck(a.pid, a.sock);
+      await openedDeck(b.pid, b.sock);
+      await vi.waitFor(async () => expect(await heldOn(b.scr)).toBe("day"));
+    });
+  });
+
+  // Break: demo decks are counted as guest decks, and an IPv6 network gets a fresh day with every address.
+  it("COST-16 a demo deck counts as a demo conversion, for its whole network", async () => {
+    await capped({ convert_demo_net_day: 1 }, async () => {
+      const [guests, demos] = [await used("convert_guest"), await used("convert_demo")];
+      const approve = (ip: string) =>
+        withConvertOn(async () => {
+          const demo = await live("demo-owner");
+          const { fileId } = await stage(demo.pid, "d.pptx", validDeck(), ip);
+          const res = await api("/api/approve", { body: { ids: [], staged: [fileId] }, auth: demo.pid, ip });
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          await runAsked(fileId);
+          return demo;
+        });
+      await approve("2001:db8:5:a::1");
+      const second = await approve("2001:db8:5:a:ffff::2");
+      await vi.waitFor(async () => expect(await heldOn(second.scr)).toBe("day"));
+      expect([(await used("convert_demo")) - demos, (await used("convert_guest")) - guests]).toEqual([1, 0]);
+    });
+  });
+
+  // Break: one network claims, opens demos or asks for passkeys without end, each writing rows someone pays for.
+  it("COST-16 guest claims, demo screens and passkey options stop at one network's count, members' claims go on", async () => {
+    await capped({ guest_claim_net_hour: 0, demo_net_day: 0, passkey_options_net_day: 0 }, async () => {
+      const scr = await screen("live");
+      await expect(pair(scr.code, "guest")).rejects.toThrow();
+      await expect(pair(scr.code, "owner")).resolves.toBeTruthy();
+      const demo = await api<{ code: string }>("/api/screens", { body: { mode: "demo" } });
+      expect([demo.status, demo.body.code]).toEqual([429, "rate_limited"]);
+      const passkey = await api<{ code: string }>("/api/auth/passkey/options", { body: {} });
+      expect([passkey.status, passkey.body.code]).toEqual([429, "rate_limited"]);
+    });
+  });
+
+  /** The networks a meter has counted under since `clear`, without the all-networks row. */
+  const scopes = (meter: string, clear = false) =>
+    runInDurableObject(spendStub(env as never) as never, (_, state: DurableObjectState) => {
+      if (clear) state.storage.sql.exec("DELETE FROM counter WHERE meter = ?", meter);
+      const rows = state.storage.sql.exec("SELECT DISTINCT scope FROM counter WHERE meter = ? AND scope != ''", meter);
+      return rows.toArray().map((r) => String(r.scope));
+    });
+
+  // Break: the reader's network is not handed to the meter, so one visitor spends everybody's count; or one IPv6 line's
+  // 256 networks each get a count of their own.
+  it("COST-16 claims, uploads and reads count under the network they come from, a /48 for IPv6", async () => {
+    // A file to read, made before the counts are cleared.
+    const shown = await opened(validPdf(), "r.pdf");
+    for (const meter of ["guest_claim", "guest_r2_a", "guest_r2_b"]) await scopes(meter, true);
+    for (const ip of ["2001:db8:a:1::1", "2001:db8:a:2::1", "2001:db8:b::1"]) {
+      const scr = await screen("live", ip);
+      const sock = await screenSocket(scr.sid);
+      const claimed = (await claim(scr.code, "guest", { ip })).body;
+      await pick(claimed.pid);
+      const bytes = validPdf();
+      const made = await createStage(claimed.pid, "a.pdf", bytes.length, `net-${ip}`, { ip });
+      expect(made.status).toBe(201);
+      await fetchLink(shown.url, { headers: { "CF-Connecting-IP": ip } });
+      sock.close();
+    }
+    for (const meter of ["guest_claim", "guest_r2_a", "guest_r2_b"]) expect(await scopes(meter), meter).toHaveLength(2);
+    shown.sock.close();
+  });
+
+  // Break: a deck's seconds are counted under no network, and a demo claim not at all.
+  it("COST-16 a guest deck's seconds and a demo claim count under their network", async () => {
+    // A run of an earlier case takes its seconds under its own network.
+    await vi.waitFor(async () => expect((await spendStub(env as never).snapshot()).pools.convert_public.live).toBe(0), {
+      timeout: 20_000,
+    });
+    await scopes("guest_container_seconds", true);
+    await scopes("convert_guest", true);
+    const { pid, sock } = await live("guest");
+    await openedDeck(pid, sock, async (fileId) => {
+      const [row] = await d1("SELECT guest_scope FROM derived WHERE file_id = ?", fileId);
+      await vi.waitFor(async () => expect(await scopes("guest_container_seconds")).toContain(row?.guest_scope), {
+        timeout: 20_000,
+      });
+    });
+    await scopes("guest_claim", true);
+    await claim((await screen("demo")).code, "owner", { ip: "2001:db8:c::1" });
+    expect(await scopes("guest_claim")).toHaveLength(1);
+  });
+
+  // Break: one network fills the public queue, and every other guest and every signed-in owner's deck is refused or
+  // waits behind the one public run.
+  it("CONV-11 one network's guests hold five places in the queue; a signed-in owner's deck takes none and no public run", async () => {
+    const guard = spendStub(env as never);
+    const idle = () =>
+      vi.waitFor(async () => expect((await guard.snapshot()).pools.convert_public.live).toBe(0), { timeout: 20_000 });
+    const rowOf = async (fileId: string) =>
+      (await d1("SELECT status, stage, error, guest_scope FROM derived WHERE file_id = ?", fileId))[0];
+    const plant = async (scope: unknown, from: number) => {
+      for (let i = from; i < from + 5; i++)
+        await d1(
+          `INSERT INTO derived (file_id, version, owner_kind, status, attempts, run_id, created_at, updated_at, guest_scope)
+           VALUES (?, 1, 'guest', 'running', 0, 'planted', ?, ?, ?)`,
+          `planted-${i}`,
+          Date.now(),
+          Date.now(),
+          scope,
+        );
+    };
+    await idle();
+    await runInDurableObject(guard as never, (_, state: DurableObjectState) => {
+      state.storage.sql.exec("DELETE FROM counter WHERE meter = 'convert_guest'");
+    });
+    const first = await live("guest");
+    const mine = (await rowOf((await openedDeck(first.pid, first.sock)).fileId))?.guest_scope;
+    await idle();
+    try {
+      await plant(mine, 0);
+      const full = await live("guest");
+      const refused = (await openedDeck(full.pid, full.sock)).fileId;
+      await vi.waitFor(async () => expect((await rowOf(refused))?.error).toBe("queue_full"), { timeout: 20_000 });
+      // Ten places taken by guests with no account.
+      await plant("another-network", 5);
+      // The public's one place is taken: a signed-in owner's deck runs all the same.
+      const lease = await guard.acquire("convert_public", 1800);
+      try {
+        const owner = await memberOwner();
+        const deck = await stage(owner.pid, "d.pptx", validDeck());
+        await withConvertOn(async () => {
+          expect((await approveStaged(owner.pid, owner.m.sid, [], [deck.fileId], "203.0.113.11")).status).toBe(200);
+          await vi.waitFor(
+            async () => expect(["running", "done", "failed"]).toContain((await rowOf(deck.fileId))?.status),
+            { timeout: 20_000 },
+          );
+        });
+      } finally {
+        if (lease.ok) await guard.release(lease.leaseId);
+      }
+    } finally {
+      await d1("DELETE FROM derived WHERE run_id = 'planted'");
+    }
+  });
+
+  // Break: guests use up the containers' day, and members' conversions stop with it.
+  it("COST-16 guest conversions have their own share of the container seconds", async () => {
+    await capped({ guest_container_seconds_day: 0 }, async () => {
+      // Earlier cases spend this network's daily decks, which holds a deck as well (`daily_limit`).
+      await runInDurableObject(spendStub(env as never) as never, (_, state: DurableObjectState) => {
+        state.storage.sql.exec("DELETE FROM counter WHERE meter = 'convert_guest'");
+      });
+      // An earlier case's run gives seconds back when it ends.
+      await vi.waitFor(
+        async () => expect((await spendStub(env as never).snapshot()).pools.convert_public.live).toBe(0),
+        { timeout: 20_000 },
+      );
+      const before = await used("container_seconds");
+      const { pid, sock } = await live("guest");
+      await openedDeck(pid, sock, (fileId) =>
+        vi.waitFor(
+          async () =>
+            expect(await d1("SELECT error FROM derived WHERE file_id = ?", fileId)).toEqual([
+              { error: "daily_budget" },
+            ]),
+          { timeout: 20_000 },
+        ),
+      );
+      // Not `toBe`: an earlier case's run frees its place first and gives its seconds back after.
+      expect(await used("container_seconds")).toBeLessThanOrEqual(before);
+    });
+  });
+
+  // Break: guests' uploads spend the operations that members' uploads need, and everyone's stop.
+  it("COST-16 guests with their share of R2 operations spent are refused, and a member is not", async () => {
+    await capped({ guest_r2_a_day: 0 }, async () => {
+      const bytes = validPdf();
+      const guest = await live("guest");
+      const refused = await createStage(guest.pid, "a.pdf", bytes.length, `share-${guest.pid}`);
+      expect([refused.status, refused.body.code]).toEqual([429, "rate_limited"]);
+      const owner = await memberOwner();
+      const mine = await stageAs(owner.pid, owner.m.sid, bytes);
+      expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    });
+  });
+
+  // Break: a full store stops the file a lecturer adds in the room, until someone frees space.
+  it("COST-10 while new uploads are stopped, a phone's file still reaches the room", async () => {
+    await d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES ('uploads', 'readonly', 0)");
+    try {
+      const { pid } = await live("guest");
+      const staged = await stage(pid);
+      expect(staged.fileId).toBeTruthy();
+      const urls = await api(`/api/stage/${staged.uploadId}/urls`, { body: { parts: [1] }, auth: pid });
+      expect(urls.status, JSON.stringify(urls.body)).not.toBe(503);
+      const owner = await memberOwner();
+      const mine = await api("/api/uploads", {
+        body: { name: "lib.pdf", bytes: 20, fingerprint: await hex(`lib-${owner.m.id}`) },
+        ...cookie(owner.m.sid),
+      });
+      expect([mine.status, mine.body.code]).toEqual([503, "service_busy"]);
+    } finally {
+      await d1("DELETE FROM setting WHERE key = 'uploads'");
+    }
+  });
+
+  // Break: a network's files are not one count, or guests stop a signed-in member.
+  it("DROP-05 guests are counted by network, an IPv6 /48 as one, a resume once, and a spent count never stops a member", async () => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ guest_drop_net_day: 2 });
+    try {
+      const [a, b] = ["2001:db8:57:7::1", "2001:db8:57:8::2"];
+      const { pid } = await live("guest");
+      const bytes = validPdf();
+      const add = (seed: string, ip: string) => createStage(pid, `${seed}.pdf`, bytes.length, `${seed}-${pid}`, { ip });
+      expect([(await add("one", a)).status, (await add("one", b)).status]).toEqual([201, 200]);
+      expect((await add("two", b)).status).toBe(201);
+      const third = await add("three", a);
+      expect([third.status, third.body.code]).toEqual([429, "rate_limited"]);
+      expect((await view(pid)).staged).toHaveLength(2);
+
+      const owner = await memberOwner();
+      const text = JSON.stringify({ name: "m.pdf", bytes: bytes.length, fingerprint: await hex(`m-${owner.pid}`) });
+      const made = await api(
+        "/api/stage",
+        as(owner.m.sid, {
+          body: text,
+          auth: owner.pid,
+          ip: a,
+          headers: { "Content-Length": String(new TextEncoder().encode(text).length) },
+        }),
+      );
+      expect(made.status).toBe(201);
+    } finally {
+      await guard.setOverrides({});
     }
   });
 });

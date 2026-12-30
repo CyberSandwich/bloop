@@ -1,0 +1,376 @@
+/* What a visitor's page adds to base.css, components.css, files.css and message.css: where things stand. Rows, tiles, lists,
+   the glass bar, buttons and dead ends are those files'.
+   tools/build-assets.mjs puts the five into one sheet for the public Worker. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
+
+/* ---- A member's page: who, then the lists. Two columns from 900, as the phone page's (components.css .column). ---- */
+.visit,
+.show {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+  max-width: 640px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(var(--space-5), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--inset), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+}
+.visit {
+  grid-template-rows: auto 1fr auto;
+}
+/* The owner's mark: a file tile's glass and palette, at the message tile's size and corner. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  margin-bottom: var(--space-4);
+  border-radius: calc(76px * 0.27);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  object-fit: cover;
+}
+.mark.fm-k {
+  background: var(--k3);
+  color: var(--ki);
+}
+.visit .title {
+  overflow-wrap: anywhere;
+}
+/* A long title steps down before it fills the first screen. */
+@media (max-width: 639.98px) {
+  .visit .title {
+    font-size: var(--fs-34);
+  }
+}
+.visit-who > .body {
+  margin-top: var(--space-3);
+  color: var(--ink-2);
+}
+.visit-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+}
+:is(.visit-main, .show-main):focus {
+  outline: none;
+}
+.visit-main h2 {
+  margin: 0 var(--list-pad) var(--space-2);
+  font-size: var(--fs-17);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.visit-main .list {
+  margin: 0;
+}
+/* A visitor has no tooltip and no Get Info, so a title is never cut: the row grows. */
+.visit-main .row-name {
+  display: block;
+}
+.visit-main .row {
+  padding-block: 8px;
+}
+.visit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-4);
+}
+.visit-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--robin-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.visit-foot a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+@media (min-width: 900px) {
+  .visit {
+    grid-template: auto 1fr / minmax(0, 320px) minmax(0, 1fr);
+    column-gap: 64px;
+    max-width: 1040px;
+    padding-top: min(12vh, 120px);
+  }
+  .visit-main {
+    grid-area: 1 / 2 / 3;
+  }
+  /* Five links are wider than this column: they take the gap beside it, not a second line. */
+  .visit > .visit-foot {
+    width: max-content;
+    justify-content: flex-start;
+    align-self: end;
+  }
+  /* The name and Report stay in sight beside a long list where the window is tall enough for both; a name and text too
+     long for that (render.ts, `fits`) scroll with the page, never inside themselves. */
+  @media (min-height: 760px) {
+    .visit-who.is-still {
+      grid-area: 1 / 1 / 3;
+      align-self: start;
+      position: sticky;
+      top: min(12vh, 120px);
+    }
+    .visit-who.is-still ~ .visit-foot {
+      grid-area: 1 / 1 / 3;
+      position: sticky;
+      bottom: var(--inset);
+    }
+  }
+}
+
+/* ---- A dead end, and a link shared by itself: the message part over the footer. ---- */
+.visit-dead {
+  grid-template-rows: 1fr auto;
+}
+.visit-dead > .visit-foot {
+  align-self: end;
+}
+.visit-url {
+  max-width: 100%;
+  margin-top: var(--space-3);
+  max-height: 12em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+/* A link's title is a member's, up to 120 letters: it takes the line's room, not a headline's. */
+.visit-dead .msg-face > h1 {
+  overflow-wrap: anywhere;
+}
+
+/* ---- One file: its pages in one column, as the room screen's documents (viewer.css .frame.is-scroll). ---- */
+.show {
+  gap: var(--space-4);
+  max-width: 1600px;
+}
+.show-top {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1) var(--space-4);
+}
+.show-top > .framed {
+  max-width: 100%;
+  margin-bottom: var(--space-2);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.show-top h1 {
+  font-size: var(--fs-22);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .show-top:has(> .framed) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .show-top > .framed {
+    grid-row: span 2;
+    margin: 0;
+  }
+  .show-top:has(> .framed) h1 {
+    align-self: end;
+  }
+  .show-top:has(> .framed) .small {
+    align-self: start;
+  }
+}
+.show-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.show-pages:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: var(--r-list);
+}
+/* What the owner says is in it, where the pages are pictures only. */
+.show-about {
+  max-width: 68ch;
+  margin: 0 auto var(--space-4);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.show-pages > li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  scroll-margin-block: var(--space-4);
+}
+.show-pages img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+}
+/* A slide fits the window whole, over the bar; a page of text keeps the room screen's reading width. Both have their size
+   before they load (the ratio by class, render.ts `RATIOS`), else every page of a long file is in view at once and loads. */
+.show-pages {
+  --room: max(220px, 100dvh - 60px - 5 * var(--inset));
+}
+.show-pages .wide {
+  width: min(100%, var(--room) * var(--ratio, 1));
+}
+.is-16x9 {
+  --ratio: 1.777;
+}
+.is-16x10 {
+  --ratio: 1.6;
+}
+.is-3x2 {
+  --ratio: 1.5;
+}
+.is-a4 {
+  --ratio: 1.41;
+}
+.is-4x3 {
+  --ratio: 1.333;
+}
+/* The one image of a file: its size is in no manifest. */
+.show-pages .photo {
+  max-height: var(--room);
+}
+.show-pages .tall {
+  width: min(100%, 860px);
+}
+@media (max-width: 639.98px) {
+  .show-pages {
+    gap: var(--space-3);
+  }
+  .show-pages img {
+    border-radius: var(--r-field);
+  }
+}
+.show-main > .fm-controls {
+  position: sticky;
+  z-index: var(--z-panel);
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-4) auto 0;
+}
+.show-main > .fm-controls .framed {
+  --frame-h: 44px;
+  padding-inline: var(--space-3);
+  font-size: var(--fs-15);
+}
+.show-main > .fm-controls .framed.square {
+  padding: 0;
+}
+/* Over a dark slide the glass is dark: ink holds there, the muted count does not. It is never cut, the bar wraps first. */
+.show-main > .fm-controls {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.show-main > .fm-controls .dots {
+  flex: none;
+  overflow: visible;
+  color: var(--ink);
+}
+/* A phone held upright scrolls with a thumb: the two steps go, and on the narrowest the count, so the bar stays one row. */
+@media (max-width: 439.98px) {
+  .show-main > .fm-controls [data-step] {
+    display: none;
+  }
+}
+@media (max-width: 379.98px) {
+  .show-main > .fm-controls .dots {
+    display: none;
+  }
+}
+.show-rail {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .show.has-rail {
+    grid-template: auto auto 1fr / 168px minmax(0, 1fr);
+    column-gap: var(--space-5);
+  }
+  .has-rail > :is(.show-top, .visit-foot) {
+    grid-column: 1 / -1;
+  }
+  .has-rail > .show-rail {
+    display: block;
+    position: sticky;
+    top: var(--inset);
+    align-self: start;
+    max-height: calc(100dvh - 2 * var(--inset));
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--r-list);
+  }
+  .show-rail .list {
+    margin: 0;
+  }
+  .show-rail .row {
+    flex-flow: column;
+    gap: var(--space-1);
+  }
+  .show-rail .thumb {
+    width: 100%;
+    height: auto;
+  }
+  .show-rail .small {
+    font-variant-numeric: tabular-nums;
+  }
+}
+/* Full screen: one page a screen on pure black, as presenting is; the bar with its count and Close over it. */
+.show-main:fullscreen {
+  background: var(--black);
+}
+.show-main:fullscreen :is(.show-about, .fm-controls > a) {
+  display: none;
+}
+.show-main:fullscreen > .fm-controls {
+  position: fixed;
+  inset-inline: 0;
+  margin: 0 auto;
+  transition: opacity var(--dur-pop) var(--ease-out);
+}
+.show-main.is-idle:fullscreen {
+  cursor: none;
+}
+.show-main.is-idle:fullscreen > .fm-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+.show-main:fullscreen > .show-pages {
+  display: block;
+  height: 100dvh;
+  overflow: auto;
+  background: var(--black);
+  scroll-snap-type: y mandatory;
+}
+.show-main:fullscreen > .show-pages > li {
+  place-content: center;
+  height: 100dvh;
+  scroll-margin: 0;
+  scroll-snap-align: start;
+}
+.show-main:fullscreen > .show-pages img {
+  width: 100vw;
+  max-height: none;
+  height: 100dvh;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  object-fit: contain;
+}
+@media (forced-colors: active) {
+  .mark {
+    border: 1px solid;
+  }
+}

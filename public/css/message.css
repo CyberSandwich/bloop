@@ -1,0 +1,165 @@
+/* The message part (core/message.js): what every dead end is drawn by. The dialog's shape at a page's size: a tile, a title
+   and a line on one face, one way on under it, every corner concentric. The box is the page's own (.msg on its column or
+   pane), .msg-face its words. After base.css and components.css; /s links it before screen.css, /a and /invite load it lazily. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.msg {
+  --tone: var(--g1);
+  --tone-ink: var(--ink-2);
+  /* The look's one switch. White, the tile alone carries the state's color; for a tinted face this line is
+     `--face: color-mix(in srgb, var(--tone) 40%, var(--surface));`. */
+  --face: var(--surface);
+  /* the title, the line, the tile; the inset and the face's corner; the air in the face */
+  --t: var(--fs-30);
+  --l: var(--fs-17);
+  --tile: 76px;
+  --in: var(--space-2);
+  --r: var(--r-stage);
+  --air: var(--space-5);
+}
+@media (min-width: 640px) and (min-height: 600px) {
+  .msg {
+    --t: var(--fs-34);
+  }
+}
+/* A phone on its side: the part gives up air and tile before anything else. */
+@media (max-height: 459.98px) {
+  .msg {
+    --t: var(--fs-26);
+    --tile: 56px;
+    --air: var(--space-4);
+  }
+}
+/* A room reads it from its seats: the title to 8 percent of the wall's height, the line 0.6 of it (its capitals 3 percent). */
+.pane.msg {
+  --t: clamp(30px, min(5.2vw, 8vh), 176px);
+  --l: max(17px, var(--t) * 0.6);
+  --tile: max(64px, var(--t) * 1.6);
+  --in: max(var(--space-2), var(--t) * 0.12);
+  --r: max(var(--r-stage), var(--t) * 0.5);
+  --air: calc(var(--t) * 0.6);
+}
+:is(.column, .pane, .narrow, .card).msg {
+  display: flex;
+  flex-flow: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  max-width: 400px;
+  min-height: 0;
+  margin: 0;
+  padding: var(--in);
+  border-radius: calc(var(--r) + var(--in));
+  background: var(--surface);
+  box-shadow: var(--sh-edge);
+  text-align: center;
+}
+.pane.msg {
+  width: fit-content;
+  max-width: 100%;
+}
+/* In a list's place it keeps the list's width and its gap from what is over it. */
+.card.msg {
+  max-width: none;
+  margin-top: var(--space-4);
+}
+.page-phone .column.msg::after {
+  content: none;
+}
+.msg > .msg-face {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  gap: 0;
+  padding: var(--air);
+  border-radius: var(--r);
+  background: var(--face);
+}
+.msg-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: calc(var(--tile) * 0.27);
+  background: var(--tone);
+  color: var(--tone-ink);
+}
+.msg-tile .icon {
+  scale: none;
+  width: 58%;
+  height: 58%;
+}
+.msg > .msg-face > :is(h1, .title) {
+  margin: calc(var(--air) * 0.7) 0 0;
+  font-size: var(--t);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+.msg > .msg-face > :is(.body, .line) {
+  margin: calc(var(--air) * 0.35) 0 0;
+  color: var(--ink-2);
+  font-size: var(--l);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.pane.msg .line {
+  max-width: 24em;
+}
+.msg-face a {
+  font-weight: 600;
+  text-underline-offset: 2px;
+}
+/* The way on: the page's own row of buttons, without the panel or bar it stands in elsewhere. */
+.msg > :is(.actions, .actions-row, #step),
+.msg > #step > .actions {
+  position: static;
+  display: block;
+  margin: var(--in) 0 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.msg > #step > .actions {
+  margin: 0;
+}
+.msg > :is(.actions, .actions-row, #step):not(:has(.btn:not([hidden]))) {
+  display: none;
+}
+/* #step in the list on purpose: it lends the weight that beats the block above. */
+.msg :is(.buttons, #step > .actions):not([hidden]),
+.msg > :is(.actions, .actions-row, #step):has(> .btn:not([hidden])) {
+  display: flex;
+  flex-flow: row wrap;
+  gap: var(--space-2);
+}
+/* Two share the row in equal halves; words that cannot take a row each. */
+.msg :is(.buttons, .actions, .actions-row) > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+.pane.msg .btn {
+  min-height: max(52px, var(--t) * 0.9);
+  padding-inline: 1.5em;
+  border-radius: max(var(--r-card), var(--t) * 0.3);
+  font-size: max(16px, var(--t) * 0.32);
+}
+/* Where it stands on a page that scrolls: the middle of the window, clear of the bar; the same air over and under. */
+:has(> .column.msg) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100dvh;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-3)) var(--space-4);
+}
+/* Short and wide, as on the log-in card (signin.css): it passes between Back and the corner mark, so it takes their height. */
+@media (max-height: 469.98px) and (min-width: 680px) {
+  :has(> .column.msg) {
+    padding-block: var(--space-3);
+  }
+}

@@ -120,7 +120,7 @@ export interface Spend {
     admin?: boolean,
   ): Promise<TakenPlain | TakeRefusal | Unavailable>;
   /** Charges `n` R2 operations of a class against the exact monthly cap, once per request. */
-  charge(cls: "A" | "B", n: number): Promise<TakeResult | Unavailable>;
+  charge(cls: "A" | "B", n: number, exact?: boolean): Promise<TakeResult | Unavailable>;
   /** Takes a pool slot, or says busy. A pool with a per-scope cap needs a scope. */
   acquire(pool: PoolName, ttlSeconds: number, scope?: string): Promise<AcquireResult | Unavailable>;
   /** Idempotent, so a lost response is retried once. */
@@ -129,6 +129,27 @@ export interface Spend {
   /** Gives back up to `n` (default all) of an earlier take, for work that never started; the guard's own record of the take bounds it, and each ticket is honored once. */
   refund(ticket: TakeTicket, n?: number): Promise<void>;
 }
+
+/**
+ * `spend` for one account's R2 work, or with null for guests and demo visitors together: the day's share is taken
+ * before the month's counter, so one share spent refuses its own holders alone, until 00:00 UTC. Every operation is
+ * counted as one, never a block. A guest's caller names its `network`.
+ */
+export const shared = (spend: Metered, accountId: string | null, network = ""): Metered => ({
+  take: spend.take.bind(spend) as Spend["take"],
+  refund: (ticket, n) => spend.refund(ticket, n),
+  async charge(cls, n) {
+    const share =
+      accountId === null
+        ? await spend.take(cls === "A" ? "guest_r2_a" : "guest_r2_b", n, network)
+        : cls === "A"
+          ? await spend.take("account_r2_a", n, accountId)
+          : ({ ok: true } as const);
+    return share.ok ? spend.charge(cls, n, true) : share;
+  },
+});
+/** What an upload or a guest file's route counts with. */
+type Metered = Pick<Spend, "charge" | "refund" | "take">;
 
 /** Meters on the public instance: they fail open when it is unreachable, with the cap that bounds each isolate. */
 const OPEN_ON_OUTAGE: Partial<Record<CallerMeter, CapName>> = {
@@ -270,7 +291,7 @@ export class SpendClient implements Spend {
    * reserve is held while the guard answers and given back if the charge is refused or lost, so the next one can
    * still spend it.
    */
-  async charge(cls: "A" | "B", n: number): Promise<TakeResult | Unavailable> {
+  async charge(cls: "A" | "B", n: number, exact = false): Promise<TakeResult | Unavailable> {
     positiveInt(n, "n");
     const month = periodKey("month", this.now());
     const have = this.reserves.left(cls);
@@ -280,7 +301,8 @@ export class SpendClient implements Spend {
     }
     const short = n - have;
     const meter = cls === "A" ? "r2_class_a" : "r2_class_b";
-    const block = Math.max(1, Math.floor(this.caps().r2_block_ops));
+    // `exact`: a rare background call reserves no block, or cold isolates would count small use as a flood.
+    const block = exact ? 1 : Math.max(1, Math.floor(this.caps().r2_block_ops));
     const whole = Math.ceil(short / block) * block;
     // The reserve on hand is held while the guard answers, so a concurrent charge cannot spend it a second time
     // (the count would err low); a refused or lost charge gives it back.

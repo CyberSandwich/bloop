@@ -1,7 +1,8 @@
-// The viewer's item list: the glass rail on a wide stage, the bottom sheet (popover) when it does not hold the ratio,
-// and the handle that opens the sheet showing the item now on stage.
+// The viewer's item list: a popover under the name of the item on stage, which is its button. Other files' names never
+// stand on the room's wall.
 /** @import {ScreenView} from "../../src/shared/protocol.ts" */
 import { pagesOf, thumbOf } from "./core/demo.js";
+import { itemName } from "./core/format.js";
 import { ICONS } from "./core/icons.js";
 import { linkRow, picFace, splitAt } from "./core/rows.js";
 import { el, icon, show } from "./core/ui.js";
@@ -12,7 +13,7 @@ import { el, icon, show } from "./core/ui.js";
  * @param {(i: number) => void} parts.select a file row was chosen
  */
 export function createRail({ side, list, handle, select }) {
-  const closeSheet = () => {
+  const close = () => {
     if (side.matches(":popover-open")) side.hidePopover();
   };
 
@@ -26,7 +27,9 @@ export function createRail({ side, list, handle, select }) {
           const row =
             item.kind === "link"
               ? linkRow(item.url, "item", face)
-              : el("button", { type: "button", class: "item" }, face);
+              : item.kind === "file"
+                ? el("button", { type: "button", class: "item" }, face)
+                : el("div", { class: "item" }, face);
           if (item.kind === "file") row.addEventListener("click", () => select(i));
           // The demo's pages are files of this site; a live deck's are read from its bundle.
           if (v.mode === "demo") pagesOf(item, v)?.map((s) => (new Image().src = `${s}.avif`));
@@ -35,7 +38,7 @@ export function createRail({ side, list, handle, select }) {
       );
     },
 
-    /** The list shows with two items or more; the row on stage is marked, and the handle shows it. @param {ScreenView} v @param {number} at */
+    /** The list shows with two items or more; the row on stage is marked, and the handle names it. @param {ScreenView} v @param {number} at */
     mark(v, at) {
       const many = v.items.length > 1;
       show(side, many);
@@ -48,13 +51,13 @@ export function createRail({ side, list, handle, select }) {
       const item = v.items[at];
       if (!item) return;
       handle.replaceChildren(
-        ...picFace(item, thumbOf(item, v)),
-        el("span", { class: "small" }, [`${v.items.length} items`]),
+        el("span", {}, [itemName(item)]),
+        el("span", { class: "sr" }, [`, ${v.items.length} Items`]),
         icon(ICONS["chevron-up"], true),
       );
     },
 
-    closeSheet,
+    close,
     /** Whether `t` is inside the list: a key there is the list's. @param {EventTarget | null} t */
     contains: (t) => t instanceof Element && side.contains(t),
     clear() {
@@ -62,7 +65,7 @@ export function createRail({ side, list, handle, select }) {
     },
     hide() {
       for (const part of [side, handle]) show(part, false);
-      closeSheet();
+      close();
     },
   };
 }

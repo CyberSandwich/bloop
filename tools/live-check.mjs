@@ -1,6 +1,6 @@
 // Smoke test of a deployed origin; exits 1 on any miss, 69 when the origin is unreachable. After a deploy: `node tools/live-check.mjs https://bloop.here`.
 // Checks: health, the security headers of src/worker/headers.ts, the landing, screen and phone pages, and one demo
-// pairing round trip (screen shows a code, the phone claims it, lists files and approves one). The screen is ended
+// pairing round trip (screen shows a code, the phone claims it, picks its number, lists files and approves one). The screen is ended
 // on every path. In the sandbox Node needs NODE_USE_ENV_PROXY=1.
 import { BASE_HEADERS, CSP } from "../src/worker/headers.ts";
 
@@ -52,6 +52,9 @@ async function pair() {
     const claimed = await send("POST", "/api/claim", JSON_HEADERS, JSON.stringify({ code: screen.code }));
     if (claimed.status !== 200) return miss(`claim answered ${claimed.status}`);
     const auth = { ...JSON_HEADERS, Authorization: `Bearer ${claimed.data.pid}` };
+    const shown = await send("GET", "/api/screen/state", { ...JSON_HEADERS, Authorization: `Bearer ${sid}` });
+    const picked = await send("POST", "/api/match", auth, JSON.stringify({ choice: shown.data?.match }));
+    if (picked.status !== 200) return miss(`match answered ${picked.status}`);
     const files = await send("GET", "/api/files", auth);
     const id = files.data?.items?.[0]?.id;
     if (!id) return miss(`file list answered ${files.status} with no file`);
@@ -63,13 +66,27 @@ async function pair() {
   }
 }
 
+// Whether rooms work: a job or mail that was failing before the deploy is printed below, never a miss.
+const HEALTH = "/api/health?of=rooms";
+/** An active object keeps its old code for up to 5 minutes after a deploy (Cloudflare changelog, 2026-10-30). */
+const GIVE_UP_AT = Date.now() + 5.5 * 60_000;
 // A refused or unresolvable origin fails once here: probing every URL would report each one as a miss.
-const health = await send("GET", "/api/health").catch((/** @type {Error & { cause?: { code?: string } }} */ e) => {
+let health = await send("GET", HEALTH).catch((/** @type {Error & { cause?: { code?: string } }} */ e) => {
   console.error(`live-check: network error reaching ${origin}: ${e.cause?.code ?? e.message}`);
   process.exit(69);
 });
 const NONE = { status: 0, headers: new Headers(), data: null };
-if (health.status !== 200) miss(`/api/health answered ${health.status}`);
+if (health.status !== 200)
+  console.log(
+    `live-check: ${HEALTH} answered ${health.status}; just after a deploy it can take 5 minutes, asking again`,
+  );
+while (health.status !== 200 && Date.now() < GIVE_UP_AT) {
+  await new Promise((resolve) => setTimeout(resolve, 10_000));
+  health = await send("GET", HEALTH).catch(() => NONE);
+}
+if (health.status !== 200) miss(`${HEALTH} answered ${health.status}`);
+else if ((await send("GET", "/api/health").catch(() => NONE)).status !== 200)
+  console.log("live-check: not a miss, but /api/health is not ok; the Worker's log names why (health_failed)");
 for (const [path, policy] of /** @type {const} */ ([
   ["/", "landing"],
   ["/s", "screen"],

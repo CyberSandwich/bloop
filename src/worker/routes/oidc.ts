@@ -3,7 +3,9 @@
 // provider's word: it needs a code mailed to the address the provider vouches for, which also admits an open invite.
 // An address with no account and no invite, an unverified address and a refused identity all take the same road, with
 // a code that is never mailed, so the answer says nothing about who has an account (AUTH-30).
+
 import { z } from "zod";
+import { oidcVerifyBody } from "../../shared/contract/requests-signin.ts";
 import { issueCode, verifyCode } from "../auth/codes.ts";
 import {
   clearCookie,
@@ -33,7 +35,7 @@ import {
   touchIdentity,
 } from "../auth/oidc.ts";
 import { deviceLabel, PUBLIC_ID } from "../auth/sessions.ts";
-import { admits, type SignInWho, safeNext, signInWho, startSession } from "../auth/signin.ts";
+import { admits, nextFor, type SignInWho, safeNext, signInWho, startSession } from "../auth/signin.ts";
 import { signInConnected, signinCode } from "../auth/templates.ts";
 import type { Config, OidcConfig, OidcProvider } from "../config.ts";
 import type { Env } from "../env.ts";
@@ -42,7 +44,7 @@ import { newRef } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { type Route, route } from "../router.ts";
 import { memberRoute } from "./account.ts";
-import { code, emptyBody, ipHash, limited, withConfig, write } from "./common.ts";
+import { emptyBody, limited, netHash, withConfig, write } from "./common.ts";
 
 const PROVIDERS = ["google", "microsoft"] as const satisfies readonly OidcProvider[];
 const NAME: Record<OidcProvider, string> = { google: "Google", microsoft: "Microsoft" };
@@ -74,9 +76,6 @@ const waitingShape = z.object({
   next: z.string(),
 });
 
-/** No challenge id: the code is checked against the one the sealed cookie names, so no other code can stand in. */
-const verifyBody = z.object({ code }).strict();
-
 type Handler = (
   request: Request,
   env: Env,
@@ -94,9 +93,13 @@ const withProvider = (provider: OidcProvider, handler: Handler) =>
     return handler(request, env, config, ctx, { oidc, pepper });
   });
 
+/** The sign-in page at one of its steps, with the checked page asked for, which a new start from there carries on. */
+const signinAt = (step: string, next?: string) =>
+  `/signin${next ? `?next=${encodeURIComponent(next)}` : ""}#oidc=${step}`;
+
 /** Where a failed sign-in or connection lands: the page it came from, which says so in one line. */
-const failedAt = (mode: "signin" | "link"): Response =>
-  withCookies(redirect(mode === "link" ? "/account#connect=failed" : "/signin#oidc=failed"), [
+const failedAt = (mode: "signin" | "link", next?: string): Response =>
+  withCookies(redirect(mode === "link" ? "/account#connect=failed" : signinAt("failed", next)), [
     clearCookie(OIDC_COOKIE),
   ]);
 
@@ -160,10 +163,10 @@ async function codeStep(
     { purpose: "signin", emailNorm: address, known: false },
     ttl,
   );
-  if (issued.limited) return failedAt("signin");
+  if (issued.limited) return failedAt("signin", flow.next);
   if (target) {
     const mail = signinCode({ code: issued.code }, templateConfig(config));
-    void (await mailerFor(env, config, ctx))({ to: address, ...mail, codeScope: await ipHash(request, config) });
+    void (await mailerFor(env, config, ctx))({ to: address, ...mail, codeScope: await netHash(request, config) });
   }
   const waiting = {
     provider: a.provider,
@@ -176,7 +179,7 @@ async function codeStep(
     expiresAt: issued.expiresAt,
     next: flow.next,
   };
-  return withCookies(redirect(`/signin#oidc=${a.provider}`), [
+  return withCookies(redirect(signinAt(a.provider, flow.next)), [
     clearCookie(OIDC_COOKIE),
     await seal(setup.oidc, OIDC_LINK_COOKIE, waiting, ttl),
   ]);
@@ -192,7 +195,7 @@ const callback = (provider: OidcProvider) =>
     if (!opened?.success || opened.data.provider !== provider) return failedAt("signin");
     const flow = opened.data;
     const finished = await finishLogin(provider, setup.oidc, config, new URL(request.url), flow);
-    if (!finished.ok) return failedAt(flow.mode);
+    if (!finished.ok) return failedAt(flow.mode, flow.next);
     const a = finished.asserted;
     const db = dbOf(env.DB);
     const now = Date.now();
@@ -217,7 +220,7 @@ const callback = (provider: OidcProvider) =>
     if (who?.kind !== "member") return codeStep(request, env, config, ctx, setup, flow, a);
     await touchIdentity(db, a.issuer, a.subject, now);
     const cookies = await startSession(env, config, setup.pepper, request, who, provider);
-    return withCookies(redirect(flow.next), [...cookies, clearCookie(OIDC_COOKIE)]);
+    return withCookies(redirect(nextFor(who, flow.next)), [...cookies, clearCookie(OIDC_COOKIE)]);
   });
 
 /** The code mailed after a provider sign-in: it links the identity and signs in, or accepts the open invite. */
@@ -225,7 +228,8 @@ const verify = withConfig(async (request, env, config) => {
   const { oidc } = config.account;
   const pepper = config.secrets.codePepper;
   if (!oidc || !pepper) return fail("not_found");
-  const body = await write(request, config, verifyBody);
+  // No challenge id: the code is checked against the one the sealed cookie names, so no other code can stand in.
+  const body = await write(request, config, oidcVerifyBody);
   if (!body.ok) return body.response;
   const tooMany = await limited(env, "RL_CODE", request, config);
   if (tooMany) return tooMany;
@@ -243,13 +247,14 @@ const verify = withConfig(async (request, env, config) => {
   if (!target) return fail("code_invalid");
   const a: Asserted = { ...waiting, verified: true };
   try {
+    const next = target.kind === "member" ? nextFor(target.who, waiting.next) : waiting.next;
     const cookies =
       target.kind === "member"
         ? await startSession(env, config, pepper, request, target.who, a.provider, [
             identityInsert(db, target.who.userId, a, now),
           ])
         : await acceptByProvider(env, config, pepper, request, target.invite, a, now);
-    return withCookies(json({ signedIn: true, next: waiting.next }), [...cookies, clearCookie(OIDC_LINK_COOKIE)]);
+    return withCookies(json({ signedIn: true, next }), [...cookies, clearCookie(OIDC_LINK_COOKIE)]);
   } catch (error) {
     // The identity or the address was taken first, or the invite died: the batch wrote nothing.
     if (isConstraintError(error)) return fail("code_invalid");

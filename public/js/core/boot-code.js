@@ -12,17 +12,19 @@ export const KEPT = "bloop.resume";
 /** @typedef {{code: string, key: string, at: number}} Kept a refused claim: its code, its Idempotency-Key, when */
 
 /**
- * The kept claim, taken once: read and dropped, so a later visit to /a never replays it. Unused for 5 minutes, or not
- * ours, it is none. Here and not in core/early.js, so a resume never waits on (or loses its code to) a lazy load.
+ * The kept claim, taken once: read and dropped, so a later visit to /a never replays it. Unused for 5 minutes it is
+ * `late`, to be told and never claimed; not ours, it is none. Here and not in core/early.js, so a resume never waits on (or loses its code to) a lazy load.
  * @param {ReturnType<typeof keptStore>} store
- * @returns {Kept | null}
+ * @returns {(Kept & {late: boolean}) | null}
  */
 export function takeClaim(store, now = Date.now()) {
   const raw = store.get(KEPT);
   store.remove(KEPT);
   try {
     const kept = JSON.parse(raw ?? "");
-    return typeof kept?.code === "string" && typeof kept.key === "string" && now - kept.at < 300_000 ? kept : null;
+    return typeof kept?.code === "string" && typeof kept.key === "string"
+      ? { ...kept, late: now - kept.at >= 300_000 }
+      : null;
   } catch {
     return null;
   }

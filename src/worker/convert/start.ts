@@ -15,7 +15,7 @@ export interface StartRequest {
   fileId: string;
   version: number;
   profile: ProfileName;
-  /** What the per-day take counts: the user id (library), or the IP hash (guest and demo). */
+  /** What the per-day take counts: the user id (library), or the network hash (guest; `demoScope` for demo). */
   scope: string;
   target: Target;
   /**
@@ -36,13 +36,17 @@ export type StartResult =
   | { state: "skipped"; code: string; retryAfterSeconds?: number };
 
 /** Queue caps: queued plus running rows, overall, per user and for public (guest and demo) files. */
-const QUEUE_CAPS = { all: 100, user: 5, public: 10 } as const;
+const QUEUE_CAPS = { all: 100, user: 5, public: 10, publicNetwork: 5 } as const;
 
-/** An account's file, library or a signed-in owner's staged one, counts on the account; any other guest file on its IP. */
+const DEMO_SCOPE = "demo:";
+/** A demo screen's scope: kept on the row, so a restart counts it as demo again. */
+export const demoScope = (network: string): string => DEMO_SCOPE + network;
+
+/** An account's file, library or a signed-in owner's staged one, counts on the account; any other on its network. */
 const meterFor = (req: StartRequest) =>
   req.ownerKind === "library" || req.accountId
     ? "convert_user"
-    : req.profile === "demo"
+    : req.profile === "demo" || req.scope.startsWith(DEMO_SCOPE)
       ? "convert_demo"
       : "convert_guest";
 
@@ -116,6 +120,9 @@ async function begin(deps: ConvertDeps, req: StartRequest): Promise<StartResult>
     userId: loc.userId,
     all: QUEUE_CAPS.all,
     mine: req.ownerKind === "library" ? QUEUE_CAPS.user : QUEUE_CAPS.public,
+    ...(req.ownerKind === "guest" && !req.accountId
+      ? { network: { hash: req.scope.replace(DEMO_SCOPE, ""), max: QUEUE_CAPS.publicNetwork } }
+      : {}),
   };
   if (!(await claim(room)))
     return (await hasRoom(deps.db, req.ownerKind, room)) ? { state: "exists" } : refuse("queue_full");

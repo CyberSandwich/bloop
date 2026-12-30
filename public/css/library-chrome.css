@@ -8,14 +8,14 @@
   z-index: var(--z-panel);
   display: grid;
   gap: var(--space-2);
-  min-width: max-content;
+  min-width: var(--side-first);
 }
 .fm-side[hidden] {
   display: none;
 }
 .fm-side > .list {
   margin: 0;
-  box-shadow: var(--sh-nav);
+  box-shadow: var(--sh-edge);
 }
 .fm-side > .list:first-child {
   position: relative;
@@ -45,6 +45,14 @@
   caret-color: var(--robin-deep);
   text-overflow: ellipsis;
 }
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .fm-search {
+    height: 44px;
+  }
+  .fm-search input {
+    align-self: stretch;
+  }
+}
 .fm-search input::-webkit-search-cancel-button {
   display: none;
 }
@@ -69,6 +77,20 @@
   position: absolute;
   inset: -13px;
 }
+/* for a finger the button is 44 px itself, up to the field's side, the disc its middle */
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .fm-clear {
+    width: 44px;
+    height: 44px;
+    margin: 0 -10px 0 -6px;
+    /* not a clear border: high contrast draws one */
+    padding: 13px;
+    background-clip: content-box;
+  }
+  .fm-clear::before {
+    inset: 0;
+  }
+}
 .fm-clear .icon {
   width: 11px;
   height: 11px;
@@ -77,28 +99,43 @@
 .fm-search:has(input:placeholder-shown) .fm-clear {
   display: none;
 }
-/* the clear button (18 px and its 6 px gap) comes out of the field's asked width, so showing it never widens the sidebar */
+/* the clear button (18 px and its 6 px gap; for a finger 34 px in all) comes out of the field's asked width, so showing it
+   never widens the sidebar */
 .fm-search:has(input:not(:placeholder-shown)) input {
   width: calc(7ch - 24px);
 }
-/* the phone's field above the list; it opens with the pull gesture, "/" or a query */
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .fm-search:has(input:not(:placeholder-shown)) input {
+    width: calc(7ch - 34px);
+  }
+}
+/* the field above the list (library/pull.js says when it opens) */
 .fm-pull {
-  display: none;
   height: 0;
   overflow: hidden;
   transition: height var(--dur-enter) var(--ease-out);
 }
+/* open, it cuts nothing: the field's edge stands outside its row. The row holds the field (.fm-search) and the gap the bar
+   leaves over it */
 .fm-pull.is-open {
-  height: 48px;
+  height: calc(40px + var(--inset));
+  overflow: visible;
+  transition:
+    height var(--dur-enter) var(--ease-out),
+    overflow 0s var(--dur-enter) allow-discrete;
+}
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .fm-pull.is-open {
+    height: calc(44px + var(--inset));
+  }
+}
+/* shut, no key lands in it unseen */
+.fm-pull:not(.is-open) {
+  visibility: hidden;
 }
 .fm-pull .fm-search {
   background: var(--surface);
-  box-shadow: var(--sh-nav);
-}
-@container app (max-width: 719.98px) {
-  .fm-pull {
-    display: block;
-  }
+  box-shadow: var(--sh-edge);
 }
 /* a section heading folds its rows (Finder): the chevron at its right edge shows on hover, by key, or while shut, and
    always where there is no hover */
@@ -151,6 +188,7 @@
   border-radius: var(--r-inner);
   background: none;
   font-size: var(--fs-15);
+  text-decoration: none; /* Your Page is a link */
   white-space: nowrap;
   cursor: pointer;
 }
@@ -230,8 +268,13 @@
 }
 
 /* the storage meter: the top bar's slot fills with it; upload and Trash use the same */
-.fm-q-left {
+.fm-q-left,
+.fm-q-least {
   display: none;
+}
+/* the meter's slot is a size container: its width comes from the row, never from its words */
+.fm-store:not(.fm-picked) {
+  container: store / inline-size;
 }
 .fm-store .fm-quota {
   overflow: hidden;
@@ -271,7 +314,7 @@
   align-items: center;
   padding: 0 var(--space-1);
   border-radius: var(--r-path);
-  box-shadow: var(--sh-glass-nav);
+  box-shadow: var(--sh-lift);
   font-size: var(--fs-14);
   white-space: nowrap;
 }
@@ -327,7 +370,7 @@
 .fm-main:not([data-layout="wide"]) .fm-side > .list {
   max-height: calc(100dvh - 2 * var(--inset) - var(--top-room));
   overflow: auto;
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-lift);
 }
 .fm-main[data-layout="phone"] .fm-nav {
   min-height: 44px;
@@ -345,13 +388,30 @@
   .fm-q-left {
     display: inline;
   }
+  /* where the short words do not fit, the figure alone (the title has the full words): each form's widest */
+  @container store (max-width: 68px) {
+    .fm-q-left {
+      display: none;
+    }
+    .fm-q-least {
+      display: inline;
+    }
+  }
+  @container store (max-width: 100px) {
+    :is(.is-upload, .is-trash) .fm-q-left {
+      display: none;
+    }
+    :is(.is-upload, .is-trash) .fm-q-least {
+      display: inline;
+    }
+  }
 }
 /* The fit ladder (library/bar-button.js fitSteps): a row of bar parts that overflows steps down, measured, one step at a
    time, the row carrying fm-fitN. The dock's bars: the sidebar, Sort and Trash icon-only; then Add Link and Move; then
-   New Folder; then Select, Select All and Upload (its black fill still marks it). The chooser's top row: the logo goes,
-   then the ticked strip, then Add Link and Add File to their icons, then Back to its arrow. A button from its step
-   (fm-sN) is its icon alone, the frame's width with --icon-pad both sides; a part with nothing smaller to be (fm-gN)
-   goes. Last, the bar scales down (below). */
+   New Folder; then Select, Select All, Upload (its black fill still marks it) and a move's Cancel. The chooser's top
+   row: the logo goes, then the ticked strip, then Add Link and Add File to their icons, then Back to its arrow. A button
+   from its step (fm-sN) is its icon alone, the frame's width with --icon-pad both sides; a part with nothing smaller to
+   be (fm-gN) goes. Last, the bar scales down (below). */
 :is(.fm-fit1 .fm-s1, .fm-fit2 .fm-s2, .fm-fit3 .fm-s3, .fm-fit4 .fm-s4, .fm-fit5 .fm-s5).framed {
   width: var(--frame-h);
   padding: 0 var(--icon-pad);
@@ -385,10 +445,19 @@
   top: var(--inset);
 }
 
+/* What takes focus (the arrows' next row, its folder's arrow, a name's field) scrolls out from under the standing header. */
+.fm-files :is(.fm-row, .fm-act, .fm-rename) {
+  scroll-margin-top: calc(var(--inset) + var(--list-pad) + var(--head-h));
+}
+/* By key it stops over the dock too. By pointer it does not: a row pressed beside the dock's bars would move the page. */
+:root.keyed .fm-files :is(.fm-row, .fm-act, .fm-rename) {
+  scroll-margin-bottom: var(--dock-h);
+}
+
 /* Once the header is stuck (stuck.js) it draws the card's top itself, so nothing waits on a script mid-scroll (the
    browser moves a sticky box a frame ahead of any scroll listener). ::before covers the page above the card's top and
-   beside it, past its shadow's reach, with the card's rounded top cut out; ::after is that top in glass, the rows
-   blurred passing under it, carrying the card's shadow. ::after runs on below the header, clipped there, so its shadow
+   beside it, past its edge, with the card's rounded top cut out; ::after is that top in glass, the rows
+   blurred passing under it, carrying the card's edge. ::after runs on below the header, clipped there, so its edge
    is full where the card's own resumes. */
 .fm-files.is-stuck {
   --cover-reach: 24px;
@@ -401,6 +470,8 @@
   pointer-events: none;
 }
 .fm-files.is-stuck .fm-head::before {
+  /* only the margin beside the card: any further and the page slides sideways */
+  --cover-reach: var(--inset);
   --x: calc(-1 * (var(--list-pad) + var(--cover-reach)));
   --kept: linear-gradient(black 0 0);
   --corner: var(--r-list) var(--r-list) no-repeat;
@@ -427,7 +498,7 @@
     ),
     var(--glass);
   backdrop-filter: var(--glass-filter);
-  box-shadow: var(--glass-edge), var(--sh-nav);
+  box-shadow: var(--sh-edge);
   clip-path: inset(calc(-1 * var(--cover-reach)) calc(-1 * var(--cover-reach)) var(--cover-reach));
 }
 @media (prefers-reduced-transparency: reduce) {

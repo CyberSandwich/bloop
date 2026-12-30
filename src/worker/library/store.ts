@@ -5,19 +5,15 @@
 
 import { EXTS, isFormat, isNative, previewTier } from "../../../public/js/shared/formats.js";
 import { DAY_MS } from "../../../public/js/shared/units.js";
-import { NAME_MAX } from "../../shared/name-rule.ts";
 import type { BatchDb, Db, Statement } from "../auth/db.ts";
 import { IDLE_DAYS } from "../auth/sessions.ts";
 import { DAY_HELD } from "../convert/codes.ts";
 import { type Info, infoSchema } from "../convert/contract.ts";
-import { base64url, fromBase64url } from "../ids.ts";
-import { natural, renamed, suffixed } from "./names.ts";
+import { renamed, suffixed } from "./names.ts";
 
 export type LibDb = BatchDb;
 export const libDbOf = (binding: unknown): LibDb => binding as LibDb;
 
-export const UP_NEXT_MAX = 12;
-const PAGE_SIZE = 200;
 /** A restore closes this long before a file or folder is due, so clock skew cannot bring back a row whose bytes are going. */
 export const RESTORE_MARGIN_MS = 300_000;
 /** D1 binds at most 100 parameters a statement; an id list stays under it with room for the fixed ones. */
@@ -54,19 +50,29 @@ export const PARENT_LIVE =
  * start and publish import it, so what a presenter may fetch and what a conversion may publish never drift.
  */
 export const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
-export const SERVABLE_WHERE =
-  "f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active' AND u.suspended_at IS NULL";
+const KEPT_WHERE = "f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active'";
+export const SERVABLE_WHERE = `${KEPT_WHERE} AND u.suspended_at IS NULL`;
 /** The same rule for one owner: ?1 is the owner. */
 const SERVABLE_SQL = `f.user_id = ?1 AND ${SERVABLE_WHERE}`;
 
 /** The table's own constant extensions, never input, as an SQL list. */
 const sqlList = (exts: readonly string[]): string => exts.map((e) => `'${e}'`).join(", ");
 /**
- * A servable file a screen can show now (formats.js `presentable`): a format of the table, and native or its
- * version's conversion done. Not part of the serving rule, which a conversion must pass before it can be done.
+ * A conversion a screen may show: `done`, or a video's `ready720` with no stage, its 720p the last output. With a stage
+ * the full encode still runs and replaces that file, which would change it under a screen playing it. Here and not in
+ * convert/results.ts, which imports this module: the SQL below is built on load.
  */
-const PRESENTABLE_SQL = `f.ext IN (${sqlList(EXTS)}) AND (f.ext IN (${sqlList(EXTS.filter(isNative))})
-  OR EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version AND d.owner_kind = 'library' AND d.status = 'done'))`;
+export const isFinal = (status: string, stage: string | null): boolean =>
+  status === "done" || (status === "ready720" && stage === null);
+const FINAL_SQL = "(d.status = 'done' OR (d.status = 'ready720' AND d.stage IS NULL))";
+/** A conversion on its way, one held for a free slot or to the next UTC day among them. */
+const COMING_SQL = `(d.status IN ('queued', 'running', 'ready720') OR (d.status = 'skipped' AND d.error IN (${sqlList(["queue_full", ...DAY_HELD])})))`;
+/**
+ * A servable file the phone lists: a format of the table, and native or its version's conversion final or on its way
+ * (`preparing` below). Not part of the serving rule, which a conversion must pass before it can be done.
+ */
+const LISTED_SQL = `f.ext IN (${sqlList(EXTS)}) AND (f.ext IN (${sqlList(EXTS.filter(isNative))})
+  OR EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version AND d.owner_kind = 'library' AND (${FINAL_SQL} OR ${COMING_SQL})))`;
 /**
  * A fetch on behalf of a screen also needs the pairing's session to be alive, neither expired nor idle as `lookup` reads
  * it: ?2 is its public id, ?3 the time.
@@ -129,19 +135,27 @@ const servableOf = (r: ServableRow): Servable => ({
 const pinnedSql = (pinned: Pinned | null) => (pinned ? ` AND ${PINNED_SQL}` : "");
 const pinnedBinds = (pinned: Pinned | null): unknown[] => (pinned ? [pinned.publicId, pinned.now] : []);
 
+/**
+ * In place of a pin: an admin's look at what a public page showed (public/review.ts), on nobody's phone session. The
+ * suspension of the account does not end it, or no appeal against one could be answered. No route of a member names it.
+ */
+export const ADMIN_LOOK = "admin_look";
+
 /** The refs that are servable right now, by id, in one query per 90. A ref naming another version is not servable. */
 export async function servable(
   db: Db,
   userId: string,
   refs: readonly Ref[],
-  pinned: Pinned | null,
+  by: Pinned | typeof ADMIN_LOOK | null,
 ): Promise<Map<string, Servable>> {
   const found = new Map<string, Servable>();
+  const pinned = by === ADMIN_LOOK ? null : by;
+  const rule = by === ADMIN_LOOK ? KEPT_WHERE : SERVABLE_WHERE;
   const first = pinned ? 4 : 2;
   for (const part of chunks(refs)) {
     const { results } = await db
       .prepare(
-        `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)}
+        `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE f.user_id = ?1 AND ${rule}${pinnedSql(pinned)}
          AND f.id IN (${marks(first, part.length)})`,
       )
       .bind(userId, ...pinnedBinds(pinned), ...part.map((r) => r.id))
@@ -153,7 +167,6 @@ export async function servable(
 }
 
 export type View = "files" | "trash";
-export type Sort = "updated" | "name" | "size" | "kind";
 
 interface DerivedState {
   state: "none" | "preparing" | "ready" | "failed";
@@ -180,13 +193,10 @@ export interface FileRow {
   openedAt: number | null;
   /** The folder it sits in; null at the root. */
   folderId: string | null;
-  selected: boolean;
   trashedAt: number | null;
   purgeAfter: number | null;
   disabled: boolean;
   derived: DerivedState;
-  /** The name of the folder the file sits in; set only on Up Next's rows from other folders (a root file has none). */
-  folder?: string;
 }
 
 interface DbFile {
@@ -202,7 +212,6 @@ interface DbFile {
   last_presented_at: number | null;
   opened_at: number | null;
   folder_id: string | null;
-  selected_at: number | null;
   trashed_at: number | null;
   purge_after: number | null;
   disabled_at: number | null;
@@ -215,7 +224,7 @@ interface DbFile {
 }
 
 const ROW_SQL = `SELECT f.id, f.version, f.name, f.ext, f.bytes, f.status, f.refusal, f.created_at, f.updated_at, f.last_presented_at,
-  f.opened_at, f.folder_id, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
+  f.opened_at, f.folder_id, f.trashed_at, f.purge_after, f.disabled_at,
   d.status AS d_status, d.stage AS d_stage, d.error AS d_error, d.pages AS d_pages, d.fonts_missing AS d_fonts, d.meta AS d_meta
   FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
   WHERE f.user_id = ?1 AND f.status != 'purged'`;
@@ -281,7 +290,6 @@ const rowOf = (r: DbFile): FileRow => ({
   lastPresentedAt: r.last_presented_at,
   openedAt: r.opened_at,
   folderId: r.folder_id,
-  selected: r.selected_at !== null && r.trashed_at === null,
   trashedAt: r.trashed_at,
   purgeAfter: r.purge_after,
   disabled: r.disabled_at !== null,
@@ -302,108 +310,11 @@ export async function fileRow(db: Db, userId: string, id: string): Promise<FileR
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The sort a view uses. Trash is by due time, soonest first; `updated` is newest first, `size` largest first. */
-const orders: Record<Sort, (a: FileRow, b: FileRow) => number> = {
-  updated: (a, b) => b.updatedAt - a.updatedAt || byId(b.id, a.id),
-  name: (a, b) => natural.compare(a.name, b.name) || byId(a.id, b.id),
-  size: (a, b) => b.bytes - a.bytes || byId(a.id, b.id),
-  kind: (a, b) => natural.compare(a.ext, b.ext) || natural.compare(a.name, b.name) || byId(a.id, b.id),
-};
-const trashOrder = (a: FileRow, b: FileRow): number => (a.purgeAfter ?? 0) - (b.purgeAfter ?? 0) || byId(a.id, b.id);
-
-/**
- * A cursor is the sort it was made for, the last row's id and the one value its view sorts by, as UTF-8 JSON in
- * base64url (`btoa` alone takes Latin-1 only): it still works after that row is deleted.
- */
-const KEY_FIELDS = ["updatedAt", "name", "bytes", "purgeAfter", "kind"] as const;
-type KeyField = (typeof KEY_FIELDS)[number];
+const newestFirst = (a: FileRow, b: FileRow): number => b.updatedAt - a.updatedAt || byId(b.id, a.id);
 /** The longest id a route accepts. */
 export const ID_MAX_CHARS = 64;
-/** The base64 length of the largest cursor: the longest field tag, the longest id and a name at 4 UTF-8 bytes a character. */
-export const CURSOR_MAX_CHARS = Math.ceil(
-  ((2 + Math.max(...KEY_FIELDS.map((f) => f.length)) + 2 + 1 + ID_MAX_CHARS + 2 + 1 + NAME_MAX * 4 + 12) * 4) / 3,
-);
-const keyField = (view: View, sort: Sort): KeyField =>
-  view === "trash"
-    ? "purgeAfter"
-    : sort === "updated"
-      ? "updatedAt"
-      : sort === "name"
-        ? "name"
-        : sort === "kind"
-          ? "kind"
-          : "bytes";
-
-interface Cursor {
-  id: string;
-  key: string | number;
-}
-const cursorOf = (r: FileRow, field: KeyField): string => {
-  const key = field === "purgeAfter" ? (r.purgeAfter ?? 0) : field === "kind" ? `${r.ext}\0${r.name}` : r[field];
-  return base64url(new TextEncoder().encode(JSON.stringify([field, r.id, key])));
-};
-
-function readCursor(text: string, field: KeyField): Cursor | null {
-  try {
-    const c: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fromBase64url(text)),
-    );
-    if (!Array.isArray(c) || c.length !== 3) return null;
-    const [tag, id, key] = c as [unknown, unknown, unknown];
-    if (tag !== field) return null;
-    const keyOk = field === "name" || field === "kind" ? typeof key === "string" : Number.isSafeInteger(key);
-    return typeof id === "string" && keyOk ? { id, key: key as string | number } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A cursor's row stands in for the real one in the comparator: only the field that orders the view is read. */
-const asRow = (c: Cursor, field: KeyField): FileRow => {
-  const [ext = "", name = ""] = field === "kind" ? String(c.key).split("\0") : [];
-  return (field === "kind" ? { id: c.id, ext, name } : { id: c.id, [field]: c.key }) as unknown as FileRow;
-};
-
-export type Page = { ok: true; files: FileRow[]; next: string | null } | { ok: false };
-
-/**
- * One page of the files view or the trash view. The rows come from one indexed read of the owner's prefix, which
- * LIBRARY_MAX_FILES bounds, so every sort is in memory and the cursor is keyset over (sort key, id). `ok: false` is a
- * cursor that is not ours.
- */
-export async function listFiles(
-  db: Db,
-  userId: string,
-  view: View,
-  sort: Sort,
-  cursor: string | null,
-  folderId: string | null = null,
-  reverse = false,
-): Promise<Page> {
-  const field = keyField(view, sort);
-  const after = cursor === null ? null : readCursor(cursor, field);
-  if (cursor !== null && !after) return { ok: false };
-  // The trash lists a file the user trashed itself; one a trashed folder took is part of that folder's row.
-  const { results } = await db
-    .prepare(
-      view === "trash"
-        ? `${ROW_SQL} AND f.trashed_at IS NOT NULL AND f.trashed_via IS NULL`
-        : `${ROW_SQL} AND f.trashed_at IS NULL AND f.folder_id IS ?2`,
-    )
-    .bind(userId, ...(view === "trash" ? [] : [folderId]))
-    .all<DbFile>();
-  const base = view === "trash" ? trashOrder : orders[sort];
-  const order = reverse && view !== "trash" ? (a: FileRow, b: FileRow) => base(b, a) : base;
-  const sorted = results.map(rowOf).sort(order);
-  const rest = after ? sorted.filter((r) => order(r, asRow(after, field)) > 0) : sorted;
-  const files = rest.slice(0, PAGE_SIZE);
-  const last = files.at(-1);
-  return {
-    ok: true,
-    files,
-    next: rest.length > PAGE_SIZE && last ? cursorOf(last, field) : null,
-  };
-}
+/** The trash's order: by due time, soonest first. */
+const trashOrder = (a: FileRow, b: FileRow): number => (a.purgeAfter ?? 0) - (b.purgeAfter ?? 0) || byId(a.id, b.id);
 
 /** Every file of the owner in one view, for the whole-library read: the files view's rows in every folder, or the trash's own rows. */
 export async function allFiles(db: Db, userId: string, view: View): Promise<FileRow[]> {
@@ -411,46 +322,12 @@ export async function allFiles(db: Db, userId: string, view: View): Promise<File
     .prepare(`${ROW_SQL} AND f.trashed_at IS ${view === "trash" ? "NOT NULL AND f.trashed_via IS NULL" : "NULL"}`)
     .bind(userId)
     .all<DbFile>();
-  return results.map(rowOf).sort(view === "trash" ? trashOrder : orders.updated);
+  return results.map(rowOf).sort(view === "trash" ? trashOrder : newestFirst);
 }
 
 /** Opening a file (a preview or download link minted) is its last use; only this owner's row can change. */
 export async function markOpened(db: Db, userId: string, id: string, now: number): Promise<void> {
   await db.prepare("UPDATE library_file SET opened_at = ?3 WHERE user_id = ?1 AND id = ?2").bind(userId, id, now).run();
-}
-
-/** Up Next as ids, in tick order, trashed rows left out. */
-const SELECTED_SQL = "user_id = ?1 AND selected_at IS NOT NULL AND trashed_at IS NULL AND status != 'purged'";
-const SELECTED_COUNT = `(SELECT count(*) FROM library_file WHERE ${SELECTED_SQL})`;
-
-/** Up Next's rows whose id is not in `shown`: the files ticked in other folders, which the Up Next card still lists. */
-export async function upNextElsewhere(db: Db, userId: string, shown: ReadonlySet<string>): Promise<FileRow[]> {
-  const { results } = await db
-    .prepare(`${ROW_SQL} AND f.selected_at IS NOT NULL AND f.trashed_at IS NULL ORDER BY f.selected_at, f.id`)
-    .bind(userId)
-    .all<DbFile>();
-  const { results: homes } = await db
-    .prepare(
-      `SELECT f.id, g.name FROM library_file f JOIN library_folder g ON g.id = f.folder_id AND g.user_id = f.user_id
-       WHERE f.user_id = ?1 AND f.selected_at IS NOT NULL AND f.trashed_at IS NULL`,
-    )
-    .bind(userId)
-    .all<{ id: string; name: string }>();
-  const folderOf = new Map(homes.map((h) => [h.id, h.name]));
-  return results
-    .filter((r) => !shown.has(r.id))
-    .map((r) => {
-      const folder = folderOf.get(r.id);
-      return folder === undefined ? rowOf(r) : { ...rowOf(r), folder };
-    });
-}
-
-export async function upNext(db: Db, userId: string): Promise<string[]> {
-  const { results } = await db
-    .prepare(`SELECT id FROM library_file WHERE ${SELECTED_SQL} ORDER BY selected_at, id`)
-    .bind(userId)
-    .all<{ id: string }>();
-  return results.map((r) => r.id);
 }
 
 export interface Overview {
@@ -488,7 +365,7 @@ export async function overview(db: Db, userId: string, defaultQuota: number): Pr
   };
 }
 
-export type Change = "ok" | "not_found" | "bad_request" | "up_next_full";
+export type Change = "ok" | "not_found" | "bad_request";
 
 const OWNED = "user_id = ?1 AND id = ?2 AND status != 'purged'";
 
@@ -543,79 +420,15 @@ async function liveNamed(db: Db, userId: string, folderId: string | null): Promi
   return results;
 }
 
-/** Absolute state: ticking a ticked row, or unticking an unticked one, is a success that changes nothing. */
-export async function setSelected(
-  db: Db,
-  userId: string,
-  id: string,
-  selected: boolean,
-  now: number = Date.now(),
-): Promise<Change> {
-  const row = await db
-    .prepare(`SELECT selected_at FROM library_file WHERE ${OWNED} AND trashed_at IS NULL`)
-    .bind(userId, id)
-    .first<{ selected_at: number | null }>();
-  if (!row) return "not_found";
-  if (!selected) {
-    await db
-      .prepare(`UPDATE library_file SET selected_at = NULL WHERE ${OWNED} AND trashed_at IS NULL`)
-      .bind(userId, id)
-      .run();
-    return "ok";
-  }
-  if (row.selected_at !== null) return "ok";
-  const done = await db
-    .prepare(
-      `UPDATE library_file SET selected_at = ?3
-       WHERE ${OWNED} AND trashed_at IS NULL AND status = 'ready' AND disabled_at IS NULL AND selected_at IS NULL
-         AND ${SELECTED_COUNT} < ${UP_NEXT_MAX}`,
-    )
-    .bind(userId, id, now)
-    .run();
-  if (done.meta.changes === 1) return "ok";
-  const again = await fileRow(db, userId, id);
-  return again?.selected ? "ok" : again && again.status === "ready" && !again.disabled ? "up_next_full" : "not_found";
-}
-
-/**
- * The whole of Up Next in one batch: rows not named lose their tick, each named row gets `now + position`, guarded as
- * a tick is. Returns the order that resulted, which is what the caller shows.
- */
-export async function setUpNext(db: LibDb, userId: string, ids: readonly string[], now: number): Promise<string[]> {
-  const kept = [...new Set(ids)].slice(0, UP_NEXT_MAX);
-  const clear = db
-    .prepare(
-      `UPDATE library_file SET selected_at = NULL
-       WHERE user_id = ?1 AND selected_at IS NOT NULL AND trashed_at IS NULL AND id NOT IN (${marks(2, kept.length || 1)})`,
-    )
-    .bind(userId, ...(kept.length ? kept : [""]));
-  const set = kept.map((id, i) =>
-    db
-      .prepare(
-        `UPDATE library_file SET selected_at = ?3
-         WHERE ${OWNED} AND trashed_at IS NULL AND status = 'ready' AND disabled_at IS NULL
-           AND (selected_at IS NOT NULL OR ${SELECTED_COUNT} < ${UP_NEXT_MAX})`,
-      )
-      .bind(userId, id, now + i),
-  );
-  await db.batch([clear, ...set]);
-  return upNext(db, userId);
-}
-
-/** Into the trash, due `trashDays` on. The tick stays, so a restore puts the file back in its Up Next place. */
+/** Into the trash, due `trashDays` on. */
 export const trashStatement = (db: Db, userId: string, id: string, now: number, trashDays: number): Statement =>
   db
     .prepare(`UPDATE library_file SET trashed_at = ?3, purge_after = ?4 WHERE ${OWNED} AND trashed_at IS NULL`)
     .bind(userId, id, now, now + trashDays * DAY_MS);
 
-export async function trash(db: Db, userId: string, id: string, now: number, trashDays: number): Promise<Change> {
-  const done = await trashStatement(db, userId, id, now, trashDays).run();
-  return done.meta.changes === 1 ? "ok" : "not_found";
-}
-
 /**
- * Back from the trash while it is more than the margin from due. A file whose tick would be the 13th loses the tick in
- * the same statement. The purge takes `purge_after <= now`, so the two sets never meet.
+ * Back from the trash while it is more than the margin from due. The purge takes `purge_after <= now`, so the two sets
+ * never meet.
  */
 export const restoreStatement = (db: Db, userId: string, id: string, now: number): Statement =>
   db
@@ -623,16 +436,10 @@ export const restoreStatement = (db: Db, userId: string, id: string, now: number
       // A file whose folder is itself in the trash (or gone) comes back to the root, where it can be seen.
       `UPDATE library_file SET trashed_at = NULL, purge_after = NULL,
          folder_id = CASE WHEN folder_id IS NULL OR EXISTS (
-           SELECT 1 FROM library_folder g WHERE g.id = library_file.folder_id AND g.trashed_at IS NULL) THEN folder_id END,
-         selected_at = CASE WHEN selected_at IS NOT NULL AND ${SELECTED_COUNT} >= ${UP_NEXT_MAX} THEN NULL ELSE selected_at END
+           SELECT 1 FROM library_folder g WHERE g.id = library_file.folder_id AND g.trashed_at IS NULL) THEN folder_id END
        WHERE ${OWNED} AND trashed_at IS NOT NULL AND trashed_via IS NULL AND purge_after > ?3`,
     )
     .bind(userId, id, now + RESTORE_MARGIN_MS);
-
-export async function restore(db: Db, userId: string, id: string, now: number): Promise<Change> {
-  const done = await restoreStatement(db, userId, id, now).run();
-  return done.meta.changes === 1 ? "ok" : "not_found";
-}
 
 /**
  * Delete Now and Empty Trash: the trashed rows named (or all of them) become due at once, which closes restore, and
@@ -660,22 +467,30 @@ export async function makeDue(db: Db, userId: string, ids: readonly string[] | "
   return n;
 }
 
-/** What the library source lists: Up Next first in its order, then the newest, at most `limit`, every one presentable. */
+/** What the library source lists: the newest first, at most `limit`. `preparing`: a native file's conversion waits or runs now, not one held to the next day; any other's is not final yet. `held`: a daily cap stopped it (not `busy`, which may start again any minute). */
 export async function servableRecent(
   db: Db,
   userId: string,
   pinned: Pinned | null,
   limit: number,
-): Promise<Servable[]> {
+): Promise<(Servable & { fontsMissing: string[]; preparing: boolean; held: boolean })[]> {
   const { results } = await db
     .prepare(
-      `SELECT ${SERVABLE_COLUMNS} FROM ${SERVABLE_FROM} WHERE ${SERVABLE_SQL}${pinnedSql(pinned)}
-       AND ${PRESENTABLE_SQL}
-       ORDER BY f.selected_at IS NULL, f.selected_at, f.updated_at DESC, f.id LIMIT ?${pinned ? 4 : 2}`,
+      `SELECT ${SERVABLE_COLUMNS}, d.status AS d_status, d.stage AS d_stage, d.error AS d_error, CASE WHEN ${FINAL_SQL} THEN d.fonts_missing END AS d_fonts
+       FROM ${SERVABLE_FROM} LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version AND d.owner_kind = 'library'
+       WHERE ${SERVABLE_SQL}${pinnedSql(pinned)}
+       AND ${LISTED_SQL}
+       ORDER BY f.updated_at DESC, f.id LIMIT ?${pinned ? 4 : 2}`,
     )
     .bind(userId, ...pinnedBinds(pinned), limit)
-    .all<ServableRow>();
-  return results.map(servableOf);
+    .all<ServableRow & Pick<DbFile, "d_status" | "d_stage" | "d_error" | "d_fonts">>();
+  return results.map((r) => {
+    const { state, error } = derivedStateOf(r.d_status, r.d_error, r.ext);
+    const native = isFormat(r.ext) && isNative(r.ext);
+    const preparing = native ? state === "preparing" && error === null : !isFinal(r.d_status ?? "", r.d_stage);
+    const held = state === "preparing" && error !== null && error !== "busy";
+    return { ...servableOf(r), fontsMissing: fontsOf(r.d_fonts), preparing, held };
+  });
 }
 
 /** The approve's batch: the files a screen was just given are the last presented. Only this owner's rows can change. */

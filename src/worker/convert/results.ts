@@ -1,8 +1,10 @@
 // Every write to the `derived` table (one row per version, the truth every page reads). Each write is one statement
 // guarded by (file_id, version, run_id) and the prior status, so a stale writer changes nothing and is told so.
 import { z } from "zod";
+import type { DerivedFlags, PhoneItemExtra } from "../../shared/protocol.ts";
 import type { Db } from "../auth/db.ts";
-import { marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { validExtra } from "../items.ts";
+import { isFinal, marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
 import { DAY_HELD, MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
 import type { Info } from "./contract.ts";
@@ -63,10 +65,36 @@ const derivedRowSchema = z.object({
 });
 export type DerivedRow = z.infer<typeof derivedRowSchema>;
 
-/** Queued plus running rows, overall, for guest and demo files, and for one user's (one `?`: the user id). A row with no run id is held by no Converter, so it takes no slot. */
+/** The flags and phone extras of a final conversion, or null for a row that is not final (`isFinal`) or not readable. */
+export function convertedOf(row: DerivedRow): { derived: DerivedFlags; extra: PhoneItemExtra } | null {
+  if (!isFinal(row.status, row.stage) || row.outputs === null) return null;
+  try {
+    const outputs = outputsSchema.parse(JSON.parse(row.outputs));
+    const fonts: unknown = row.fonts_missing === null ? [] : JSON.parse(row.fonts_missing);
+    const extra = { notes: row.has_notes === 1, fontsMissing: fonts };
+    return {
+      derived: {
+        slides: outputs.groups.slides,
+        pdf: outputs.groups.pdf,
+        pages: row.pages,
+        motion: row.has_motion === 1,
+      },
+      extra: validExtra(extra) ? extra : { notes: extra.notes, fontsMissing: [] },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Queued plus running rows: overall, for guest and demo files of people with no account, for one network of those
+ * (one `?`: its hash), and for one user's (one `?`: the user id). A row with no run id is held by no Converter, so it
+ * takes no slot.
+ */
 const COUNT = {
   all: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL)`,
-  guest: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest')`,
+  guest: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest' AND guest_user IS NULL)`,
+  network: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest' AND guest_user IS NULL AND replace(guest_scope, 'demo:', '') = ?)`,
   user: `(SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?)`,
 };
 
@@ -78,21 +106,25 @@ export interface GuestCtx {
   accountId: string | null;
 }
 
-/** The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). */
+/**
+ * The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). A
+ * guest file of a signed-in owner names no `network` and answers to the total alone.
+ */
 export interface Room {
   userId: string | null;
   all: number;
   mine: number;
+  network?: { hash: string; max: number };
 }
 
 /** The cap check as SQL and its binds, in text order; no room means no cap. */
 function roomOf(ownerKind: OwnerKind, room?: Room): [string, (string | number)[]] {
   if (!room) return ["true", []];
-  const library = ownerKind === "library";
-  return [
-    `${COUNT.all} < ? AND ${library ? COUNT.user : COUNT.guest} < ?`,
-    [room.all, ...(library ? [room.userId ?? ""] : []), room.mine],
-  ];
+  if (ownerKind === "library")
+    return [`${COUNT.all} < ? AND ${COUNT.user} < ?`, [room.all, room.userId ?? "", room.mine]];
+  const net = room.network;
+  if (!net) return [`${COUNT.all} < ?`, [room.all]];
+  return [`${COUNT.all} < ? AND ${COUNT.guest} < ? AND ${COUNT.network} < ?`, [room.all, room.mine, net.hash, net.max]];
 }
 
 /** Whether the queue has a slot now: what a failed capped claim asks, to tell a full queue from a version that cannot run. */
@@ -311,14 +343,20 @@ export async function staleRuns(
   db: Db,
   before: number,
   limit = 50,
-): Promise<{ fileId: string; version: number; runId: string; guestScreen: string | null }[]> {
+): Promise<{ fileId: string; version: number; runId: string; guestScreen: string | null; updatedAt: number }[]> {
   const { results } = await db
     .prepare(
-      `SELECT file_id, version, run_id, guest_screen FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
+      `SELECT file_id, version, run_id, guest_screen, updated_at FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
     )
     .bind(before, limit)
-    .all<{ file_id: string; version: number; run_id: string; guest_screen: string | null }>();
-  return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id, guestScreen: r.guest_screen }));
+    .all<{ file_id: string; version: number; run_id: string; guest_screen: string | null; updated_at: number }>();
+  return results.map((r) => ({
+    fileId: r.file_id,
+    version: r.version,
+    runId: r.run_id,
+    guestScreen: r.guest_screen,
+    updatedAt: r.updated_at,
+  }));
 }
 
 export interface Retry {

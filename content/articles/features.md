@@ -8,7 +8,7 @@ published: 2026-11-25
 datePending: true
 ---
 
-Bloop puts your files on a shared screen from your phone. This page lists what it does today and what comes next.
+Bloop puts your files on the room's screen from your phone. This page lists what it does today and what comes next.
 
 ## Present From Your Phone {#present}
 
@@ -19,10 +19,6 @@ Scan the QR code on the screen with your phone's camera. Your phone shows three 
 Add your slides, documents, PDFs, spreadsheets, photos and videos once, from your phone or your computer. Bloop prepares each one to show in the browser, so a deck still shows on a PC without PowerPoint.
 
 Your files stay yours: kept in the EU, and deleted when you say. A deleted file waits in Trash first, so you can restore it ([how long](/privacy#retention)).
-
-## Up Next {#up-next}
-
-Mark the files for your next talk as Up Next, at your desk. At the lectern, one tap on the right number opens them.
 
 ## On the Screen {#screen}
 

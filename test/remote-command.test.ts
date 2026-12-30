@@ -12,7 +12,14 @@ const deck = (id: string) => ({
   derived: { slides: true, pages: 5 },
 });
 const view = (shown: object) =>
-  ({ mode: "live", kind: "owner", v: 1, seq: 0, items: [deck("i1"), deck("i2")], shown }) as never;
+  ({
+    mode: "live",
+    kind: "owner",
+    v: 1,
+    seq: 0,
+    items: [deck("i1"), deck("i2"), { kind: "other", id: "i3", title: "Board Game" }],
+    shown,
+  }) as never;
 
 /** The one command a tap posts over a view showing `shown`, or undefined when the tap changes nothing. */
 async function sent(shown: object, tap: object) {
@@ -76,6 +83,53 @@ describe("remote commands over builds", () => {
     const command = await sent(at(3, { step: 2, steps: 4 }), tap);
     expect(command).toMatchObject({ page: 3, step: 2, ...want });
     expect(command).not.toHaveProperty("steps");
+  });
+
+  // A Next pressed to bring the picture back turned the slide behind the black.
+  it.each<[string, object, object]>([
+    ["next only brings the picture back", NEXT, at(3, { step: 1 })],
+    ["the button again brings it back", { black: true }, at(3, { step: 1 })],
+    ["the row on the screen brings it back", { item: "i1" }, at(3, { step: 1 })],
+    ["another row shows that file", { item: "i2" }, { ...at(1), item: "i2" }],
+    ["stop stops", { present: true }, { ...at(3, { step: 1 }), present: false }],
+  ])("while the screen is black, %s", async (_name, tap, want) => {
+    const command = await sent(at(3, { step: 1, steps: 4, black: true }), tap);
+    expect(command).toMatchObject(want);
+    expect(command).not.toHaveProperty("black");
+  });
+
+  it("black goes out only while presenting", async () => {
+    expect(await sent(at(3), { black: true })).toMatchObject({ page: 3, black: true });
+    expect(await sent({ ...at(3), present: false }, { black: true })).toBeUndefined();
+  });
+
+  // Break: a later version put an item on the stage that this page cannot present, and Black asks for what is refused.
+  it("nothing goes out for an item the phone cannot present, and another file still comes up", async () => {
+    const stage = { item: "i3", page: 1, present: true };
+    for (const tap of [{ black: true }, { present: true }, NEXT, PREV]) expect(await sent(stage, tap)).toBeUndefined();
+    expect(await sent(stage, { item: "i1" })).toMatchObject({ item: "i1", page: 1, present: true });
+  });
+
+  // A deck left for a video opened on its first slide again, in front of the room.
+  it("a file picked again opens where this phone left it, and a new one at its start", async () => {
+    let shown: object = at(3, { step: 2, steps: 4 });
+    const posted: Record<string, unknown>[] = [];
+    const remote = createRemote({
+      view: () => view(shown),
+      post: async (command: Record<string, unknown>) => {
+        posted.push(command);
+        shown = command;
+        return { ok: true, value: view(shown) };
+      },
+      adopt: () => {},
+      refused: () => {},
+      paint: () => {},
+    } as never);
+    await remote.tap({ item: "i2" });
+    await remote.tap({ item: "i1" });
+    expect(posted[0]).toMatchObject({ item: "i2", page: 1 });
+    expect(posted[0]).not.toHaveProperty("step");
+    expect(posted[1]).toMatchObject({ item: "i1", page: 3, step: 2 });
   });
 
   it("a second tap while the first is out still walks builds", () => {

@@ -1,5 +1,5 @@
 /* What arrives on /signin after its first paint (auth/card.js loads it, with the first tap at the latest): the switch's tint
-   that slides from one side to the other, the notice at the page's foot, and where the mark stands on a phone. */
+   that slides from one side to the other, the notice under the card, and where the mark stands on a phone. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
 .fm-glide-box {
   isolation: isolate;
@@ -13,19 +13,57 @@
 .signin .tab[aria-pressed="true"].is-arriving {
   background: none;
 }
-/* The notice: a toast row (components.css .toast) that stays, its words set for reading, as many lines as they need. At the
-   page's foot; in a short window it follows the card. */
+/* The notice: a toast row (components.css .toast) that stays, its words set for reading, as many lines as they need. It stands
+   in the page's flow under the card, so the two never meet; its row opens on the card's own clock. */
+body {
+  grid-template-rows: minmax(0, 1fr) auto minmax(min-content, 1fr);
+}
+.column.signin {
+  grid-row: 2;
+}
+/* The later steps have no switch over them, so a short window keeps no room for one. */
+.column.signin:has(> form[hidden]) {
+  margin-top: 0;
+}
 .notice {
-  position: fixed;
+  position: static;
   z-index: var(--z-bar);
-  inset: auto var(--space-4) calc(var(--inset) + 12px + env(safe-area-inset-bottom));
-  display: flex;
-  justify-content: center;
+  grid-row: 3;
+  grid-column: 1 / -1;
+  align-self: start;
+  display: grid;
+  grid-template-rows: 0fr;
+  justify-items: center;
+  width: 100%;
+  /* in a short window it stands in the foot's padding */
+  margin-bottom: calc(12px - var(--frame-h) - var(--space-4));
+  transition: grid-template-rows var(--dur-morph) var(--ease-morph);
+  /* It rises from under its place: clipped, with a margin for its shadow no larger than the room under it, the way up adds no
+     height to the page. */
+  overflow: clip;
+  overflow-clip-margin: 16px;
   pointer-events: none;
 }
+@media (min-width: 640px) and (min-height: 540px) {
+  .notice {
+    overflow-clip-margin: 48px;
+  }
+}
+.notice:has(> .toast:not(.out)) {
+  grid-template-rows: 1fr;
+}
 .notice > .toast {
-  max-width: 420px;
+  grid-area: 1 / 1;
+  align-self: start;
+  min-height: 0;
+  /* as wide as the card it stands under */
+  width: 100%;
+  max-width: 400px;
+  margin-top: var(--space-3);
   pointer-events: auto;
+}
+.notice > .toast.out {
+  position: absolute;
 }
 /* its own rise (card.js), not the toast's entrance */
 .notice .toast > * {
@@ -54,7 +92,6 @@
 .notice strong {
   font-size: var(--fs-17);
   line-height: 1.3;
-  white-space: normal;
 }
 .notice .toast-text {
   padding-block: var(--space-1);
@@ -67,40 +104,42 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
-.signin:has(> form[hidden]) .notice {
+body:has(> .signin > form[hidden]) > .notice {
   display: none;
 }
-/* The card clears the notice under it, where the card stands at the page's foot. */
-@media (max-width: 639.98px) {
-  body:has(.notice > .toast:not(.out)) .column.signin {
-    margin-bottom: 104px;
+@media (min-width: 900px) {
+  body {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   }
-}
-@media (max-width: 379.98px) {
-  body:has(.notice > .toast:not(.out)) .column.signin {
-    margin-bottom: 147px;
+  /* beside all three rows, so its height is not the card's row */
+  #mascot {
+    grid-area: 1 / 1 / -1;
   }
-}
-/* A toast rises over the notice at the foot, never onto it (components.css .toast-stack): the notice's height and foot. */
-@media (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(104px + var(--space-2));
-  }
-}
-@media (max-width: 639.98px) and (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(92px + var(--space-2));
-  }
-}
-@media (max-width: 379.98px) and (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(135px + var(--space-2));
-  }
-}
-/* The notice as low as the foot of the page, 12 px under the card. */
-@media (max-width: 639.98px) and (min-height: 600px) {
+  .column.signin,
   .notice {
-    bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+    grid-column: 2;
+  }
+}
+@media (max-width: 639.98px) {
+  body {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  .notice {
+    margin-bottom: 0;
+    overflow-clip-margin: var(--inset);
+  }
+}
+@media (max-height: 539.98px) {
+  .notice {
+    margin-bottom: 0;
+  }
+}
+/* Short, and wide enough for the card to stand clear of the corner mark at any height: a notice and its card are centered as
+   one, or the notice alone would leave the window. */
+@media (max-height: 469.98px) and (min-width: 740px) {
+  body:has(> .notice > *):not(:has(> .signin > form[hidden])) {
+    grid-template-rows: repeat(3, auto);
+    align-content: center;
   }
 }
 @media (max-width: 319.98px) {
@@ -111,22 +150,10 @@
     padding-left: var(--space-5);
   }
 }
-@media (max-height: 599.98px) {
-  .notice {
-    position: absolute;
-    inset: calc(100% + var(--space-3)) 0 auto;
-  }
-}
-/* A tall phone: the mark stands over the switch and travels with the card; equal rows either side keep the card centered.
+/* A tall phone: the mark stands over the switch and travels with the card.
    Sized to stay on the page over the tallest card, and beside Back rather than under it. A shorter window keeps the
    corner mark. */
 @media (min-width: 320px) and (max-width: 899.98px) and (min-height: 660px) {
-  body {
-    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-  }
-  .column.signin {
-    grid-row: 2;
-  }
   #mascot {
     display: block;
     grid-row: 1;
@@ -144,9 +171,6 @@
 }
 /* A phone: the mark floats in the middle of the room the card leaves. */
 @media (min-width: 320px) and (max-width: 639.98px) and (min-height: 660px) {
-  body {
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
   #mascot {
     --bob: 26px;
     --wide: min(180px, 100dvh - 564px, 100vw - 160px);

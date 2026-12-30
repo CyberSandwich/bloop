@@ -137,6 +137,7 @@ export const PAGE_BYTES = 10;
 export const bundleBodies = (pages: number): Record<string, string> => ({
   "slides.json": JSON.stringify({
     v: 2,
+    pages: Array.from({ length: pages }, () => ({ w: 16, h: 9 })),
     offsets: {
       "480": Array.from({ length: pages }, (_, i): [number, number] =>
         i < pages - 1 ? [i * PAGE_BYTES, PAGE_BYTES] : [i * PAGE_BYTES, HOSTILE.length - i * PAGE_BYTES],

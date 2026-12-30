@@ -84,7 +84,7 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   overflow: hidden;
   border-radius: var(--r-list);
   background: var(--surface);
-  box-shadow: var(--sh-frame);
+  box-shadow: var(--sh-lift);
 }
 .fm-slide > :is(img, video, canvas) {
   width: 100%;
@@ -172,7 +172,7 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   background: var(--glass-solid);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: var(--glass-edge), var(--sh-pill);
+  box-shadow: var(--sh-lift);
   opacity: var(--stop-o, 0);
   pointer-events: none;
   transition: opacity var(--dur-fade) var(--ease-ui);

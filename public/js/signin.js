@@ -19,7 +19,7 @@ const hash = location.hash;
 /** What stands in the notice apart from the invite-only words: a problem that stays. @type {"cookies" | "oidc" | null} */
 const problem = cookiesOff ? "cookies" : hash === "#oidc=failed" ? "oidc" : null;
 /** The card's view: "in" or "up". Sign Up is the real one only while the server says open; failed or unknown reads as off. */
-let view = /** @type {"in" | "up"} */ ("in");
+export let view = /** @type {"in" | "up"} */ ("in");
 let signupOpen = false;
 
 /** @typedef {typeof import("./auth/card.js")} Card */
@@ -33,6 +33,7 @@ export const loadCard = () =>
       await m.ready;
       card = m;
       m.dress(main);
+      m.keepClear(main, byId("notice"));
       show(view);
       return m;
     },
@@ -86,11 +87,13 @@ export function show(to) {
   const wait = up && !signupOpen;
   logIn.setAttribute("aria-pressed", String(!up));
   signUp.setAttribute("aria-pressed", String(up));
-  setText(title, (up ? signUp : logIn).textContent ?? "");
+  // A later step has its own title, and this may run under it (the motion comes in late).
+  if (!byId("email-form").hidden) setText(title, (up ? signUp : logIn).textContent ?? "");
   email.hidden = go.hidden = wait;
   waitlist.hidden = !wait;
   const legal = document.getElementById("legal");
   if (legal) legal.hidden = !up || wait;
+  byId("lost").hidden = up;
   passkey.hidden = up || !globalThis.PublicKeyCredential;
   // Where there is no passkey button, the code button leads.
   go.classList.toggle("primary", passkey.hidden);
@@ -117,7 +120,8 @@ show("in");
 // The steps that need the network, after the first tap or first paint; a tap before they are in waits for them.
 byId("email-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  loadLogin().then((m) => m.submit());
+  const from = view;
+  loadLogin().then((m) => m.submit(from));
 });
 passkey.addEventListener("click", () => loadLogin().then((m) => m.tap()));
 email.addEventListener("focus", () => loadLogin().then((m) => m.warm()), { once: true });

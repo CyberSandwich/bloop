@@ -16,12 +16,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const REPO = join(import.meta.dirname, "..");
-/** A tool under tools/ as `npm run dev` (DEV_BUILD=1) or a deploy runs it. */
-const run = (tool: string, args: string[], dev: boolean) =>
-  spawnSync(process.execPath, [join(REPO, "tools", tool), ...args], {
-    encoding: "utf8",
-    env: { ...process.env, DEV_BUILD: dev ? "1" : "" },
-  });
 
 describe("SITE-10 the dev trees in dist/", () => {
   it("a plain build leaves out dev/ and proto/, a dev build holds them and an earlier build's v/ file, and DEV_PRUNE=1 or a plain build after it deletes them", () => {
@@ -54,11 +48,11 @@ describe("SITE-10 the dev trees in dist/", () => {
     }
   });
 
-  it.each([
-    ["hotfix.mjs", "--dry-run"],
-    ["pinned-wrangler.mjs", "deploy"],
-  ])("SITE-10 tools/%s refuses to run a deploy with DEV_BUILD set", (tool, arg) => {
-    const refused = run(tool, [arg], true);
+  it("SITE-10 tools/pinned-wrangler.mjs refuses to run a deploy with DEV_BUILD set", () => {
+    const refused = spawnSync(process.execPath, [join(REPO, "tools/pinned-wrangler.mjs"), "deploy"], {
+      encoding: "utf8",
+      env: { ...process.env, DEV_BUILD: "1" },
+    });
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("DEV_BUILD is set");
   });

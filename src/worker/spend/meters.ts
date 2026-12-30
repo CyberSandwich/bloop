@@ -177,7 +177,8 @@ export class Ledger {
     const check = (limits: readonly Limit[] | undefined, which: "all" | "own") => {
       for (const l of limits ?? []) {
         const used = this.get(meter, which === "all" ? ALL : (scope as string), periodKey(l.period, now));
-        if (used + n <= caps[which === "own" && admin && l.adminCap ? l.adminCap : l.cap]) continue;
+        const cap = caps[which === "own" && admin && l.adminCap ? l.adminCap : l.cap];
+        if (def.underCap ? used < cap : used + n <= cap) continue;
         const wait = msToPeriodEnd(l.period, now);
         if (!worst || wait > secToMs(worst.retryAfterSeconds))
           worst = {
@@ -192,8 +193,37 @@ export class Ledger {
     };
     check(def.global, "all");
     check(def.perScope, "own");
+    const month = periodKey("month", now);
+    // The cap is in cents; the counter in hundredths of a millionth of a dollar.
+    if (
+      def.strangers?.refuses &&
+      this.get("stranger_spend", ALL, month) + n * def.strangers.each > caps.strangers_month_cents * 1e6
+    )
+      worst = {
+        ok: false,
+        reason: "cap_hit",
+        meter: "stranger_spend",
+        period: "month",
+        scope: "all",
+        retryAfterSeconds: retrySeconds(msToPeriodEnd("month", now)),
+      };
+    // One network's part of the share, on the meters that are counted per network.
+    if (
+      def.strangers?.refuses &&
+      isScoped(meter) &&
+      this.get("stranger_spend", scope as string, month) + n * def.strangers.each > caps.strangers_net_month_cents * 1e6
+    )
+      worst ??= {
+        ok: false,
+        reason: "cap_hit",
+        meter: "stranger_spend",
+        period: "month",
+        scope: "own",
+        retryAfterSeconds: retrySeconds(msToPeriodEnd("month", now)),
+      };
     if (worst) return worst;
     for (const [s, p] of this.rows(meter, scope, now)) this.add(meter, s, p, n);
+    this.cost(meter, n, scope, now);
     if (!isRefundable(meter)) return { ok: true };
     const id = mintId();
     this.sql.exec(
@@ -212,6 +242,15 @@ export class Ledger {
     positiveInt(n, "n");
     if (!isMeter(meter)) throw new RangeError(`unknown meter ${meter}`);
     for (const [s, p] of this.rows(meter, scope, now)) this.add(meter, s, p, n);
+    this.cost(meter, n, scope, now);
+  }
+
+  /** `n` units of `meter` on the month's share of people with no account; negative gives back. */
+  private cost(meter: MeterName, n: number, scope: string | undefined, at: number): void {
+    const each = (METERS[meter] as MeterDef).strangers?.each;
+    if (!each) return;
+    const own = isScoped(meter) ? scope : undefined;
+    for (const [s, p] of this.rows("stranger_spend", own, at)) this.add("stranger_spend", s, p, n * each);
   }
 
   /**
@@ -235,6 +274,7 @@ export class Ledger {
       this.add(meter, ALL, key, -back);
       if (own) this.add(meter, own, key, -back);
     }
+    this.cost(meter, -Math.min(n, Number(row.n)), own, Number(row.at));
     return true;
   }
 
@@ -323,8 +363,9 @@ export class Ledger {
   }
 
   /**
-   * Drops counters nobody reads: hours after 2 days, days after 40, months after 14; and take records once no refund
-   * can use them, the longest refund window (from the lease vars) plus a day.
+   * Drops counters nobody reads: hours after 2 days, days after 40, months after 14; and once no refund can use them
+   * (the longest refund window, from the lease vars), take records and every scope's own finished days. The privacy
+   * notice gives those until the end of the following day (5.1). Totals stay: the breaker and the report read them.
    */
   prune(now: number, caps: Caps): void {
     const keep: [Period, number][] = [
@@ -338,8 +379,16 @@ export class Ledger {
         p[0] as string,
         periodKey(p, now - age),
       );
+    const refundable = now - refundWindowMs(caps);
+    this.sql.exec(
+      "DELETE FROM counter WHERE scope != ? AND (period < ? AND substr(period, 1, 1) = 'd' OR period < ? AND substr(period, 1, 1) = 'h' OR period < ? AND substr(period, 1, 1) = 'm')",
+      ALL,
+      periodKey("day", refundable),
+      periodKey("hour", refundable),
+      periodKey("month", refundable),
+    );
     this.sql.exec("DELETE FROM alert WHERE day < ?", periodKey("day", now - 2 * DAY_MS));
-    this.sql.exec("DELETE FROM taken WHERE at < ?", now - refundWindowMs(caps) - DAY_MS);
+    this.sql.exec("DELETE FROM taken WHERE at < ?", refundable);
   }
 
   // Breaker state: latched until reset, one alert per trip.

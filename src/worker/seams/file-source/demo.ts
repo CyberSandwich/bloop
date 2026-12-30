@@ -1,5 +1,5 @@
 // The demo account's catalog, bundled as data: a deck and, in one folder, two photos in demo-files/ (the deck slimmed by
-// tools/slim-deck.py, author fields stripped; size budgets in tools/size/core.json), plus two web links. The demo screen
+// tools/slim-deck.py, author fields stripped), plus two web links. The demo screen
 // shows the deck as pre-rendered images of its pages (public/img/demo-slide-*, tools/render-slides.py). Kept apart from mock.ts so unit tests can build a MockFileSource without the bundler.
 
 import { DEMO_FOLDER, DEMO_ITEMS, DEMO_VIDEO_ID } from "../../../shared/demo-catalog.ts";

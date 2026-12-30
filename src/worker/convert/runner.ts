@@ -7,6 +7,7 @@ import type { Db } from "../auth/db.ts";
 import {
   type EnqueueSpec,
   enqueueSpecSchema,
+  freshAttempt,
   type JobRecord,
   newRecord,
   type Plan,
@@ -252,25 +253,7 @@ export class JobRunner {
     await this.releaseAttempt(j);
     await this.deleteWritten(j);
     j.attempt++;
-    Object.assign(j, {
-      phase: "lease",
-      leaseId: null,
-      secondsTicket: null,
-      secondsTaken: 0,
-      takenAt: 0,
-      deadline: 0,
-      startedAt: 0,
-      inputDone: 0,
-      unit: 0,
-      plan: null,
-      lastStage: null,
-      lastPct: 0,
-      lastDone: 0,
-      lastPushAt: 0,
-      infraErrors: 0,
-      released: false,
-      preview: "none",
-    } satisfies Partial<JobRecord>);
+    Object.assign(j, freshAttempt(), { phase: "lease" } satisfies Partial<JobRecord>);
     await writeJob(this.d.store, j);
     await setStage(this.d.db, this.key(j), "waiting", this.d.now());
     await this.d.store.setAlarm(this.d.now());
@@ -292,14 +275,15 @@ export class JobRunner {
       j.released = true;
       await writeJob(this.d.store, j);
     }
-    if (j.secondsTicket) {
+    for (const held of ["secondsTicket", "guestTicket"] as const) {
+      const ticket = j[held];
+      if (!ticket) continue;
       // Refund first, then forget the ticket: the guard honors each ticket once, so a repeat after a fault is harmless
       // and a lost refund never is.
-      const ticket = j.secondsTicket;
       const used = Math.ceil(((this.d.now() - j.takenAt) / 1000) * j.weight);
       const unused = Math.min(ticket.n, j.secondsTaken - used);
       if (unused > 0) await this.d.spend.refund(ticket, unused);
-      j.secondsTicket = null;
+      j[held] = null;
       await writeJob(this.d.store, j);
     }
     if (stuck) throw stuck;
@@ -453,7 +437,8 @@ export class JobRunner {
       if (refused) return { skip: refused };
     }
     const seconds = deadlineSeconds(kindOf(loc.ext), loc.ext, loc.bytes, PROFILES[j.profile]);
-    const pool = j.ownerKind === "library" && j.profile === "full" ? "convert" : "convert_public";
+    // A signed-in owner's file in a room is a member's run: it never waits behind the public's.
+    const pool = (j.ownerKind === "library" && j.profile === "full") || j.byOwner ? "convert" : "convert_public";
     // A lease already held (this alarm ran before, then failed after the acquire) is reused, never taken twice.
     if (!j.leaseId || j.released) {
       const got = await this.d.spend.acquire(pool, seconds);
@@ -470,14 +455,18 @@ export class JobRunner {
       // The meter counts standard-2 seconds, so a second on a larger instance takes more of it.
       j.weight = meterWeight(instanceFor(kindOf(loc.ext)));
       const units = Math.ceil(seconds * j.weight);
-      const taken = await this.d.spend.take("container_seconds", units);
-      if (!taken.ok) {
-        await this.releaseAttempt(j);
-        return { skip: taken.reason === "cap_hit" ? "daily_budget" : "busy" };
-      }
-      j.secondsTicket = { ...taken.ticket, meter: "container_seconds" };
       j.secondsTaken = units;
       j.takenAt = this.d.now();
+      // Guests' share first: spent, it stops their run before it holds anything of the members' day.
+      if (j.ownerKind === "guest" && !j.byOwner && !j.guestTicket) {
+        const network = j.scope.replace(/^demo:/, "") || "unknown";
+        const share = await this.d.spend.take("guest_container_seconds", units, network);
+        if (!share.ok) return this.outOfSeconds(j, share.reason);
+        j.guestTicket = { ...share.ticket, meter: "guest_container_seconds" };
+      }
+      const taken = await this.d.spend.take("container_seconds", units);
+      if (!taken.ok) return this.outOfSeconds(j, taken.reason);
+      j.secondsTicket = { ...taken.ticket, meter: "container_seconds" };
       j.deadline = j.takenAt + secToMs(seconds);
     }
     if (!(await this.mine(j))) {
@@ -485,6 +474,11 @@ export class JobRunner {
       return { abandon: true };
     }
     return { phase: "start" };
+  }
+
+  private async outOfSeconds(j: JobRecord, reason: "cap_hit" | "unavailable"): Promise<Next> {
+    await this.releaseAttempt(j);
+    return { skip: reason === "cap_hit" ? "daily_budget" : "busy" };
   }
 
   private async start(j: JobRecord): Promise<Next> {
@@ -655,7 +649,6 @@ export class JobRunner {
       lengthStream: this.d.lengthStream,
       persist: (rec) => writeJob(this.d.store, rec),
       mine: (rec) => this.mine(rec),
-      pageReady: () => this.d.notify.pageReady(j.target, j.fileId, j.version),
     };
     const early = j.preview === "storing";
     try {

@@ -9,7 +9,7 @@ export const F = {
   file: "File",
   none: "--",
   never: "Never",
-  /** The clock in a list's date: "Today, 9:05 AM". */
+  /** The clock in a list's date: "Today, 09:05". */
   when: {
     today: (/** @type {string} */ clock) => `Today, ${clock}`,
     yesterday: (/** @type {string} */ clock) => `Yesterday, ${clock}`,
@@ -35,13 +35,20 @@ export const F = {
   previewPane: "Preview Pane",
   previewPaneKey: "Preview Pane (Alt+P)",
   addFiles: "Add Files",
+  /** Under Add Files while the library holds nothing: what it is for, then what it takes. */
+  addFirst: "Add a deck here, then open it on a room's screen",
+  takes: (/** @type {string} */ max) => `Slides, documents, pictures, videos and links, files up to ${max}`,
+  /** Under a chooser's Add Files: the phone is told a size and nothing else. */
+  upTo: (/** @type {string} */ max) => `Files up to ${max}`,
+  openNamed: (/** @type {string} */ name) => `Open ${name}`,
+  closeNamed: (/** @type {string} */ name) => `Close ${name}`,
   selectItem: (/** @type {string} */ name) => `Select ${name}`,
   moreFor: (/** @type {string} */ name) => `More for ${name}`,
   more: "More",
-  converting: "Converting",
+  converting: "Preparing",
   uploading: "Uploading",
-  failed: "Download Only",
-  notLoaded: "Your Library Didn't Load",
+  failed: "Couldn't Prepare",
+  notLoaded: "Library Didn't Load",
   tryAgain: "Try Again",
   /** What a command is called where it is shown (a menu, a tooltip, a bar). */
   cmd: {

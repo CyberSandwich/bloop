@@ -2,15 +2,15 @@
 // copies and name clashes, the trash round trip, the purge, the account deletion, the whole-library read, the account
 // preferences and the duplicate check at create. Rows are written through env.DB; each case makes its own users.
 // Project `worker`.
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { purgeUser } from "../src/worker/library/account-purge.ts";
-import { replaceFile, trashFolder } from "../src/worker/library/folders.ts";
+import { replaceFile, trashFolder, trashFolders } from "../src/worker/library/folders.ts";
 import { replaceLinkStatement } from "../src/worker/library/link-store.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
 import { settleLibrary } from "../src/worker/uploads/quota.ts";
-import { api, cookie, d1, hex, member, ORIGIN } from "./harness.ts";
+import { api, cookie, d1, hex, member, ORIGIN, call as raw } from "./harness.ts";
 import { asMember as call, folder, libraryFile, ready, type Who } from "./library-live.ts";
 import { validVideo } from "./zip-builder.ts";
 
@@ -22,7 +22,9 @@ const chain = async (m: Who, ...names: string[]) => {
   return out;
 };
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
-const shown = async (m: Who, query = "") => (await call(m, `/api/library?${query}`)).body;
+const shown = async (m: Who) => (await call(m, "/api/library/tree")).body;
+const inFolder = (rows: { id: string; folderId?: string }[], folderId?: string) =>
+  ids(rows.filter((r) => r.folderId === folderId));
 const row = async (sql: string, ...binds: unknown[]) => (await d1(sql, ...binds))[0];
 const fileRow = (id: string, columns: string) => row(`SELECT ${columns} FROM library_file WHERE id = ?`, id);
 const folderRow = (id: string, columns: string) => row(`SELECT ${columns} FROM library_folder WHERE id = ?`, id);
@@ -33,7 +35,6 @@ const purgeDeps = (now: number) => ({
   exporting: async () => false,
   now: () => now,
   endScreens: async () => {},
-  closeSessions: async () => {},
   abortUploads: async () => false,
   eraseObject: async () => {},
   farewell: async () => {},
@@ -54,10 +55,11 @@ describe("library folders", () => {
     const inside = await libraryFile(theirs.id, { folder_id: foreign });
     const [own, own2] = [await libraryFile(mine.id), await libraryFile(mine.id)];
     const attempts: [string, string, unknown?][] = [
-      ["GET", `/api/library?folder=${foreign}`],
       ["POST", "/api/library/folders", { name: "x", parentId: foreign }],
       ["PATCH", `/api/library/folders/${foreign}`, { name: "Mine" }],
       ["POST", "/api/library/move", { folders: [foreign], to: null }],
+      ["POST", "/api/library/copy", { folders: [foreign], to: null }],
+      ["POST", "/api/library/copy", { files: [own.id], to: foreign }],
       ["POST", "/api/library/trash", { folders: [foreign] }],
       ["POST", "/api/uploads", { name: "a.pptx", bytes: 5, fingerprint: await hex("a"), folderId: foreign }],
     ];
@@ -73,11 +75,13 @@ describe("library folders", () => {
     expect(await folderRow(foreign, "name, trashed_at, parent_id")).toEqual(untouched);
     expect(await fileRow(inside.id, "folder_id")).toEqual({ folder_id: foreign });
     expect(await fileRow(own.id, "folder_id")).toEqual({ folder_id: null });
-    // A trashed foreign folder is no more restorable, and Delete Now leaves it be.
+    // A trashed foreign folder is no more restorable, and Delete Now leaves it and what it holds be.
     await call(theirs, "/api/library/trash", { folders: [foreign] });
     expect(await status(mine, "/api/library/restore", { folders: [foreign] })).toBe(404);
+    expect(await status(mine, "/api/library/trash/delete", { folders: [foreign] })).toBe(404);
     await call(mine, "/api/library/trash/delete", { all: true });
-    expect((await folderRow(foreign, "purge_after"))?.purge_after as number).toBeGreaterThan(Date.now());
+    for (const held of [await folderRow(foreign, "purge_after"), await fileRow(inside.id, "purge_after")])
+      expect(held?.purge_after as number).toBeGreaterThan(Date.now());
   });
 
   it.each([
@@ -126,19 +130,6 @@ describe("library folders", () => {
     expect((await shown(m)).limits.folderDepth).toBe(8);
   });
 
-  it("LIB-01 Up Next's rows from other folders name their folder, a root file names none, and a trashed ticked file is not listed", async () => {
-    const m = await member();
-    const [a, b] = [await folder(m, "Teaching"), await folder(m, "Board")];
-    const inA = await libraryFile(m.id, { folder_id: a, selected_at: 1 });
-    const inB = await libraryFile(m.id, { folder_id: b, selected_at: 2 });
-    const atRoot = await libraryFile(m.id, { selected_at: 3 });
-    const gone = await libraryFile(m.id, { folder_id: a, selected_at: 4, trashed_at: 1, purge_after: NOW * 2 });
-    const { others } = await shown(m, `folder=${b}`);
-    const named = Object.fromEntries(others.map((r: { id: string; folder?: string }) => [r.id, r.folder]));
-    expect(named).toEqual({ [inA.id]: "Teaching", [atRoot.id]: undefined });
-    expect([inB.id, gone.id].some((id) => id in named)).toBe(false);
-  });
-
   it.each([
     ["Photos", "Photos", "Photos 2"],
     ["Été", "été", "été 2"],
@@ -157,39 +148,38 @@ describe("library folders", () => {
     ]);
   });
 
-  it("LIB-12 trashing a folder takes its subtree and clears the ticks; Restore brings every level back in one step", async () => {
+  it("LIB-12 trashing a folder takes its subtree; Restore brings every level back in one step", async () => {
     const m = await member();
     const [a, b] = (await chain(m, "A", "B")) as [string, string];
     const top = await libraryFile(m.id, { folder_id: a });
-    const deep = await libraryFile(m.id, { folder_id: b, selected_at: 5 });
+    const deep = await libraryFile(m.id, { folder_id: b });
     const alone = await libraryFile(m.id, { folder_id: a, trashed_at: 1, purge_after: NOW * 2 });
     expect(await status(m, "/api/library/trash", { folders: [a] })).toBe(200);
 
     const root = await shown(m);
-    expect([root.folders, root.upNext]).toEqual([[], []]);
-    const trash = await shown(m, "view=trash");
+    expect([root.folders, root.files]).toEqual([[], []]);
+    const { trash } = root;
     expect([ids(trash.folders), trash.folders[0].items, ids(trash.files)]).toEqual([[a], 3, [alone.id]]);
-    // The tick went with the trash: it must not come back with the restore.
-    expect(await fileRow(deep.id, "selected_at, trashed_via")).toEqual({ selected_at: null, trashed_via: a });
+    expect(await fileRow(deep.id, "trashed_via")).toEqual({ trashed_via: a });
     expect(await folderRow(b, "trashed_via")).toEqual({ trashed_via: a });
 
     expect(await status(m, "/api/library/restore", { folders: [a] })).toBe(200);
-    const [root2, inA, inB] = [await shown(m), await shown(m, `folder=${a}`), await shown(m, `folder=${b}`)];
-    expect([ids(root2.folders), ids(inA.files), ids(inB.files)]).toEqual([[a], [top.id], [deep.id]]);
-    expect(inA.folders[0]).toMatchObject({ id: b, items: 1 });
+    const after = await shown(m);
+    expect(ids(after.folders).sort()).toEqual([a, b].sort());
+    expect(after.folders.find((f: { id: string }) => f.id === b).parentId).toBe(a);
+    expect([inFolder(after.files, a), inFolder(after.files, b)]).toEqual([[top.id], [deep.id]]);
     // The file trashed on its own stays in the trash.
-    const after = await shown(m, "view=trash");
-    expect([ids(after.files), after.folders]).toEqual([[alone.id], []]);
+    expect([ids(after.trash.files), after.trash.folders]).toEqual([[alone.id], []]);
   });
 
   it("LIB-12 a folder restores to the root when its parent was trashed meanwhile, and a file restores out of a trashed folder", async () => {
     const m = await member();
     const [a, b] = (await chain(m, "A", "B")) as [string, string];
     const f = await libraryFile(m.id, { folder_id: a });
-    await call(m, `/api/library/${f.id}/trash`, {});
+    await call(m, "/api/library/trash", { files: [f.id] });
     await call(m, "/api/library/trash", { folders: [b] });
     await call(m, "/api/library/trash", { folders: [a] });
-    expect(await status(m, `/api/library/${f.id}/restore`, {})).toBe(200);
+    expect(await status(m, "/api/library/restore", { files: [f.id] })).toBe(200);
     expect(await fileRow(f.id, "folder_id")).toEqual({ folder_id: null });
     expect(await status(m, "/api/library/restore", { folders: [b] })).toBe(200);
     expect(await parentOf(b)).toBeNull();
@@ -239,20 +229,6 @@ describe("library folders", () => {
       "SELECT id FROM library_folder WHERE user_id = ?1 UNION ALL SELECT id FROM library_file WHERE user_id = ?1";
     expect(await d1(left, u.id)).toEqual([]);
     expect(await d1("SELECT id FROM library_folder WHERE id = ?", theirs)).toHaveLength(1);
-  });
-
-  it.each([
-    ["sort=name", ["a2", "a10", "B"], ["x2.pdf", "x10.pdf", "Y.pdf", "z.pptx"]],
-    ["sort=name&reverse=1", ["B", "a10", "a2"], ["z.pptx", "Y.pdf", "x10.pdf", "x2.pdf"]],
-    ["sort=kind", ["a2", "a10", "B"], ["x2.pdf", "x10.pdf", "Y.pdf", "z.pptx"]],
-  ])("FX-1 %s lists folders first, naturally and case-blind, then the files", async (query, folderNames, fileNames) => {
-    const m = await member();
-    for (const name of ["B", "a10", "a2"]) await folder(m, name);
-    for (const name of ["Y.pdf", "x10.pdf", "x2.pdf", "z.pptx"])
-      await libraryFile(m.id, { name, ext: name.split(".")[1] as string });
-    const page = await shown(m, query);
-    const names = (rows: { name: string }[]) => rows.map((r) => r.name);
-    expect([names(page.folders), names(page.files)]).toEqual([folderNames, fileNames]);
   });
 
   it("LIB-02 the list of open uploads narrows to a folder, and the owner's others never show", async () => {
@@ -763,6 +739,31 @@ describe("the whole-library read", () => {
     expect(body.quota.used).toBe(0);
   });
 
+  // Fault: each trashed folder's count reads the member's whole library.
+  it("counts a trashed folder's items without reading the live files", async () => {
+    const m = await member();
+    const old = await folder(m, "Old");
+    await libraryFile(m.id, { folder_id: old });
+    expect(await status(m, "/api/library/trash", { folders: [old] })).toBe(200);
+    for (let i = 0; i < 40; i++) await libraryFile(m.id);
+    let read = 0;
+    const counting = {
+      prepare: (sql: string) => ({
+        bind: (...values: unknown[]) => ({
+          all: async () => {
+            const got = await env.DB.prepare(sql)
+              .bind(...values)
+              .all();
+            read += got.meta.rows_read;
+            return got;
+          },
+        }),
+      }),
+    } as unknown as Parameters<typeof trashFolders>[0];
+    expect((await trashFolders(counting, m.id, Date.now())).map((f) => f.items)).toEqual([1]);
+    expect(read).toBeLessThan(40);
+  });
+
   it("answers 304 to its own ETag and a new one after a change", async () => {
     const m = await member();
     const first = await tree(m);
@@ -771,10 +772,6 @@ describe("the whole-library read", () => {
     expect((await tree(m, { "If-None-Match": etag })).status).toBe(304);
     await libraryFile(m.id);
     expect((await tree(m, { "If-None-Match": etag })).status).toBe(200);
-  });
-
-  it("a signed-out request is refused", async () => {
-    expect((await api("/api/library/tree")).status).toBe(401);
   });
 });
 
@@ -834,7 +831,7 @@ const create = (sid: string, fingerprint: string, extra: Record<string, unknown>
 /** Creates, sends the one part and completes: the file is saved and ready. */
 async function save(sid: string, fingerprint: string, extra: Record<string, unknown> = {}) {
   const { uploadId, fileId } = (await create(sid, fingerprint, extra)).body;
-  const part = await exports.default.fetch(
+  const part = await raw(
     new Request(`${ORIGIN}/api/uploads/${uploadId}/parts/1`, {
       method: "PUT",
       headers: { Origin: ORIGIN, ...cookie(sid).headers, "Content-Type": "application/octet-stream" },

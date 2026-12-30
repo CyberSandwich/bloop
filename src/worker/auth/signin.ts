@@ -10,6 +10,9 @@ import { type Db, dbOf, type Statement } from "./db.ts";
 import { servicesFor } from "./services.ts";
 import { deviceLabel, type SessionOptions } from "./sessions.ts";
 
+// Written by tools/build-pages.mjs from content/terms.md: bump the version there, build, and commit. Keep it one line.
+const TERMS_VERSION = { preview: "1.0", open: "2.0" };
+
 /** Where a sign-in may send the browser; anything else goes to the library. */
 const NEXT_PATHS: ReadonlySet<string> = new Set(["/library", "/account", "/admin", "/a"]);
 /** A library folder's address, `/library?f=<id>`: an id is `newRef`'s 22 base64url characters, and nothing follows. */
@@ -17,7 +20,12 @@ const LIBRARY_FOLDER = /^\/library\?f=[A-Za-z0-9_-]{22}$/;
 export const safeNext = (next: string | undefined): string =>
   next && (NEXT_PATHS.has(next) || LIBRARY_FOLDER.test(next)) ? next : "/library";
 
-export type SignInWho = { kind: "member"; userId: string; epoch: number } | { kind: "bootstrap" };
+/** `deleting`: in the deletion grace. */
+export type SignInWho = { kind: "member"; userId: string; epoch: number; deleting: boolean } | { kind: "bootstrap" };
+
+/** `safeNext`, but a member in the deletion grace goes to /account, the one page open to them: Cancel Deletion is there. */
+export const nextFor = (who: { kind: string; deleting?: boolean }, next: string | undefined): string =>
+  who.deleting ? "/account" : safeNext(next);
 
 /**
  * Who an address may sign in as by code, or null. A member is active (or in the deletion grace, which the deletion
@@ -41,7 +49,7 @@ export async function signInWho(
   if (!row) return config.account.adminEmails.has(emailNorm) ? { kind: "bootstrap" } : null;
   const live = (row.status === "active" || row.status === "deleting") && row.suspended_at === null;
   return live && admitted(state, config.account, emailNorm)
-    ? { kind: "member", userId: row.id, epoch: row.device_epoch }
+    ? { kind: "member", userId: row.id, epoch: row.device_epoch, deleting: row.status === "deleting" }
     : null;
 }
 
@@ -60,13 +68,17 @@ export function userInsert(
   u: { id: string; email: string; emailNorm: string; now: number },
   guard?: { sql: string; params: unknown[] },
 ): Statement {
-  const columns = "app_user (id, tid, oid, email, email_norm, created_at, last_seen_at)";
-  const values = [u.id, u.id, u.email, u.emailNorm, u.now, u.now];
+  const columns =
+    "app_user (id, tid, oid, email, email_norm, created_at, last_seen_at, terms_accepted_at, terms_version)";
+  // The version on the page the mode shows, read in the insert itself. As launchOf: only exactly 'open' is open.
+  const version =
+    "CASE WHEN EXISTS (SELECT 1 FROM setting WHERE key = 'launch_mode' AND value = 'open') THEN ? ELSE ? END";
+  const values = [u.id, u.id, u.email, u.emailNorm, u.now, u.now, u.now, TERMS_VERSION.open, TERMS_VERSION.preview];
   return guard
     ? db
-        .prepare(`INSERT INTO ${columns} SELECT ?, 'email', ?, ?, ?, ?, ? WHERE ${guard.sql}`)
+        .prepare(`INSERT INTO ${columns} SELECT ?, 'email', ?, ?, ?, ?, ?, ?, ${version} WHERE ${guard.sql}`)
         .bind(...values, ...guard.params)
-    : db.prepare(`INSERT INTO ${columns} VALUES (?, 'email', ?, ?, ?, ?, ?)`).bind(...values);
+    : db.prepare(`INSERT INTO ${columns} VALUES (?, 'email', ?, ?, ?, ?, ?, ?, ${version})`).bind(...values);
 }
 
 /**

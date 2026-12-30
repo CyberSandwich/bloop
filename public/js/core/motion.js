@@ -98,6 +98,9 @@ export function fold(rows, open, chevron) {
   };
 }
 
+/** Whether a running slide ends hidden. Its own playbackRate says so a frame late: a turn is applied with the next frame. @type {WeakMap<Animation, boolean>} */
+const hiding = new WeakMap();
+
 /**
  * A side panel leaves its place (`hide`) or comes back: in the row it fades, travels a step outward, and its margin
  * takes its width and the row's gap away, so its neighbor widens in step; floating over the page it only fades. `side`:
@@ -107,9 +110,11 @@ export function fold(rows, open, chevron) {
  */
 export function slide(el, hide, side) {
   const run = el.getAnimations().find((a) => a.id === "slide");
-  // A slide runs forward to hidden and backward to shown.
-  if ((run ? run.playbackRate > 0 : el.hidden) === hide) return;
-  if (run) return run.reverse();
+  if ((run ? hiding.get(run) : el.hidden) === hide) return;
+  if (run) {
+    hiding.set(run, hide);
+    return run.reverse();
+  }
   const now = still();
   el.hidden = hide && now;
   if (now) return;
@@ -123,11 +128,13 @@ export function slide(el, hide, side) {
     frames[side < 0 ? "marginInlineEnd" : "marginInlineStart"] = ["0px", `${-(el.offsetWidth + gap)}px`];
   }
   const clock = floating ? timing("--dur-float", "--ease-out") : timing("--dur-pop");
+  // It runs forward to hidden and backward to shown.
   const a = el.animate(frames, { ...clock, id: "slide", fill: "forwards" });
+  hiding.set(a, hide);
   if (!hide) a.reverse();
   a.finished.then(
     () => {
-      if (a.playbackRate > 0) el.hidden = true;
+      if (hiding.get(a)) el.hidden = true;
       a.cancel();
     },
     () => {},

@@ -2,6 +2,7 @@
 // for several items a stack of their pictures and their total; for a failed file its card. Both draw it the same way.
 /** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
+import { fontsLine } from "../core/copy-fonts.js";
 import { F } from "../core/copy-library.js";
 import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
@@ -20,7 +21,11 @@ import { isLink } from "./tree.js";
 
 /** @param {string} shown @param {string} [full] */
 const copyable = (shown, full = shown) =>
-  el("button", { class: "fm-copy", type: "button", "data-act": "copy-text", "data-arg": full, title: V.copy }, [shown]);
+  el(
+    "button",
+    { class: "fm-copy", type: "button", "data-act": "copy-text", "data-arg": full, title: V.copyValue(shown) },
+    [shown],
+  );
 
 register([
   {
@@ -150,12 +155,13 @@ export function detail(s, { sheet = false, repaint }) {
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
     failing(it) && sheet ? failCard(it, true) : boxOf(it, boxMedia(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
-  const held = V.heldWhy[it.code ?? ""];
+  // The chooser says the fonts of what is ticked over its Approve (phone/fonts.js).
+  const note = V.heldWhy[it.code ?? ""] || (s.chooser ? "" : fontsLine(it.fonts ?? []));
   return [
     lead,
     el("div", { class: "fm-info" }, [
       el("h2", {}, [copyable(it.name)]),
-      ...(held ? [el("p", { class: "small" }, [held])] : []),
+      ...(note ? [el("p", { class: "small" }, [note])] : []),
       el(
         "dl",
         {},

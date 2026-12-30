@@ -7,6 +7,8 @@ import { FORMATS } from "../shared/formats.js";
 import { MINUTE_MS, sizeLabel } from "../shared/units.js";
 import { ICONS } from "./icons.js";
 
+export { itemName } from "./item-name.js";
+
 /** The pairing code in a QR link's query string (`?c=K7MQ9X`), or null. @param {string} search */
 export const codeFromSearch = (search) => new URLSearchParams(search).get("c");
 
@@ -25,27 +27,13 @@ export function ago(now, then) {
   return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
-/** Spoken form for the QR label: "K 7 M, Q 9 X". @param {string} code */
-function spelled(code) {
-  const chars = [...code];
-  return `${chars.slice(0, 3).join(" ")}, ${chars.slice(3).join(" ")}`;
-}
-
-/**
- * The label design.md section 10 requires on the QR image.
- * @param {string} code
- * @param {string} host
- */
-export const qrLabel = (code, host) =>
-  `QR code, scan with your phone, or enter the code ${spelled(code)} at ${host} slash code`;
-
 /** "1:05", "11:59:57": the time left, never negative. @param {number} ms */
 export const countdown = (ms) => clock(Math.ceil(ms / 1000));
 
-/** The host a link card and a row name ("vevox.com"); "" for a URL that does not parse. @param {string} url */
+/** The host a link card and a row name, "www." included; "" for a URL that does not parse. @param {string} url */
 export function hostOf(url) {
   try {
-    return new URL(url).hostname.replace(/^www\./, "");
+    return new URL(url).hostname;
   } catch {
     return "";
   }
@@ -53,11 +41,13 @@ export function hostOf(url) {
 
 /**
  * A row's second line: the kind, then the size when the item has bytes, then the date only when the source gave one.
- * A link reads "Link" and its host.
+ * A link reads "Link" and its host. A kind this page does not know has only a title: a room's page can be weeks older
+ * than the server.
  * @param {Item} item
  * @param {string | null} [date] "10 min ago"
  */
 export function itemLine(item, date = null) {
+  if (item.kind !== "file" && item.kind !== "link") return "Not Available";
   const parts =
     item.kind === "link"
       ? ["Link", hostOf(item.url)]
@@ -69,9 +59,6 @@ export function itemLine(item, date = null) {
         ];
   return parts.filter(Boolean).join(" · ");
 }
-
-/** A row's name: a link's title, a file's name. @param {Item} item */
-export const itemName = (item) => (item.kind === "link" ? item.title : item.name);
 
 /** @param {Item} item */
 export const isVideo = (item) => item.kind === "file" && FORMATS[item.type].glyph === "video";
@@ -85,5 +72,6 @@ const ICON_OF_GLYPH = {
   video: ICONS.film,
 };
 
-/** The type tile's glyph by the format's glyph, a link's own. @param {Item} item */
-export const itemIcon = (item) => (item.kind === "link" ? ICONS.link : ICON_OF_GLYPH[FORMATS[item.type].glyph]);
+/** The type tile's glyph by the format's glyph, a link's own, a plain sheet for a kind not known. @param {Item} item */
+export const itemIcon = (item) =>
+  item.kind === "file" ? ICON_OF_GLYPH[FORMATS[item.type].glyph] : item.kind === "link" ? ICONS.link : ICONS.file;

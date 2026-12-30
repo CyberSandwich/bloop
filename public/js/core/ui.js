@@ -88,6 +88,10 @@ export function frameThrottle(/** @type {() => void} */ fn) {
   };
 }
 
+/** A lazy part, or null once it fails or takes longer than `ms`: the page goes on without it. @template T @param {Promise<T>} load @param {number} ms @returns {Promise<T | null>} */
+export const within = (load, ms) =>
+  Promise.race([load, new Promise((done) => setTimeout(done, ms, null))]).catch(() => null);
+
 /** A page restored from the back-forward cache reloads: its socket and any leave under way are gone. */
 export const reloadOnRestore = () => addEventListener("pageshow", (e) => e.persisted && location.reload());
 

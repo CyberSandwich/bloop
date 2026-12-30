@@ -7,9 +7,6 @@
   --tick-glass: color-mix(in srgb, var(--robin) 60%, transparent);
   --kind-tile: #f8d5b8;
   --alert: #ff3b30;
-  --sh-glass-nav: var(--glass-edge), var(--sh-nav);
-  /* a row's 40 px tile: a hairline with a lift scaled to the tile */
-  --sh-tile: 0 0 0 0.5px var(--hairline), 0 2px 6px var(--hairline);
   /* a row's tile sits the same distance in on every side, so its corner is concentric with the row's */
   --row-inset: 10px;
   --r-pic: calc(var(--r-list) - var(--list-pad) - var(--row-inset));
@@ -27,33 +24,26 @@
   --dock-h: var(--inset);
   --dock-pad: 60px;
   --toast-gap: 8px;
-  /* kind palettes: deep, mid, pale, ink */
+  /* kind palettes: deep, pale, ink */
   --k-pptx-1: #d9573f;
-  --k-pptx-2: #ea8f7f;
   --k-pptx-3: #f6cec6;
   --k-pptx-i: #5a170c;
   --k-xlsx-1: #4fa36c;
-  --k-xlsx-2: #8fcaa0;
   --k-xlsx-3: #cfe9d6;
   --k-xlsx-i: #123d22;
   --k-docx-1: #4f7fd4;
-  --k-docx-2: #8fb0e8;
   --k-docx-3: #d2e0f7;
   --k-docx-i: #10295a;
   --k-image-1: #2a9aa8;
-  --k-image-2: #74c3cc;
   --k-image-3: #c7e8ec;
   --k-image-i: #0b3a40;
   --k-video-1: #7d5bc9;
-  --k-video-2: #ad95e2;
   --k-video-3: #ddd2f4;
   --k-video-i: #2b1660;
   --k-pdf-1: #c23a63;
-  --k-pdf-2: #e27d9b;
   --k-pdf-3: #f5c9d6;
   --k-pdf-i: #4d0a20;
   --k-link-1: #b8860f;
-  --k-link-2: #dcb75a;
   --k-link-3: #f3e3b5;
   --k-link-i: #47330a;
 }
@@ -62,49 +52,42 @@
    of selected or sending rows. The library's own (columns, folders, the more button) are library.css's. */
 /* The card the rows stand in, the library's and the phone's: lifted as the library's panels are. */
 .fm-card {
-  box-shadow: var(--sh-nav);
+  box-shadow: var(--sh-edge);
 }
-/* Kind palettes for a file's tile: --k1 deep, --k2 mid, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
+/* Kind palettes for a file's tile: --k1 deep, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
    kind with no palette takes the fallbacks below. */
 .fm-k-pptx {
   --k1: var(--k-pptx-1);
-  --k2: var(--k-pptx-2);
   --k3: var(--k-pptx-3);
   --ki: var(--k-pptx-i);
 }
 .fm-k-xlsx {
   --k1: var(--k-xlsx-1);
-  --k2: var(--k-xlsx-2);
   --k3: var(--k-xlsx-3);
   --ki: var(--k-xlsx-i);
 }
 .fm-k-docx {
   --k1: var(--k-docx-1);
-  --k2: var(--k-docx-2);
   --k3: var(--k-docx-3);
   --ki: var(--k-docx-i);
 }
 .fm-k-image {
   --k1: var(--k-image-1);
-  --k2: var(--k-image-2);
   --k3: var(--k-image-3);
   --ki: var(--k-image-i);
 }
 .fm-k-video {
   --k1: var(--k-video-1);
-  --k2: var(--k-video-2);
   --k3: var(--k-video-3);
   --ki: var(--k-video-i);
 }
 .fm-k-pdf {
   --k1: var(--k-pdf-1);
-  --k2: var(--k-pdf-2);
   --k3: var(--k-pdf-3);
   --ki: var(--k-pdf-i);
 }
 .fm-k-link {
   --k1: var(--k-link-1);
-  --k2: var(--k-link-2);
   --k3: var(--k-link-3);
   --ki: var(--k-link-i);
 }
@@ -120,7 +103,7 @@
    is the rows' order on screen, into and out of an open folder (core/file-rows.js joinRuns sets the joins) */
 .fm-row.is-sel,
 .fm-row.is-sel:hover {
-  background: var(--sel);
+  background: var(--pick-bar), var(--sel);
 }
 .fm-row.is-join-down {
   border-bottom-left-radius: 0;
@@ -172,9 +155,10 @@
   height: var(--box);
   border-radius: var(--r-tick);
   background: var(--glass-solid);
-  box-shadow:
-    inset 0 0 0 1.5px var(--g2),
-    var(--sh-nav);
+  box-shadow: inset 0 0 0 1.5px var(--g2);
+}
+[type="radio"] ~ .fm-pic .fm-box::after {
+  border-radius: 50%;
 }
 .fm-box svg {
   position: relative;
@@ -185,16 +169,24 @@
   transition: clip-path var(--dur-pop) var(--ease-out) var(--delay-tick);
 }
 /* ticked (the library's picture is the checkbox; the phone's row holds an input): the bar's orange liquid glass, a deeper tint so it reads as on, a dark tick */
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box::after {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box::after {
   background: var(--tick-glass);
   -webkit-backdrop-filter: var(--glass-soft-filter);
   backdrop-filter: var(--glass-soft-filter);
-  box-shadow: var(--sh-glass-nav);
+  box-shadow: var(--sh-edge);
   animation: fm-pop var(--dur-pop) var(--ease-out);
 }
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box svg {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box svg {
   color: var(--robin-ink);
   clip-path: inset(0);
+}
+/* a chooser folder with only some of its files ticked: the tick's box, with the bar in the tick's place */
+.fm-box > svg + svg,
+.fm-pic[aria-checked="mixed"] .fm-box > svg:first-child {
+  display: none;
+}
+.fm-pic[aria-checked="mixed"] .fm-box > svg + svg {
+  display: block;
 }
 @keyframes fm-pop {
   50% {
@@ -202,7 +194,7 @@
   }
 }
 .fm-picking .fm-box,
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box {
   visibility: visible;
 }
 @media (hover: hover) {
@@ -270,7 +262,7 @@
   place-items: center;
   background: var(--alert);
   color: var(--surface);
-  box-shadow: var(--sh-tile);
+  box-shadow: var(--sh-edge);
 }
 /* a row's tile: one pastel per kind as liquid glass (tint, top highlight, hairline), no gradient */
 .thumb.fm-k {
@@ -278,14 +270,12 @@
   -webkit-backdrop-filter: var(--glass-soft-filter);
   backdrop-filter: var(--glass-soft-filter);
   box-shadow:
-    var(--glass-edge),
-    inset 0 0 0 1px color-mix(in srgb, var(--k1, var(--robin-deep)) 18%, transparent),
-    var(--sh-tile);
+    var(--sh-edge),
+    inset 0 0 0 1px color-mix(in srgb, var(--k1, var(--robin-deep)) 18%, transparent);
   color: var(--ki, var(--ink));
 }
 .fm-row img.thumb {
   background: var(--surface);
-  box-shadow: var(--sh-tile);
 }
 /* A row shaped as a file's with a glyph in an outlined tile (core/file-rows.js stubRow): Add Files, a failed load. */
 .fm-add {
@@ -303,15 +293,15 @@ button.fm-add {
   box-shadow: inset 0 0 0 1.5px var(--hairline);
   color: var(--ink-2);
 }
-/* a chooser folder's chevron, in the ⋯ column on the phone only: decorative, the row's tap opens; down while open */
+/* a chooser folder's arrow, the button in the ⋯ column: down while open */
+.fm-act:has(> .icon) {
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+}
 [aria-expanded="true"] .fm-act > .icon {
   rotate: 90deg;
 }
-.fm-main:not([data-layout="phone"]) .fm-act > .icon {
-  display: none;
-}
 .fm-main[data-layout="phone"] .fm-act:has(> .icon) {
   display: flex;
-  justify-content: center;
-  color: var(--ink-2);
 }

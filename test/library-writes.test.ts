@@ -6,14 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { file, folder, NOW } from "./library-fixtures.ts";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
-vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
+vi.mock("../public/js/core/toast.js", () => ({ solved: vi.fn(), toast: vi.fn() }));
 vi.mock("../public/js/core/motion.js", () => ({
   fade: vi.fn(),
   fold: () => ({ done: Promise.resolve(), cancel() {} }),
   glide: vi.fn(),
 }));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
-vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
+vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn() }));
+vi.mock("../public/js/library/ask-link.js", () => ({ askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.

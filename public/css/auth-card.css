@@ -1,0 +1,65 @@
+/* The one white card /signin, /invite, /code and /report stand on, after auth.css: its box, what stands on it and where it
+   stands. A dead end on it is the message part's own (message.css). What only /signin has is signin.css. */
+body {
+  display: grid;
+  /* One column takes the window's width, however narrow, whatever the words in it would like. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-4)) var(--space-4);
+}
+.column.auth-card {
+  width: 100%;
+  max-width: 400px;
+  min-width: 0;
+  /* over .column, which fills the window */
+  min-height: 0;
+  margin: 0;
+  /* concentric: the fields and buttons are --r-card, --space-4 in */
+  padding: var(--space-4);
+  border-radius: calc(var(--r-card) + var(--space-4));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.auth-card .title {
+  font-size: var(--fs-34);
+}
+.auth-card :is(.field, .paste) {
+  border-radius: var(--r-card);
+  text-overflow: ellipsis;
+}
+/* A link in small print is tall enough to tap. */
+.auth-card .small a {
+  display: inline-block;
+  color: var(--robin-ink);
+  font-weight: 600;
+}
+.auth-card .small a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+/* The Terms line (auth/terms.js) over what it is said about, from the left as the words over it are; its lines are close, so
+   on the smallest phone it and the field under it fit over the keyboard. */
+.column.auth-card .terms-line {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+  font-size: var(--fs-13);
+  line-height: 24px;
+  text-align: start;
+}
+/* Where a browser scrolls the field into view, the line over it comes too. */
+.terms-line ~ .paste-row > .field {
+  scroll-margin-top: 120px;
+}
+/* A phone: what is filled in stands at the foot, by the thumb; a page that only says something stays in the middle. */
+@media (max-width: 639.98px) {
+  body:not(.is-ended) {
+    padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  }
+  body:not(.is-ended) > .column.auth-card {
+    align-self: end;
+  }
+}
+@media (max-height: 539.98px) {
+  body,
+  body:not(.is-ended) {
+    padding-bottom: var(--space-3);
+  }
+}

@@ -13,25 +13,11 @@
   line-height: 1.4;
   font-weight: 600;
 }
-/* Approved: "Ends in" and Revoke share their row in equal halves (phone.js trims the words where they overflow); a
-   primary after them (the way back to the screen) wraps above, so stacked it is on top. */
-.buttons:has(> .ends:not([hidden])) {
-  flex-flow: wrap-reverse;
-}
-.buttons:has(> .ends:not([hidden])) > .btn {
-  flex: 1 1 calc(50% - var(--space-1));
-  min-width: 0;
-}
 #ends {
-  box-shadow: 0 0 0 1px var(--hairline);
   font-variant-numeric: tabular-nums;
 }
-.ends.soon,
-.ends.offline {
-  color: var(--robin-ink);
-}
-/* The phone's number step (phone/numbers.js, design.md "Phone"): the three tiles alone between the top row and
-   the dock (the legend names them for a screen reader), rounded rectangles that take that room: stacked on a window
+/* The phone's number step (phone/numbers.js, design.md "Phone"): the three tiles between their line and
+   the dock, rounded rectangles that take that room: stacked on a window
    taller than wide, in a row on one wider, centered both ways. Each grows to about a phone's width (--pick-w) and a
    comfortable height (--pick-h), so a big screen shows a deliberate group, not three slabs. The number scales with its
    tile (each tile is a size container) to the same cap. A tile tapped turns ink while the pick is sent; the others
@@ -40,6 +26,8 @@
 .num-pick {
   --pick-w: 320px;
   --pick-h: 240px;
+  /* half the tiles' height at their cap, a gap each */
+  --half: calc((var(--pick-h) + var(--space-3)) * 1.5);
   all: unset;
   flex: 1 1 0;
   min-height: 0;
@@ -50,6 +38,7 @@
 }
 @media (orientation: landscape) {
   .num-pick {
+    --half: calc((var(--pick-h) + var(--space-3)) / 2);
     grid-template: minmax(0, var(--pick-h)) auto / repeat(3, minmax(0, var(--pick-w)));
   }
 }
@@ -91,7 +80,27 @@
   max-width: none;
   height: 100dvh;
   min-height: 0;
+  padding-top: calc(var(--inset) + env(safe-area-inset-top) + var(--frame-h) + var(--space-4));
   padding-bottom: calc(var(--dock-h) - var(--dock-pad) + var(--inset) + var(--space-4));
+}
+/* In the top row, or just over the tiles once they are at their cap: up from the window's middle by half of them, its own
+   height and 40 px, part of it the dock's lift of the tiles, the rest the gap. */
+.pick-head {
+  position: fixed;
+  inset: max(calc(var(--inset) + env(safe-area-inset-top)), calc(50dvh - var(--half) - var(--frame-h) - 40px))
+    var(--inset) auto;
+  display: grid;
+  place-content: center;
+  min-height: var(--frame-h);
+  color: var(--muted);
+  font-size: var(--fs-15);
+  text-align: center;
+}
+.pick-head strong {
+  color: var(--ink);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  line-height: 1.25;
 }
 .page-phone:has(#pick:not([hidden])) .column::after {
   content: none;
@@ -125,5 +134,22 @@
     font-size: var(--fs-22);
     font-weight: 600;
     pointer-events: none;
+  }
+}
+/* Two links beside two buttons (core/early.js): the buttons first, the links one line under them. */
+.buttons:has(> .text + .text) {
+  flex-flow: row wrap-reverse;
+  & > .btn {
+    flex: 1 0 100%;
+  }
+  & > .text {
+    flex: 1 0 40%;
+    margin: 0;
+    padding-inline: 0;
+  }
+}
+@media (min-width: 640px) {
+  .buttons:has(> .text + .text) > .btn:not(.text) {
+    flex-basis: 40%;
   }
 }

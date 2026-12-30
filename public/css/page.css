@@ -1,0 +1,294 @@
+/* What the owner's /page and the admin's look add to components.css, files.css, auth.css, dock.css and message.css: where
+   things stand. What their sheets add is page-sheets.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+/* ---- /page: the account page's column of cards; from 1100 what visitors see stands beside it. ---- */
+.column.owner {
+  padding-bottom: calc(var(--dock-pad) + 2 * var(--inset) + env(safe-area-inset-bottom));
+}
+.owner-edit {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+.column.account.owner {
+  max-width: calc(640px + 2 * var(--pad));
+}
+.owner-side {
+  display: none;
+}
+@media (min-width: 1100px) and (min-height: 600px) {
+  .column.account.owner {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) 390px;
+    align-items: start;
+    justify-content: center;
+    gap: var(--space-6);
+    max-width: none;
+  }
+  .owner-side {
+    display: block;
+    position: sticky;
+    top: calc(var(--inset) + var(--frame-h) + var(--space-3));
+    height: calc(100dvh - 2 * var(--inset) - var(--frame-h) - var(--space-3) - var(--dock-pad) - var(--inset));
+  }
+  .owner-peek {
+    display: none;
+  }
+}
+.owner-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--r-list);
+  background: var(--paper);
+  box-shadow: var(--sh-lift);
+}
+.owner-note {
+  margin-top: var(--space-4);
+}
+.owner-note > .toast {
+  max-width: 100%;
+}
+.owner-note > .toast > * {
+  animation: none;
+}
+
+/* The page's own row: the mark a visitor sees, at a row's size. */
+.owner-you {
+  min-height: 72px;
+}
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0;
+  border-radius: calc(56px * 0.27);
+  font-size: var(--fs-21);
+  font-weight: 600;
+}
+.mark.fm-k {
+  background: var(--k3);
+  color: var(--ki);
+}
+/* A setting's line is a sentence that matters (links that still work): it wraps rather than ends in an ellipsis. */
+.owner .card > .row > .row-text .small {
+  white-space: normal;
+}
+.owner-spark {
+  display: block;
+  width: calc(100% - 2 * var(--space-2));
+  height: 40px;
+  margin: 0 var(--space-2) var(--space-1);
+  overflow: visible;
+}
+.owner-spark path {
+  fill: none;
+  stroke: var(--robin-deep);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---- A section: its heading with its menu, its rows ---- */
+.card:has(> .items:first-child) {
+  padding-top: var(--space-3);
+}
+.owner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: -10px;
+}
+.owner-head h2 {
+  min-width: 0;
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.card > .items {
+  grid-template-columns: minmax(0, 1fr);
+}
+.items .fm-row {
+  flex-wrap: nowrap;
+  padding-right: 0;
+}
+.items .fm-row[draggable="true"] {
+  cursor: grab;
+}
+.fm-row.is-moving {
+  opacity: 0.5;
+}
+.row-act {
+  flex: none;
+}
+.owner-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.owner-line > .chip {
+  flex: none;
+  line-height: 20px;
+}
+.owner-line > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A chip with nothing to say of a state: private is the resting one. */
+.chip.plain {
+  background: var(--paper);
+  color: var(--ink-2);
+}
+.owner-none {
+  padding: var(--space-3) var(--space-2);
+}
+/* A name is read whole here, by its owner, also to choose it, and by who decides on it: it wraps at its words, never in two halves. */
+:is(.owner-edit, .owner-looks, .owner-picks) .fm-name {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.owner-looks .items .fm-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* Icon and name share the first line, whatever basis account.css gives the words; the buttons take the next. */
+.owner-looks .fm-row > .row-text {
+  flex-basis: 100%;
+  max-width: calc(100% - var(--tile) - var(--space-3) - 1px);
+}
+:is(.owner-edit, .owner-looks, .owner-picks) .fm-name > span {
+  display: inline;
+  direction: ltr;
+  white-space: pre-wrap;
+}
+/* Where a chip and its reason do not fit one line, the reason takes the next: it is never what gives way. */
+@media (max-width: 479.98px) {
+  .owner-line {
+    flex-wrap: wrap;
+    gap: 2px var(--space-2);
+  }
+  .owner-line > span:last-child {
+    white-space: normal;
+  }
+  /* An address or a page's name is read before it is acted on: it has the line, its two actions the next. */
+  .card > .owner-at.row > .row-text {
+    flex-basis: 100%;
+  }
+}
+/* A toast stands over the dock, as in the library. */
+body:has(> #dock) {
+  --toast-lift: calc(var(--dock-pad) + var(--space-2));
+}
+/* A phone's dock holds two: what adds is one button with a menu. */
+.owner-add {
+  display: none;
+}
+@media (max-width: 719.98px) {
+  .owner-adds {
+    display: none;
+  }
+  .owner-add {
+    display: inline-flex;
+  }
+}
+
+/* ---- The name ---- */
+.owner-address {
+  margin-top: var(--space-4);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.owner-claim form {
+  margin-top: var(--space-2);
+}
+/* ---- The admin's look: the page itself beside what stands on it ---- */
+.owner-looks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.owner-see {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--space-3);
+}
+/* A hidden item's pictures, whole, in a list of their own that scrolls. */
+.owner-pictures {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  width: 100%;
+  max-height: 70dvh;
+  overflow-y: auto;
+}
+.owner-pictures img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-pic);
+}
+/* From a report: no color until the admin asks for it. */
+.is-gray :is(.owner-frame, .owner-pictures) {
+  filter: grayscale(1);
+}
+.owner-see > .owner-frame {
+  height: 70dvh;
+  min-height: 320px;
+}
+@media (min-width: 900px) {
+  /* The page beside a list as wide as another tab's. */
+  .column.admin:has(.owner-looks:not(.is-text)) {
+    max-width: calc(390px + var(--space-4) + 640px + 2 * var(--pad));
+  }
+  .owner-looks {
+    grid-template-columns: 390px minmax(0, 1fr);
+  }
+  .owner-looks .card:first-child {
+    margin-top: 0;
+  }
+}
+.owner-acts {
+  flex-flow: row wrap;
+  margin-top: var(--space-4);
+}
+
+/* What an admin must read whole: a reporter's words and a link's address wrap, as text. */
+.owner-words {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.owner-line.is-whole {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.owner-line.is-whole > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.owner-looks.is-text {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* What still stops the switch, one thing a line. */
+.owner-stops {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 var(--space-4);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}

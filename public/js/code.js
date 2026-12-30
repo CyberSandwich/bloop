@@ -52,6 +52,11 @@ form.addEventListener("submit", async (e) => {
     location.assign("/a");
     return;
   }
+  // Signed out: on to /a as a scanned code arrives there, which offers Log In and keeps the code.
+  if (res.error === "auth_required") {
+    location.assign(`/a?c=${code}`);
+    return;
+  }
   go.disabled = typedValid(input.value) === null;
   showError(typedError(ERRORS[res.error].phone ?? "error"));
   input.focus();

@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/message.css">
     <script type="module" src="/js/restricted.js"></script>
   </head>
   <body>
@@ -18,11 +19,13 @@
     <header class="bar">
       <a class="framed" href="/"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</a>
     </header>
-    <main id="main" class="column auth">
-      <noscript><p class="nojs">Logging in needs JavaScript, turn it on, then try again</p></noscript>
-      <h1 class="title" id="title" tabindex="-1">Access Restricted</h1>
-      <p class="body" id="line"></p>
-      <div id="step"></div>
+    <main id="main" class="column auth msg" data-tone="warning">
+      <div class="msg-face">
+        <span class="msg-tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+        <h1 class="title" id="title" tabindex="-1">Access Restricted</h1>
+        <p class="body">If you've been granted early access, log in</p>
+      </div>
+      <div class="actions"><a class="btn primary" id="go" href="/signin" data-feature="restricted-signin" hidden>Log In</a></div>
     </main>
   </body>
 </html>

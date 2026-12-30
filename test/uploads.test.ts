@@ -1,7 +1,7 @@
 // What may come in and what it costs: the hostile file table, the guest drop, the library multipart pipeline, quota
 // races, the converter's output checks (the GUEST_DROP off switch is guest-drop-off.test.ts).
 import { runDurableObjectAlarm } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stripLocation } from "../public/js/core/video.js";
@@ -17,40 +17,49 @@ import { startConversion } from "../src/worker/convert/start.ts";
 import { buildStubOutputs } from "../src/worker/convert/stub-outputs.ts";
 import { crc32 } from "../src/worker/crc32.ts";
 import { sha256Hex } from "../src/worker/ids.ts";
+import worker from "../src/worker/index.ts";
 import { fileRow } from "../src/worker/library/store.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { scanPdfChunks } from "../src/worker/seams/guest-drop/pdf-scan.ts";
 import { validate } from "../src/worker/seams/guest-drop/validate.ts";
+import { CAPS, resolveCaps, resolveLines, resolveTrips } from "../src/worker/spend/caps.ts";
 import { spendStub } from "../src/worker/spend/guard.ts";
 import { converterStub } from "../src/worker/stubs.ts";
+import { convertWhenReady } from "../src/worker/uploads/convert-ready.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
+import { completeGuest, createGuest } from "../src/worker/uploads/guest-pipeline.ts";
 import {
   abortLibrary,
   completeLibrary,
   createLibrary,
   type Deps,
-  type Presigner,
+  putPart,
   urlsFor,
 } from "../src/worker/uploads/pipeline.ts";
+import { releaseLibrary } from "../src/worker/uploads/quota.ts";
 import * as store from "../src/worker/uploads/store.ts";
 import { sweepUploads } from "../src/worker/uploads/sweep.ts";
 import { buildCfb } from "./cfb-builder.ts";
 import children from "./fixtures/graph/children.json";
 import {
   api,
+  call,
   cookie,
   d1,
   fetchLink,
   hex,
+  logs,
   member,
   ORIGIN,
   opened,
   pair,
+  request,
   type Staged,
   screen,
   screenSocket,
   stagePut,
 } from "./harness.ts";
+import { libraryFile } from "./library-live.ts";
 import { CLEAN, chunked, HOSTILE, scanPdf } from "./pdf-corpus.ts";
 import {
   buildZip,
@@ -292,16 +301,16 @@ describe("the guest upload over HTTP", () => {
   it("DROP-05 a file past the live-bytes budget is storage_full and lands once space is freed", async () => {
     const { pid } = await guest();
     const pdf = validPdf();
-    // Fill the 5 GiB budget with one live row that has no object, leaving room for less than one file.
+    // Fill the 50 GiB budget with one live row that has no object, leaving room for less than one file.
     await d1(
-      "INSERT INTO guest_file (session_id, r2_key, bytes, type, sha256, name, created_at) VALUES ('fill-1', 'g/fill-1', ?, 'pdf', '', 'f.pdf', ?)",
-      ...[5_368_709_120 - pdf.length + 1, Date.now()],
+      "INSERT INTO guest_item (id, session_id, r2_key, bytes, type, sha256, name, created_at) VALUES ('fill-1', 'fill-1', 'g/fill-1', ?, 'pdf', '', 'f.pdf', ?)",
+      ...[53_687_091_200 - pdf.length + 1, Date.now()],
     );
     try {
       expect(await problem(await stagePut(pid, pdf))).toEqual([507, "storage_full"]);
       expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
     } finally {
-      await d1("UPDATE guest_file SET deleted_at = ? WHERE session_id = 'fill-1'", Date.now());
+      await d1("UPDATE guest_item SET deleted_at = ? WHERE id = 'fill-1'", Date.now());
     }
     const ok = await stagePut(pid, pdf);
     expect([ok.status, ok.body.state]).toEqual([200, "ready"]);
@@ -410,14 +419,14 @@ describe("SRC-05 the Graph listing", () => {
   });
 });
 
-// The library multipart pipeline, over HTTP in proxy mode (the mode the Worker is wired with).
+// The library multipart pipeline, over HTTP.
 type Created = { uploadId: string; fileId: string; parts: number; partBytes: number; done: number[]; code?: string };
 type Finished = { state: string; file: { id: string; status: string } };
 const create = async (sid: string, name: string, bytes: number, seed: string) =>
   api<Created>("/api/uploads", { body: { name, bytes, fingerprint: await hex(seed) }, ...cookie(sid) });
 const send = async (sid: string, id: string, n: number, bytes: Uint8Array) => {
   const headers = { Origin: ORIGIN, ...cookie(sid).headers, "Content-Type": "application/octet-stream" };
-  const res = await exports.default.fetch(
+  const res = await call(
     new Request(`${ORIGIN}/api/uploads/${id}/parts/${n}`, { method: "PUT", headers, body: bytes }),
   );
   await res.text();
@@ -436,13 +445,56 @@ async function started(name: string, bytes: Uint8Array = clip()) {
 }
 
 describe("library uploads", () => {
+  // Break: one account sends a stored part again and again until uploads are read-only for every member.
+  it("COST-16 an account at its day's R2 operations waits, and another member's upload still goes", async () => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ account_r2_a_day: 6 });
+    try {
+      const busy = await started("busy.mp4");
+      const sends: number[] = [];
+      for (let i = 0; i < 8; i++) sends.push(await send(busy.m.sid, busy.id, 1, busy.bytes));
+      expect(sends).toContain(429);
+      expect(sends.slice(sends.indexOf(429))).not.toContain(200);
+      const other = await started("other.mp4");
+      expect([other.made.status, await send(other.m.sid, other.id, 1, other.bytes)]).toEqual([201, 200]);
+      expect((await finish(other.m.sid, other.id)).status).toBe(200);
+    } finally {
+      await guard.setOverrides({});
+    }
+  });
+
+  // Break: guests together may spend so much of the day that members reach the line with them.
+  it("COST-16 guests together keep to half the day's class A line, and above one network's fullest day", () => {
+    const { r2_class_a } = resolveLines({}, resolveTrips({}), resolveCaps({}));
+    expect(CAPS.guest_r2_a_day.default).toBeLessThanOrEqual(r2_class_a.floor / 2);
+    expect(CAPS.guest_r2_a_day.default).toBeGreaterThanOrEqual(5400);
+  });
+
+  // Break: a building behind one address spends the minute's requests, and uploads already under way are refused.
+  it("AUTH-19 an upload already begun goes on when the address has spent its limit for new work", async () => {
+    const { m, bytes, id } = await started("begun.mp4");
+    const vars = { RL_MEMBER_IP: { limit: async () => ({ success: false }) } as never };
+    const from = { Origin: ORIGIN, "CF-Connecting-IP": "203.0.113.9", ...cookie(m.sid).headers };
+    const declared = (n: number) => ({ ...from, "Content-Length": String(n) });
+    const part = new Request(`${ORIGIN}/api/uploads/${id}/parts/1`, {
+      method: "PUT",
+      headers: { ...declared(bytes.length), "Content-Type": "application/octet-stream" },
+      body: bytes,
+    });
+    expect((await call(part, vars)).status).toBe(200);
+    const done = await api(`/api/uploads/${id}/complete`, { body: {}, headers: declared(2), vars });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    const next = { name: "next.mp4", bytes: bytes.length, fingerprint: await hex(`next-${m.id}`) };
+    const headers = declared(JSON.stringify(next).length);
+    expect((await api("/api/uploads", { body: next, headers, vars })).status).toBe(429);
+  });
+
   it("UP-03 another member's upload id is the same 404 as an unknown one on every id route; a wrong Origin is 403", async () => {
     const { m: owner, bytes, made, id } = await started("a.mp4");
     const other = await member();
     expect(made.status).toBe(201);
     for (const [method, path, body] of [
       ["POST", "urls", { parts: [1] }],
-      ["POST", "parts/1/done", { etag: "a".repeat(32), bytes: 64 }],
       ["POST", "complete", {}],
       ["GET", "", undefined],
       ["DELETE", "", undefined],
@@ -487,13 +539,276 @@ describe("library uploads", () => {
     expect((await create(m.sid, "run.exe", 20, `up5b-${m.id}`)).body.code).toBe("bad_type");
   });
 
-  it("UP-08 proxy mode takes no part list, no confirmation and no last part on complete, and changes nothing", async () => {
+  describe("an Idempotency-Key on create", () => {
+    const latch = () => {
+      let open = () => {};
+      const opened = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { opened, open: () => open() };
+    };
+    const FRESH = 0;
+    const DEAD = 60_000;
+    /** A create under a key, put back to where it stands before storage has answered, `age` ms old. */
+    const opening = async (age: number) => {
+      const m = await member();
+      const bytes = clip();
+      const body = { name: "twin.mp4", bytes: bytes.length, fingerprint: await hex(`twin-${m.id}`) };
+      const headers = { ...cookie(m.sid).headers, "Idempotency-Key": crypto.randomUUID() };
+      const post = (over: object = {}) => api<Created>("/api/uploads", { body: { ...body, ...over }, headers });
+      const first = await post();
+      expect(first.status).toBe(201);
+      const id = first.body.uploadId;
+      const { r2UploadId } = (await store.get(dbOf(env.DB), id)) as store.UploadRow;
+      await d1("UPDATE upload SET r2_upload_id = '', created_at = created_at - ? WHERE id = ?", age, id);
+      return { m, bytes, post, id, answered: () => store.setUploadId(dbOf(env.DB), id, r2UploadId) };
+    };
+
+    // Break: the second request is answered from the row alone, and its parts meet an upload that is not open yet.
+    it("UP-09 of two requests at once the second waits for the first and joins its upload, which then takes the bytes", async () => {
+      const { m, bytes, post, id, answered } = await opening(FRESH);
+      let early = true;
+      const second = post().finally(() => {
+        early = false;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(early).toBe(true);
+      await answered();
+      const twin = await second;
+      expect([twin.status, twin.body.uploadId]).toEqual([200, id]);
+      expect(await send(m.sid, id, 1, bytes)).toBe(200);
+      expect((await finish(m.sid, id)).body.state).toBe("ready");
+    });
+
+    // Break: a create that was refused keeps its key, or one that died keeps the file, and the retry is refused.
+    it.each([
+      ["was refused", FRESH, true],
+      ["died before storage answered", DEAD, false],
+    ])(
+      "UP-09 when the first %s, the same request opens an upload of its own and one reservation stands",
+      async (_why, age, refusedFirst) => {
+        const { m, bytes, post, id } = await opening(age);
+        const second = post();
+        if (refusedFirst) await releaseLibrary(dbOf(env.DB), { id, userId: m.id, bytes: bytes.length }, Date.now());
+        const twin = await second;
+        expect(twin.status).toBe(201);
+        expect(twin.body.uploadId).not.toBe(id);
+        expect((await counters(m.id))?.reserved).toBe(bytes.length);
+        expect(await send(m.sid, twin.body.uploadId, 1, bytes)).toBe(200);
+      },
+    );
+
+    // Break: the folder is read back wrong, so the honest retry of an upload into a folder is told its key was reused.
+    it("UP-09 the same request again, into a folder, answers the first upload", async () => {
+      const m = await member();
+      const headers = { ...cookie(m.sid).headers, "Idempotency-Key": crypto.randomUUID() };
+      const folder = await api<{ id: string }>("/api/library/folders", { body: { name: "Week 1" }, ...cookie(m.sid) });
+      const body = { name: "f.mp4", bytes: 64, fingerprint: await hex(m.id), folderId: folder.body.id };
+      const [first, again] = [
+        await api<Created>("/api/uploads", { body, headers }),
+        await api<Created>("/api/uploads", { body, headers }),
+      ];
+      expect([first.status, again.status, again.body.uploadId]).toEqual([201, 200, first.body.uploadId]);
+    });
+
+    /** The two kinds of create, each for an owner of its own: `make` creates or repeats, `held` is the bytes reserved. */
+    const size = clip().length;
+    const rowOf = async (owner: string) =>
+      (await d1("SELECT id FROM upload WHERE COALESCE(user_id, session_id) = ? AND aborted_at IS NULL", owner))[0]
+        ?.id as string;
+    const kinds = {
+      member: async () => {
+        const m = await member();
+        const req = { name: "k.mp4", bytes: size, fingerprint: await hex(m.id), idemKey: await hex(`key-${m.id}`) };
+        return {
+          make: (d: Deps) => createLibrary(d, m.id, req),
+          finish: (d: Deps, row: store.UploadRow) => completeLibrary(d, row),
+          release: async (d: Deps) =>
+            releaseLibrary(d.db, { id: await rowOf(m.id), userId: m.id, bytes: size }, Date.now()),
+          held: async () => (await counters(m.id))?.reserved,
+        };
+      },
+      guest: async () => {
+        const sessionId = crypto.randomUUID();
+        const req = {
+          name: "k.mp4",
+          bytes: size,
+          fingerprint: await hex(sessionId),
+          idemKey: null,
+          ext: "mp4" as const,
+        };
+        const limits = { maxFileBytes: MIB, budgetBytes: MIB * MIB, sessionBytes: MIB, network: null };
+        return {
+          make: (d: Deps) => createGuest(d, { kind: "guest", sessionId, screenRef: "s" }, req, limits),
+          finish: (d: Deps, row: store.UploadRow) => completeGuest(d, row),
+          release: async (d: Deps) => store.closeGuest(d.db, await rowOf(sessionId), Date.now()),
+          held: async () =>
+            (
+              await d1("SELECT sum(bytes) AS n FROM guest_item WHERE session_id = ? AND deleted_at IS NULL", sessionId)
+            )[0]?.n,
+        };
+      },
+    };
+
+    // Break: the twin that finds the row abandoned closes it although storage answered in between.
+    it.each(["member", "guest"] as const)(
+      "UP-09 a %s's upload that opens just as its twin takes over stays open, and the twin joins it",
+      async (kind) => {
+        const { make, held } = await kinds[kind]();
+        const d = await pipeline();
+        const first = await make(d);
+        if (!first.ok) throw new Error(first.error);
+        const id = first.value.answer.uploadId;
+        const { r2UploadId } = (await store.get(d.db, id)) as store.UploadRow;
+        await d1("UPDATE upload SET r2_upload_id = '', created_at = created_at - ? WHERE id = ?", DEAD, id);
+        // The twin has read the row; storage's answer lands before its first batch, the release.
+        let answered = false;
+        const db: Deps["db"] = {
+          prepare: (sql) => d.db.prepare(sql),
+          batch: async (statements) => {
+            if (!answered) answered = await store.setUploadId(d.db, id, r2UploadId);
+            return d.db.batch(statements);
+          },
+        };
+        const twin = await make({ ...d, db });
+        expect(answered).toBe(true);
+        for (const out of [twin, await make(d)])
+          expect(out).toMatchObject({ ok: true, value: { created: false, answer: { uploadId: id } } });
+        expect((await store.get(d.db, id))?.abortedAt).toBeNull();
+        expect(await held()).toBe(size);
+      },
+    );
+
+    /** Deps whose storage create waits for `storage`, with the uploads it opened and aborted. */
+    const slowed = (d: Deps, kind: keyof typeof kinds) => {
+      const [asked, storage] = [latch(), latch()];
+      const [opened, aborted]: [string[], string[]] = [[], []];
+      const bucket = kind === "guest" ? "guestMp" : "mp";
+      const mp: Deps["mp"] = {
+        ...d[bucket],
+        create: async (key) => {
+          asked.open();
+          await storage.opened;
+          const id = await d[bucket].create(key);
+          opened.push(id);
+          return id;
+        },
+        abort: async (key, id) => {
+          if (await d[bucket].abort(key, id)) aborted.push(id);
+          return true;
+        },
+      };
+      return { slow: { ...d, [bucket]: mp } as Deps, asked, storage, opened, aborted };
+    };
+
+    // Break: the slow first create answers its own closed upload, keeps its storage upload, or its bytes stay reserved.
+    it.each(["member", "guest"] as const)(
+      "UP-09 a %s's first create whose storage answers after its twin took over joins the twin's upload and leaves nothing behind",
+      async (kind) => {
+        const { make, held, finish } = await kinds[kind]();
+        const d = await pipeline();
+        const { slow, asked, storage, opened, aborted } = slowed(d, kind);
+        const first = make(slow);
+        await asked.opened;
+        const twin = await make({ ...d, now: () => Date.now() + 11_000 });
+        storage.open();
+        const late = await first;
+        if (!twin.ok || !late.ok) throw new Error(JSON.stringify([twin, late]));
+        expect([twin.value.created, late.value.created]).toEqual([true, false]);
+        const id = late.value.answer.uploadId;
+        expect(id).toBe(twin.value.answer.uploadId);
+        expect([opened.length, aborted]).toEqual([1, opened]);
+        expect(await held()).toBe(size);
+        const row = (await store.get(d.db, id)) as store.UploadRow;
+        const part = await putPart(d, row, 1, new Blob([clip() as Uint8Array<ArrayBuffer>]).stream(), row.bytes);
+        expect(part.ok).toBe(true);
+        expect(await finish(d, row)).toMatchObject({ ok: true, value: { state: "ready" } });
+      },
+    );
+
+    // Break: it hears that its upload is gone, which a page takes as final, while the twin is about to open one.
+    it.each(["member", "guest"] as const)(
+      "UP-09 a %s's slow first create between its twin's release and reservation is told to try again",
+      async (kind) => {
+        const { make, held, release } = await kinds[kind]();
+        const { slow, asked, storage, opened, aborted } = slowed(await pipeline(), kind);
+        const first = make(slow);
+        await asked.opened;
+        expect(await release(slow)).toBe(true);
+        storage.open();
+        expect(await first).toMatchObject({ ok: false, error: "service_busy" });
+        expect([opened.length, aborted]).toEqual([1, opened]);
+        expect(await held()).toBeFalsy();
+        expect(await make(await pipeline())).toMatchObject({ ok: true, value: { created: true } });
+      },
+    );
+
+    // Break: a create that lost to a twin gives up when that twin is then refused.
+    it("UP-09 a create that waited for a twin which storage then refused opens its own", async () => {
+      const { make, held } = await kinds.member();
+      const d = await pipeline();
+      const [asked, fail] = [latch(), latch()];
+      const refusedByStorage = async () => {
+        asked.open();
+        await fail.opened;
+        throw new Error("storage");
+      };
+      let rival: ReturnType<typeof make> | null = null;
+      // The rival reserves between this create's look for a twin and its own reservation.
+      const db: Deps["db"] = {
+        prepare: (sql) => d.db.prepare(sql),
+        batch: async (statements) => {
+          if (!rival) {
+            rival = make({ ...d, mp: { ...d.mp, create: refusedByStorage } });
+            await asked.opened;
+            setTimeout(fail.open, 300);
+          }
+          return d.db.batch(statements);
+        },
+      };
+      expect(await make({ ...d, db })).toMatchObject({ ok: true, value: { created: true } });
+      expect(await rival).toMatchObject({ ok: false, error: "internal" });
+      expect(await held()).toBe(size);
+    });
+
+    // Break: the create ends with its caller, between its reservation and its upload. A repeat has no other work to hold.
+    it("UP-09 a create is left to the runtime too, so a dropped caller does not end it", async () => {
+      const { post, answered, m, bytes } = await opening(FRESH);
+      await answered();
+      expect((await post()).status).toBe(200);
+      const held: unknown[] = [];
+      const ctx = { waitUntil: (p: unknown) => held.push(p), passThroughOnException: () => {} };
+      const body = JSON.stringify({ name: "twin.mp4", bytes: bytes.length, fingerprint: await hex(`twin-${m.id}`) });
+      const headers = { ...cookie(m.sid).headers, "Content-Length": String(body.length) };
+      const req = request("/api/uploads", { body, headers }) as Request<unknown, IncomingRequestCfProperties>;
+      const res = await worker.fetch(req, env, ctx as unknown as ExecutionContext);
+      expect([res.status, held.length]).toEqual([200, 1]);
+    });
+
+    it("UP-09 a key used again for another name, size, file or folder is idempotency_key_reused, also when both arrive at once", async () => {
+      const { m, post, answered, id } = await opening(FRESH);
+      await answered();
+      const other = await hex(`other-${m.id}`);
+      for (const over of [{ name: "b.mp4" }, { bytes: 9 }, { fingerprint: other }, { folderId: "f".repeat(16) }]) {
+        const res = await post(over);
+        expect([res.status, res.body.code], JSON.stringify(over)).toEqual([422, "idempotency_key_reused"]);
+      }
+      // Past the route's look at the key, where only the database's unique index tells the two apart.
+      const { idemKey } = (await store.get(dbOf(env.DB), id)) as store.UploadRow;
+      const raced = { name: "b.mp4", bytes: 9, fingerprint: other, idemKey };
+      expect(await createLibrary(await pipeline(), m.id, raced)).toMatchObject({
+        ok: false,
+        error: "idempotency_key_reused",
+      });
+    });
+  });
+
+  it("UP-08 complete takes no part list and no part from the caller, and changes nothing", async () => {
     const { m, bytes, id } = await started("r.mp4");
     const post = async (path: string, body: object) =>
       (await api(`/api/uploads/${id}/${path}`, { body, ...cookie(m.sid) })).status;
     expect(await post("complete", { parts: [{ n: 1, etag: "a".repeat(32) }] })).toBe(400);
-    expect(await post("complete", { n: 1, etag: "zz", bytes: 64 })).toBe(400);
-    expect(await post("parts/1/done", { etag: "a".repeat(32), bytes: 64 })).toBe(400);
+    expect(await post("complete", { n: 1, etag: "a".repeat(32), bytes: 64 })).toBe(400);
     expect((await counters(m.id))?.reserved).toBe(bytes.length);
   });
 
@@ -544,21 +859,17 @@ const BUSY_B = {
   retryAfterSeconds: 7,
 };
 /** The pipeline's deps over the real bindings, with a clock and a spend client the case may bend. */
-async function pipeline(over: { direct?: boolean; now?: () => number; refuseB?: () => boolean } = {}): Promise<Deps> {
+async function pipeline(over: { now?: () => number; refuseB?: () => boolean } = {}): Promise<Deps> {
   const parsed = parseConfig(env as never);
   if (!parsed.ok) throw new Error(parsed.problems.join());
   const d = await uploadDepsFor(env, parsed.config);
   const charge = async (cls: "A" | "B", n: number) =>
     over.refuseB?.() && cls === "B" ? BUSY_B : d.spend.charge(cls, n);
   const spend = Object.create(d.spend, { charge: { value: charge } });
-  const url = (key: string, n: number, bytes: number) => `https://r2.example/${key}?partNumber=${n}&len=${bytes}`;
-  const presigner: Presigner = { part: async (row, n, bytes) => ({ url: url(row.r2Key, n, bytes), expiresAt: 1 }) };
-  const library = { ...d.config.library, uploadMode: "direct" as const, partBytes: 5_242_880 };
   return {
     ...d,
     spend,
     ...(over.now ? { now: over.now } : {}),
-    ...(over.direct ? { presigner, config: { ...d.config, library } } : {}),
   };
 }
 const createIn = async (d: Deps, userId: string, bytes: number, seed: string) => {
@@ -568,23 +879,123 @@ const createIn = async (d: Deps, userId: string, bytes: number, seed: string) =>
 };
 
 describe("the pipeline below the routes", () => {
-  it("UP-01 a direct URL names one part of one key, is minted for a pending part only, three per part", async () => {
+  // Break: the create answer loses `mode`, and a page loaded before the change waits for addresses it can use.
+  it("UP-01 part addresses are the Worker's own, for pending parts of an open upload only", async () => {
     const m = await member();
-    const d = await pipeline({ direct: true });
-    const { answer, row } = await createIn(d, m.id, 11 * MIB, m.id);
-    expect(answer.mode).toBe("direct");
-    expect(answer.urls.map((u) => u.n)).toEqual([1, 2, 3]);
-    for (const u of answer.urls) expect(u.url).toContain(`${row.r2Key}?partNumber=${u.n}&len=`);
-    await store.recordPart(d.db, row.id, 2, "e".repeat(32), 5 * MIB, Date.now());
-    const wanted = await urlsFor(d, row, [1, 2]);
-    expect(wanted.ok && wanted.value.map((u) => u.n)).toEqual([1]);
+    const d = await pipeline();
+    const { answer, row } = await createIn(d, m.id, 40 * MIB, m.id);
+    const at = (n: number) => ({ n, url: `/api/uploads/${row.id}/parts/${n}` });
+    expect(answer).toMatchObject({ mode: "proxy", urls: [at(1), at(2), at(3)] });
+    await store.recordPart(d.db, row.id, 2, "e".repeat(32), 16 * MIB, Date.now());
+    expect(await urlsFor(d, row, [1, 2])).toEqual({ ok: true, value: [at(1)] });
     expect(await urlsFor(d, row, [4])).toMatchObject({ ok: false, error: "bad_request" });
-    // Create minted three, the batch above one more; the budget is three per part.
-    for (let minted = 4; minted < 9; minted++) expect(await urlsFor(d, row, [1])).toMatchObject({ ok: true });
-    expect(await urlsFor(d, row, [1])).toMatchObject({ ok: false, error: "rate_limited" });
     await abortLibrary(d, row);
     const gone = (await store.get(d.db, row.id)) as store.UploadRow;
     expect(await urlsFor(d, gone, [1])).toMatchObject({ ok: false, error: "upload_gone" });
+  });
+
+  // Break: storage fails on every row and the job counts as a success, or rows that can never settle fail it for good.
+  it("UP-12 a sweep in which every row fails is a failed job; rows overdue by more than a day no longer make it one", async () => {
+    const HOUR = 3_600_000;
+    const clock = { now: Date.now() + 8 * 24 * HOUR };
+    const d = await pipeline({ now: () => clock.now });
+    const m = await member();
+    /** An upload whose complete died after its claim. */
+    const died = async (name: string) => {
+      const { row } = await createIn(d, m.id, 20, `${m.id}-${name}`);
+      await d1("UPDATE upload SET completing_at = ? WHERE id = ?", clock.now, row.id);
+      return row;
+    };
+    const failing = (rows: store.UploadRow[]): Deps => {
+      const head: Deps["mp"]["head"] = async (key) => {
+        if (rows.some((row) => row.r2Key === key)) throw new Error("r2");
+        return d.mp.head(key);
+      };
+      return { ...d, mp: Object.create(d.mp, { head: { value: head } }) };
+    };
+    // What earlier cases left is swept first, so that the rows below are the only ones.
+    await sweepUploads(d, 50);
+    await sweepUploads(d, 50);
+
+    const one = await died("one");
+    clock.now += HOUR;
+    await expect(sweepUploads(failing([one]), 50)).rejects.toThrow("every row failed");
+    // A day past its expiry, 20 hours after it was made.
+    clock.now += 44 * HOUR;
+    const out = logs();
+    await sweepUploads(failing([one]), 50);
+    expect(out.lines).toContain(
+      JSON.stringify({ evt: "upload_sweep_failed", step: "stale_complete", id: one.id, stuck: true }),
+    );
+    const two = await died("two");
+    clock.now += 46 * HOUR;
+    await sweepUploads(failing([one, two]), 50);
+
+    const [fresh, good] = [await died("fresh"), await died("good")];
+    clock.now += HOUR;
+    expect(await sweepUploads(failing([one, two, fresh]), 50)).toMatchObject({ released: 1 });
+    expect((await store.get(d.db, good.id))?.abortedAt).toBe(clock.now);
+    clock.now += HOUR;
+    await expect(sweepUploads(failing([one, two, fresh]), 50)).rejects.toThrow("every row failed");
+    // Nothing was released or deleted for being stuck.
+    for (const row of [one, two]) expect((await store.get(d.db, row.id))?.abortedAt).toBeNull();
+    clock.now += HOUR;
+    await sweepUploads(d, 50);
+  });
+
+  // Break: a part's sends have no bound.
+  it("UP-01 a part is sent a fixed number of times: a guest's upload then closes, a member's waits, neither is charged", async () => {
+    const clock = { now: Date.now() };
+    let charged = 0;
+    const real = await pipeline({ now: () => clock.now });
+    const charge = (cls: "A" | "B", n: number) => {
+      if (cls === "A") charged += n;
+      return real.spend.charge(cls, n);
+    };
+    const d: Deps = { ...real, spend: Object.create(real.spend, { charge: { value: charge } }) };
+    const bytes = clip();
+    const send = (row: store.UploadRow) =>
+      putPart(d, row, 1, new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(), bytes.length);
+    const spend = async (row: store.UploadRow) => {
+      for (let i = 0; i < store.SENDS_PER_PART; i++) expect((await send(row)).ok).toBe(true);
+    };
+
+    const sessionId = crypto.randomUUID();
+    const limits = { maxFileBytes: MIB, budgetBytes: MIB * 1024, sessionBytes: MIB, network: null };
+    const made = await createGuest(
+      d,
+      { kind: "guest", sessionId, screenRef: "s" },
+      { name: "a.mp4", bytes: bytes.length, fingerprint: await hex(sessionId), idemKey: null, ext: "mp4" },
+      limits,
+    );
+    if (!made.ok) throw new Error(JSON.stringify(made.error));
+    const guestRow = (await store.get(d.db, made.value.answer.uploadId)) as store.UploadRow;
+    await spend(guestRow);
+    const before = charged;
+    clock.now += 3_600_000;
+    expect(await send(guestRow)).toMatchObject({ ok: false, error: "upload_gone" });
+    expect(charged).toBe(before);
+    expect((await store.get(d.db, guestRow.id))?.abortedAt).not.toBeNull();
+
+    const m = await member();
+    const { row } = await createIn(d, m.id, bytes.length, m.id);
+    await spend(row);
+    const spent = charged;
+    expect(await send(row)).toMatchObject({ ok: false, error: "rate_limited" });
+    expect(charged).toBe(spent);
+    clock.now += 3_600_000;
+    expect((await send(row)).ok).toBe(true);
+  });
+
+  // Break: the count and the sends together let one network's ordinary day reach the line that stops uploads for all.
+  it("COST-11 one network's fullest day of guest files stays under the class A line", async () => {
+    const parsed = parseConfig(env as never);
+    if (!parsed.ok) throw new Error(parsed.problems.join());
+    const parts = Math.ceil(parsed.config.guestMaxBytes / parsed.config.library.partBytes);
+    // Per file: create, every send, complete and the purge's one list.
+    const day = CAPS.guest_drop_net_day.default * (parts * store.SENDS_PER_PART + 3);
+    const vars = env as unknown as Record<string, unknown>;
+    expect(day).toBeLessThan(resolveLines(vars, resolveTrips(vars)).r2_class_a.floor);
   });
 
   it("UP-12 an unsettled check stays checking, the sweep re-checks past the claim window, and past a day refuses it", async () => {
@@ -902,12 +1313,14 @@ describe("the converter", () => {
     });
   });
 
-  // A conversion that read the deck's click groups: the timing reaches the stored slides.json, and a ppt, pps or odp
-  // also stores its pptx under the version's own prefix, so a purge and an expiry remove it with the pages (ANIM-10).
+  // A conversion that read the deck's click groups: the timing reaches the stored slides.json, and an odp also stores its
+  // pptx under the version's own prefix, so a purge and an expiry remove it with the pages (ANIM-10). A ppt has motion
+  // and no timing: its click groups cannot be checked, so it stays on images (container/deck.go).
   it.each([
-    ["ppt", true],
-    ["pptx", false],
-  ])("ANIM-09 a .%s with timing stores it in slides.json, and its own deck.pptx only when %s", async (ext, stored) => {
+    ["odp", true, true],
+    ["pptx", true, false],
+    ["ppt", false, false],
+  ])("ANIM-09 a .%s with motion: timing %s, its own deck.pptx %s", async (ext, stepped, stored) => {
     const timing = [
       { hidden: false, clicks: 2, auto: false, triggers: false },
       { hidden: true, clicks: 0, auto: false, triggers: false },
@@ -922,7 +1335,8 @@ describe("the converter", () => {
     const keys = (await env.LIBRARY.list({ prefix })).objects.map((o) => o.key);
     expect(keys.includes(`${prefix}deck.pptx`)).toBe(stored);
     const slides = await (await env.LIBRARY.get(`${prefix}slides.json`))?.json();
-    expect(slides).toMatchObject({ motion: true, rendered: 2, timing });
+    expect(slides).toMatchObject({ motion: true, rendered: 2 });
+    expect((slides as { timing?: unknown }).timing).toEqual(stepped ? timing : undefined);
   });
 
   it("CONV-10 bundle keys sit under d/, notes only under n/, and every other name is refused", async () => {
@@ -937,5 +1351,53 @@ describe("the converter", () => {
     expect(list).toContain("slides.json");
     expect(list.includes("notes.json")).toBe(false);
     for (const path of list) expect(() => outputKey("p", path), path).not.toThrow();
+  });
+});
+
+// Module files are a later version's, met here on the way back from it: nothing knows the type, and nothing may mark,
+// refuse or forget one.
+describe("a module file on the way back", () => {
+  const moduleFile = (userId: string, over: Record<string, string | number> = {}) =>
+    libraryFile(userId, { name: "Game.bloop", ext: "bloop", module: "scoreboard", created_at: 1, ...over }, "{}");
+  const derivedOf = (id: string) => d1("SELECT status FROM derived WHERE file_id = ?", id);
+
+  // Break: the hourly catch-up marks it failed, and it no longer opens after the release comes back.
+  it("is not in the sweep's catch-up", async () => {
+    const m = await member();
+    const file = await moduleFile(m.id);
+    const deck = await libraryFile(m.id, { created_at: 2 });
+    const handed: string[] = [];
+    await sweepUploads({ ...(await pipeline()), afterReady: async (f) => void handed.push(f.id) }, 1);
+    expect([handed, await derivedOf(file.id)]).toEqual([[deck.id], []]);
+  });
+
+  // Break: a copy or a finished check starts a conversion, which is refused and written down as failed.
+  it("starts no conversion once it is ready", async () => {
+    const m = await member();
+    const file = await moduleFile(m.id);
+    await convertWhenReady(env, null)({ id: file.id, userId: m.id, version: 1, ext: "bloop" });
+    expect(await derivedOf(file.id)).toEqual([]);
+  });
+
+  // Break: one still checking is run through a check that knows no such type, and after a day refused and deleted.
+  it("stays checking past the day, with its bytes", async () => {
+    const m = await member();
+    const file = await moduleFile(m.id, { status: "checking" });
+    const report = await sweepUploads(await pipeline(), 50);
+    expect(report).toMatchObject({ rechecked: 0, refused: 0 });
+    expect(await d1("SELECT status FROM library_file WHERE id = ?", file.id)).toEqual([{ status: "checking" }]);
+    expect(await env.LIBRARY.head(file.key)).not.toBeNull();
+  });
+
+  // Break: a copy made on the way back has lost its module when the release returns.
+  it("keeps its module when copied", async () => {
+    const m = await member();
+    const file = await moduleFile(m.id, { sha256: "a".repeat(64), crc32: 1 });
+    const done = await api("/api/library/copy", { body: { files: [file.id], to: null }, ...cookie(m.sid) });
+    expect(done.status).toBe(201);
+    expect(await d1("SELECT module FROM library_file WHERE user_id = ? AND id != ?", m.id, file.id)).toEqual([
+      { module: "scoreboard" },
+    ]);
+    expect(await derivedOf(file.id)).toEqual([]);
   });
 });

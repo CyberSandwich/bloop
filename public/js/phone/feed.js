@@ -25,10 +25,10 @@ export const idOf = (a) => a.fileId ?? a.key;
 
 /**
  * @param {{id: string, name: string, type: string, bytes: number, at: number, folderId?: string | null | undefined,
- *   thumb?: string | null, state: string, code?: string}} f
+ *   thumb?: string | null, state: string, code?: string, fonts?: string[] | undefined}} f
  * @returns {WireRow}
  */
-function row({ id, name, type, bytes, at, folderId, thumb, state, code }) {
+function row({ id, name, type, bytes, at, folderId, thumb, state, code, fonts }) {
   /** @type {WireRow} */
   const out = {
     id,
@@ -40,19 +40,18 @@ function row({ id, name, type, bytes, at, folderId, thumb, state, code }) {
     status: state === "uploading" ? "checking" : "ready",
     createdAt: at,
     updatedAt: at,
-    selected: false,
     disabled: false,
     derived: { state: state === "uploading" ? "ready" : state },
   };
   if (folderId) out.folderId = folderId;
   if (code) out.derived.code = code;
+  if (fonts) out.derived.fontsMissing = fonts;
   if (thumb) out.thumb = thumb;
   return out;
 }
 
 /**
- * What `build` takes for the phone: the list's own entries and folders, then the files this phone added. Live shows no
- * links (a live source's list is files only); a demo shows them.
+ * What `build` takes for the phone: the list's own entries and folders, then the files this phone added.
  * @param {{entries: Entry[], folders?: ListFolder[] | undefined, adds: AddRec[], view: {mode: "demo" | "live", kind: string | null}}} from
  * @param {number} now
  */
@@ -63,7 +62,6 @@ export function feedOf({ entries, folders = [], adds, view }, now) {
   const links = [];
   for (const e of entries) {
     if (e.kind === "link") {
-      if (view.mode !== "demo") continue;
       const icon = thumbOf(e, view);
       links.push({
         id: e.id,
@@ -84,7 +82,10 @@ export function feedOf({ entries, folders = [], adds, view }, now) {
           at: e.modifiedAt,
           folderId: e.folderId,
           thumb: thumbOf(e, view),
-          state: "ready",
+          state: e.preparing || e.held ? "preparing" : "ready",
+          // The Library's code for it: the pane words it (copy-library-pane.js heldWhy).
+          ...(e.held ? { code: "daily_limit" } : {}),
+          fonts: e.fontsMissing,
         }),
       );
     }

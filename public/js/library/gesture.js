@@ -78,3 +78,16 @@ export function edgeSpeed(y, top, bottom, band, max) {
   const [up, down] = [top + band - y, y - (bottom - band)];
   return up > 0 ? -max * Math.min(1, up / band) : down > 0 ? max * Math.min(1, down / band) : 0;
 }
+
+/**
+ * The argument of `row-press`, a long press on a row (pointer.js runs it, the page's region registers what it does): where
+ * it was held, then the row's id, last since an id may hold any character.
+ * @param {string} id @param {{x: number, y: number}} at
+ */
+export const pressArg = (id, at) => `${at.x},${at.y},${id}`;
+
+/** The row and the point a `row-press` argument names. @param {string} arg */
+export function pressOf(arg) {
+  const [x = "", y = ""] = arg.split(",", 2);
+  return { id: arg.slice(x.length + y.length + 2), at: { x: Number(x), y: Number(y) } };
+}

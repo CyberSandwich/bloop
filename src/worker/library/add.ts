@@ -1,4 +1,4 @@
-// A file the server saves itself (the Sample Deck, a copy), saved the way an upload is: the row first (`checking`, with the
+// A file the server saves itself (a copy), saved the way an upload is: the row first (`checking`, with the
 // same owner, quota and file-count guards in the one statement that inserts it), then the bytes, then `ready`. A put that
 // fails takes the row back. The caller starts the conversion, like any upload's.
 import { markReady, slotGuard } from "../uploads/quota.ts";
@@ -17,6 +17,8 @@ export interface NewFile {
   folderId: string | null;
   /** The upload's fingerprint, so a later add of the same file finds it saved (`findSaved`); absent for a server-made copy. */
   fingerprint?: string;
+  /** A later version's module file: its module id, carried over to a copy. */
+  module?: string | null;
 }
 
 export type AddOutcome = { ok: true } | { ok: false; error: "quota_exceeded" | "library_full" };
@@ -35,10 +37,10 @@ export async function addFile(
   const [inserted] = await db.batch([
     db
       .prepare(
-        `INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32, folder_id, fingerprint)
+        `INSERT INTO library_file (id, user_id, name, ext, bytes, sha256, version, r2_key, status, created_at, updated_at, crc32, folder_id, fingerprint, module)
          SELECT ?2, ?1, ?3, ?11, ?4, ?5, 1, ?6, 'checking', ?7, ?7, ?8,
            CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?12 AND user_id = ?1 AND trashed_at IS NULL) THEN ?12 END,
-           ?13
+           ?13, ?14
          FROM app_user WHERE ${slotGuard({ user: 1, bytes: 4, now: 7, quota: 9, max: 10 })}`,
       )
       .bind(
@@ -55,6 +57,7 @@ export async function addFile(
         f.ext,
         f.folderId,
         f.fingerprint ?? null,
+        f.module ?? null,
       ),
     // Only for the row this call made: two tries of one staged file share its id (from-stage.ts), never its time.
     db

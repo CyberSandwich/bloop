@@ -1,8 +1,12 @@
 // Due files, purged in two passes (LIB-08). The R2 prefix is listed and emptied, never read back from D1, so
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
+
+import { followLibrary } from "../public/follow.ts";
+import { keepPublic } from "../public/keep.ts";
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
 import { dropDueFolders } from "./folders.ts";
 import { linkPrefix } from "./link-store.ts";
+import { mayDelete } from "./restore-guard.ts";
 import { countedFile, libDbOf, marks } from "./store.ts";
 
 /** The longest a conversion can still write after it was cancelled: its lease plus a minute. Pass 2 waits this long. */
@@ -74,8 +78,9 @@ export async function holdPending(env: { DB: unknown }, where: "file" | "owner",
 }
 
 /**
- * The due rows a run may act on. An owner with a live export, or a file whose hold copy is pending, is left out of the
- * query and the window refilled, so one such owner can never fill the window and starve the rest.
+ * The due rows a run may act on. An owner with a live export or whose public page could not be brought in step, or a
+ * file whose hold copy is pending, is left out of the query and the window refilled, so one such owner can never fill
+ * the window and starve the rest.
  */
 async function dueBatch(
   env: { DB: unknown; LIBRARY: unknown },
@@ -104,7 +109,8 @@ async function dueBatch(
       .all<Due>();
     const batch: Due[] = [];
     for (const row of results) {
-      if (!cleared.has(row.user_id) && (await deps.exporting(row.user_id))) {
+      // What is still open to visitors keeps its original: nothing public outlives it.
+      if (!cleared.has(row.user_id) && ((await deps.exporting(row.user_id)) || !(await keepPublic(env, row.user_id)))) {
         skipUsers.add(row.user_id);
         continue;
       }
@@ -143,30 +149,39 @@ async function purgeDueLinks(
     .bind(now, ROW_BATCH, ...(options.userId === undefined ? [] : [options.userId]))
     .all<{ id: string; user_id: string }>();
   let purged = 0;
+  const closed = new Map<string, boolean>();
   for (const row of results) {
+    if (!closed.has(row.user_id)) closed.set(row.user_id, await keepPublic(env, row.user_id));
+    if (!closed.get(row.user_id)) continue;
     if (await deletePrefix(bucketOf(env.LIBRARY), linkPrefix(row.user_id, row.id), options.budget)) {
       return { purged, more: true };
     }
-    await db
-      .prepare("DELETE FROM library_link WHERE user_id = ?1 AND id = ?2 AND purge_after <= ?3")
-      .bind(row.user_id, row.id, now)
-      .run();
+    await db.batch([
+      db
+        .prepare("DELETE FROM library_link WHERE user_id = ?1 AND id = ?2 AND purge_after <= ?3")
+        .bind(row.user_id, row.id, now),
+      ...followLibrary(db, row.user_id, now),
+    ]);
     purged++;
   }
-  return { purged, more: results.length === ROW_BATCH };
+  // Their dead addresses. What fails here is the sweep's: nothing was open at them any more.
+  for (const [userId, ok] of closed) if (ok) await keepPublic(env, userId);
+  // A full window of owners left out is not worth coming back to at once.
+  return { purged, more: results.length === ROW_BATCH && purged > 0 };
 }
 
 /**
  * Pass 1 releases the owner's bytes once and marks the row `purged` with a later due time; pass 2, once that time
  * passes, empties the prefix again (a put already awaiting during pass 1 can still land) and deletes the rows. A racing
  * run finds the status already `purged`, so the bytes drop once (LIB-02 race). Suspended and purging owners are skipped,
- * and so is an owner with a live export, whose snapshot must stay readable.
+ * and so is an owner with a live export, whose snapshot must stay readable. After a database restore nothing is due.
  */
 export async function purgeDueFiles(
   env: { DB: unknown; LIBRARY: unknown },
   options: { userId?: string; budget: Budget },
   deps: PurgeDeps,
 ): Promise<PurgeReport> {
+  if (!(await mayDelete(env))) return { purged: 0, more: false, freed: [], nextPass2: null };
   const db = libDbOf(env.DB);
   const now = deps.now();
   const { batch, full } = await dueBatch(env, options.userId, now, deps);
@@ -177,12 +192,15 @@ export async function purgeDueFiles(
         return { ...report, more: true };
       await db.batch([
         db.prepare("DELETE FROM derived WHERE file_id = ?1 AND owner_kind = 'library'").bind(row.id),
+        db.prepare("DELETE FROM hash_job WHERE file_id = ?1").bind(row.id),
         db
           .prepare(
             "DELETE FROM library_file WHERE user_id = ?1 AND id = ?2 AND status = 'purged' AND purge_after <= ?3",
           )
           .bind(row.user_id, row.id, now),
+        ...followLibrary(db, row.user_id, now),
       ]);
+      await keepPublic(env, row.user_id);
       report.purged++;
       continue;
     }

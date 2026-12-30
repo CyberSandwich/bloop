@@ -23,6 +23,11 @@ export function addLine(a) {
 export const CHOOSER = {
   addFile: "Add File",
   addLink: "Add Link",
+  /** Why a link is not added: a screen opens https addresses alone. */
+  httpsOnly: "Use an https Address",
+  linkNotAdded: "Link Not Added",
+  /** Saved, but its address is none a screen may open. */
+  linkNotShown: "Can't Be Shown on a Screen",
   retry: "Try Again",
   resume: "Resume",
   cancel: "Cancel",

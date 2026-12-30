@@ -15,10 +15,12 @@ function routes(ids) {
       const n = ++made;
       return ok({
         uploadId: `up${n}`,
-        fileId: ids[n - 1],
+        fileId: ids[n - 1] ?? `up${n}`,
         partBytes: body.bytes,
         parts: 1,
+        done: [],
         mode: "proxy",
+        expiresAt: Date.now() + 24 * 60 * 60_000,
         urls: [{ n: 1, url: `/api/stage/up${n}/parts/1` }],
       });
     },
@@ -96,7 +98,7 @@ export function addStates(b) {
       // stand-in bytes never decode, so it would never send).
       { pick: [["Quarterly Review.pptx", SIZE]], ids: ["st2"], parts: "part" },
     ),
-    // The hardest frame: the list's own files ticked, two added files ready and ticked, one refused with its reason,
+    // The hardest frame: the list's deck ticked, two added files ready and ticked, one refused with its reason,
     // one still sending (its ring part way, ticked, so Approve waits for it).
     state(
       "p-add-mixed",
@@ -119,11 +121,11 @@ export function addStates(b) {
         parts: "part",
       },
     ),
-    // The chooser's frame: the demo list with its folder, everything ticked, one added file sending (its ring stalled
+    // The chooser's frame: the demo list with its folder, the deck ticked, one added file sending (its ring stalled
     // part way) and one refused for its type, with its reason.
     state(
       "p-choose-folder",
-      "Choose from your files: a folder, all ticked, one sending, one refused",
+      "Choose from your files: a folder, the deck ticked, one sending, one refused",
       {
         ...b.demo,
         dropMaxBytes: 100_000,

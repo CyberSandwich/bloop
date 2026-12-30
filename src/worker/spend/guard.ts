@@ -4,10 +4,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { dbOf } from "../auth/db.ts";
 import { isLocalOrigin } from "../config.ts";
+import { controlOf } from "../public/control.ts";
 import { readSettings } from "../settings.ts";
+import { todaysStartAlerts } from "../weekly.ts";
 import { readAnalytics } from "./analytics.ts";
 import { type BreakerReport, d1SwitchStore, logNotify, type Notify, runBreaker, settingsOf } from "./breaker.ts";
-import { CAPS, type CapName, type Caps, type MeterName, type PoolName, resolveCaps } from "./caps.ts";
+import { CAPS, type CapName, type Caps, capOverridesOf, type MeterName, type PoolName, resolveCaps } from "./caps.ts";
 import { type Spend, SpendClient, type SpendOps, type SpendRpc } from "./client.ts";
 import { type AcquireResult, type History, Ledger, type Snapshot, type TakeResult } from "./meters.ts";
 import type { SpendReport } from "./report.ts";
@@ -145,6 +147,12 @@ export const spendFor = (env: SpendEnv, overrides: () => Partial<Record<CapName,
     resolveCaps(env as unknown as Vars, overrides()),
   );
 
+/** `spendFor` under the cap overrides kept in `setting`. */
+export async function spendWithSettings(env: SpendEnv & { DB: unknown }): Promise<Spend> {
+  const caps = capOverridesOf(await readSettings(env));
+  return spendFor(env, () => caps);
+}
+
 /**
  * The latest spend report the breaker stored (at most 5 minutes old), for the /admin panel and the admin-only JSON
  * route; null before the first run or when the guard cannot be reached. Checks no auth: the caller must verify an
@@ -159,7 +167,12 @@ export async function spendReportFor(env: SpendEnv): Promise<SpendReport | null>
   }
 }
 
-type BreakerEnv = SpendEnv & { DB: unknown; CF_ANALYTICS_TOKEN?: string; CF_ACCOUNT_ID?: string };
+type BreakerEnv = SpendEnv & {
+  DB: unknown;
+  PUBLIC_PAGES?: unknown;
+  CF_ANALYTICS_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+};
 
 /** The cron's one call (`spendBreakerJob`, which passes `cronNotify`: the log line plus mail to ADMIN_EMAILS). */
 export function runSpendBreaker(
@@ -179,6 +192,8 @@ export function runSpendBreaker(
     vars: env as unknown as Vars,
     now: Date.now,
     adminUrl: `${env.PUBLIC_ORIGIN}/admin`,
+    pages: controlOf(env.PUBLIC_PAGES),
+    startAlerts: (now) => todaysStartAlerts(dbOf(env.DB), now),
     ...(configProblems ? { configProblems } : {}),
     ...(token && accountId
       ? { analytics: () => readAnalytics({ token, accountId, now: Date.now(), fetch: (...a) => fetch(...a) }) }

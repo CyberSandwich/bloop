@@ -1,8 +1,9 @@
-// Adding files to /library: Upload and Add Files open the pickers, a paste of files and a drop from the computer (dnd.js
+// Adding files to /library: Add Files opens the pickers, a paste of files and a drop from the computer (dnd.js
 // hands its walked files to `intake.take`) go the same way. A picker opens in the tap itself (Safari refuses one a lazy
 // hop later); what it chooses goes to the upload region (upload.js), loaded on the first intent.
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
+import { ACCEPT } from "../core/drop.js";
 import { ICONS } from "../core/icons.js";
 import { openMenu } from "../core/menu.js";
 import { toast } from "../core/toast.js";
@@ -10,7 +11,6 @@ import { byId } from "../core/ui.js";
 import { register } from "./commands.js";
 import { LIBRARY_ICONS } from "./icons.js";
 import { ready } from "./pending.js";
-import { ACCEPT } from "./preflight.js";
 import { store } from "./state.js";
 
 /** Files from the computer, walked to their files, and the folder they land in (null: the top). */
@@ -61,7 +61,7 @@ function pick(what, to) {
 }
 
 /**
- * Upload with nothing said of what: the phone picks files at once (its pickers choose nothing else); a desk asks Files or
+ * Add Files with nothing said of what: the phone picks files at once (its pickers choose nothing else); a desk asks Files or
  * Folder in a small menu by the button (a dialog picks one or the other, never both).
  * @param {string | null} to @param {HTMLElement | null} opener
  */

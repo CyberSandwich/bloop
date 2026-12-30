@@ -19,8 +19,9 @@ import type {
 } from "../../shared/protocol.ts";
 import type { ItemDraft } from "../items.ts";
 import type { FileRef, StagedRow } from "../machine.ts";
+import type { GuestPolicy } from "./guest-drop/index.ts";
 import type { ClientClass } from "./open-path/links.ts";
-import type { NotesTarget, Pinned } from "./open-path/lookups.ts";
+import type { Pinned } from "./open-path/lookups.ts";
 
 /** What a route hands a creating call for its Idempotency-Key: idem.ts's `fresh` hashes, plus the key's owner. */
 export interface IdemKey {
@@ -35,6 +36,12 @@ export interface IdemKey {
  * existed or has closed answers `screen_gone`.
  */
 export type Result<T, E = ErrorCode | PairingAccountError> = { ok: true; value: T } | { ok: false; error: E };
+
+/** The switches a new upload meets: the guest policy in force on a live screen, and `demo_drop` on a demo one. */
+export interface DropSwitches {
+  guestDrop: GuestPolicy;
+  demoDrop: string;
+}
 
 /** What Add a File learns of a pairing before it stores a byte. */
 export interface StageSession {
@@ -81,7 +88,7 @@ export interface PhoneInfo {
 export interface PairingStore {
   create(input: { screenRef: string; mode: Mode; roomId: string | null }): Promise<Result<ScreenCreated>>;
   nextCode(sid: string): Promise<Result<CodeView>>;
-  /** Live: answers the three `choices` and no match (PAIR-14). `idem` keeps the answer for the route's replay. */
+  /** Answers the three `choices` and no match (PAIR-14). `idem` keeps the answer for the route's replay. */
   claim(code: string, phone: PhoneInfo, idem?: IdemKey): Promise<Result<ClaimResponse>>;
   /** The first claim answer stored for an Idempotency-Key hash (idem.ts `IdemStore.find`), its pid derived again. */
   idemFind(owner: string, keyHash: string, since: number): Promise<{ bodyHash: string; stored: ClaimResponse } | null>;
@@ -111,17 +118,16 @@ export interface PairingStore {
   ): Promise<Result<PhoneView>>;
   /**
    * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
-   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses.
+   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses. The call that starts an
+   * upload brings the switches; the later calls of one under way do not, so it finishes or is cancelled.
    */
-  stageSession(pid: string): Promise<Result<StageSession>>;
+  stageSession(pid: string, starting?: DropSwitches): Promise<Result<StageSession>>;
   /** A file the phone started adding, ready or not; the object refuses more than MAX_ITEMS (`session_full`). */
   stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>>;
   /** The bytes are whole and checked: the row takes the server's type and size and may be approved. */
   stageReady(pid: string, id: string, type: FileType, size: number): Promise<Result<PhoneView>>;
   /** The phone cancels a file it added; its object is deleted. An unknown id changes nothing. */
   stageRemove(pid: string, id: string): Promise<Result<PhoneView>>;
-  /** Where an item's notes live, for the paired phone only, or null for any miss (NOTES-01). */
-  notesTarget(pid: string, itemId: string): Promise<NotesTarget | null>;
   /** The pinned user and sign-in, for the routes' cookie check. */
   pinnedUser(pid: string): Promise<Result<Pinned>>;
   /**
@@ -185,7 +191,7 @@ export interface CodeDirectory {
    * so the code is never spent, and is no miss: the phone signs in and claims it. A guest claim the drop refuses
    * answers that refusal unrouted for any code but a demo one, whether it exists or not, and is no miss.
    */
-  lookup(code: string, ipHash: string, now: number, who: ClaimWho): Promise<Lookup>;
+  lookup(code: string, netHash: string, now: number, who: ClaimWho): Promise<Lookup>;
   remove(code: string): Promise<void>;
 }
 
@@ -193,6 +199,8 @@ export interface CodeDirectory {
 export interface ClaimWho {
   kind: Kind;
   signedIn: boolean;
+  /** The signed-in member's id, which their misses count on; absent for anyone else. */
+  account?: string | null;
   guestRefusal: GuestRefusal | null;
 }
 export type GuestRefusal = "drop_disabled" | "pass_required";
@@ -206,10 +214,10 @@ export type Lookup =
 /** The limits on concurrent demo sessions, held in the same object as the codes. */
 export interface DemoCap {
   /**
-   * False when `cap` demo screens already hold a slot, or this IP hash already holds `perIp`. A slot lapses
+   * False when `cap` demo screens already hold a slot, or this network hash already holds `perIp`. A slot lapses
    * after `holdMs`, when its session ends, or on release.
    */
-  demoReserve(screenRef: string, ipHash: string, holdMs: number, cap: number, perIp: number): Promise<boolean>;
+  demoReserve(screenRef: string, netHash: string, holdMs: number, cap: number, perIp: number): Promise<boolean>;
   demoRelease(screenRef: string): Promise<void>;
 }
 
@@ -217,7 +225,7 @@ export interface DemoCap {
 const apart = (a: string, b: string): boolean => a[0] !== b[0] && a[1] !== b[1] && b !== `${a[1]}${a[0]}`;
 
 /**
- * The live pick's three choices (PAIR-14): the match and two decoys, all three pairwise apart, in ascending order. A
+ * The pick's three choices (PAIR-14): the match and two decoys, all three pairwise apart, in ascending order. A
  * glance at either digit tells any two apart, and no decoy shares a digit or a swap with the other decoy: a pair that
  * did (37 and 31) would single out the third as the match. The order is a function of the set, so it leaks nothing;
  * a shuffle is not needed. `rand(n)` answers a uniform integer in [0, n); the Screen object passes `randomInt` (ids.ts).

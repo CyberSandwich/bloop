@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { EXTS, FORMATS, type Ext as FormatExt } from "../../../public/js/shared/formats.js";
 import { GIB, HOUR_MS, MIB } from "../../../public/js/shared/units.js";
+import { slideText } from "../../shared/public/manifest.ts";
 import { ANIMATED_MAX_BYTES } from "../config/library.ts";
 import { int, outputFile, sha } from "../shapes.ts";
 
@@ -25,7 +26,7 @@ export const isDocument = (kind: Kind): boolean => kind !== "video" && kind !== 
 /** Legacy formats the container converts twice (office to PDF, then to pptx for notes and fonts). */
 export const SECOND_CONVERT_EXTS: readonly string[] = ["ppt", "pps", "odp"];
 
-const STAGES = ["inspect", "convert", "rasterize", "video", "heic", "done"] as const;
+const STAGES = ["inspect", "convert", "rasterize", "video", "heic", "hash", "done"] as const;
 
 /** Seconds, the container's per-stage defaults; video is the ceiling its own budget stays under. */
 export const STAGE_TIMEOUT_S = { inspect: 30, convert: 180, rasterize: 500, video: 1440, heic: 60 } as const;
@@ -180,6 +181,32 @@ export const metaSchema = z.strictObject({
     .refine((i) => i.w * i.h <= 1e8)
     .optional(),
 });
+
+/**
+ * A 256-bit PDQ hash and its quality. `turned`: the hashes of the same picture turned and mirrored, each different one
+ * once.
+ */
+const pictureHash = z.strictObject({ hash: sha, quality: int.max(100), turned: z.array(sha).max(7) });
+/**
+ * check.json (hash-job.ts): a hash of each rendered page, in page order (a picture file is one page), and of each picture
+ * inside doc.pdf, with counts that must add up.
+ */
+export const hashesSchema = z.strictObject({
+  v: z.literal(1),
+  pages: z.array(pictureHash).max(2000),
+  pictures: z
+    .strictObject({ found: int, hashed: int, skipped: int, hashes: z.array(pictureHash).max(2000) })
+    .refine((p) => p.hashes.length === p.hashed && p.found === p.hashed + p.skipped, "counts"),
+});
+export type Hashes = z.infer<typeof hashesSchema>;
+
+/** The words of a whole file, over every page's own limit. */
+const WORDS_MAX = 400_000;
+/** text.json as the container may send it (hash-job.ts): what visitors' `slideText` takes, in page order and with no control character. */
+export const wordsSchema = slideText
+  .refine((t) => t.pages.every((p, i) => p.n > (t.pages[i - 1]?.n ?? 0)), "order")
+  .refine((t) => t.pages.every((p) => !CONTROLS.test(p.text)), "control character")
+  .refine((t) => t.pages.reduce((n, p) => n + p.text.length, 0) <= WORDS_MAX, "too long");
 
 /** The `POST /job/start` body. */
 export interface StartBody {

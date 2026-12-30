@@ -1,6 +1,5 @@
 // The items a session holds (seam: pairing): files and web links, their order, and the link rule.
 // Pure, so the machine, the routes and the unit tests share one definition.
-import { z } from "zod";
 import { pagesOf } from "../../public/js/core/demo.js";
 import { type ConvertKind, FORMATS, isFormat, type Present } from "../../public/js/shared/formats.js";
 import { orderItems as byLabel, MAX_ITEMS, tuneOf } from "../../public/js/shared/session.js";
@@ -15,11 +14,11 @@ import type {
   PhoneItemExtra,
   Shown,
 } from "../shared/protocol.ts";
+import { type OwnHosts, refused } from "./library/link-guard.ts";
 import type { FileRef } from "./machine.ts";
-import { itemIdSchema } from "./shapes.ts";
 import { previewId } from "./yt-thumb.ts";
 
-/** A web link the source offered. `url` is what `allowedLink` answered, never the raw input (LINK-01). */
+/** A web link the source offered. `url` is what `allowedLink` or `savedLink` answered, never the raw input (LINK-01). */
 interface LinkRef {
   kind: "link";
   id: string;
@@ -29,22 +28,32 @@ interface LinkRef {
   /** What `allowedPreview` answered: a same-origin thumbnail path, absent when the link has none (PREVIEW-01). */
   preview?: string;
 }
+/**
+ * An item of a kind this build does not know, stored by a later version. Its `kind` is whatever that version wrote,
+ * never "other": ask whether an item is a file or a link, and take the rest as this. It is kept as it stands.
+ */
+interface OtherRef {
+  kind: "other";
+  id: string;
+  title: string;
+  ref?: string;
+}
 export type FileItemRef = FileRef & { kind: "file"; id: string };
-export type ItemRef = FileItemRef | LinkRef;
+export type ItemRef = FileItemRef | LinkRef | OtherRef;
 /** An item before approval gives it an id. */
 export type ItemDraft = Omit<FileItemRef, "id"> | Omit<LinkRef, "id">;
 
 export { MAX_ITEMS };
 
-/** Hosts a link item may point at. A link is a card the presenter clicks, never a frame (LINK-01). */
+/** Hosts the demo's links may point at. A link is a card the presenter clicks, never a frame (LINK-01). */
 const LINK_HOSTS: readonly string[] = ["www.vevox.com", "www.youtube.com"];
 const MAX_URL_CHARS = 2048;
 
 /**
- * The normalized URL (`url.href`) for an https URL on an allowed host, with no credentials and no explicit non-default
- * port; else null. Parsed, never pattern-matched, and the caller keeps only the answer: what was checked is what is shown.
+ * The normalized URL (`url.href`) when the link guard's address rule and `also` take it; else null. Parsed, never
+ * pattern-matched, and the caller keeps only the answer: what was checked is what is shown.
  */
-export function allowedLink(raw: string): string | null {
+function judged(raw: string, own: OwnHosts, also: (url: URL) => boolean): string | null {
   if (raw.length > MAX_URL_CHARS) return null;
   let url: URL;
   try {
@@ -52,14 +61,15 @@ export function allowedLink(raw: string): string | null {
   } catch {
     return null;
   }
-  const allowed =
-    url.protocol === "https:" &&
-    url.username === "" &&
-    url.password === "" &&
-    url.port === "" &&
-    LINK_HOSTS.includes(url.hostname);
-  return allowed && url.href.length <= MAX_URL_CHARS ? url.href : null;
+  return !refused(url, own) && also(url) && url.href.length <= MAX_URL_CHARS ? url.href : null;
 }
+
+/** The demo's rule: a host on `LINK_HOSTS`. */
+export const allowedLink = (raw: string): string | null =>
+  judged(raw, { zones: [] }, (url) => LINK_HOSTS.includes(url.hostname));
+
+/** A signed-in member's own saved link, read from its row: any host the link guard takes, never one of `own`. */
+export const savedLink = (raw: string, own: OwnHosts): string | null => judged(raw, own, () => true);
 
 /**
  * The viewer a present route opens in: a rendition's pages are a deck's slides, its JPEG a photo, its encode a film.
@@ -99,6 +109,13 @@ export function kindOf(type: string): ItemKind | null {
   return SHOWN_AS[present] ?? NATIVE_AS[kind] ?? null;
 }
 
+/**
+ * The item as a file this build can show, else null: a link, another kind, or a file of a type only a later version
+ * knows. That one stands as a card, but its stored `kind` stays "file", so a guest's bytes still go with the session.
+ */
+const fileOf = (item: ItemRef | undefined): FileItemRef | null =>
+  item?.kind === "file" && kindOf(item.type) !== null ? item : null;
+
 /** The viewer an item opens in: the stored kind, or its type's for an item stored before kinds were. */
 export const showOf = (file: FileRef): ItemKind | null => file.show ?? kindOf(file.type);
 
@@ -108,14 +125,17 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const exactKeys = (v: Record<string, unknown>, keys: readonly string[]): boolean =>
   Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 
-/** Exactly the four screen-safe flags (PAIR-16): any other key, or a value of another type, fails. */
-export const validDerived = (v: unknown): v is DerivedFlags =>
+/** The four screen-safe flags, whatever else a later version stored beside them: `itemView` sends these alone. */
+export const holdsFlags = (v: unknown): v is DerivedFlags =>
   isRecord(v) &&
-  exactKeys(v, ["slides", "pdf", "pages", "motion"]) &&
   typeof v.slides === "boolean" &&
   typeof v.pdf === "boolean" &&
   typeof v.motion === "boolean" &&
   (v.pages === null || (Number.isSafeInteger(v.pages) && (v.pages as number) >= 1));
+
+/** Exactly the four screen-safe flags (PAIR-16): any other key, or a value of another type, fails. */
+export const validDerived = (v: unknown): v is DerivedFlags =>
+  holdsFlags(v) && exactKeys({ ...v }, ["slides", "pdf", "pages", "motion"]);
 
 /** The phone-only extras: a notes flag and at most 50 font names of at most 100 characters each. */
 export const validExtra = (v: unknown): v is PhoneItemExtra =>
@@ -126,19 +146,22 @@ export const validExtra = (v: unknown): v is PhoneItemExtra =>
   v.fontsMissing.length <= MAX_FONTS &&
   v.fontsMissing.every((f) => typeof f === "string" && f.length <= MAX_FONT_CHARS);
 
-/** Up Next's list: at least one item, every one a library file (a live list holds nothing else, so no link). */
-export const isUpNext = (items: readonly ItemDraft[]): boolean =>
-  items.length > 0 && items.every((i) => i.kind === "file" && i.source === "library");
+/** A library list: at least one library file, and nothing else but links. */
+const isLibraryList = (items: readonly ItemDraft[]): boolean => {
+  const files = items.filter((i) => i.kind === "file");
+  return files.length > 0 && files.every((i) => i.source === "library");
+};
 
 /** A library file's ref: its 22-character id and its version. */
 export const validLibraryRef = (ref: string): boolean => /^[A-Za-z0-9_-]{22}:\d{1,6}$/.test(ref);
 
 /**
- * The order a session stores. Up Next's list keeps the caller's order; any other list, links alone
+ * The order a session stores, links always last. A library list's files keep the caller's order; any other list, links alone
  * included, is files by name, then links by title.
  */
 export function orderItems<T extends ItemDraft>(items: readonly T[]): T[] {
-  return isUpNext(items) ? [...items] : byLabel(items);
+  if (!isLibraryList(items)) return byLabel(items);
+  return [...items.filter((i) => i.kind === "file"), ...items.filter((i) => i.kind === "link")];
 }
 
 /** The id an item holds from approval on: its place in the approved list, written once and never recomputed. */
@@ -154,34 +177,13 @@ const hasId = (item: ItemDraft | ItemRef): item is ItemRef => "id" in item && ty
 export const withIds = (items: readonly (ItemDraft | ItemRef)[]): ItemRef[] =>
   items.every(hasId) ? [...items] : items.map((item, i) => ({ ...item, id: itemId(i) }));
 
-/** The file item with this id, or null for a link or an unknown id (PAIR-11, LINK-01). */
-export const fileById = (items: readonly ItemRef[], id: string): FileItemRef | null => {
-  const item = items.find((i) => i.id === id);
-  return item?.kind === "file" ? item : null;
-};
+/** The file item with this id, or null for a link, a card or an unknown id (PAIR-11, LINK-01). */
+export const fileById = (items: readonly ItemRef[], id: string): FileItemRef | null =>
+  fileOf(items.find((i) => i.id === id));
 
 /** How many pages a file shows: its converted pages, the demo account's pre-rendered ones for the deck, else one. */
 const pageCount = (file: FileItemRef, view: { mode: Mode; kind: Kind | null }): number =>
   file.derived?.pages ?? pagesOf(itemView(file), view)?.length ?? 1;
-
-/** A bound, not a page count: `shownFault` checks the item's real pages. */
-const MAX_PAGE = 1000;
-/** A bound on builds per slide, for `step` and `steps` alike. */
-const MAX_STEP = 99;
-
-/** `Shown`'s one shape check: the remote's body extends it, and the schema step repairs stored data with it. */
-export const shownSchema = z
-  .object({
-    item: itemIdSchema,
-    page: z.number().int().min(1).max(MAX_PAGE),
-    present: z.boolean(),
-    play: z.boolean().optional(),
-    sound: z.enum(["on", "off", "blocked"]).optional(),
-    via: z.enum(["viewer", "app"]).optional(),
-    step: z.number().int().min(-1).max(MAX_STEP).optional(),
-    steps: z.number().int().min(0).max(MAX_STEP).optional(),
-  })
-  .strict();
 
 /**
  * Why `shown` cannot stand in this session, or null when it can: the item must be a FILE in the list by id, so a link
@@ -196,14 +198,13 @@ export function shownFault(
   link = false,
 ): "file_not_found" | "bad_request" | null {
   const item = items.find((i) => i.id === shown.item);
-  if (!item || (item.kind === "link" && !link)) return "file_not_found";
+  const file = fileOf(item);
+  if (!item || (!file && !link)) return "file_not_found";
   const { page } = shown;
-  if (shown.via !== undefined && !(item.kind === "file" && showOf(item) === "deck" && item.derived?.slides)) {
+  if (shown.via !== undefined && !(file && showOf(file) === "deck" && file.derived?.slides)) {
     return "bad_request";
   }
-  return Number.isInteger(page) && page >= 1 && page <= (item.kind === "file" ? pageCount(item, view) : 1)
-    ? null
-    : "bad_request";
+  return Number.isInteger(page) && page >= 1 && page <= (file ? pageCount(file, view) : 1) ? null : "bad_request";
 }
 
 /** Absent play state fields and an absent `step` read as their defaults, so an old sender's command equals a new one's. */
@@ -215,11 +216,12 @@ export const sameShown = (a: Shown | null, b: Shown): boolean =>
   a.via === b.via &&
   (a.step ?? 0) === (b.step ?? 0) &&
   a.steps === b.steps &&
+  (a.black ?? false) === (b.black ?? false) &&
   tuneOf(a).play === tuneOf(b).play &&
   tuneOf(a).sound === tuneOf(b).sound;
 
-/** The index of the item an approval launches: the first file. -1 when the session holds links only. */
-export const launchIndex = (items: readonly ItemRef[]): number => items.findIndex((i) => i.kind === "file");
+/** The index of the item an approval launches: the first file. -1 when the session holds none. */
+export const launchIndex = (items: readonly ItemRef[]): number => items.findIndex((i) => fileOf(i) !== null);
 
 /**
  * The purpose a link for this type really serves. Download is a download for every type. A PDF file is its own
@@ -233,11 +235,8 @@ export function effectivePurpose(type: FileType, purpose: OpenMode): OpenMode {
   return kindOf(type) === "deck" ? "pdf" : "view";
 }
 
-/** The file at `index`, or null for a link or an index out of range. */
-export function fileAt(items: readonly ItemRef[], index: number): FileItemRef | null {
-  const item = items[index];
-  return item?.kind === "file" ? item : null;
-}
+/** The file at `index`, or null for a link, a card or an index out of range. */
+export const fileAt = (items: readonly ItemRef[], index: number): FileItemRef | null => fileOf(items[index]);
 
 /**
  * What a page may see of an item: no source id, no ref (SRC-01). Of conversion only the four screen-safe flags, picked
@@ -248,6 +247,8 @@ export const itemView = (i: ItemRef): Item => {
     const preview = i.preview ? allowedPreview(i.preview) : null;
     return { kind: "link", id: i.id, url: i.url, title: i.title, ...(preview ? { preview } : {}) };
   }
+  if (i.kind !== "file") return { kind: "other", id: i.id, title: i.title };
+  if (!fileOf(i)) return { kind: "other", id: i.id, title: i.name };
   const d = i.derived;
   return {
     kind: "file",

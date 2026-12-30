@@ -14,6 +14,7 @@ const READY = { slides: true, pdf: true, pages: SLIDES.length, motion: false };
 const DECK = library("i1", "Quarterly Review.pptx", "pptx", "deck", READY);
 const CONVERTING = library("i1", "Quarterly Review.pptx", "pptx", "deck", null);
 const PHOTO = library("i1", "Site Photo.jpg", "jpg", "image", null);
+const VIDEO = library("i1", "Site Tour.mp4", "mp4", "video", null);
 const withNotes = (/** @type {any} */ item, /** @type {boolean} */ notes) => ({
   ...item,
   extra: { notes, fontsMissing: [] },
@@ -30,7 +31,9 @@ export function liveStates(b) {
     state.api["POST /api/screen/link"] = (/** @type {any} */ body) =>
       ok({
         item: body?.item ?? 0,
-        links: body?.purpose === "bundle" ? { bundle: abs(BUNDLE) } : { view: abs("/dev/fixtures/portrait.jpg") },
+        links: b.linkSet(
+          body?.purpose === "bundle" ? { bundle: abs(BUNDLE) } : { view: abs("/dev/fixtures/portrait.jpg") },
+        ),
       });
     return state;
   };
@@ -38,9 +41,8 @@ export function liveStates(b) {
   let version = 1;
   const control = (/** @type {any} */ item, /** @type {any} */ command) => {
     version += 1;
-    return ok(
-      b.phoneView({ state: "open", openMode: "protocol", ...b.ends(), items: [item], shown: command, v: version }),
-    );
+    const { seq, ...shown } = command;
+    return ok(b.phoneView({ state: "open", openMode: "protocol", ...b.ends(), items: [item], shown, seq, v: version }));
   };
   const remote = (
     /** @type {string} */ id,
@@ -66,7 +68,7 @@ export function liveStates(b) {
         ...o,
       },
     );
-  const UP_NEXT = [
+  const LISTED = [
     b.entry({ ...DECK, id: "u1:1", name: "Opening Keynote.pptx" }, 6 * MB),
     b.entry({ ...DECK, id: "u2:1", name: "Closing Remarks.pptx" }, 2 * MB, 30 * 60_000),
     b.entry({ ...PHOTO, id: "u3:1", name: "Site Photo.jpg" }, 3 * MB, 5 * 24 * 60 * 60_000),
@@ -93,9 +95,19 @@ export function liveStates(b) {
         steps: [{ swipe: [".preview", -200] }, { swipe: [".preview", -200] }],
       },
     ),
-    b.phone("p-choose-live-upnext", "Live: Up Next ticked", b.phoneView({}), {
-      files: UP_NEXT,
-      api: { "GET /api/library": () => ok({ upNext: ["u2", "u1"] }) },
+    ...[PHOTO, VIDEO].flatMap((item) =>
+      [false, true].map((present) => {
+        const noun = item === VIDEO ? "video" : "photo";
+        return remote(
+          `p-remote-live-${noun}${present ? "-on" : ""}`,
+          `Live: a ${noun} on the screen${present ? ", presenting" : ""}`,
+          item,
+          { present },
+        );
+      }),
+    ),
+    b.phone("p-choose-live-upnext", "Live: three files to choose", b.phoneView({}), {
+      files: LISTED,
     }),
   ];
 }

@@ -10,10 +10,13 @@ const WHY = {
   macro_content: "Has macros",
   encrypted: "Password protected",
   bad_structure: "File is damaged",
-  session_full: "This session is full",
-  storage_full: "Bloop can't take it right now",
+  session_full: "No room for more files",
+  upload_gone: "Upload ended early",
+  limit_reached: "Limit reached, try later",
+  rate_limited: "Too many at once, try again",
+  storage_full: "Bloop is busy, try again later",
   drop_disabled: "Files from phones are off here",
-  file_type_refused: "Decks can't be added from a phone here",
+  file_type_refused: "Send a PDF instead",
 };
 
 /** @param {string} code */
@@ -22,4 +25,4 @@ export const reasonOf = (code) => WHY[code] ?? "Couldn't be added";
 /** A pick over a session cap is shown disabled with one of these, never dropped (D9). */
 export const itemsFull = `${MAX_ITEMS} files at most`;
 /** @param {number} maxMB */
-export const bytesOver = (maxMB) => `Over this session's ${maxMB} MB`;
+export const bytesOver = (maxMB) => `Over ${maxMB} MB in all`;

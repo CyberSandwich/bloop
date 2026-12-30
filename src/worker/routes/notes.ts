@@ -1,18 +1,18 @@
 // Speaker notes for the phone: `GET /api/notes?item=<id>`, Bearer pid only (ADR 0015, NOTES-01). The item id is looked up
 // in the Screen object's own session list and the source is asked for that file's notes; the answer is JSON under the
 // `api` policy (`no-store`). Never a link, never in a view or a frame.
+
 import { z } from "zod";
+import { notesQuery, slideQuery } from "../../shared/contract/requests.ts";
 import { fail, json } from "../http.ts";
 import { sha256Hex } from "../ids.ts";
 import { assetOf, storedBundle } from "../library/bundle.ts";
 import { type Route, route } from "../router.ts";
-import { itemIdSchema } from "../shapes.ts";
 import { accessForUser } from "../source-access.ts";
 import { limited, screenFor, withConfig } from "./common.ts";
 
 /** The rendition the phone's preview reads: the small one every profile stores. */
 const PREVIEW_WIDTH = "480";
-const slideQuery = z.object({ item: itemIdSchema, page: z.coerce.number().int().min(1).max(1000) });
 const slidesJson = z.object({
   offsets: z.record(z.string(), z.array(z.tuple([z.number().int().min(0), z.number().int().min(1)]))),
 });
@@ -71,12 +71,12 @@ export const noteRoutes: readonly Route[] = [
       if (tooMany) return tooMany;
       const screen = screenFor(request, env);
       if (!screen) return fail("unauthorized");
-      const id = itemIdSchema.safeParse(new URL(request.url).searchParams.get("item"));
+      const id = notesQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
       if (!id.success) return fail("bad_request");
       if (await limited(env, "RL_CONTROL", request, config, await sha256Hex(screen.credential))) {
         return fail("rate_limited");
       }
-      const found = await screen.stub.noteItem(screen.credential, id.data);
+      const found = await screen.stub.noteItem(screen.credential, id.data.item);
       if (!found.ok) return fail(found.error);
       const { file, mode, userId, phoneSession } = found.value;
       // Only the demo source and the library have notes; a link, a guest file or a Graph file has none.

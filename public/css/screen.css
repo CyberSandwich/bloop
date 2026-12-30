@@ -1,11 +1,6 @@
 /* The room screen, /s (screen.js). After base.css and components.css. */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-.narrow-title {
-  font-size: var(--fs-44);
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-}
 /* ---- /s, the room screen ---- */
 /* The page never scrolls: the bar is fixed, and only the side list scrolls inside its own box. */
 .page-screen {
@@ -22,6 +17,18 @@
   position: fixed;
   padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
     calc(var(--inset) + env(safe-area-inset-left));
+}
+/* End, in the corner the phone has it in, after the page's own controls in the tab order. Its width is the row's (viewer.css). */
+.page-screen {
+  --end-w: 72px;
+}
+#b-end {
+  position: fixed;
+  z-index: calc(var(--z-bar) + 1);
+  top: calc(var(--inset) + env(safe-area-inset-top));
+  right: calc(var(--inset) + env(safe-area-inset-right));
+  width: var(--end-w);
+  padding: 0;
 }
 .page-screen main {
   --top: calc(var(--inset) + var(--frame-h) + 16px + env(safe-area-inset-top));
@@ -55,15 +62,13 @@
   font-size: var(--display);
   line-height: 1.05;
   letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
+  /* not `anywhere`: the card beside it gives way (fitQr) before a word breaks */
+  overflow-wrap: break-word;
 }
 .line {
   margin-top: var(--space-2);
-  font-size: var(--fs-19);
+  font-size: max(var(--fs-19), var(--display) * 0.36);
   color: var(--muted);
-}
-[data-mode="ended"] .line {
-  margin-top: var(--space-4);
 }
 .line:empty {
   display: none;
@@ -202,7 +207,7 @@ main:not(.is-beside) .way-or.glass,
   padding: 0.35em;
   border-radius: 0.7em;
   background: var(--surface);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-edge);
   color: var(--ink);
   scale: 1;
 }
@@ -212,7 +217,7 @@ main:not(.is-beside) .way-or.glass,
   border-radius: calc(var(--r-stage) + var(--in));
 }
 :is(.count, .way-head, .way-or, .way-panel).glass {
-  box-shadow: var(--sh-glass);
+  box-shadow: var(--sh-edge);
 }
 /* The steps: two white cards the QR card's kind, sharing its height beside it. */
 .steps {
@@ -237,7 +242,7 @@ main:not(.is-beside) .way-or.glass,
   padding: 1em 0.8em;
   border-radius: var(--r-stage);
   background: var(--surface);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-edge);
 }
 .step-name {
   font-weight: 600;
@@ -255,6 +260,8 @@ main:not(.is-beside) .way-or.glass,
   background: var(--ink-2);
   color: var(--surface);
   font-size: 1.1em;
+  /* a line taller than the square would push the digit down in it */
+  line-height: 1;
 }
 .code-row {
   display: flex;
@@ -262,19 +269,12 @@ main:not(.is-beside) .way-or.glass,
 }
 .steps .framed {
   --frame-h: max(56px, 2.4em);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-edge);
   font-size: 1em;
 }
 .steps .copies {
   gap: 0.45em;
   padding: 0 0.9em;
-}
-@media (hover: hover) {
-  .steps button.framed:not(:disabled):hover {
-    box-shadow:
-      var(--sh-pill),
-      0 0 0 1px var(--g2);
-  }
 }
 .code {
   font-variant-numeric: tabular-nums;
@@ -296,7 +296,6 @@ main:not(.is-beside) .way-or.glass,
   --in: var(--space-4);
 }
 [data-give~="steps"] .step {
-  gap: 0.25em;
   padding: 0.4em 0.8em;
 }
 [data-give~="steps"] .step-name {
@@ -313,12 +312,26 @@ main:not(.is-beside) .way-or.glass,
   display: contents;
 }
 [data-give~="panels"] .steps {
+  align-self: center;
   height: auto;
   font-size: var(--fs-17);
 }
 [data-give~="panels"] .step {
   flex-flow: row;
+  gap: 0;
   padding: var(--space-2);
+}
+/* 12 px on both sides of the number, the row's padding in it; the space goes when the number does */
+[data-give~="panels"] .step-num {
+  margin: 0 var(--space-3) 0 var(--space-1);
+}
+/* the site and the code end where their cards do, so the two numbers stand in one line */
+[data-give~="panels"] :is(#b-site, .code-row, #b-copy) {
+  flex-grow: 1;
+}
+/* no row, and no gap, for a header that is not there */
+[data-give~="heads"] .way {
+  grid-template-rows: 1fr;
 }
 [data-give~="heads"] .way-head,
 [data-give~="site"] :is(.step:first-child, .step-num) {
@@ -380,16 +393,6 @@ main:not(.is-beside) .way-or.glass,
 .is-beside[data-mode="scanned"] #controls {
   grid-area: 3 / 2;
 }
-/* Session Ended sits at the true center of the viewport, whatever the bar and footer take. */
-[data-mode="ended"] .pane {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  gap: var(--space-5);
-  max-width: none;
-  padding: var(--pad);
-}
 .actions-row {
   display: flex;
   flex-wrap: wrap;
@@ -406,33 +409,16 @@ main:not(.is-beside) .way-or.glass,
 .is-booting:not(.is-ready) .bar > * {
   visibility: hidden;
 }
-.narrow,
+.narrow.msg,
 .phone-way {
   display: none;
 }
-.narrow {
-  text-align: center;
-}
-.narrow-title {
-  font-weight: 600;
-  text-wrap: balance;
-}
-.narrow .line {
-  margin-top: var(--space-4);
-}
-.narrow-actions {
-  display: flex;
-  flex-flow: column;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-}
 @media (max-width: 599.98px) {
-  .page-screen:not(.is-demo) :is(.pane, .bar > *) {
+  .page-screen:not(.is-demo) :is(.pane, #b-end, .bar > *) {
     display: none;
   }
   .page-screen:not(.is-demo) .narrow {
-    display: block;
+    display: flex;
   }
   /* A phone can be the share screen: Approve Here sits at the foot (the corner has no room for it beside Back at 360). */
   .is-demo #b-here {
@@ -441,6 +427,53 @@ main:not(.is-beside) .way-or.glass,
   .is-demo [data-mode="waiting"] .phone-way {
     display: flex;
     grid-area: auto / 1 / auto / -1;
+  }
+  /* The QR is a share of the width, whatever the height (fitQr), and the parts are smaller, so the steps keep their air. */
+  [data-mode="waiting"] {
+    --qr-share: 0.55;
+  }
+  .way-head {
+    height: 2.75em;
+    font-size: var(--fs-17);
+  }
+  .steps {
+    font-size: var(--fs-20);
+  }
+  .steps .framed {
+    --frame-h: 48px;
+  }
+  .step-name {
+    flex-flow: row;
+  }
+  .step-num {
+    width: 1.2em;
+    height: 1.2em;
+    border-radius: 0.3em;
+    font-size: 1em;
+  }
+  [data-give~="space"]:not([data-give$="steps"]) .pane {
+    row-gap: var(--space-5);
+  }
+  :is([data-give="space"], [data-give$="heads"]) .step {
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+  [data-give$="steps"] .step {
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+}
+/* A tablet upright: the QR is a share of the width here too, so the headers and tall steps give way before it does. */
+@media (min-width: 600px) and (max-width: 1024px) and (max-aspect-ratio: 7 / 8) {
+  [data-mode="waiting"] {
+    --qr-share: 0.46;
+  }
+  /* A header stands nearer its own card than the one over it, in no more height; without headers there is no such gap. */
+  [data-give~="space"]:not([data-give~="heads"]) .pane {
+    row-gap: var(--space-5);
+  }
+  [data-give~="space"] .way {
+    gap: var(--space-3);
   }
 }
 /* No forwards fill: it would keep containing the presenting view's fixed box. */

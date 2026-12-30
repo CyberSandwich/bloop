@@ -10,8 +10,8 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
-    <link rel="stylesheet" href="/css/legal.css">
     <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/account.css">
     <script type="module" src="/js/admin.js"></script>
   </head>
   <body>
@@ -29,35 +29,38 @@
         <button type="button" class="tab" role="tab" id="tab-settings" aria-selected="false" aria-controls="settings" tabindex="-1" data-feature="admin-tab-settings">Settings</button>
         <button type="button" class="tab" role="tab" id="tab-members" aria-selected="false" aria-controls="members" tabindex="-1" data-feature="admin-tab-members">Members</button>
         <button type="button" class="tab" role="tab" id="tab-reports" aria-selected="false" aria-controls="reports" tabindex="-1" data-feature="admin-tab-reports">Reports</button>
+        <button type="button" class="tab" role="tab" id="tab-public" aria-selected="false" aria-controls="public" tabindex="-1" data-feature="admin-tab-public">Public</button>
       </div>
       <section id="invites" role="tabpanel" aria-labelledby="tab-invites">
-        <form id="invite-form" novalidate>
-          <input class="field email" id="invite-email" name="email" type="email" inputmode="email" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Email address" aria-describedby="invite-error">
-          <p class="field-error" id="invite-error" aria-live="polite">
-            <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-            <span id="invite-error-text"></span>
-          </p>
-          <p class="small" id="cap" hidden></p>
-          <div class="actions">
-            <button type="submit" class="btn primary" id="send" data-feature="admin-invite-new" disabled>New Invite</button>
-          </div>
-        </form>
-        <div class="copy-frame" id="created" hidden>
-          <p class="small" id="created-line"></p>
-          <div class="paste-row">
-            <input class="field link" id="created-link" type="text" readonly aria-label="Invite link, shown once">
-            <button type="button" class="btn secondary" id="copy" data-feature="admin-invite-copy">Copy Link</button>
+        <div class="card">
+          <h2>New Invite</h2>
+          <form id="invite-form" novalidate>
+            <input class="field email" id="invite-email" name="email" type="email" inputmode="email" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Email" aria-label="Email" aria-describedby="invite-error">
+            <p class="field-error" id="invite-error" aria-live="polite">
+              <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              <span id="invite-error-text"></span>
+            </p>
+            <p class="small" id="cap" hidden></p>
+            <div class="actions">
+              <button type="submit" class="btn primary" id="send" data-feature="admin-invite-new" disabled>Send Invite</button>
+            </div>
+          </form>
+          <div class="copy-frame" id="created" hidden>
+            <p class="small" id="created-line"></p>
+            <div class="paste-row">
+              <input class="field link" id="created-link" type="text" readonly aria-label="Invite link, shown once">
+              <button type="button" class="btn secondary" id="copy" data-feature="admin-invite-copy">Copy Link</button>
+            </div>
           </div>
         </div>
-        <p class="body" id="list-error" role="alert" hidden></p>
-        <p class="body" id="empty" hidden>No invites yet</p>
-        <div id="list" hidden></div>
+        <div id="list"></div>
       </section>
       <section id="status" role="tabpanel" aria-labelledby="tab-status" hidden></section>
       <section id="spend" role="tabpanel" aria-labelledby="tab-spend" hidden></section>
       <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden></section>
       <section id="members" role="tabpanel" aria-labelledby="tab-members" hidden></section>
       <section id="reports" role="tabpanel" aria-labelledby="tab-reports" hidden></section>
+      <section id="public" role="tabpanel" aria-labelledby="tab-public" hidden></section>
     </main>
   </body>
 </html>

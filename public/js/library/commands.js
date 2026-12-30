@@ -195,7 +195,8 @@ register([
     when: () => true,
     run() {
       const s = store.get();
-      store.set(s.layout === "wide" ? { sideHidden: sideShown(s) } : { sideOpen: !s.sideOpen });
+      // The sidebar has a search field of its own, so the pulled one is done.
+      store.set({ pull: false, ...(s.layout === "wide" ? { sideHidden: sideShown(s) } : { sideOpen: !s.sideOpen }) });
     },
   },
   {
@@ -268,19 +269,6 @@ export const commandById = (id) => table.get(id);
 export function perform(id, arg, host) {
   const command = table.get(id);
   if (command?.when(store.get(), arg)) command.run(arg, host);
-}
-
-/**
- * The argument of `row-press`, a long press on a row (pointer.js runs it, the page's region registers what it does): where
- * it was held, then the row's id, last since an id may hold any character.
- * @param {string} id @param {{x: number, y: number}} at
- */
-export const pressArg = (id, at) => `${at.x},${at.y},${id}`;
-
-/** The row and the point a `row-press` argument names. @param {string} arg */
-export function pressOf(arg) {
-  const [x = "", y = ""] = arg.split(",", 2);
-  return { id: arg.slice(x.length + y.length + 2), at: { x: Number(x), y: Number(y) } };
 }
 
 /** Back and Forward: the view the entry recorded, else the top of All Files. @param {unknown} recorded */

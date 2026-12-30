@@ -1,6 +1,6 @@
 // Conversion reliability and library writes through the public routes and jobs: stopped conversions restart on the
-// sweep, a trash or purge stops a running one, the Sample Deck is saved like an upload, the switches and the export cap
-// bind, a trashed folder leaves with its files, and a write tells the user's open pages and Try Again starts a run.
+// sweep, a trash or purge stops a running one, the switches and the export cap bind, a trashed folder leaves with its
+// files, and Try Again starts a run.
 // Rows are written through env.DB. Project `worker`.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -11,16 +11,17 @@ import { convertDepsFor } from "../src/worker/convert/deps.ts";
 import type { ConvertDeps } from "../src/worker/convert/deps-types.ts";
 import { startConversion, startNextQueued } from "../src/worker/convert/start.ts";
 import { sweepConversions } from "../src/worker/convert/sweep.ts";
+import type { UserLibrary } from "../src/worker/do/user-library.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
-import { addSample } from "../src/worker/library/sample.ts";
 import { fileRow } from "../src/worker/library/store.ts";
 import { purgeDepsFor } from "../src/worker/library/wiring.ts";
+import { once } from "../src/worker/routes/library-front.ts";
 import { spendFor } from "../src/worker/spend/guard.ts";
 import { userLibraryStub } from "../src/worker/stubs.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
 import { abortAllFor } from "../src/worker/uploads/pipeline.ts";
-import { api, cookie, d1, hex, member, openSocket } from "./harness.ts";
-import { asMember, libraryFile, type Who } from "./library-live.ts";
+import { api, cookie, d1, fetchLink, hex, member } from "./harness.ts";
+import { approveAs, asMember, converted, libraryFile, listed, pairedMember, type Who } from "./library-live.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: library pages are read by field
 type Body = Record<string, any>;
@@ -31,7 +32,7 @@ const get = (m: Who, path: string, vars?: Record<string, string>) =>
   api<Body>(path, { ...cookie(m.sid), ...(vars ? { vars } : {}) });
 const call = (m: Who, method: string, path: string, body: unknown = {}) =>
   asMember<Body>(m, path, body, { method, vars: {} });
-const socketOf = (m: Who) => openSocket("/api/library/ws", { headers: cookie(m.sid).headers });
+const tree = async (m: Who) => (await get(m, "/api/library/tree")).body;
 const derivedOf = async (fileId: string) => (await d1("SELECT * FROM derived WHERE file_id = ?", fileId))[0];
 const setSwitch = (key: string, value: string) =>
   d1("INSERT OR REPLACE INTO setting (key, value, updated_at) VALUES (?, ?, 0)", key, value);
@@ -61,7 +62,7 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     ["a full queue", { ext: "pptx" }, { status: "skipped", error: "queue_full" }],
     ["a switch that was off", { ext: "pptx" }, { status: "skipped", error: "off" }],
     ["a type that had no converter", { ext: "gif" }, { status: "failed", error: "unsupported" }],
-    ["a Sample row queued with no run", { ext: "pptx" }, { status: "queued", error: null, runId: null }],
+    ["a row queued with no run", { ext: "pptx" }, { status: "queued", error: null, runId: null }],
   ])("CONV-11 %s: one sweep starts a new run", async (_name, file, row) => {
     const m = await member();
     const f = await libraryFile(m.id, file);
@@ -72,6 +73,45 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     expect(after?.run_id).toEqual(expect.any(String));
     expect(after?.run_id).not.toBe("old-run");
     expect(after?.status).not.toBe("skipped");
+  });
+
+  // Break: no Converter answers and the job counts as a success, or runs that can never settle fail it for good.
+  it("CONV-11 a sweep in which every run fails is a failed job; runs untouched for more than a day no longer make it one", async () => {
+    const m = await member();
+    const HOUR = 3_600_000;
+    const run = async (hoursAgo: number) => {
+      const { id } = await libraryFile(m.id, { ext: "pptx" });
+      await planted(id, { status: "running", at: Date.now() - hoursAgo * HOUR });
+      return id;
+    };
+    const deps = {
+      ...convertDepsFor(env),
+      gates: async () => ({ ...(await convertDepsFor(env).gates()), mode: "off" as const }),
+    };
+    const sweep = (bad: string[]) =>
+      sweepConversions({
+        ...deps,
+        converter: (id) =>
+          ({
+            check: async () => {
+              if (bad.includes(id)) throw new Error("no converter");
+              return "running";
+            },
+          }) as never,
+      });
+    const stuck = [await run(26)];
+    expect(await sweep(stuck)).toMatchObject({ checked: 1 });
+    stuck.push(await run(50));
+    expect(await sweep(stuck)).toMatchObject({ checked: 2 });
+    const fresh = await run(1);
+    await expect(sweep([...stuck, fresh])).rejects.toThrow("every row failed");
+    const good = await run(1);
+    expect(await sweep([...stuck, fresh])).toMatchObject({ checked: 4 });
+    const gates = async () => {
+      throw new Error("no settings");
+    };
+    await expect(sweepConversions({ ...deps, gates })).rejects.toThrow("no settings");
+    await d1("UPDATE derived SET status = 'done' WHERE file_id IN (?, ?, ?, ?)", ...stuck, fresh, good);
   });
 
   // CONV-08 cost amplification: only a row that can run is started, and a done run is never touched.
@@ -130,8 +170,8 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     await planted(yesterday.id, { status: "skipped", error: "daily_limit", at: DAY_START - 1 });
     const restored = await libraryFile(m.id);
     await planted(restored.id, { status: "running", runId: "live", at: Date.now() });
-    expect((await post(m, `/api/library/${restored.id}/trash`)).status).toBe(200);
-    expect((await post(m, `/api/library/${restored.id}/restore`)).status).toBe(200);
+    expect((await post(m, "/api/library/trash", { files: [restored.id] })).status).toBe(200);
+    expect((await post(m, "/api/library/restore", { files: [restored.id] })).status).toBe(200);
     await d1("UPDATE derived SET updated_at = 1 WHERE file_id = ?", restored.id);
     await sweepAtNoon();
     for (const f of [yesterday, restored]) expect((await derivedOf(f.id))?.run_id).not.toMatch(/^(old-run|live)$/);
@@ -154,14 +194,14 @@ describe("the convert sweep restarts what stopped for a reason that has passed",
     expect((await derivedOf(f.id))?.run_id).not.toBe("old-run");
   });
 
-  it("CONV-11 a Sample row with no run holds no queue slot, so five of a user's live runs still leave it room", async () => {
+  it("CONV-11 a row with no run holds no queue slot, so five of a user's live runs still leave it room", async () => {
     const m = await member();
     for (let i = 0; i < 5; i++)
       await planted((await libraryFile(m.id)).id, { status: "running", runId: `r${i}`, at: Date.now() });
     const f = await libraryFile(m.id);
     await planted(f.id, { status: "queued", runId: null });
     await sweepConversions(convertDepsFor(env));
-    // Five live runs fill the user's queue: the Sample row is skipped as a full queue, not left holding a slot.
+    // Five live runs fill the user's queue: the sixth row is skipped as a full queue, not left holding a slot.
     expect(await derivedOf(f.id)).toMatchObject({ status: "skipped", error: "queue_full" });
   });
 });
@@ -257,7 +297,7 @@ describe("a trash or a purge stops a running conversion", () => {
   it("CONV-12 trashing a file cancels its run", async () => {
     const m = await member();
     const f = await running(m);
-    expect((await post(m, `/api/library/${f.id}/trash`)).status).toBe(200);
+    expect((await post(m, "/api/library/trash", { files: [f.id] })).status).toBe(200);
     expect(await derivedOf(f.id)).toMatchObject({ status: "cancelled" });
   });
 
@@ -316,57 +356,6 @@ describe("a trash or a purge stops a running conversion", () => {
   });
 });
 
-describe("the Sample Deck", () => {
-  const sample = (m: Who, vars: Record<string, string> = {}) =>
-    api<Body>("/api/library/sample", {
-      headers: { ...cookie(m.sid).headers, "Idempotency-Key": crypto.randomUUID() },
-      body: {},
-      vars,
-    });
-
-  // LIB-02 quota races: the row and the quota move together, before any byte is stored.
-  it("LIB-02 CONV-11 is saved as a ready file, charged to the quota, numbered like any twin, and queued for conversion", async () => {
-    const m = await member();
-    const [first, second] = [await sample(m), await sample(m)];
-    expect([first.status, second.status]).toEqual([201, 201]);
-    const names = (await d1("SELECT name FROM library_file WHERE user_id = ? ORDER BY name", m.id)).map((r) => r.name);
-    expect(names).toEqual(["Deck 2.pptx", "Deck.pptx"]);
-    const files = await d1("SELECT id, status, bytes, sha256, r2_key FROM library_file WHERE user_id = ?", m.id);
-    for (const f of files) {
-      expect(f.status).toBe("ready");
-      expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(await env.LIBRARY.head(f.r2_key as string)).not.toBeNull();
-      expect((await derivedOf(f.id as string))?.run_id).toEqual(expect.any(String));
-    }
-    const used = (await d1("SELECT used_bytes FROM app_user WHERE id = ?", m.id))[0]?.used_bytes;
-    expect(used).toBe(files.reduce((n, f) => n + (f.bytes as number), 0));
-  });
-
-  it("LIB-02 a put that fails takes the row and the charge back and rethrows", async () => {
-    const m = await member();
-    const broken = { DB: env.DB, LIBRARY: { put: async () => Promise.reject(new Error("r2 down")) } };
-    const limits = { quotaBytes: 1e9, maxFiles: 10 };
-    await expect(addSample(broken, m.id, new Uint8Array(10), limits, "samplerollback", Date.now())).rejects.toThrow(
-      "r2 down",
-    );
-    expect(await d1("SELECT id FROM library_file WHERE user_id = ?", m.id)).toEqual([]);
-    expect((await d1("SELECT used_bytes FROM app_user WHERE id = ?", m.id))[0]?.used_bytes).toBe(0);
-  });
-
-  it.each([
-    ["the quota", { LIBRARY_QUOTA_BYTES: "1000" }, "quota_exceeded"],
-    ["the file count", { LIBRARY_MAX_FILES: "1" }, "library_full"],
-  ])("LIB-02 a Sample over %s is refused and leaves no row, no bytes and no conversion", async (_name, vars, code) => {
-    const m = await member();
-    // One file already: the count case is full, and the quota case is refused on size alone.
-    const held = await libraryFile(m.id);
-    const refused = await sample(m, vars);
-    expect([refused.status >= 400, refused.body.code]).toEqual([true, code]);
-    expect((await d1("SELECT id FROM library_file WHERE user_id = ?", m.id)).map((r) => r.id)).toEqual([held.id]);
-    expect((await env.LIBRARY.list({ prefix: `u/${m.id}/` })).objects.map((o) => o.key)).toEqual([held.key]);
-  });
-});
-
 describe("the page's wire", () => {
   // The thumbnail needs a stored bundle: a video that ends at its 720p has one.
   it.each([
@@ -378,7 +367,7 @@ describe("the page's wire", () => {
     const m = await member();
     const f = await libraryFile(m.id, { ext: "mp4" });
     await planted(f.id, { status, runId: "r", at: Date.now() });
-    const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
+    const row = (await tree(m)).files.find((x: Body) => x.id === f.id);
     expect(row.thumb !== undefined).toBe(thumbs);
     if (thumbs) expect(row.thumb).toMatch(/\/p\/[^/]+\/t\.webp$/);
   });
@@ -397,63 +386,56 @@ describe("the page's wire", () => {
       const m = await member();
       const f = await libraryFile(m.id, { ext });
       await planted(f.id, { status, error });
-      const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
+      const row = (await tree(m)).files.find((x: Body) => x.id === f.id);
       expect([row.derived.state, row.derived.code]).toEqual([state, code]);
     },
   );
 
-  it("LIB-01 the 13th tick is refused as up_next_full and the twelve keep their place", async () => {
-    const m = await member();
-    const made = [];
-    for (let i = 0; i < 13; i++) made.push(await libraryFile(m.id, { updated_at: 10 + i }));
-    const tick = (f: { id: string }) =>
-      api<Body>(`/api/library/${f.id}`, { ...cookie(m.sid), method: "PATCH", body: { selected: true } });
-    for (const f of made.slice(0, 12)) expect((await tick(f)).status).toBe(200);
-    const refused = await tick(made[12] as { id: string });
-    expect([refused.status >= 400, refused.body.code]).toEqual([true, "up_next_full"]);
-    expect((await get(m, "/api/library")).body.upNext).toEqual(made.slice(0, 12).map((f) => f.id));
-  });
-
-  it("a long folder pages by cursor: 200 rows, then the rest, none twice", async () => {
-    const m = await member();
-    await d1(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 205)
-       INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at)
-       SELECT 'p' || i, ?1, 'f' || i || '.pptx', 'pptx', 1, 1, 'k' || i, 'ready', 1, i FROM n`,
-      m.id,
-    );
-    const one = (await get(m, "/api/library")).body;
-    const two = (await get(m, `/api/library?cursor=${encodeURIComponent(one.next)}`)).body;
-    expect([one.files.length, two.files.length, two.next]).toEqual([200, 5, null]);
-    expect(new Set([...one.files, ...two.files].map((f: Body) => f.id)).size).toBe(205);
-  });
-
-  it("LIB-13 a progress frame reaches the open page, and a preparing row carries its counts", async () => {
+  it("LIB-13 a preparing row carries its counts", async () => {
     const m = await member();
     const f = await libraryFile(m.id);
     await planted(f.id, { status: "running", runId: "r", at: Date.now() });
-    const sock = await openSocket("/api/library/ws", { headers: cookie(m.sid).headers });
     await userLibraryStub(env, m.id).progress(f.id, 1, "rasterize", 3, 10);
-    expect(await sock.waitFor((x) => x.t === "progress")).toMatchObject({ id: f.id, done: 3, total: 10 });
-    const row = (await get(m, "/api/library")).body.files.find((x: Body) => x.id === f.id);
+    const row = (await tree(m)).files.find((x: Body) => x.id === f.id);
     expect(row.derived).toMatchObject({ state: "preparing", done: 3, total: 10 });
-    sock.close();
+  });
+});
+
+describe("a video that ends at its 720p", () => {
+  // Fault: two rules for "shown", so a finished 720p is served but listed and approved as not converted; or one that a
+  // full encode will replace is shown, and the file changes under the screen playing it. Only an HEVC .m4v gets one.
+  it.each([
+    ["is final", null, 200],
+    ["has a full encode running", "video", 404],
+  ])("is listed on the phone, and approved as playable only when it %s", async (_name, stage, status) => {
+    const { m, scr, pid } = await pairedMember();
+    const [f, other] = [await libraryFile(m.id, { ext: "m4v" }), await libraryFile(m.id)];
+    await converted(m.id, f);
+    await converted(m.id, other);
+    await d1("UPDATE derived SET status = 'ready720', stage = ? WHERE file_id = ?", stage, f.id);
+    const items = (await listed(pid, m.sid)).body.items as { id: string; preparing?: true }[];
+    const row = items.find((i) => i.id === f.ref);
+    expect([row?.id, row?.preparing]).toEqual([f.ref, status === 200 ? undefined : true]);
+    expect((await approveAs(pid, m.sid, [f.ref])).status).toBe(status);
+    const view = await api<Body>("/api/screen/state", { auth: scr.sid });
+    expect(view.body.items?.[0]?.derived?.pages).toBe(status === 200 ? 2 : undefined);
+    // Neither starts a second run.
+    expect((await derivedOf(f.id))?.run_id).toBe("seeded");
   });
 });
 
 describe("the switches bind the library routes", () => {
   // COST-01: a switch that is off stops the work it names.
-  it("COST-01 uploads off refuses the Sample, previews off hides thumbnails and refuses a preview, export off pauses the export", async () => {
+  it("COST-01 previews off hides thumbnails and refuses a preview, export off pauses the export", async () => {
     const m = await member();
     const f = await libraryFile(m.id, { ext: "mp4" });
     await planted(f.id, { status: "done", runId: "r", at: Date.now() });
-    expect((await get(m, "/api/library")).body.files[0].thumb).toBeDefined();
+    expect((await tree(m)).files[0].thumb).toBeDefined();
     try {
       for (const key of ["uploads", "previews", "export"]) await setSwitch(key, "off");
-      const page = (await get(m, "/api/library")).body;
+      const page = await tree(m);
       expect([page.switches.uploads, page.switches.previews, page.switches.export]).toEqual(["off", "off", "off"]);
       expect(page.files[0].thumb).toBeUndefined();
-      expect((await post(m, "/api/library/sample")).body.code).toBe("service_busy");
       expect((await post(m, `/api/library/${f.id}/preview`, { asset: "original" })).body.code).toBe("service_busy");
       const exported = await api<Body>(`/api/me/export.zip?k=key-${crypto.randomUUID()}`, {
         headers: { ...cookie(m.sid).headers, "Sec-Fetch-Site": "same-origin" },
@@ -474,6 +456,40 @@ describe("the switches bind the library routes", () => {
     };
     expect([await start(), await start(), await start(), await start()]).toEqual(["ok", "ok", "ok", "export_limit"]);
   });
+
+  // Fault: a person who opens the download and is refused is shown raw JSON.
+  it("sends a refused export opened as a page to Account with its reason", async () => {
+    const m = await member();
+    const open = async (who = m) => {
+      const res = await fetchLink(`http://localhost:8787/api/me/export.zip?k=key-${crypto.randomUUID()}`, {
+        headers: { ...cookie(who.sid).headers, "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate" },
+      });
+      await res.arrayBuffer();
+      return res.status === 200 ? "ok" : res.headers.get("Location");
+    };
+    await userLibraryStub(env, m.id).exportBegin("another");
+    expect(await open()).toBe("/account#export=busy");
+    await userLibraryStub(env, m.id).exportEnd("another");
+    expect([await open(), await open(), await open(), await open()]).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "/account#export=limit",
+    ]);
+    // Any other refusal reads as failed: a proof grown old.
+    await d1("UPDATE phone_session SET reauth_at = 0 WHERE user_id = ?", m.id);
+    expect(await open()).toBe("/account#export=failed");
+    // And so does a fault: a settled file with no checksum stops the archive.
+    const broken = await member();
+    await libraryFile(broken.id);
+    expect(await open(broken)).toBe("/account#export=failed");
+    await setSwitch("export", "off");
+    try {
+      expect(await open()).toBe("/account#export=paused");
+    } finally {
+      await clearSwitch("export");
+    }
+  });
 });
 
 describe("a trashed folder leaves with its files", () => {
@@ -489,9 +505,9 @@ describe("a trashed folder leaves with its files", () => {
   it("LIB-12 a folder made due is gone from the trash list and cannot be restored", async () => {
     const m = await member();
     const { id } = await trashedFolder(m);
-    expect((await get(m, "/api/library?view=trash")).body.folders.map((f: Body) => f.id)).toEqual([id]);
+    expect((await tree(m)).trash.folders.map((f: Body) => f.id)).toEqual([id]);
     await post(m, "/api/library/trash/delete", { folders: [id] });
-    expect((await get(m, "/api/library?view=trash")).body.folders).toEqual([]);
+    expect((await tree(m)).trash.folders).toEqual([]);
     expect((await post(m, "/api/library/restore", { folders: [id] })).status).toBe(404);
     expect((await d1("SELECT trashed_at FROM library_folder WHERE id = ?", id))[0]?.trashed_at).not.toBeNull();
   });
@@ -516,6 +532,142 @@ describe("a trashed folder leaves with its files", () => {
   });
 });
 
+describe("a folder made with a key", () => {
+  // Fault: a create the network sends twice, at once or again, makes a second folder.
+  it("is made once by two calls at once and answers both, and another body under the key is refused", async () => {
+    const m = await member();
+    const key = { "Idempotency-Key": crypto.randomUUID() };
+    const make = (name: string) => post(m, "/api/library/folders", { name }, key);
+    const [a, b] = await Promise.all([make("Week 1"), make("Week 1")]);
+    expect([a.status, b.status, b.body.id]).toEqual([201, 201, a.body.id]);
+    expect((await make("Week 1")).body.id).toBe(a.body.id);
+    expect((await make("Week 2")).status).toBe(422);
+    expect(await d1("SELECT name FROM library_folder WHERE user_id = ?", m.id)).toEqual([{ name: "Week 1" }]);
+  });
+});
+
+describe("a keyed call that died", () => {
+  // Fault: a first call that died keeps its key claimed, so its retry never goes ahead; or the retry does not wait at all.
+  it("holds its twin back until the claim runs out, then the twin does the work", async () => {
+    const m = await member();
+    const f = await libraryFile(m.id);
+    const key = crypto.randomUUID();
+    const name = `trash:${await hex(key)}`;
+    await runInDurableObject(userLibraryStub(env, m.id), (_o, state) => {
+      state.storage.sql.exec("INSERT INTO lease VALUES (?, 'died', ?)", name, Date.now() + 500);
+    });
+    const from = Date.now();
+    const res = await post(m, "/api/library/trash", { files: [f.id] }, { "Idempotency-Key": key });
+    expect([res.status, res.body.done]).toEqual([200, [f.id]]);
+    expect(Date.now() - from).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("a keyed call that outlasts its claim", () => {
+  /** `once` itself, on work of the test's own; `held` takes what is left to the runtime. */
+  const keyed = (userId: string, work: () => Promise<unknown>, over: object = {}, held: Promise<unknown>[] = []) => {
+    const key = crypto.randomUUID();
+    return () =>
+      once(
+        {
+          request: new Request("http://localhost:8787/", { headers: { "Idempotency-Key": key } }),
+          execution: { waitUntil: (p: Promise<unknown>) => void held.push(p) },
+          env,
+          member: { userId },
+          now: Date.now(),
+          ...over,
+        } as unknown as Parameters<typeof once>[0],
+        "slow",
+        "{}",
+        async () => new Response(JSON.stringify(await work()), { status: 200 }),
+        300,
+      ).then((r) => r.json());
+  };
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 900));
+
+  // Fault: a long copy loses its claim while it works, so the same key runs it a second time; or a phone that dropped
+  // takes the work with it, and its retry waits for a claim nothing releases.
+  it("runs once however long it takes, and is left to finish without its caller", async () => {
+    const m = await member();
+    const held: Promise<unknown>[] = [];
+    let runs = 0;
+    const work = async () => {
+      runs++;
+      await pause();
+      return { runs };
+    };
+    const call = keyed(m.id, work, {}, held);
+    expect(await Promise.all([call(), call()])).toEqual([{ runs: 1 }, { runs: 1 }]);
+    expect([runs, held.length]).toEqual([1, 2]);
+  });
+
+  // Fault: a restart of the member's object breaks the stub the call holds, so the work is done and its answer lost.
+  it("keeps its claim and its answer through a restart of the member's object", async () => {
+    const m = await member();
+    let runs = 0;
+    const call = keyed(m.id, async () => {
+      runs++;
+      await runInDurableObject(userLibraryStub(env, m.id), (_o, state) => state.abort()).catch(() => {});
+      await pause();
+      return { runs };
+    });
+    const twins = await Promise.all([call(), call()]);
+    expect([...twins, await call(), runs]).toEqual([{ runs: 1 }, { runs: 1 }, { runs: 1 }, 1]);
+  });
+
+  // Fault: an object still awake with the code before a deploy has no `claim`, and every keyed write answers 500.
+  it("goes on without a claim where the member's object has none yet", async () => {
+    const m = await member();
+    const real = env.USER_LIBRARY as DurableObjectNamespace<UserLibrary>;
+    const old = {
+      idFromName: (name: string) => real.idFromName(name),
+      get: (id: DurableObjectId) => {
+        const stub = real.get(id);
+        return {
+          idemGet: (k: string) => stub.idemGet(k),
+          idemPut: (k: string, h: string, a: string) => stub.idemPut(k, h, a),
+          // The runtime's own refusal of a method the object lacks.
+          claim: () => (stub as unknown as { notYet(): Promise<boolean> }).notYet(),
+          release: () => (stub as unknown as { notYet(): Promise<void> }).notYet(),
+        };
+      },
+    };
+    let runs = 0;
+    const call = keyed(m.id, async () => ({ runs: ++runs }), { env: { ...env, USER_LIBRARY: old } });
+    expect([await call(), await call()]).toEqual([{ runs: 1 }, { runs: 1 }]);
+  });
+});
+
+describe("a replacing move of a file on a screen", () => {
+  // Fault: a Replace trashes a shown file and says nothing about the screen.
+  it("names the screen that still shows what it replaced", async () => {
+    const m = await member();
+    const { pid } = await pairedMember(m);
+    const folder = (await post(m, "/api/library/folders", { name: "Talks" })).body.id as string;
+    const shown = await libraryFile(m.id, { folder_id: folder, name: "Same.pptx" });
+    const incoming = await libraryFile(m.id, { name: "Same.pptx" });
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [shown.ref])).status).toBe(200);
+    const moved = await post(m, "/api/library/move", { files: [incoming.id], to: folder, onClash: "replace" });
+    expect([moved.status, moved.body.leftScreens]).toEqual([200, ["a screen"]]);
+  });
+});
+
+describe("a bulk trash of files on a screen", () => {
+  // Fault: only the one-file trash says which screens go on showing what was trashed.
+  it("names the screens that still show one, also for a file inside a trashed folder", async () => {
+    const m = await member();
+    const { pid } = await pairedMember(m);
+    const folder = (await post(m, "/api/library/folders", { name: "Talks" })).body.id as string;
+    const shown = await libraryFile(m.id, { folder_id: folder });
+    const other = await libraryFile(m.id);
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [shown.ref])).status).toBe(200);
+    expect((await post(m, "/api/library/trash", { files: [other.id] })).body.leftScreens).toEqual([]);
+    expect((await post(m, "/api/library/trash", { folders: [folder] })).body.leftScreens).toEqual(["a screen"]);
+  });
+});
+
 describe("an admin converts under its own daily cap", () => {
   it("COST-03 an account in ADMIN_EMAILS that spent the member's 40 a day still starts", async () => {
     const m = await member("admin@example.test");
@@ -532,58 +684,6 @@ describe("an admin converts under its own daily cap", () => {
     expect((await start()).state).toBe("queued");
     await spendFor(env, () => ({})).take("convert_user", 59, m.id, true);
     expect(await start()).toMatchObject({ state: "skipped", code: "daily_limit" });
-  });
-});
-
-describe("a library write tells the user's open pages", () => {
-  // LIB-16: the frame is the user object's, and says nothing but that the list changed.
-  it.each([
-    ["a rename", "PATCH", (id: string) => `/api/library/${id}`, { name: "Renamed" }],
-    ["a move to the trash", "POST", (id: string) => `/api/library/${id}/trash`, {}],
-  ])("LIB-16 %s reaches the writer's socket, and not another user's", async (_name, method, path, body) => {
-    const [a, b] = [await member(), await member()];
-    const f = await libraryFile(a.id);
-    const [mine, theirs] = [await socketOf(a), await socketOf(b)];
-    expect((await call(a, method, path(f.id), body)).status).toBe(200);
-    expect(await mine.waitFor((x) => x.t === "changed")).toEqual({ t: "changed" });
-    // Frames reach a socket in the order its object sent them, so B's own quota frame is the barrier.
-    await userLibraryStub(env, b.id).quota();
-    await theirs.waitFor((x) => x.t === "quota");
-    expect(theirs.frames.map((x) => x.t)).not.toContain("changed");
-    mine.close();
-    theirs.close();
-  });
-
-  // The page that is not uploading sees the upload come and go without a reload.
-  it("LIB-16 an upload's start and its cancel reach the user's other open page", async () => {
-    const m = await member();
-    const other = await socketOf(m);
-    const created = await api<Body>("/api/uploads", {
-      body: { name: "deck.pptx", bytes: 1000, fingerprint: await hex("frames") },
-      ...cookie(m.sid),
-    });
-    expect(created.status).toBe(201);
-    await other.waitFor((x) => x.t === "changed");
-    const seen = other.frames.length;
-    const gone = await api<Body>(`/api/uploads/${created.body.uploadId}`, { method: "DELETE", ...cookie(m.sid) });
-    expect(gone.status).toBe(204);
-    await other.waitFor((x) => x.t === "changed", 5000, seen);
-    other.close();
-  });
-
-  it.each([
-    ["a rename to an empty name", "PATCH", (id: string) => `/api/library/${id}`, { name: "" }],
-    ["a rename of a foreign file", "PATCH", (_id: string) => "/api/library/nobody", { name: "x" }],
-    ["a retry of a file that is not failed", "POST", (id: string) => `/api/library/${id}/retry`, {}],
-  ])("LIB-16 %s is refused and sends no frame", async (_name, method, path, body) => {
-    const m = await member();
-    const f = await libraryFile(m.id);
-    const sock = await socketOf(m);
-    expect((await call(m, method, path(f.id), body)).status).toBeGreaterThanOrEqual(400);
-    await userLibraryStub(env, m.id).quota();
-    await sock.waitFor((x) => x.t === "quota");
-    expect(sock.frames.map((x) => x.t)).not.toContain("changed");
-    sock.close();
   });
 });
 
@@ -658,5 +758,25 @@ describe("Try Again on a failed conversion", () => {
     } finally {
       if (key) await clearSwitch(key);
     }
+  });
+});
+
+describe("the account export", () => {
+  // Fault: a history longer than one page is read again from its start, so rows repeat and older ones are lost.
+  it("writes each of 450 history rows once", async () => {
+    const m = await member();
+    await d1(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+       INSERT INTO audit_event (session_id, at, actor, type, detail)
+       SELECT ?1, 1700000000000 + i, 'system', 'grant.created', json_object('fileName', 'row' || i) FROM n`,
+      `user:${m.id}`,
+    );
+    const res = await api<string>(`/api/me/export.zip?k=key-${crypto.randomUUID()}`, {
+      headers: { ...cookie(m.sid).headers, "Sec-Fetch-Site": "same-origin" },
+    });
+    // data.json is the archive's last entry, stored as it is.
+    const data = JSON.parse(res.body.slice(res.body.indexOf('{\n  "format"'), res.body.indexOf("\n}PK") + 2));
+    const names = data.audit.map((r: Body) => r.file_name).filter(Boolean);
+    expect([names.length, new Set(names).size]).toEqual([450, 450]);
   });
 });

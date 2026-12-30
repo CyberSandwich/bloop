@@ -53,7 +53,7 @@ export function createUploader({ onChange, deps, guest = null }) {
   };
   /** @param {Rec} r the fill: confirmed plus in flight, never going back (UP-11) */
   const bump = (r) => {
-    let raw = r.rider ? r.rider.bytes : 0;
+    let raw = 0;
     for (const n of r.done) raw += span(r, n);
     for (const bytes of r.inflight.values()) raw += bytes;
     r.shown = Math.max(r.shown, Math.min(raw, r.size));
@@ -120,14 +120,11 @@ export function createUploader({ onChange, deps, guest = null }) {
     const began = d.now();
     const lost = r.lost;
     for (let again = 0; ; again++) {
-      const body = {
-        ...(r.rider ? { n: r.rider.n, etag: r.rider.etag, bytes: r.rider.bytes } : {}),
-        ...(r.onClash ? { onClash: r.onClash } : {}),
-      };
+      const body = r.onClash ? { onClash: r.onClash } : {};
       const res = await ask(r, () => call("POST", `${wire.base(r)}/complete`, body, {}, COMPLETE_MS));
       if (res.status === 400) {
-        // The server does not hold the parts the page counted: forget the rider and let the gaps be sent.
-        r.rider = null;
+        // The server does not hold the parts the page counted: ask which it has and let the gaps be sent.
+        r.done.clear();
         if (!(await sync(r))) await outage(r);
         return false;
       }
@@ -207,13 +204,12 @@ export function createUploader({ onChange, deps, guest = null }) {
     const plan = planParts(r.size, b);
     if (!plan) return refuse(r, "service_down");
     r.plan = plan;
-    r.mode = b.mode === "proxy" ? "proxy" : "direct";
     for (const n of Array.isArray(b.done) ? b.done : [])
       if (Number.isInteger(n) && n >= 1 && n <= plan.length) r.done.add(n);
     // The page listed this upload as a paused row before the file was chosen again: that row is this file now.
     records = records.filter((x) => x === r || x.state !== "paused" || x.uploadId !== r.uploadId);
     if (typeof b.fileId === "string") r.fileId = b.fileId;
-    wire.keepUrls(r, b.urls, b.ttlMs);
+    wire.keepUrls(r, b.urls);
     // A different file chosen over a paused row: that row is closed, which frees its reserved bytes.
     if (r.pausedId && r.pausedId !== r.uploadId) void close(r.pausedId);
     bump(r);
@@ -255,10 +251,8 @@ export function createUploader({ onChange, deps, guest = null }) {
       id: nextId++,
       file: null,
       key: d.uuid(),
-      mode: "direct",
       plan: [],
       done: new Set(),
-      rider: null,
       urls: new Map(),
       inflight: new Map(),
       sending: new Set(),
@@ -274,7 +268,6 @@ export function createUploader({ onChange, deps, guest = null }) {
       nudges: new Set(),
       ends: new Set(),
       before: "queued",
-      rejected: 0,
       minting: null,
       lost: 0,
       eta: etaStart(),

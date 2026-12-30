@@ -18,10 +18,9 @@ export interface GuestCaps {
 
 export type GuestRefusal = "session_full" | "storage_full" | "twin";
 
-/** One session's live bytes over both ledgers. Takes the number of the bound parameter holding the session id. */
+/** One session's live bytes. Takes the number of the bound parameter holding the session id. */
 const SESSION_BYTES = (p: number): string =>
-  `((SELECT COALESCE(SUM(bytes), 0) FROM guest_item WHERE session_id = ?${p} AND deleted_at IS NULL)
-    + (SELECT COALESCE(SUM(bytes), 0) FROM guest_file WHERE session_id = ?${p} AND deleted_at IS NULL))`;
+  `(SELECT COALESCE(SUM(bytes), 0) FROM guest_item WHERE session_id = ?${p} AND deleted_at IS NULL)`;
 
 /**
  * Reserves the file's bytes and inserts the upload row in one batch. The first insert carries every guard (the global

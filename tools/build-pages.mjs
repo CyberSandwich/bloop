@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
 import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
 import { contentFacts, factPaths } from "./build-pages-facts.mjs";
+import { releaseDay, STAND_IN } from "./release-day.mjs";
 
 // BUILD_PAGES_ROOT points the build at a copy of the repo; the tests use it to drift a file without touching the real one.
 const ROOT = process.env.BUILD_PAGES_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
@@ -57,6 +58,7 @@ export function parseSite(json) {
 
 const facts = contentFacts();
 const parsed = parseSite(read("content/site.json"));
+const released = releaseDay(read("content/site.json")) ?? STAND_IN;
 /** The preview site: what every page says unless its mode says otherwise. */
 export const site = parsed.site;
 /** @param {Mode} mode @returns {Site} */
@@ -391,10 +393,18 @@ export function loadDocs(mode = "preview") {
     for (const name of readdirSync(join(ROOT, "content", dir)).filter((n) => n.endsWith(".md"))) {
       const file = join("content", dir, name);
       const slug = name.slice(0, -3);
-      // `{{email}}` and `{{waitlist}}` keep the one public address and the one form URL in site.json, not repeated by hand.
-      const text = fillProse(blocks(read(file), mode, file), { email: site.email, waitlist: site.waitlist, ...facts });
+      const source = blocks(read(file), mode, file);
       // A file wholly inside an open block (the Features article) has no preview page.
-      if (!text.trim()) continue;
+      if (!source.trim()) continue;
+      // `draft: true` has no page in either mode; a slot it holds may have no value until that line goes.
+      if (splitFrontmatter(source).meta.draft === true) continue;
+      // `{{email}}` and `{{waitlist}}` keep the one public address and the one form URL in site.json, not repeated by hand.
+      const text = fillProse(source, {
+        email: site.email,
+        waitlist: site.waitlist,
+        releaseDay: released,
+        ...facts,
+      });
       const { meta, body } = splitFrontmatter(text);
       // The launch gate is only as strict as its marker: anything but `true` in the open site, or the key in preview, fails.
       if ("datePending" in meta && (meta.datePending !== true || mode !== "open"))
@@ -587,12 +597,16 @@ function parseBody(doc, tokens, numbered) {
 /** @param {Doc} doc */
 const kindOf = (doc) => /** @type {"legal" | "article" | "index"} */ (need(doc, "kind"));
 
+/** `unlisted: true` is a page reached only by its link: in no list of pages, and not for search engines. */
+/** @param {Doc[]} docs */
+const listed = (docs) => docs.filter((d) => d.meta.unlisted !== true);
+
 /** The pages a reader may go to next: the other documents of the same kind, and an article's index. */
 /** @param {Doc} doc @param {Doc[]} docs */
 function relatedHtml(doc, docs) {
   const kind = kindOf(doc);
   if (kind === "index") return "";
-  const links = docs
+  const links = listed(docs)
     .filter((d) => kindOf(d) === kind && d !== doc)
     .map((d) => `<a href="${d.path}">${prose(need(d, "title"))}</a>`);
   if (kind === "article") links.unshift('<a href="/articles">All Articles</a>');
@@ -700,6 +714,7 @@ function headOf(doc, modified) {
     source: kind === "legal" ? doc.slug : "articles",
     current,
     kind,
+    noindex: doc.meta.unlisted === true,
     published: typeof doc.meta.published === "string" ? doc.meta.published : undefined,
     modified,
     mode: doc.mode,
@@ -794,16 +809,34 @@ export function buildAll(mode = "preview") {
       inFile(doc, () => renderDoc(doc, docs)),
     );
   for (const p of site.pages) files.set(at(`public/${p.file}`), handPage(p, mode));
-  files.set(at("public/sitemap.xml"), sitemap(docs));
+  files.set(at("public/sitemap.xml"), sitemap(listed(docs)));
   files.set(at("public/robots.txt"), robots());
-  files.set(at("public/llms.txt"), llms(docs, s.about));
+  files.set(at("public/llms.txt"), llms(listed(docs), s.about));
   if (mode === "preview") files.set("public/_launch.json", launchManifest());
   return files;
+}
+
+const TERMS_FILE = "src/worker/auth/signin.ts";
+const TERMS_LINE = /^const TERMS_VERSION = .*;$/m;
+
+/** The Worker's source with the version each mode's Terms page shows: what `userInsert` writes on a new member. */
+function termsVersions() {
+  /** @param {Mode} mode */
+  const shown = (mode) => {
+    const doc = docsFor(mode).find((d) => d.dir === "" && d.slug === "terms");
+    if (!doc) throw new Error(`content/terms.md: no ${mode} page`);
+    return JSON.stringify(need(doc, "version"));
+  };
+  const source = read(TERMS_FILE);
+  if (!TERMS_LINE.test(source)) throw new Error(`${TERMS_FILE}: no one-line TERMS_VERSION to write`);
+  const line = `const TERMS_VERSION = { preview: ${shown("preview")}, open: ${shown("open")} };`;
+  return source.replace(TERMS_LINE, line);
 }
 
 /** Both modes' files: the whole of what the build owns. A fact no page used is a dead fact: an error. */
 export function buildEvery() {
   const files = new Map([...buildAll("preview"), ...buildAll("open")]);
+  files.set(TERMS_FILE, termsVersions());
   const unused = factPaths(facts).filter((path) => !factsRead.has(path));
   if (unused.length > 0) throw new Error(`build-pages-facts.mjs: no page uses {{${unused.join("}}, {{")}}}`);
   return files;

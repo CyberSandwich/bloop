@@ -2,26 +2,27 @@
 // Each step checks the data's shape and writes only what is still old, and every
 // step runs on every wake whatever the stored version: a rollback that wrote old-shape data under a newer version is
 // repaired by the next deploy.
+import { shown } from "../../shared/contract/requests.ts";
 import { ITEM_KINDS, type ItemKind, LINK_PURPOSES } from "../../shared/protocol.ts";
 import {
+  holdsFlags,
   type ItemDraft,
   type ItemRef,
   kindOf,
   launchIndex,
   shownFault,
-  shownSchema,
-  validDerived,
   validExtra,
   validLibraryRef,
   withIds,
 } from "../items.ts";
 import { validChoices } from "../machine/pairing.ts";
-import { codeRemovals, PRE_APPROVAL, purgeEffects } from "../machine/step.ts";
+import { codeRemovals, PRE_APPROVAL, purgeEffects, TOLD } from "../machine/step.ts";
 import type { Effect, FileRef, Machine, StagedRow } from "../machine.ts";
 import type { LinkRecord } from "../seams/open-path/links.ts";
 import { idemRepair } from "../seams/pairing/idem.ts";
 import type { Meta } from "../views.ts";
 import type { Kv } from "./ledger.ts";
+import type { RecordKv } from "./records.ts";
 
 export const SCHEMA_KEY = "schemaVersion";
 /** Version 1 had no key: a session held one `file`, and a link record had no `item`. */
@@ -207,6 +208,14 @@ const isNullableInt = (v: unknown): boolean => v === null || Number.isSafeIntege
 const isItemList = (v: unknown): boolean => Array.isArray(v) && v.every((i) => typeof i === "object" && i !== null);
 const KINDS: readonly unknown[] = ITEM_KINDS;
 
+/**
+ * Every running state of a module (`mod:<item id>`), whichever version wrote it: gone with its session, since item ids
+ * repeat and the next session's item would find it.
+ */
+export function modulePurge(kv: RecordKv): void {
+  for (const [key] of [...kv.list({ prefix: "mod:" })]) kv.delete(key);
+}
+
 /** What a corrupt end leaves for the Screen object to run on wake, under CORRUPT_END_KEY. */
 export const CORRUPT_END_KEY = "corruptEnd";
 export interface CorruptEnd {
@@ -215,8 +224,9 @@ export interface CorruptEnd {
 }
 
 /**
- * The end's effects from the machine before repair, read defensively since it is the corrupt one: its codes leave
- * the Directory, a guest's file is deleted at once rather than at the sweep, then the audit row and the push.
+ * The end's effects from the machine before repair, read defensively since it is the corrupt one: the push first, as at
+ * every end, then its codes leave the Directory, a guest's file is deleted at once rather than at the sweep, and the
+ * audit row.
  */
 function corruptEndOf(m: Machine): CorruptEnd {
   const items: unknown = m.session?.items;
@@ -225,12 +235,7 @@ function corruptEndOf(m: Machine): CorruptEnd {
   const codes = m.codes && typeof m.codes === "object" ? m.codes : { current: null, previous: null };
   return {
     sessionId: typeof m.pairing?.sessionId === "string" ? m.pairing.sessionId : null,
-    effects: [
-      ...codeRemovals(codes),
-      ...purgeEffects(readable),
-      { fx: "audit", type: "ended", actor: "system" },
-      { fx: "push", to: "both" },
-    ],
+    effects: [TOLD, ...codeRemovals(codes), ...purgeEffects(readable), { fx: "audit", type: "ended", actor: "system" }],
   };
 }
 
@@ -248,14 +253,18 @@ const validUpload = (v: unknown): boolean => {
 };
 
 /**
- * A stored item the build can serve: an object of a known kind, a file of a type it has a viewer for (own keys only,
- * so "constructor" is no type) and, from the library, a well-formed ref.
+ * A stored item the build can serve: a link, a file and, from the library, one with a well-formed ref. An item of any
+ * other kind, or a file of a type with no viewer here (own keys only, so "constructor" is no type), is a later version's:
+ * with an id and a title or name it is kept and shown as a card, since refusing it would end the session of a whole
+ * room after a rollback.
  */
 const servableItem = (i: unknown): boolean => {
-  const item = i as Partial<ItemRef> | null;
-  if (typeof item !== "object" || item === null) return false;
+  if (typeof i !== "object" || i === null) return false;
+  const item = i as Record<string, unknown>;
   if (item.kind === "link") return true;
-  if (item.kind !== "file" || typeof item.type !== "string" || kindOf(item.type) === null) return false;
+  const card = (label: unknown) => typeof item.id === "string" && item.id !== "" && typeof label === "string";
+  if (item.kind !== "file") return typeof item.kind === "string" && card(item.title);
+  if (typeof item.type !== "string" || (kindOf(item.type) === null && !card(item.name))) return false;
   return item.source !== "library" || (typeof item.ref === "string" && validLibraryRef(item.ref));
 };
 
@@ -265,10 +274,10 @@ function repairMachine(m: Machine, now: number): Machine {
   const p = m.pairing;
   if (p) {
     const choices = validChoices(p.choices, p.match) ? p.choices : null;
-    // A live claim still waiting on its pick with no valid choices could never confirm: it ends rather than strand
-    // the phone. Every other pairing counts as confirmed unless it is a valid one waiting on its pick: one from before
-    // the pick was paired under the passive match, and refusing it would strand an approved talk.
-    const awaiting = m.mode === "live" && PRE_APPROVAL.includes(m.state) && p.confirmed === false;
+    // A claim still waiting on its pick, live or demo, with no valid choices could never confirm: it ends rather than
+    // strand the phone. Every other pairing counts as confirmed unless it is a valid one waiting on its pick: one from
+    // before the pick was paired under the passive match, and refusing it would strand an approved talk.
+    const awaiting = PRE_APPROVAL.includes(m.state) && p.confirmed === false;
     if (awaiting && choices === null) return endCorrupt(m, now);
     const confirmed = !awaiting;
     const phoneSession = typeof p.phoneSession === "string" ? p.phoneSession : null;
@@ -279,12 +288,14 @@ function repairMachine(m: Machine, now: number): Machine {
   if (!validUpload(m.upload ?? null) || m.upload === undefined) next = { ...next, upload: null };
   const s = m.session;
   if (!s) return next;
-  // Items the build cannot serve (a malformed library ref, an unknown type, no list at all) end the session.
+  // Items the build cannot serve (a malformed library ref, a type that is no text, no list at all) end the session.
   if (!Array.isArray(s.items) || !s.items.every(servableItem)) return endCorrupt(next, now);
   const items = s.items.map((i) => {
-    if (i.kind !== "file") return i;
-    const show = i.show !== undefined && KINDS.includes(i.show) ? i.show : (kindOf(i.type) as ItemKind);
-    const derived = i.derived === null || validDerived(i.derived) ? (i.derived ?? null) : null;
+    // A card stays as it was stored, and so do flags with more beside them: the later version finds them whole.
+    const kind = i.kind === "file" ? kindOf(i.type) : null;
+    if (i.kind !== "file" || kind === null) return i;
+    const show = i.show !== undefined && KINDS.includes(i.show) ? i.show : kind;
+    const derived = holdsFlags(i.derived) ? i.derived : null;
     return show === i.show && derived === i.derived ? i : { ...i, show, derived };
   });
   const extraOk =
@@ -340,7 +351,7 @@ const endCorrupt = (m: Machine, now: number): Machine => ({
 });
 
 const validShown = (v: unknown, items: readonly ItemRef[], view: Parameters<typeof shownFault>[2]): boolean => {
-  const parsed = shownSchema.safeParse(v);
+  const parsed = shown.safeParse(v);
   return parsed.success && shownFault(items, parsed.data, view, true) === null;
 };
 

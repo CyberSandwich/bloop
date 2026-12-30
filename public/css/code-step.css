@@ -1,0 +1,45 @@
+/* The code step under its field (js/auth/code-entry.js, which loads this): the line that says it sends itself, what to do when
+   none came, and the way to a new one. The field itself is components.css. */
+.code-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--space-2);
+}
+.code-note {
+  display: grid;
+}
+.code-note > * {
+  grid-area: 1 / 1;
+}
+.code-step #code-sends {
+  margin: var(--space-2) 0 calc(-1 * var(--space-2));
+  line-height: 24px;
+  text-align: start;
+}
+.code-note:has(> .is-on) > #code-sends {
+  visibility: hidden;
+}
+/* As the line it stands in for: no Continue follows here for .field-error to pull up. */
+.code-note > .is-on {
+  margin-bottom: calc(-1 * var(--space-2));
+}
+/* What to do when no code came, over the way to a new one. */
+.code-step > p.code-none {
+  margin: var(--space-2) 0 calc(-1 * var(--space-2));
+  line-height: 24px;
+  text-align: start;
+}
+/* On a short window the step gives up the room it can, so 320x480 holds it whole. */
+@media (max-height: 499.98px) {
+  .column.auth-card .code-step > .terms-line {
+    margin-bottom: var(--space-1);
+  }
+  .code-step > p.code-none {
+    line-height: 20px;
+  }
+}
+.code-line > .btn.text + .btn.text {
+  margin-left: auto;
+}

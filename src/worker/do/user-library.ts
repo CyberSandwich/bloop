@@ -1,20 +1,17 @@
-// One per user (idFromName(userId), eu): conversion progress, the hibernating socket to library pages, the user's live
-// screens and the export lease (ADR 0015, 0016). It holds only ephemeral rows; the library itself is D1's.
-// It never sets a timer and never leaves a promise un-awaited, so it hibernates between frames (LIB-11 hibernate).
-// A socket's close needs no handler work: the runtime answers a Close itself.
+// One per user (idFromName(userId), eu): conversion progress, the user's live screens
+// and the export lease (ADR 0015, 0016). It holds only ephemeral rows; the library itself is D1's.
+// It never sets a timer and never leaves a promise un-awaited, so it hibernates between calls (LIB-11 hibernate).
 import { DurableObject } from "cloudflare:workers";
 import { HOUR_MS } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
-import { readRun } from "../convert/results.ts";
+import { convertedOf, readRun } from "../convert/results.ts";
 import type { Env } from "../env.ts";
-import { convertedOf } from "../library/present.ts";
 import { purgeDueFiles } from "../library/purge.ts";
 import { purgeDepsFor } from "../library/wiring.ts";
 import { screenStub } from "../stubs.ts";
 import {
   allProgress,
   clearProgress,
-  closeSessionSockets,
   dropScreens,
   EXPORT_LEASE,
   EXPORT_LEASE_MS,
@@ -38,26 +35,11 @@ import {
 } from "./user-library-rules.ts";
 import { initUserLibraryStorage } from "./user-library-schema.ts";
 
-const PING = '{"v":1,"t":"ping"}';
-const PONG = '{"v":1,"t":"pong"}';
-const MAX_SOCKETS = 6;
-/** `readyState` of an open socket; the Workers runtime has no `WebSocket.OPEN`. */
-const READY_OPEN = 1;
-/** Closed by a newer socket, or at its age limit: the client reconnects and the route checks the cookie again. */
-const CLOSE_REPLACED = 4000;
-const CLOSE_SESSION_ENDED = 4001;
-const SOCKET_MAX_AGE_MS = 12 * HOUR_MS;
 const SWEEP_MS = HOUR_MS;
 /** While due files remain, the next purge round runs this soon. */
 const PURGE_ROUND_MS = 30_000;
 const PURGE_ROUNDS_PER_ALARM = 5;
 const USER_KEY = "uid";
-
-interface Attachment {
-  /** The phone session's public id the socket was opened for. */
-  s: string;
-  at: number;
-}
 
 export class UserLibrary extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -70,55 +52,22 @@ export class UserLibrary extends DurableObject<Env> {
           tables: repaired,
         }),
       );
-    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
-
-  /** The route checked the cookie and Origin and names the session in `X-Session-Public`; nothing else reaches here. */
-  override async fetch(request: Request): Promise<Response> {
-    const session = request.headers.get("X-Session-Public");
-    if (request.headers.get("Upgrade") !== "websocket" || !session) return new Response(null, { status: 426 });
-    const open = this.openSockets();
-    if (open.length >= MAX_SOCKETS) this.oldest(open)?.close(CLOSE_REPLACED, "replaced");
-    const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
-    this.ctx.acceptWebSocket(server, [`s:${session}`]);
-    server.serializeAttachment({
-      s: session,
-      at: Date.now(),
-    } satisfies Attachment);
-    server.send(
-      JSON.stringify({
-        t: "hello",
-        progress: allProgress(this.ctx.storage.sql),
-      }),
-    );
-    await this.arm();
-    return new Response(null, { status: 101, webSocket: client });
-  }
-
-  /** Frames from a client are ignored: the only message that matters is the ping the runtime answers itself. */
-  override async webSocketMessage(): Promise<void> {}
 
   // ---- Conversion (V) ------------------------------------------------------------------------
 
   async progress(id: string, version: number, stage: string, done: number, total: number): Promise<void> {
-    const p: Progress = { id, version, stage, done, total };
-    if (recordProgress(this.ctx.storage.sql, p, Date.now())) this.broadcast({ t: "progress", id, stage, done, total });
+    recordProgress(this.ctx.storage.sql, { id, version, stage, done, total }, Date.now());
     await this.arm();
   }
 
-  /** What the list answers for a file still preparing, for a page that polls because its socket is blocked. */
+  /** What the tree answers for a file still preparing. */
   async currentProgress(): Promise<Progress[]> {
     return allProgress(this.ctx.storage.sql);
   }
 
-  /** Page 1 is stored: the page refetches the row, so its tile can show slide 1 before the rest. */
-  async pageReady(id: string): Promise<void> {
-    this.broadcast({ t: "first", id });
-  }
-
   async derivedReady(id: string, version: number): Promise<void> {
     clearProgress(this.ctx.storage.sql, id, version);
-    this.broadcast({ t: "ready", id });
     await this.tellScreens(id, version);
   }
 
@@ -141,19 +90,8 @@ export class UserLibrary extends DurableObject<Env> {
     }
   }
 
-  async derivedFailed(id: string, version: number, code: string): Promise<void> {
+  async derivedFailed(id: string, version: number): Promise<void> {
     clearProgress(this.ctx.storage.sql, id, version);
-    this.broadcast({ t: "failed", id, code });
-  }
-
-  /** The list or the quota changed server-side (a purge freed bytes): every open page refetches. */
-  async quota(): Promise<void> {
-    this.broadcast({ t: "quota" });
-  }
-
-  /** A library write landed on another request: every open page refetches. The frame carries nothing of the write (LIB-16). */
-  async changed(): Promise<void> {
-    this.broadcast({ t: "changed" });
   }
 
   // ---- Live screens (P1) ---------------------------------------------------------------------
@@ -193,21 +131,10 @@ export class UserLibrary extends DurableObject<Env> {
     dropScreens(this.ctx.storage.sql, sessionIds);
   }
 
-  // ---- Sessions and erasure ------------------------------------------------------------------
+  // ---- Erasure -------------------------------------------------------------------------------
 
-  /** A session ended: its sockets go at once. */
-  async closeSession(publicId: string): Promise<void> {
-    await this.closeSessions([publicId]);
-  }
-
-  /** Several sessions ended at once (sign out everywhere, a deleted account): idempotent. */
-  async closeSessions(publicIds: string[]): Promise<void> {
-    closeSessionSockets(this.ctx, publicIds, CLOSE_SESSION_ENDED);
-  }
-
-  /** Account purge: every socket closes, then the storage and its alarm go. */
+  /** Account purge: the storage and its alarm go. */
   async purge(): Promise<void> {
-    for (const ws of this.ctx.getWebSockets()) ws.close(CLOSE_SESSION_ENDED, "account erased");
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     // The instance keeps running after this call: a stream that is still ending calls exportEnd, which needs its tables.
@@ -223,6 +150,19 @@ export class UserLibrary extends DurableObject<Env> {
   async idemPut(key: string, bodyHash: string, answer: string): Promise<void> {
     idemPut(this.ctx.storage.sql, key, bodyHash, answer, Date.now());
     await this.arm();
+  }
+
+  /**
+   * True when `holder` holds `name` for `ttlMs` from now: one holder at a time, until `release`, or `ttlMs` after its
+   * last call if it died. The holder calls again to keep it.
+   */
+  async claim(name: string, holder: string, ttlMs: number): Promise<boolean> {
+    const sql = this.ctx.storage.sql;
+    return renewLease(sql, name, holder, Date.now(), ttlMs) || takeLease(sql, name, holder, Date.now(), ttlMs);
+  }
+
+  async release(name: string, holder: string): Promise<void> {
+    releaseLease(this.ctx.storage.sql, name, holder);
   }
 
   // ---- Export lease and purge ----------------------------------------------------------------
@@ -255,10 +195,6 @@ export class UserLibrary extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    for (const ws of this.ctx.getWebSockets()) {
-      const att = ws.deserializeAttachment() as Attachment | null;
-      if (!att || now - att.at >= SOCKET_MAX_AGE_MS) ws.close(CLOSE_REPLACED, "refresh");
-    }
     prune(this.ctx.storage.sql, now);
     const { more, pass2 } = await this.purgeRound();
     await this.ctx.storage.deleteAlarm();
@@ -275,18 +211,13 @@ export class UserLibrary extends DurableObject<Env> {
       exporting: async () => leaseHeld(sql, EXPORT_LEASE, Date.now()),
     };
     const report = await purgeDueFiles(this.env, { userId, budget: { rounds: PURGE_ROUNDS_PER_ALARM } }, deps);
-    if (report.freed.length > 0) this.broadcast({ t: "quota" });
     return { more: report.more, pass2: report.nextPass2 };
   }
 
-  /** One alarm at the next need, or none: a socket's age limit, the next sweep while ephemeral rows are left, `extra`. */
+  /** One alarm at the next need, or none: the next sweep while ephemeral rows are left, `extra`. */
   private async arm(extra: number[] = []): Promise<void> {
     const now = Date.now();
-    const times = this.openSockets().flatMap((ws) => {
-      const att = ws.deserializeAttachment() as Attachment | null;
-      return att ? [att.at + SOCKET_MAX_AGE_MS] : [];
-    });
-    times.push(...extra);
+    const times = [...extra];
     if (rowsLeft(this.ctx.storage.sql)) times.push(now + SWEEP_MS);
     const current = await this.ctx.storage.getAlarm();
     if (times.length === 0) {
@@ -295,26 +226,5 @@ export class UserLibrary extends DurableObject<Env> {
     }
     const next = Math.max(Math.min(...times), now + 1000);
     if (current === null || current > next) await this.ctx.storage.setAlarm(next);
-  }
-
-  /** A closed socket can stay listed until the runtime lets go of it: only open ones count toward the cap and the alarm. */
-  private openSockets(): WebSocket[] {
-    return this.ctx.getWebSockets().filter((ws) => ws.readyState === READY_OPEN);
-  }
-
-  private oldest(sockets: WebSocket[]): WebSocket | undefined {
-    const at = (ws: WebSocket) => (ws.deserializeAttachment() as Attachment | null)?.at ?? 0;
-    return sockets.reduce<WebSocket | undefined>((a, b) => (a && at(a) <= at(b) ? a : b), undefined);
-  }
-
-  private broadcast(frame: Record<string, unknown>): void {
-    const text = JSON.stringify(frame);
-    for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.send(text);
-      } catch {
-        // A socket that cannot take a frame is already closing; the client reconnects and gets the hello.
-      }
-    }
   }
 }

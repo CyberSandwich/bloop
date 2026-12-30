@@ -126,7 +126,8 @@ async function serveLinkAsset(
 }
 
 async function servePreview(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
-  const tooMany = await limited(env, "RL_FETCH", request, config);
+  // Its own binding: colleagues scrolling their libraries never spend what a room behind the same address reads on `/f/`.
+  const tooMany = await limited(env, "RL_PREVIEW", request, config);
   if (tooMany) return tooMany;
   // With a file origin configured, previews are its alone: the app's own origin never serves a member's file (LIB-05).
   const { fileOrigin } = config.library;

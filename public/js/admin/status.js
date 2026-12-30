@@ -1,60 +1,61 @@
 // The Status tab: the launch state, every switch's value in force, and the tripped breakers with their one reset.
-import { action, card, chip, table, when } from "../auth/cards.js";
-import { ADMIN as T } from "../core/copy-account.js";
-import { textRow } from "../core/rows.js";
-import { toast } from "../core/toast.js";
+import { action, card, chip, note, redraw, row } from "../auth/cards.js";
+import { ADMIN as T } from "../core/copy-admin.js";
+import { el } from "../core/ui.js";
+import { dateLabel } from "../shared/date.js";
 import { change, fault, read, titleOf } from "./kit.js";
 
-/** @param {HTMLElement} host */
+/** A name and its value. @param {string} name @param {string} value @param {"mint" | "rose" | ""} tone @param {string} [line] */
+const fact = (name, value, tone, line) => row({ name, line, end: [chip(value, tone)] });
+
+/** @param {HTMLElement} host @returns {Promise<unknown>} */
 export async function mount(host) {
   const res = await read("/api/admin/status");
-  if (!res.ok) return fault(host, res);
+  if (!res.ok) return fault(host, res, () => mount(host), T.status);
   const s = res.value;
   const done = Object.values(s.gates).filter(Boolean).length;
   const all = Object.keys(s.gates).length;
+  const open = s.mode === "open";
   const reset = async () => {
     const ok = await change({
       title: T.breakersAsk,
       line: T.breakersLine,
       action: T.breakersReset,
       path: "/api/admin/breakers/reset",
+      done: T.breakersDone,
     });
-    if (ok) {
-      toast({ title: T.breakersDone, body: "", tone: "success" });
-      await mount(host);
-    }
+    if (ok) await mount(host);
   };
-  host.replaceChildren(
-    card("s-launch", T.mode, [
-      textRow(T.mode, "", [chip(s.mode === "open" ? T.modeOpen : T.modePreview, s.mode === "open" ? "mint" : "")]),
-      textRow(T.lockout, "", [chip(s.lockout ? T.on : T.off, s.lockout ? "rose" : "mint")]),
-      textRow(T.ready, "", [chip(s.launchReady ? T.yes : T.no, s.launchReady ? "mint" : "")]),
-      textRow(T.gates, T.checksDone(done, all), [chip(done === all ? T.yes : T.no, done === all ? "mint" : "")]),
+  const breakers = () => {
+    if (s.trips === null) return [note(T.breakersUnknown)];
+    if (s.trips.length === 0) return [note(T.breakersNone)];
+    return [
+      ...s.trips.map((/** @type {any} */ t) =>
+        row({
+          name: titleOf(t.switch),
+          line: T.since(dateLabel(t.trippedAt)),
+          chips: [chip(titleOf(t.value), "rose")],
+          detail: t.reason,
+        }),
+      ),
+      el("div", { class: "actions" }, [action(T.breakersReset, "admin-breakers-reset", reset, "secondary")]),
+    ];
+  };
+  redraw(host, [
+    card("s-launch", T.launch, [
+      ...(s.restoreHeld ? [fact(T.restoreHeld, T.yes, "rose", T.restoreHeldLine)] : []),
+      fact(T.mode, open ? T.modeOpen : T.modePreview, open ? "mint" : ""),
+      fact(T.lockout, s.lockout ? T.on : T.off, s.lockout ? "rose" : "mint"),
+      fact(T.ready, s.launchReady ? T.yes : T.no, s.launchReady ? "mint" : ""),
+      fact(T.gates, done === all ? T.yes : T.no, done === all ? "mint" : "", T.checksDone(done, all)),
     ]),
     card(
       "s-switches",
       T.switches,
       s.switches.map((/** @type {any} */ sw) =>
-        textRow(titleOf(sw.name), "", [chip(titleOf(sw.value), sw.value === sw.values[0] ? "mint" : "")]),
+        fact(titleOf(sw.name), titleOf(sw.value), sw.value === sw.values[0] ? "mint" : ""),
       ),
     ),
-    card("s-breakers", T.breakers, [
-      ...(s.trips === null
-        ? [textRow(T.breakersUnknown, "")]
-        : s.trips.length === 0
-          ? [textRow(T.breakersNone, "")]
-          : [
-              table(
-                [T.breakers, T.colValue, T.colSince, T.colReason],
-                s.trips.map((/** @type {any} */ t) => [
-                  [titleOf(t.switch)],
-                  [titleOf(t.value)],
-                  [when(t.trippedAt)],
-                  [t.reason],
-                ]),
-              ),
-              action(T.breakersReset, "admin-breakers-reset", reset, "secondary"),
-            ]),
-    ]),
-  );
+    card("s-breakers", T.breakers, breakers()),
+  ]);
 }

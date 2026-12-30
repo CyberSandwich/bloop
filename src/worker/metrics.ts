@@ -3,9 +3,9 @@
 
 import { DAY_MS, dayStart } from "../../public/js/shared/units.js";
 import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
-import type { MetricName } from "./machine.ts";
+import type { MetricName, StartCause } from "./machine.ts";
 
-type FailureCause = ErrorCode | "screen_offline" | "phone_offline";
+type FailureCause = ErrorCode | StartCause | "screen_offline" | "phone_offline";
 export interface MetricEvent {
   at: number;
   mode: Mode;
@@ -27,7 +27,8 @@ export interface MetricSummary {
 }
 
 export interface Metrics {
-  record(e: MetricEvent): Promise<void>;
+  /** `again` as for AuditLog. */
+  record(e: MetricEvent, again?: boolean): Promise<void>;
   /** Week-3 return: one row per pseudonymous user per ISO week. */
   activeWeek(userId: string, now: number): Promise<void>;
   /** Counts and percentiles per mode, name and cause over `[from, to)`: time to first open, failures by cause. */

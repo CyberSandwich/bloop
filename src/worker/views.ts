@@ -5,7 +5,9 @@
 import { MINUTE_MS, secToMs } from "../../public/js/shared/units.js";
 import type { Mode, PhoneView, RoomView, ScreenView, SessionState } from "../shared/protocol.ts";
 import { itemView } from "./items.ts";
+import { awaits } from "./machine/control.ts";
 import { selfApproves } from "./machine/lists.ts";
+import { heldCode } from "./machine/step.ts";
 import type { Machine, MachineConfig } from "./machine.ts";
 
 export interface Meta {
@@ -22,7 +24,16 @@ export interface ViewConfig {
   origin: string;
   machine: MachineConfig;
   library: { largeFileChoiceBytes: number };
+  sessionMaxMinutes: number;
+  demoMaxMinutes: number;
 }
+
+/** The mode's cap: no session ends later than its approval plus this. */
+export const maxMinutesOf = (mode: Mode, cfg: Pick<ViewConfig, "sessionMaxMinutes" | "demoMaxMinutes">): number =>
+  mode === "demo" ? cfg.demoMaxMinutes : cfg.sessionMaxMinutes;
+
+const latestEndOf = (session: Machine["session"], maxMinutes: number): number | null =>
+  session?.approvedAt == null ? null : session.approvedAt + maxMinutes * MINUTE_MS;
 
 const MATCH_STATES: readonly SessionState[] = [
   "claimed",
@@ -40,7 +51,7 @@ export function roomView(meta: Meta): RoomView {
 
 /** The code the screen shows: only while waiting, and only until its hard expiry. */
 function codeView(m: Machine, cfg: ViewConfig, now: number): ScreenView["code"] {
-  const code = m.codes.current;
+  const code = heldCode(m.codes);
   if (m.state !== "waiting" || !code || now >= code.expiresAt) return null;
   return {
     code: code.value,
@@ -49,7 +60,7 @@ function codeView(m: Machine, cfg: ViewConfig, now: number): ScreenView["code"] 
   };
 }
 
-/** Only `false` is an open pick: no pairing reads false, and a demo or a pairing stored before the pick reads true. */
+/** Only `false` is an open pick: no pairing reads false, and a pairing stored before the pick reads true. */
 const isConfirmed = (m: Machine): boolean => m.pairing !== null && m.pairing.confirmed !== false;
 
 export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number): ScreenView {
@@ -63,10 +74,12 @@ export function screenView(meta: Meta, m: Machine, cfg: ViewConfig, now: number)
     confirmed: isConfirmed(m),
     items: m.session?.items.map(itemView) ?? [],
     shown: m.session?.shown ?? null,
+    ...(awaits(m.session) ? { awaits: true } : {}),
     ...(m.session?.linkOpen ? { linkOpen: m.session.linkOpen } : {}),
     openMode: m.session?.openMode ?? null,
     endsAt: m.session?.endsAt ?? null,
     approvedAt: m.session?.approvedAt ?? null,
+    latestEnd: latestEndOf(m.session, maxMinutesOf(meta.mode, cfg)),
     endReason: m.state === "ended" || m.state === "waiting" ? m.endReason : null,
     upload: m.state === "uploading" ? (m.upload ?? null) : null,
     choiceBytes: cfg.library.largeFileChoiceBytes,
@@ -113,14 +126,17 @@ export function phoneView(meta: Meta, m: Machine, now: number, limits: PhoneLimi
         ? pairing.staged.map(({ id, name, type, size, ready }) => ({ id, name, type, size, ready }))
         : [],
     shown: session?.shown ?? null,
+    ...(awaits(session) ? { awaits: true } : {}),
     ...(session?.linkOpen ? { linkOpen: session.linkOpen } : {}),
     openMode: session?.openMode ?? null,
+    ...(pairing.downloaded ? { downloaded: true } : {}),
+    ...(pairing.launched ? { launched: true } : {}),
     endsAt: session?.endsAt ?? null,
     endReason: m.state === "ended" ? m.endReason : null,
     dropMaxBytes: limits.dropMaxBytes,
     sessionMaxBytes: limits.sessionMaxBytes,
     maxMinutes: limits.maxMinutes,
-    latestEnd: session?.approvedAt == null ? null : session.approvedAt + limits.maxMinutes * MINUTE_MS,
+    latestEnd: latestEndOf(session, limits.maxMinutes),
     seq: session?.seq.phone ?? 0,
     v: m.v,
     now,

@@ -1,5 +1,5 @@
 // Pure bodies of the Screen object's thin RPCs, so they are tested without an object.
-import { fileById } from "../../items.ts";
+import { type FileItemRef, fileById } from "../../items.ts";
 import type { Effect, Event, Machine } from "../../machine.ts";
 
 /** The end an owner's account action asks for: only the session `sessionId` of `userId`'s pairing, and only while it lives. */
@@ -32,33 +32,15 @@ export const pinnedUser = (m: Machine | null): Pinned | null =>
 export const cookieMismatch = (m: Machine | null, cookieUser: string | null): boolean =>
   !m?.pairing || m.pairing.userId !== cookieUser;
 
-const NOTES_STATES: readonly Machine["state"][] = ["approved", "opening", "open"];
-
-export interface NotesTarget {
-  bucket: "LIBRARY";
-  prefix: string;
-  userId: string;
+/** The ref of the file the screen shows now, when it comes from `source`; else null. */
+function shownRef(m: Machine | null, source: FileItemRef["source"]): string | null {
+  const shown = m?.session?.shown;
+  const file = shown && m?.session ? fileById(m.session.items, shown.item) : null;
+  return file?.source === source ? file.ref : null;
 }
 
 /** The library file id of the item the screen shows, for a report's file (OSA-06); a guest, link or mock item is null. */
-export function shownLibraryFile(m: Machine | null): string | null {
-  const shown = m?.session?.shown;
-  const file = shown && m?.session ? fileById(m.session.items, shown.item) : null;
-  return file?.source === "library" ? (file.ref.split(":")[0] ?? null) : null;
-}
+export const shownLibraryFile = (m: Machine | null): string | null => shownRef(m, "library")?.split(":")[0] ?? null;
 
-/**
- * Where an item's speaker notes live, from server state alone (NOTES-01): a library file of this approved session
- * whose conversion found notes, read as the pinned user. The route appends `/n/notes.json` to the version's prefix
- * (ADR 0013), which the bundle path cannot address. Any miss is null, and the route answers one 404.
- */
-export function notesTarget(m: Machine | null, itemId: string): NotesTarget | null {
-  const userId = m?.pairing?.userId;
-  const session = m?.session;
-  if (!m || !userId || !session || !NOTES_STATES.includes(m.state)) return null;
-  const file = fileById(session.items, itemId);
-  const extra = session.extra && Object.hasOwn(session.extra, itemId) ? session.extra[itemId] : undefined;
-  if (file?.source !== "library" || extra?.notes !== true) return null;
-  const [fileId, version] = file.ref.split(":");
-  return { bucket: "LIBRARY", prefix: `u/${userId}/${fileId}/v${version}`, userId };
-}
+/** The same for a guest's file: its object key in the guest bucket (`guest_item.r2_key`), never sent to a client. */
+export const shownGuestFile = (m: Machine | null): string | null => shownRef(m, "guest");

@@ -31,7 +31,7 @@ const OOXML = "application/vnd.openxmlformats-officedocument";
 const ODF = "application/vnd.oasis.opendocument";
 // biome-ignore format: one format per line
 const TABLE: TableRow[] = [
-  ["pptx", "deck", "deck", "deck", `${OOXML}.presentationml.presentation`, ["thumb-only", true], ["pages", true]],
+  ["pptx", "deck", "deck", "deck", `${OOXML}.presentationml.presentation`, ["thumb-only", false], ["pages", true]],
   ["ppsx", "deck", "deck", "deck", `${OOXML}.presentationml.slideshow`, ["thumb-only", false], ["pages", true]],
   ["ppt", "deck", "deck", "deck", "application/vnd.ms-powerpoint", ["thumb-only", false], ["pages", true]],
   ["pps", "deck", "deck", "deck", "application/vnd.ms-powerpoint", ["thumb-only", false], ["pages", true]],
@@ -125,10 +125,10 @@ const ROUTES: RouteRow[] = [
 
 describe("each present route on a live screen", () => {
   it.each(ROUTES)(
-    "LIB-14 a ticked .%s is listed only once presentable, and its first link (%s) serves %s from the right object",
+    "LIB-14 a .%s is listed only once a room can open it, and its first link (%s) serves %s from the right object",
     async (ext, link, type, body) => {
       const { m, scr, pid } = await pairedMember();
-      const file = await libraryFile(m.id, { ext, name: `Talk.${ext}`, selected_at: 1 }, ORIGINAL);
+      const file = await libraryFile(m.id, { ext, name: `Talk.${ext}` }, ORIGINAL);
       const ids = async () => ((await listed(pid, m.sid)).body.items ?? []).map((i) => i.id);
       const route = FORMATS[ext as keyof typeof FORMATS].present;
       expect(await ids()).toEqual(route === "native" ? [file.ref] : []);

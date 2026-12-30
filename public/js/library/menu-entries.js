@@ -34,6 +34,7 @@ export function rowEntries({ s, phone, one }) {
     "rename",
     // Get Info only where its details are not already on screen in the pane.
     ...(s.paneOn && s.sel.size > 0 && !phone ? [] : ["info"]),
+    "share",
     "pin",
     "unpin",
     "-",

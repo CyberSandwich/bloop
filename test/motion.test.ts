@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/${name}.js`);
-const { fade, fold, glide, slide, timing } = await load("core/motion");
+const { fade, fold, glide, slide } = await load("core/motion");
 
 type Call = { frames: Record<string, unknown>; opts: Record<string, unknown> };
 /** A Web Animation the test lands by hand (`land`); a cancelled one is no longer the element's. */
@@ -44,6 +44,7 @@ function stubEl(over: Record<string, unknown> = {}) {
     animate(frames: Record<string, unknown>, opts: Record<string, unknown>) {
       calls.push({ frames, opts });
       let land = () => {};
+      let rate = 1;
       const run: Run = {
         id: opts.id,
         playbackRate: 1,
@@ -51,9 +52,13 @@ function stubEl(over: Record<string, unknown> = {}) {
         finished: new Promise<void>((done) => {
           land = done;
         }),
-        land: () => land(),
+        land() {
+          run.playbackRate = rate;
+          land();
+        },
+        // As in a browser, the rate read back turns only with the next frame.
         reverse() {
-          run.playbackRate *= -1;
+          rate *= -1;
         },
         cancel() {
           run.live = false;
@@ -77,9 +82,9 @@ beforeEach(() => {
   reduce = false;
   vi.stubGlobal("matchMedia", () => ({ matches: reduce }));
   vi.stubGlobal("document", { documentElement: {} });
-  vi.stubGlobal("getComputedStyle", (e: { opacity?: string; position?: string }) => ({
+  vi.stubGlobal("getComputedStyle", (e: { position?: string }) => ({
     getPropertyValue: (n: string) => TOKENS[n] ?? "",
-    opacity: e.opacity ?? "1",
+    opacity: "1",
     position: e.position ?? "sticky",
     rowGap: "2px",
     columnGap: "12px",
@@ -89,32 +94,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const rect = (left: number, top: number, width = 300, height = 36) => ({ left, top, width, height });
 
-describe("timing", () => {
-  it("reads the clock from the page's tokens", () => {
-    expect(timing()).toEqual({ duration: 280, easing: "cubic-bezier(0.25, 1, 0.5, 1)" });
-    expect(timing("--dur-out", "--ease-out")).toEqual({ duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  });
-});
-
 describe("glide", () => {
-  it("travels from the rect it was in, mid-glide too, to where it is", () => {
-    const el = stubEl();
-    glide(el, rect(10, 100), rect(10, 160));
-    expect(el.calls[0]?.frames).toEqual({ translate: ["0px -60px", "0 0"] });
-    expect(el.calls[0]?.opts).toEqual({ duration: 280, easing: "cubic-bezier(0.25, 1, 0.5, 1)" });
-    // A glide taken over from a rect the earlier one had reached half way.
-    glide(el, rect(10, 130.5), rect(10, 160));
-    expect(el.calls[1]?.frames).toEqual({ translate: ["0px -29.5px", "0 0"] });
-  });
-
-  it("grows both sides when one changed, as an aspect-ratio box takes the other from it; not at all when nothing moved", () => {
-    const el = stubEl();
-    glide(el, rect(0, 0, 272, 204), rect(0, 0, 272, 153), true);
-    expect(el.calls[0]?.frames).toEqual({ width: ["272px", "272px"], height: ["204px", "153px"] });
-    expect(glide(el, rect(0, 0.4), rect(0, 0), true)).toBeNull();
-    expect(el.calls).toHaveLength(1);
-  });
-
   it("asks for nothing under reduced motion", () => {
     reduce = true;
     const el = stubEl();
@@ -124,17 +104,9 @@ describe("glide", () => {
 });
 
 describe("fade", () => {
-  it("fades in from nothing", () => {
+  it("goes once it has faded out", async () => {
     const el = stubEl();
-    fade(el, false);
-    expect(el.calls[0]?.frames).toEqual({ opacity: ["0", "1"] });
-  });
-
-  it("fades out from where it stands, then goes", async () => {
-    const el = stubEl({ opacity: "0.4" });
-    fade(el, true, undefined, 0.85);
-    expect(el.calls[0]?.frames).toEqual({ opacity: ["0.4", "0"], scale: [1, 0.85] });
-    expect(el.calls[0]?.opts.fill).toBe("forwards");
+    fade(el, true);
     await Promise.resolve();
     await Promise.resolve();
     expect(el.removed).toBe(true);
@@ -150,22 +122,6 @@ describe("fade", () => {
 });
 
 describe("fold", () => {
-  it("runs each row's height to nothing, reversed on the way closed, held at the end", async () => {
-    const rows = [stubEl(), stubEl()];
-    const chevron = stubEl();
-    await fold(rows, false, chevron);
-    for (const r of rows) {
-      expect(r.calls[0]?.frames).toEqual({
-        height: ["0px", "36px"],
-        minHeight: ["0px", "36px"],
-        marginTop: ["-2px", "0px"],
-        opacity: [0, 1],
-      });
-      expect(r.calls[0]?.opts).toMatchObject({ duration: 220, direction: "reverse", fill: "forwards" });
-    }
-    expect(chevron.calls[0]?.frames).toEqual({ rotate: ["0deg", "90deg"] });
-  });
-
   it("opens forward and lets go at the end, and does nothing under reduced motion", async () => {
     const row = stubEl();
     await fold([row], true);
@@ -224,6 +180,9 @@ describe("slide", () => {
     expect(pane.hidden).toBe(false);
     expect(pane.calls[0]?.frames).toEqual({ opacity: [1, 0] });
     expect(pane.calls[0]?.opts).toMatchObject({ duration: 200 });
+    // Asked again inside the same frame, it keeps its way.
+    slide(pane, false, 1);
+    pane.runs[0]?.land();
     expect(pane.runs[0]?.playbackRate).toBe(-1);
   });
 

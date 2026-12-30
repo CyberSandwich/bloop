@@ -18,6 +18,7 @@ export const V = {
   getHelp: "Get Help",
   newFolderWith: "New Folder with Selection",
   copy: "Copy",
+  copyValue: (/** @type {string} */ value) => `Copy ${value}`,
   copied: "Copied",
   copyFailed: "Couldn't Copy",
   /** A picture's description where it has no name of its own. */
@@ -30,17 +31,17 @@ export const V = {
   noneSelected: "No Files Selected",
   inTotal: (/** @type {string} */ size) => `${size} in total`,
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
-  failedOurs: "Something went wrong on our side, retry or contact support if it happens again",
+  failedOurs: "Something went wrong at Bloop, retry or contact support if it happens again",
   /**
    * A failure the user can fix names the fix, and a type bloop never shows says so, by the converter's or the validator's
    * code; a converter that failed to start says so, and any other (cut short or not stored included) is ours; Retry fits both.
    */
   failWhy: /** @type {Record<string, string>} */ ({
-    password: "Protected by a password: remove it, then upload again",
-    encrypted: "Protected by a password: remove it, then upload again",
-    macros: "It has macros that can't run: save a copy without them, then upload again",
-    damaged: "The file looks damaged: open and save it again, then upload",
-    corrupt: "The file looks damaged: open and save it again, then upload",
+    password: "Protected by a password: remove it, then add it again",
+    encrypted: "Protected by a password: remove it, then add it again",
+    macros: "It has macros that can't run: save a copy without them, then add it again",
+    damaged: "The file looks damaged: open and save it again, then add it",
+    corrupt: "The file looks damaged: open and save it again, then add it",
     unsupported: "Can't present this type of file on the web",
     start_failed: "Couldn't prepare it to present here, retry or download it",
   }),
@@ -77,7 +78,7 @@ export const V = {
       "",
       "Only these details are sent; the file itself isn't attached.",
       "",
-      "Anything else we should know:",
+      "Anything else Bloop should know:",
       "",
       "",
     ].join("\n"),
@@ -88,15 +89,14 @@ export const V = {
   uploaded: "Uploaded",
   /** Two or more files put the count in the title, as a write's toast does. */
   uploadedMany: (/** @type {number} */ n) => `${n} Uploaded`,
-  couldntPrepare: "Couldn't Prepare",
   couldntUpload: "Couldn't Upload",
-  failedPrepare: (/** @type {number} */ n) => `${n} Failed to Prepare`,
-  failedUpload: (/** @type {number} */ n) => `${n} Failed to Upload`,
+  failedPrepare: (/** @type {number} */ n) => `Couldn't Prepare ${plural(n, "File")}`,
+  failedUpload: (/** @type {number} */ n) => `Couldn't Upload ${plural(n, "File")}`,
   already: "Already in Library",
   keepBoth: "Keep Both",
-  shareReady: "Ready to Share",
-  share: "Share",
-  textFailed: "Couldn't show this file, it still downloads",
+  saveReady: "Ready to Save",
+  save: "Save",
+  textFailed: "Couldn't show this file, try Download or another network",
   /** The information rows' names. */
   row: {
     items: "Items",

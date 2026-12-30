@@ -3,7 +3,7 @@
 /** @import {State} from "./state.js" */
 import { createApi } from "../core/api.js";
 import { C } from "../core/copy-library-chrome.js";
-import { toast } from "../core/toast.js";
+import { solved, toast } from "../core/toast.js";
 import { store } from "./state.js";
 
 const api = createApi();
@@ -17,7 +17,7 @@ const api = createApi();
 export async function savePrefs(patch, was = held(patch)) {
   store.set(patch);
   const reply = await api.call("PUT", "/api/me/prefs", { body: patch });
-  if (reply.ok) return;
+  if (reply.ok) return solved(C.prefsLost.title);
   store.set(was);
   toast({ title: C.prefsLost.title, body: C.prefsLost.body, tone: "error" });
 }

@@ -9,6 +9,8 @@ import { PAIRING_OVER } from "./shared/session.js";
 export function createLauncher(deps) {
   /** @type {Set<string>} */
   const used = new Set();
+  /** Every file name this session put in Downloads, in order: a link's last segment. @type {Set<string>} */
+  const saved = new Set();
   /** @type {{
    *   protocol: string | null, pendingPdf: {url: string, item: number, mode: OpenMode} | null,
    *   pdfWindow: {close?: () => void} | null,
@@ -69,6 +71,7 @@ export function createLauncher(deps) {
     if (links.download && !used.has(links.download)) {
       used.add(links.download);
       s.download = { url: links.download, item, at: Date.now(), starts: 1 };
+      saved.add(links.download.slice(links.download.lastIndexOf("/") + 1));
       deps.startDownload(links.download);
     }
     deps.onChange();
@@ -81,7 +84,7 @@ export function createLauncher(deps) {
   async function request(purpose, item, at = s.approvedAt) {
     if (at === null) return "failed";
     const body = { purpose, ...(item === undefined ? {} : { item }), approvedAt: at };
-    const res = await deps.api.post("/api/screen/link", body, deps.sid());
+    const res = await deps.api.post("/api/screen/link", body, deps.sid(), true);
     if (!res.ok) {
       if (res.error !== "mint_limit") return "failed";
       s.spent.add(item ?? -1);
@@ -113,6 +116,7 @@ export function createLauncher(deps) {
     s.recovering = undefined;
     closePdf();
     used.clear();
+    saved.clear();
     Object.assign(s, {
       protocol: null,
       pendingPdf: null,
@@ -151,7 +155,7 @@ export function createLauncher(deps) {
     async bundle(item) {
       const approvedAt = s.approvedAt;
       if (approvedAt === null) return null;
-      const res = await deps.api.post("/api/screen/link", { purpose: "bundle", item, approvedAt }, deps.sid());
+      const res = await deps.api.post("/api/screen/link", { purpose: "bundle", item, approvedAt }, deps.sid(), true);
       return res.ok ? (res.value.links.bundle ?? null) : null;
     },
     showPdf: () => request("pdf"),
@@ -184,11 +188,8 @@ export function createLauncher(deps) {
     },
 
     needsClick: () => s.needsClick,
-    // Read before the end resets the ladder. The link's last segment is the file's name in Downloads.
-    left: () => ({
-      ppt: !!s.protocol,
-      download: s.download ? decodeURIComponent(s.download.url.slice(s.download.url.lastIndexOf("/") + 1)) : null,
-    }),
+    // Read before the end resets the ladder.
+    left: () => ({ ppt: !!s.protocol, downloads: [...saved].map(decodeURIComponent) }),
     closePdf,
     reset,
   };

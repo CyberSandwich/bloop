@@ -7,14 +7,14 @@ import { createResidue } from "./residue.js";
 import { createBoot } from "./screen-boot.js";
 import { createPaint } from "./screen-paint.js";
 import { api, DEMO, s, shownHere, store } from "./screen-state.js";
-import { createLazyViewer } from "./viewer-lazy.js";
-import { fetchOpen } from "./viewer-media.js";
+import { createLazyViewer, fetchOpen } from "./viewer-lazy.js";
 
 const viewer = createLazyViewer({
   relink: (item) => launcher.relink(item),
   bundle: (item) => launcher.bundle(item),
   onChange: () => paint.render(),
   tapped: () => boot.report(),
+  drawn: (view) => boot.drawn(view),
   busy: () => boot.reporting(),
 });
 

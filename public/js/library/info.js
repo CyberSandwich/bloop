@@ -6,7 +6,7 @@
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { V } from "../core/copy-library-pane.js";
-import { dateLabel } from "../shared/date.js";
+import { clockLabel, dateLabel } from "../shared/date.js";
 import { clock } from "../shared/duration.js";
 import { sizeLabel } from "../shared/units.js";
 import { whenOf } from "./when.js";
@@ -18,14 +18,16 @@ const row = (label, value) => (value ? [[label, value]] : []);
 export const bytesOf = (tree, it) =>
   it.isFolder ? (tree.kids.get(it.id) ?? []).reduce((n, kid) => n + bytesOf(tree, kid), 0) : it.bytes;
 
-/** "3 Presentations, 1 Image": a folder's own items by type, most first. @param {Tree} tree @param {Item} it */
+/** "3 Decks, 1 Picture": a folder's own items by type, most first. @param {Tree} tree @param {Item} it */
 function contentsOf(tree, it) {
   /** @type {Map<string, number>} */
   const n = new Map();
   for (const kid of tree.kids.get(it.id) ?? []) {
     const name = kid.isFolder
       ? `${F.folder}s`
-      : (C.group[/** @type {keyof typeof C.group} */ (kid.group)] ?? kid.group);
+      : kid.group === "presentations"
+        ? C.decks
+        : (C.group[/** @type {keyof typeof C.group} */ (kid.group)] ?? kid.group);
     n.set(name, (n.get(name) ?? 0) + 1);
   }
   return [...n]
@@ -41,12 +43,11 @@ function dimsOf({ info, group }) {
   return row(V.row.dims, `${V.row.size(info.w, info.h)}${group === "images" && mp ? ` (${V.row.mp(mp)})` : ""}`);
 }
 
-/** The moment taken, on the camera's own clock: "Nov 24, 2026 at 2:41 PM". @param {Item} it */
+/** The moment taken, on the camera's own clock: "Nov 24, 2026 at 14:41". @param {Item} it */
 function takenOf({ info }) {
   const at = info?.taken ? new Date(info.taken) : null;
   if (!at || Number.isNaN(at.getTime())) return [];
-  const clock = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  return row(V.row.taken, V.row.at(dateLabel(at.getTime(), { year: true }), clock));
+  return row(V.row.taken, V.row.at(dateLabel(at.getTime(), { year: true }), clockLabel(at)));
 }
 
 /** "f/1.8, 1/120 s, ISO 64": whichever of the three the camera wrote. @param {Item} it */

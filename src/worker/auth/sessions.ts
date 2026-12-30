@@ -3,6 +3,7 @@
 
 import { DAY_MS, HOUR_MS } from "../../../public/js/shared/units.js";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
+import { type AdminLog, loggedBatch } from "../moderation/actions.ts";
 import { BUMP_DEVICE_EPOCH, bumpDeviceEpochIf } from "./codes.ts";
 import { type BatchDb, isConstraintError, type Statement } from "./db.ts";
 
@@ -16,7 +17,7 @@ const USER_TOUCH_MS = DAY_MS;
 /** The epoch bump while the user still has the session the change removes. Binds: user, user, public id. */
 const BUMP_IF_SESSION = bumpDeviceEpochIf("SELECT 1 FROM phone_session WHERE user_id = ? AND public_id = ?");
 
-/** phone_session.public_id as `create` writes it (newRef, 128 bits): what L's resolveMember and socket tags take. */
+/** phone_session.public_id as `create` writes it (newRef, 128 bits): what the member routes take and socket tags carry. */
 export const PUBLIC_ID = /^[A-Za-z0-9_-]{22}$/;
 
 export interface Identity {
@@ -247,11 +248,12 @@ export class Sessions {
 
   /**
    * Moves the member's address to `to` (an email change, or its revert): the address, the device epoch and every
-   * session but `keepHash` (none when null) change in one batch, so a lost race ends nothing. An email change moves
-   * only while the address is still `from`; a revert (`from` null) restores whatever the address is now, and with
-   * `dropPasskeys` also deletes every passkey of the account: one registered before the hijack can still be the
-   * attacker's way back in, so a revert cannot tell which are the owner's. Returns the public ids that ended, or null when the move did not happen (the address moved already, or `to`
-   * belongs to someone else, which the unique index refuses).
+   * session but `keepHash` (none when null) change in one batch. Every write carries the same condition and the
+   * address moves last, so a lost race changes nothing. An email change moves only while the address is still `from`;
+   * a revert (`from` null) restores whatever the address is now, and with `dropPasskeys` also deletes every passkey of
+   * the account: one registered before the hijack can still be the attacker's way back in, so a revert cannot tell
+   * which are the owner's. False when the move did not happen (the address or the epoch moved already, or `to` belongs
+   * to someone else, which the unique index refuses).
    */
   async changeEmail(move: {
     userId: string;
@@ -259,60 +261,56 @@ export class Sessions {
     to: string;
     keepHash: string | null;
     dropPasskeys?: boolean;
-  }): Promise<string[] | null> {
-    const { userId, from, to, keepHash } = move;
-    const ended = await this.publicIds(
-      "SELECT public_id FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?)",
-      [userId, keepHash, keepHash],
-    );
-    const moved = `EXISTS (SELECT 1 FROM app_user WHERE id = ? AND email_norm = ?)`;
+    /** Move only while the device epoch is still this: nothing has ended the account's devices since it was read. */
+    epoch?: number;
+    /** An admin's change (OSA-05): logged in the same batch, and every pending code or link to move the address dies. */
+    log?: AdminLog;
+  }): Promise<boolean> {
+    const { userId, from, to, keepHash, epoch = null } = move;
+    const open = `id = ? AND tid = 'email' AND status != 'purging' AND (? IS NULL OR email_norm = ?) AND (? IS NULL OR device_epoch = ?)`;
+    const binds = [userId, from, from, epoch, epoch];
+    const when = { sql: `EXISTS (SELECT 1 FROM app_user WHERE ${open})`, binds };
+    const drop = move.dropPasskeys ? 1 : 0;
+    const writes = [
+      this.db
+        .prepare(`DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?) AND ${when.sql}`)
+        .bind(userId, keepHash, keepHash, ...binds),
+      this.db.prepare(`DELETE FROM passkey WHERE user_id = ? AND ? AND ${when.sql}`).bind(userId, drop, ...binds),
+      // A revert undoes what a hijacked session could have linked (AUTH-29), as it does the passkeys.
+      this.db.prepare(`DELETE FROM oidc_identity WHERE user_id = ? AND ? AND ${when.sql}`).bind(userId, drop, ...binds),
+      ...(move.log
+        ? [
+            this.db
+              .prepare(
+                `UPDATE email_code SET expires_at = ? WHERE user_id = ? AND purpose IN ('email_change', 'email_revert')
+                   AND used_at IS NULL AND ${when.sql}`,
+              )
+              .bind(this.now(), userId, ...binds),
+          ]
+        : []),
+      this.db
+        .prepare(`UPDATE app_user SET email = ?, email_norm = ?, device_epoch = device_epoch + 1 WHERE ${open}`)
+        .bind(to, to, ...binds),
+    ];
     try {
-      const [done] = await this.db.batch([
-        this.db
-          .prepare(
-            `UPDATE app_user SET email = ?, email_norm = ? WHERE id = ? AND tid = 'email' AND (? IS NULL OR email_norm = ?)`,
-          )
-          .bind(to, to, userId, from, from),
-        this.db.prepare(`${BUMP_DEVICE_EPOCH} AND email_norm = ?`).bind(userId, to),
-        this.db
-          .prepare(`DELETE FROM phone_session WHERE user_id = ? AND (? IS NULL OR id_hash != ?) AND ${moved}`)
-          .bind(userId, keepHash, keepHash, userId, to),
-        this.db
-          .prepare(`DELETE FROM passkey WHERE user_id = ? AND ? AND ${moved}`)
-          .bind(userId, move.dropPasskeys ? 1 : 0, userId, to),
-        // A revert undoes what a hijacked session could have linked (AUTH-29), as it does the passkeys.
-        this.db
-          .prepare(`DELETE FROM oidc_identity WHERE user_id = ? AND ? AND ${moved}`)
-          .bind(userId, move.dropPasskeys ? 1 : 0, userId, to),
-      ]);
-      return done?.meta.changes === 1 ? ended : null;
+      if (move.log) return await loggedBatch(this.db, { ...move.log, when }, writes);
+      const done = await this.db.batch(writes);
+      return done.at(-1)?.meta.changes === 1;
     } catch (error) {
-      if (isConstraintError(error)) return null;
+      if (isConstraintError(error)) return false;
       throw error;
     }
   }
 
   /**
    * Every session of the user (sign out everywhere, Entra disconnect) and every known-device value with them: the
-   * epoch bump and the delete are one batch. The delete names the user, not the ids, so a session signed in between
-   * still ends; the ids, read just before it, only drive the live-screen close notices (see `requestDeletion`).
+   * epoch bump and the delete are one batch.
    */
-  async destroyAll(userId: string): Promise<string[]> {
-    const ended = await this.publicIds("SELECT public_id FROM phone_session WHERE user_id = ?", [userId]);
+  async destroyAll(userId: string): Promise<void> {
     await this.db.batch([
       this.db.prepare(BUMP_DEVICE_EPOCH).bind(userId),
       this.db.prepare("DELETE FROM phone_session WHERE user_id = ?").bind(userId),
     ]);
-    return ended;
-  }
-
-  /** The public ids a SELECT or a DELETE ... RETURNING names. */
-  private async publicIds(sql: string, params: unknown[]): Promise<string[]> {
-    const { results } = await this.db
-      .prepare(sql)
-      .bind(...params)
-      .all<{ public_id: string | null }>();
-    return results.flatMap((r) => (r.public_id ? [r.public_id] : []));
   }
 
   /**
@@ -328,25 +326,31 @@ export class Sessions {
    * Starts the deletion grace for an email member: the daily purge deletes them after `deleteAfter`, and every other
    * session ends now; the session `keepHash` asked for the deletion and stays to restore it. Zero changes on
    * the row means the account was not active (already deleting or purging), which is fine to repeat. The status, the
-   * device epoch and the session ends are one batch. `BatchDb` declares no rows for a batch (D1 returns them; the test
-   * shim does not), so the ended ids are read just before it: a session signed in between the two is ended without its
-   * id, and its library sockets close at their next cookie check.
+   * device epoch and the session ends are one batch. False only under `log`, when this call started no deletion.
    */
-  async requestDeletion(userId: string, deleteAfter: number, keepHash: string): Promise<string[]> {
-    const ended = await this.publicIds("SELECT public_id FROM phone_session WHERE user_id = ? AND id_hash != ?", [
-      userId,
-      keepHash,
-    ]);
-    await this.db.batch([
+  async requestDeletion(userId: string, deleteAfter: number, keepHash: string, log?: AdminLog): Promise<boolean> {
+    // A suspension pauses a member's own deletion and does not refuse it; an admin's close is refused.
+    const open = `id = ? AND tid = 'email' AND status = 'active'${log ? " AND suspended_at IS NULL" : ""}`;
+    // Under a log, the ends run only where this call started the deletion, so a refused close ends nothing.
+    const started = log
+      ? " AND EXISTS (SELECT 1 FROM app_user WHERE id = ? AND status = 'deleting' AND delete_after = ?)"
+      : "";
+    const guard = log ? [userId, deleteAfter] : [];
+    const writes = [
       this.db
-        .prepare(
-          "UPDATE app_user SET status = 'deleting', delete_after = ? WHERE id = ? AND tid = 'email' AND status = 'active'",
-        )
+        .prepare(`UPDATE app_user SET status = 'deleting', delete_after = ? WHERE ${open}`)
         .bind(deleteAfter, userId),
-      this.db.prepare(BUMP_DEVICE_EPOCH).bind(userId),
-      this.db.prepare("DELETE FROM phone_session WHERE user_id = ? AND id_hash != ?").bind(userId, keepHash),
-    ]);
-    return ended;
+      this.db.prepare(`${BUMP_DEVICE_EPOCH}${started}`).bind(userId, ...guard),
+      this.db
+        .prepare(`DELETE FROM phone_session WHERE user_id = ? AND id_hash != ?${started}`)
+        .bind(userId, keepHash, ...guard),
+    ];
+    if (!log) {
+      await this.db.batch(writes);
+      return true;
+    }
+    const when = { sql: `EXISTS (SELECT 1 FROM app_user WHERE ${open})`, binds: [userId] };
+    return loggedBatch(this.db, { ...log, when }, writes);
   }
 
   /** Cancels a requested deletion inside its grace; false when it is too late or there was none. */
@@ -402,10 +406,15 @@ const DEVICES: readonly [RegExp, string][] = [
   [/\bLinux\b/, "Linux"],
 ];
 
+const known = (names: readonly [RegExp, string][], userAgent: string | null): string | undefined =>
+  names.find(([re]) => re.test((userAgent ?? "").slice(0, 512)))?.[1];
+
+/** The device alone, as `deviceLabel` calls it; undefined when the User-Agent names none. */
+export const deviceName = (userAgent: string | null): string | undefined => known(DEVICES, userAgent);
+
 /** A coarse "Browser on Device" for the devices list; the raw User-Agent is never stored. */
 export function deviceLabel(userAgent: string | null): string {
-  const ua = (userAgent ?? "").slice(0, 512);
-  const browser = BROWSERS.find(([re]) => re.test(ua))?.[1] ?? "Browser";
-  const device = DEVICES.find(([re]) => re.test(ua))?.[1];
+  const browser = known(BROWSERS, userAgent) ?? "Browser";
+  const device = deviceName(userAgent);
   return device ? `${browser} on ${device}` : browser;
 }

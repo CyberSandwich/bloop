@@ -82,6 +82,7 @@ const table = {
   pointer: withSheets(() => import("./pointer.js"), MOTION, DRAG),
   dnd: withSheets(() => import("./dnd.js"), MOTION, DRAG),
   writes: withSheets(() => import("./writes.js"), MOTION, "/css/library-writes.css"),
+  share: withSheets(() => import("./share.js"), "/css/page-sheets.css"),
   download: () => import("./download.js"),
   upload: withSheets(() => import("./upload.js"), MOTION, "/css/library-upload.css"),
   fix: () => import("./fix.js"),

@@ -1,6 +1,5 @@
 // Pure parts of the demo screen's viewer (viewer.js) and the demo phone's rows. No DOM, so the unit tests run them in Node.
 /** @import {Item, Mode, Shown} from "../../../src/shared/protocol.ts" */
-import { glyphOf } from "../shared/formats.js";
 
 const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 
@@ -23,16 +22,6 @@ export function openTarget(/** @type {string} */ link, /** @type {string} */ ori
   }
 }
 
-/** A link's name ends in its type (mintLink). */
-export const isVideoLink = (/** @type {string} */ url) => {
-  const ext = new URL(url).pathname.split(".").pop() ?? "";
-  return glyphOf(ext) === "video";
-};
-
-/** How a document shows: portrait pages (taller than wide) scroll as one column; slides page one at a time. */
-export const pageMode = (/** @type {number} */ width, /** @type {number} */ height) =>
-  height > width ? "scroll" : "paged";
-
 /** The page after a step, held at either end. */
 export const stepPage = (/** @type {number} */ at, /** @type {number} */ by, /** @type {number} */ count) =>
   Math.min(count - 1, Math.max(0, at + by));
@@ -53,12 +42,6 @@ export const reportBody = (shown, seq, view) => ({
   seq,
   base: view.v,
 });
-
-/** The tap zones: the slide box's halves. @param {{left: number, top: number, width: number, height: number}} box */
-export const halves = (box) => [
-  { ...box, width: box.width / 2 },
-  { ...box, left: box.left + box.width / 2, width: box.width / 2 },
-];
 
 /**
  * The pages of a file the screen shows itself: a demo account's pre-rendered deck, or a converted deck, one `s/<n>` a
@@ -82,6 +65,7 @@ export function pagesOf(item, view) {
  */
 export function thumbOf(item, view, bundle = null) {
   if (item.kind === "link") return item.preview ?? null;
+  if (item.kind !== "file") return null;
   if (bundle && item.derived) return `${bundle}t.webp`;
   if (view.mode === "demo" && pagesOf(item, view)) return `${SLIDES[0]}.webp`;
   return view.mode === "demo" && view.kind === "owner" && item.type === "jpg"

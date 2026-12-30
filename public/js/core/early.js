@@ -1,15 +1,15 @@
-// A live code a signed-out owner claimed (`auth_required`, nothing spent; design.md "Phone"): in preview, or when
-// /api/me cannot say open, the same code as a guest; in open mode the early-access state, whose Sign In keeps the
-// code in this tab, since /auth/callback lands on /a with none (boot-code.js takes it back). Also a kept code gone by
-// then. Lazy: loaded on those answers; phone.js keeps a working fallback if this cannot load.
+// A live code a signed-out owner claimed (`auth_required`, nothing spent; design.md "Phone"): one state, whose Log In
+// keeps the code in this tab, since sign-in lands on /a with none (boot-code.js takes it back), and whose Send One File
+// claims it as a guest: nobody becomes a guest unasked. Also a kept code gone by then. Lazy: loaded on those answers; phone.js keeps a working fallback if this cannot load.
 /** @import {ErrorCode} from "../../../src/shared/protocol.ts" */
 /** @import {EarlyIo, PhoneAction, Words} from "../types.js" */
 /** @import {keptStore} from "./store.js" */
 /** @import {Kept} from "./boot-code.js" */
 import { KEPT } from "./boot-code.js";
-import { phoneCopy, WAITLIST_FORM } from "./copy-phone.js";
+import { endCopy, WAITLIST_FORM } from "./copy-ends.js";
+import { BLANK } from "./copy-phone.js";
 
-/** Reading order, the primary last (copy-phone.js); stacked, components.css puts Sign In on top. @type {PhoneAction[]} */
+/** Two buttons, and under them one line of links (phone.css). The primary is last (copy-phone.js). @type {PhoneAction[]} */
 const EARLY = [
   { id: "demo", label: "Try the Demo", kind: "text", href: "/demo" },
   { id: "waitlist", label: "Join the Waitlist", kind: "text", href: `${WAITLIST_FORM}?source=phone`, waitlist: true },
@@ -17,22 +17,26 @@ const EARLY = [
   { id: "signin", label: "Log In", kind: "primary" },
 ];
 
+/** Whether sign-ups are open: the title says early access then, else only that nobody is logged in. */
+let open = false;
+
 /** What /api/me said when a kept code turned out gone: a sign-in that failed must not read as done. */
 let signedIn = false;
 
-/** The words for the keys this module owns, in the expired state's shape (no list, no room); null for the rest. @type {Words} */
+/** The words for the keys this module owns; null for the rest. A rescan is the expired code's dead end, face and all. @type {Words} */
 function words(key) {
-  const expired = phoneCopy("expired", { file: null });
   if (key === "early")
     return {
-      ...expired,
-      title: "Early Access Only",
-      body: "Log in to present your own files, or send one file to this screen with no invite",
+      ...BLANK,
+      title: open ? "Early Access Only" : "You're Not Logged In",
+      // What a screen shows with no conversion, which a guest may not have (switch `convert`, stage.ts): no slides.
+      body: "Log in to present your own files, or send a PDF, photo or video without an account",
       actions: EARLY,
+      face: ["ticket", "plain"],
     };
   if (key === "rescan")
     return {
-      ...expired,
+      ...endCopy("expired", { file: null }),
       title: "Scan the Screen Again",
       body: signedIn
         ? "The code changed while you logged in, one scan is all it takes"
@@ -41,7 +45,10 @@ function words(key) {
   return null;
 }
 
-/** Before /auth/start. */
+/** Where this file source signs in. */
+let door = "/signin?next=/a";
+
+/** Before sign-in. */
 const keepClaim = (/** @type {ReturnType<typeof keptStore>} */ store, /** @type {Kept} */ kept) =>
   store.set(KEPT, JSON.stringify(kept));
 
@@ -67,7 +74,8 @@ export async function refused(error, io) {
     signedIn = !!(me.ok && me.value?.signedIn);
     return show(io, "rescan");
   }
-  if (!(me.ok && me.value?.launchMode === "open")) return io.claim(io.code, "guest");
+  open = me.ok && me.value?.launchMode === "open";
+  if (me.ok && me.value?.source === "graph") door = "/auth/start";
   if (!listening) document.getElementById("actions")?.addEventListener("click", act);
   listening = true;
   shown = io;
@@ -81,7 +89,7 @@ function act(/** @type {Event} */ e) {
   if (id === "signin") {
     // The 5 minutes run from the tap: lingering on this state spends none of them.
     keepClaim(io.store, { code: io.code, key: io.key, at: Date.now() });
-    location.assign("/auth/start");
+    location.assign(door);
     return;
   }
   shown = null;

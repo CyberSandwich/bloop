@@ -1,6 +1,8 @@
 // sessionStorage that never throws: storage can be blocked, and a page then runs on memory alone.
 export const SID_KEY = "bloop.sid";
 export const PID_KEY = "bloop.pid";
+/** This tab's own claim: its screen's ref from just before the claim is sent, then the pid it was answered. */
+export const CLAIM_KEY = "bloop.claim";
 
 /** A sid and a pid are both `<screenRef>.<secret>`; the ref routes a socket and is no secret. */
 export const refOf = (/** @type {string} */ credential) => credential.split(".")[0] ?? "";
@@ -60,7 +62,7 @@ export function sessionStore() {
 }
 
 /**
- * The phone's pairing store, over localStorage: a closed tab can come back to Revoke. The pid is a bearer secret for
+ * The phone's pairing store, over localStorage: a closed tab can come back to End. The pid is a bearer secret for
  * one pairing; a tab drops it (dropPid) on every end it sees, cancel and every refusal; it dies with the session.
  */
 export function pidStore() {

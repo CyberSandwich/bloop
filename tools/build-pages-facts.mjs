@@ -39,6 +39,7 @@ export function contentFacts() {
   return {
     // Said in seconds, as the pairing screen counts it down.
     code: { ttl: `${c.machine.codeTtlSeconds} seconds` },
+    hosts: { files: new URL(c.library.fileOrigin ?? "").host },
     link: {
       firstFetch: duration(c.links.firstFetchSeconds),
       window: duration(c.links.fetchWindowSeconds),

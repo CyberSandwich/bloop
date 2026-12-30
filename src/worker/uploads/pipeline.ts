@@ -1,5 +1,5 @@
-// The upload steps behind /api/uploads: create, mint part URLs, store a part, confirm it, complete, abort and
-// read back. Plain functions over injected deps, so a unit test runs them on node:sqlite and a fake bucket. The
+// The upload steps behind /api/uploads: create, name the part URLs, store a part, complete, abort and read
+// back. Plain functions over injected deps, so a unit test runs them on node:sqlite and a fake bucket. The
 // routes (routes/uploads.ts) own the guard, the auth and the status codes; nothing here knows a Request.
 //
 // Order of every create: refusals that cost nothing, then the D1 reserve (a quota refusal is never masked by a spend
@@ -9,7 +9,8 @@
 // ordering rule).
 
 import { typeOfName } from "../../../public/js/shared/names.js";
-import { HOUR_MS } from "../../../public/js/shared/units.js";
+import { HOUR_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
+import { URL_BATCH } from "../../shared/contract/values.ts";
 import type { AppError, ErrorCode } from "../../shared/protocol.ts";
 import type { BatchDb } from "../auth/db.ts";
 import type { Config } from "../config.ts";
@@ -27,8 +28,8 @@ import { claimCheck, markReady, refuseLibrary, releaseLibrary, reserveLibrary, s
 import { reclaim } from "./reclaim.ts";
 import * as store from "./store.ts";
 
-/** Most part URLs one request mints, and the most create answers with (O5). */
-export const MINT_BATCH = 8;
+/** A member's upload past its budget of part sends gets `URL_BATCH` more each time this passes. */
+const SEND_REFILL_MS = 5 * MINUTE_MS;
 /** The database wall: R2's own limit on parts in one multipart upload. */
 export const MAX_PARTS = 10_000;
 /** A library upload expires under the bucket lifecycle's one-day abort (R4). */
@@ -46,10 +47,6 @@ export const no = (error: ErrorCode | AppError, retryAfter?: number): Out<never>
 });
 export const yes = <T>(value: T): Out<T> => ({ ok: true, value });
 
-export interface Presigner {
-  part(row: store.UploadRow, n: number, bytes: number): Promise<{ url: string; expiresAt: number }>;
-}
-
 export interface Deps {
   db: BatchDb;
   /** The library bucket's multipart. */
@@ -59,16 +56,17 @@ export interface Deps {
   spend: Pick<Spend, "take" | "charge" | "refund">;
   config: Config;
   now: () => number;
-  /** Set when direct mode is configured: the signer of part URLs. Absent means every upload goes through the Worker. */
-  presigner?: Presigner;
+  /** False after a database restore: the sweep then deletes nothing (library/restore-guard.ts). */
+  mayDelete: () => Promise<boolean>;
   /** Called once a library file is `ready` (V's conversion start). */
   afterReady?: (file: { id: string; userId: string; version: number; ext: string }) => Promise<void>;
+  /** Called once a settle has committed: a file it replaced may be on a public page. */
+  afterSettle?: (userId: string) => Promise<unknown>;
 }
 
 export interface PartUrl {
   n: number;
   url: string;
-  expiresAt?: number;
 }
 
 export interface CreateAnswer {
@@ -77,11 +75,13 @@ export interface CreateAnswer {
   partBytes: number;
   parts: number;
   done: number[];
-  mode: "direct" | "proxy";
+  /**
+   * Read by no page of this build. A page loaded before direct upload went takes a missing `mode` for direct and sends
+   * nothing.
+   */
+  mode: "proxy";
   expiresAt: number;
   urls: PartUrl[];
-  /** How long a direct URL works, so the client measures expiry on its own clock. */
-  ttlMs: number;
 }
 
 export interface FileState {
@@ -97,9 +97,6 @@ export interface CompleteAnswer {
 /** The multipart of the bucket a row's object lives in. */
 export const mpOf = (d: Pick<Deps, "mp" | "guestMp">, row: Pick<store.UploadRow, "bucket">): Multipart =>
   row.bucket === "guest" ? d.guestMp : d.mp;
-
-const modeOf = (d: Deps): "direct" | "proxy" => (d.presigner ? d.config.library.uploadMode : "proxy");
-const ttlMs = (d: Deps): number => d.config.library.urlTtlSeconds * 1000;
 
 /** The size of part `n`: every part is `partBytes` but the last, which holds the remainder. */
 export const partSize = (u: Pick<store.UploadRow, "bytes" | "partBytes" | "parts">, n: number): number =>
@@ -129,26 +126,58 @@ export interface CreateRequest {
   folderId?: string | null;
 }
 
+/** What an Idempotency-Key stands for: two creates are the same request when this is the same. */
+export const createKeyBody = (r: Pick<CreateRequest, "name" | "bytes" | "fingerprint" | "folderId">): string =>
+  JSON.stringify([r.name, r.bytes, r.fingerprint, r.folderId ?? null]);
+
+/**
+ * A create reserves its row, then asks R2 for the upload. A row still without one after this long counts as abandoned.
+ * R2 calls have no time limit of their own here; the number leaves a waiting twin time to open its own upload within
+ * the 30 s a page gives one call (upload/transport.js `CALL_MS`). Too short does no harm: a late create joins its twin.
+ */
+const OPENING_MS = 10_000;
+const OPENING_POLL_MS = 250;
+
+/**
+ * The row `find` reads, once the create that made it is over: a twin waits here instead of answering for an upload
+ * that is not open yet. Null: there is none, or that create was refused or abandoned, so the caller's own goes ahead. An
+ * abandoned one's row is released first, and only while it still has no upload id: that id decides who wins. Were the
+ * first only slow, its `setUploadId` fails and it undoes itself; had it just opened, the twin reads on and joins it.
+ */
+export async function whenOpened(
+  d: Deps,
+  find: () => Promise<store.UploadRow | null>,
+): Promise<store.UploadRow | null> {
+  for (;;) {
+    const row = await find();
+    if (row?.r2UploadId !== "") return row;
+    if (d.now() - row.createdAt >= OPENING_MS && (await releaseUnopened(d, row))) return null;
+    await new Promise((resolve) => setTimeout(resolve, OPENING_POLL_MS));
+  }
+}
+
+const releaseUnopened = (d: Deps, row: store.UploadRow): Promise<boolean> =>
+  row.ownerKind === "guest"
+    ? store.closeGuest(d.db, row.id, d.now(), -1, store.UNOPENED)
+    : releaseLibrary(d.db, { id: row.id, userId: row.userId as string, bytes: row.bytes }, d.now(), -1, store.UNOPENED);
+
 /** The answer for an upload that already exists (a resume, an idempotent replay): no take, no R2 call, no write. */
 export async function answerFor(d: Deps, row: store.UploadRow): Promise<Out<CreateAnswer>> {
   const done = (await store.doneParts(d.db, row.id)).map((p) => p.n);
   const pending = Array.from({ length: row.parts }, (_, i) => i + 1).filter((n) => !done.includes(n));
-  const minted = await mint(d, row, pending.slice(0, MINT_BATCH));
-  if (!minted.ok) return minted;
   return yes({
     uploadId: row.id,
     fileId: row.fileId,
     partBytes: row.partBytes,
     parts: row.parts,
     done,
-    mode: modeOf(d),
+    mode: "proxy",
     expiresAt: row.expiresAt,
-    urls: minted.value,
-    ttlMs: ttlMs(d),
+    urls: partUrls(row, pending.slice(0, URL_BATCH)),
   });
 }
 
-export type Created = Out<{ created: boolean; answer: CreateAnswer }>;
+export type Created = Out<{ created: boolean; answer: CreateAnswer; uncount?: () => Promise<void> }>;
 
 /**
  * A create of a file the owner already holds saved (not trashed, not refused; same fingerprint) opens nothing: the route
@@ -207,11 +236,12 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
   try {
     refused = await reserveLibrary(d.db, row, limits);
   } catch {
-    const lost = await afterThrownReserve(d, owner, row, req);
+    const lost = await afterThrownReserve(d, userId, row, req);
     if (lost) return lost;
     refused = null;
   }
-  if (refused === "twin") return (await resume(d, owner, req)) ?? no("upload_busy");
+  // Null: the twin this one waited for was refused, so this one is judged on its own.
+  if (refused === "twin") return (await resume(d, owner, req)) ?? createLibrary(d, userId, req);
   if (refused) return no(refused);
   const release = () => releaseLibrary(d.db, { id: row.id, userId, bytes: req.bytes }, d.now());
 
@@ -245,10 +275,11 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
     return no("internal");
   }
   if (!(await store.setUploadId(d.db, row.id, r2UploadId))) {
-    // No row names this multipart (it was released meanwhile), so the ordering rule has nothing to guard.
+    // No row names this multipart (it was released meanwhile), so the ordering rule has nothing to guard. A twin that
+    // waited too long released it: its upload is the answer, or a retry's once the twin has reserved.
     await d.mp.abort(key, r2UploadId);
     await undo();
-    return no("upload_gone");
+    return (await resume(d, owner, req)) ?? no("service_busy");
   }
   const created = await store.get(d.db, row.id);
   if (!created) return no("internal");
@@ -259,27 +290,31 @@ export async function createLibrary(d: Deps, userId: string, req: CreateRequest)
 /**
  * A reserve that threw. Null: it committed and only its answer was lost, so create goes on. Otherwise the answer: the
  * Idempotency-Key's unique index refused it because another request with the key won (that request's upload when the
- * body is the same, `bad_request` when not), or `internal`.
+ * body is the same, `idempotency_key_reused` when not), or `internal`.
  */
 async function afterThrownReserve(
   d: Deps,
-  owner: store.Owner,
+  userId: string,
   row: store.NewUpload,
   req: CreateRequest,
 ): Promise<Created | null> {
   try {
     if (await store.get(d.db, row.id)) return null;
-    const first = req.idemKey
-      ? await store.findByIdem(d.db, store.ownerId(owner), req.idemKey, d.now() - IDEM_WINDOW_MS)
-      : null;
-    if (first) {
-      const same = first.name === req.name && first.bytes === req.bytes && first.fingerprint === req.fingerprint;
-      return same ? ((await resume(d, owner, req)) ?? no("upload_busy")) : no("bad_request");
-    }
+    const key = req.idemKey;
+    const first = key ? await whenOpened(d, () => store.findByIdem(d.db, userId, key, d.now() - IDEM_WINDOW_MS)) : null;
+    if (first && createKeyBody(first) !== createKeyBody(req)) return no("idempotency_key_reused");
+    if (first) return await replayOf(d, first);
   } catch {
     // The re-read failed too: nothing is known, so nothing goes on.
   }
   return no("internal");
+}
+
+/** The answer to a repeated key: its first request's upload as it stands now, or that it is over. */
+export async function replayOf(d: Deps, row: store.UploadRow): Promise<Created> {
+  if (!store.isOpen(row)) return no("upload_gone");
+  const answer = await answerFor(d, row);
+  return answer.ok ? yes({ created: false, answer: answer.value }) : answer;
 }
 
 /**
@@ -287,51 +322,37 @@ async function afterThrownReserve(
  * key, so one of another name or size is the client's mistake: `bad_request`, before any reserve or take.
  */
 export async function resume(d: Deps, owner: store.Owner, req: CreateRequest): Promise<Created | null> {
-  const found = await store.findOpen(d.db, owner, req.fingerprint, d.now());
+  const found = await whenOpened(d, () => store.findOpen(d.db, owner, req.fingerprint, d.now()));
   if (!found) return null;
   if (found.bytes !== req.bytes || found.name !== req.name) return no("bad_request");
-  if (found.r2UploadId === "") return no("upload_busy");
-  const answer = await answerFor(d, found);
-  return answer.ok ? yes({ created: false, answer: answer.value }) : answer;
+  return replayOf(d, found);
 }
 
 // ---- parts ----
 
-/** URLs for the given pending parts: the Worker's own path in proxy mode, presigned R2 URLs in direct mode. */
-async function mint(d: Deps, row: store.UploadRow, parts: number[]): Promise<Out<PartUrl[]>> {
-  if (parts.length === 0) return yes([]);
-  // A guest's part goes through the Worker only: a presigner here would sign against the library bucket.
-  if (!d.presigner || d.config.library.uploadMode === "proxy" || row.bucket === "guest") {
-    const base = row.bucket === "guest" ? "/api/stage" : "/api/uploads";
-    return yes(parts.map((n) => ({ n, url: `${base}/${row.id}/parts/${n}` })));
-  }
-  const now = d.now();
-  const ttl = ttlMs(d);
-  if (!(await store.chargeMints(d.db, row.id, parts.length, now, { ttlMs: ttl, refill: MINT_BATCH }))) {
-    return no("rate_limited", Math.ceil((ttl - ((now - row.createdAt) % ttl)) / 1000));
-  }
-  const classA = await d.spend.charge("A", parts.length);
-  if (!classA.ok) return spendFailure(classA);
-  const signer = d.presigner;
-  return yes(
-    await Promise.all(
-      parts.map(async (n) => ({
-        n,
-        ...(await signer.part(row, n, partSize(row, n))),
-      })),
-    ),
-  );
+/** The Worker's own path for each part. */
+function partUrls(row: store.UploadRow, parts: number[]): PartUrl[] {
+  const base = row.bucket === "guest" ? "/api/stage" : "/api/uploads";
+  return parts.map((n) => ({ n, url: `${base}/${row.id}/parts/${n}` }));
 }
 
-/** The parts a client asks URLs for, minus those already stored (a done part is never minted again). */
+/** Counts one part send against the upload's budget (`chargeSend`). The refusal, or null to go on. */
+async function overBudget(d: Deps, row: store.UploadRow, refill: number): Promise<Out<never> | null> {
+  const now = d.now();
+  if (await store.chargeSend(d.db, row.id, now, { refillMs: SEND_REFILL_MS, refill })) return null;
+  return no("rate_limited", Math.ceil((SEND_REFILL_MS - ((now - row.createdAt) % SEND_REFILL_MS)) / 1000));
+}
+
+/** The parts a client asks URLs for, minus those already stored. */
 export async function urlsFor(d: Deps, row: store.UploadRow, wanted: number[]): Promise<Out<PartUrl[]>> {
   if (!store.isOpen(row)) return no("upload_gone");
   if (wanted.some((n) => !validPart(row, n))) return no("bad_request");
   const done = new Set((await store.doneParts(d.db, row.id)).map((p) => p.n));
-  return mint(
-    d,
-    row,
-    wanted.filter((n) => !done.has(n)),
+  return yes(
+    partUrls(
+      row,
+      wanted.filter((n) => !done.has(n)),
+    ),
   );
 }
 
@@ -351,6 +372,14 @@ export async function putPart(
 ): Promise<Out<{ n: number; etag: string }>> {
   if (!store.isOpen(row)) return no("upload_gone");
   if (!validPart(row, n) || length !== partSize(row, n)) return no("bad_request");
+  const guest = row.bucket === "guest";
+  const over = await overBudget(d, row, guest ? 0 : URL_BATCH);
+  if (over) {
+    if (!guest) return over;
+    // A guest's budget never refills: the upload closes, so adding the file again starts one instead of resuming this.
+    await reclaim(d.guestMp, row, () => store.closeGuest(d.db, row.id, d.now()));
+    return no("upload_gone");
+  }
   const classA = await d.spend.charge("A", 1);
   if (!classA.ok) return spendFailure(classA);
   let etag: string;
@@ -361,28 +390,6 @@ export async function putPart(
   }
   if (!(await store.recordPart(d.db, row.id, n, etag, length, d.now()))) return no("upload_gone");
   return yes({ n, etag });
-}
-
-/**
- * A direct part's confirmation: the client reports the ETag R2 returned, and the size must be the part's. Proxy mode
- * has none: the Worker recorded R2's own ETag, which a client must not overwrite (UP-08).
- */
-export async function confirmPart(
-  d: Deps,
-  row: store.UploadRow,
-  n: number,
-  etag: string,
-  bytes: number,
-): Promise<Out<{ n: number; confirmed: number; total: number }>> {
-  if (modeOf(d) !== "direct") return no("bad_request");
-  if (!store.isOpen(row)) return no("upload_gone");
-  if (!validPart(row, n) || bytes !== partSize(row, n)) return no("bad_request");
-  if (!(await store.recordPart(d.db, row.id, n, cleanEtag(etag), bytes, d.now()))) return no("upload_gone");
-  return yes({
-    n,
-    confirmed: (await store.doneParts(d.db, row.id)).length,
-    total: row.parts,
-  });
 }
 
 // ---- complete ----
@@ -429,19 +436,10 @@ async function outcomeOf(d: Deps, row: store.UploadRow): Promise<Out<CompleteAns
 }
 
 /**
- * Joins the parts and settles the quota under the claim, then checks the stored file. `last` is the final part's
- * confirmation riding on complete in direct mode (O5); it is checked before the claim, so a bad one changes nothing.
- * The part list itself always comes from D1 (UP-08).
+ * Joins the parts and settles the quota under the claim, then checks the stored file. The part list always comes from
+ * D1, never from the caller (UP-08).
  */
-export async function completeLibrary(
-  d: Deps,
-  row: store.UploadRow,
-  last?: { n: number; etag: string; bytes: number },
-  onClash?: Clash,
-): Promise<Out<CompleteAnswer>> {
-  if (last && (modeOf(d) !== "direct" || last.n !== row.parts || last.bytes !== partSize(row, last.n))) {
-    return no("bad_request");
-  }
+export async function completeLibrary(d: Deps, row: store.UploadRow, onClash?: Clash): Promise<Out<CompleteAnswer>> {
   const now = d.now();
   if (!(await store.claim(d.db, row.id, now))) {
     const current = await store.get(d.db, row.id);
@@ -452,7 +450,6 @@ export async function completeLibrary(
   const give = async (error: ErrorCode | AppError) =>
     (await reclaim(d.mp, row, () => releaseLibrary(d.db, owned, d.now(), now))) ? no(error) : outcomeOf(d, row);
 
-  if (last) await store.recordPart(d.db, row.id, last.n, cleanEtag(last.etag), last.bytes, now);
   const done = await store.doneParts(d.db, row.id);
   const whole = done.length === row.parts && done.every((p, i) => p.n === i + 1 && p.bytes === partSize(row, p.n));
   if (!whole) {
@@ -492,7 +489,11 @@ export async function settleAndCheck(
 ): Promise<Out<CompleteAnswer>> {
   const owned = { id: row.id, userId: row.userId as string, fileId: row.fileId, bytes: row.bytes };
   const replaceDays = onClash === "replace" ? d.config.library.trashDays : undefined;
-  if (await settleLibrary(d.db, owned, claimToken, d.now(), replaceDays)) return checkFile(d, targetOf(row));
+  if (await settleLibrary(d.db, owned, claimToken, d.now(), replaceDays)) {
+    // Before the check, which can take a minute and a half: the replaced file is down by then.
+    await d.afterSettle?.(owned.userId);
+    return checkFile(d, targetOf(row));
+  }
   return (await reclaim(d.mp, row, () => releaseLibrary(d.db, owned, d.now(), claimToken)))
     ? no("upload_gone")
     : outcomeOf(d, row);

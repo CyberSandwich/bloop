@@ -3,11 +3,11 @@
 /** @import {ClaimResponse, ErrorCode, PhoneView} from "../../../src/shared/protocol.ts" */
 import { bootCode, KEPT, takeClaim } from "../core/boot-code.js";
 import { openChannel, refusal } from "../core/channel.js";
-import { onRefusal } from "../core/states.js";
-import { PID_KEY, refOf } from "../core/store.js";
+import { CLAIM_KEY, PID_KEY, refOf, SID_KEY } from "../core/store.js";
 import { wsUrl } from "../core/ui.js";
 import { LIVE_CLAIM } from "../shared/session.js";
-import { api, c, drop, pids, store } from "./page.js";
+import { api, c, drop, home, pids, store } from "./page.js";
+import { onRefusal } from "./states.js";
 
 /**
  * @param {{render: () => void, fail: (code: ErrorCode, retry?: (() => void) | null) => void, setView: (view: PhoneView, pid?: string | null) => void}} page
@@ -16,6 +16,8 @@ import { api, c, drop, pids, store } from "./page.js";
 export function createClaim({ render, fail, setView }, { list, link }) {
   /** The page opened with no code and no pairing: someone typed /a. */
   let nocode = false;
+  /** The key of a claim that got no answer: it may have landed. @type {string | null} */
+  let unanswered = null;
 
   /** Follows the pairing live; a pushed error ends it (cancel elsewhere, Start Over, timeout). */
   function attach(/** @type {string} */ pid) {
@@ -55,13 +57,29 @@ export function createClaim({ render, fail, setView }, { list, link }) {
     if (x.kind === "guest") c.files = [];
   }
 
+  /**
+   * The list, once the number is picked. This tab's own demo screen shows it to nobody (`home`): the tab reads it there
+   * with the screen's credential and picks it, so the server asks one pick of every claim.
+   * @param {ClaimResponse | PhoneView} x
+   */
+  async function proceed(x) {
+    if (!x.choices) return list.listOwn(x.kind);
+    if (!home()) return;
+    const screen = await api.get("/api/screen/state", store.get(SID_KEY));
+    const res = screen.ok ? await api.post("/api/match", { choice: screen.value.match ?? "" }, c.pid) : screen;
+    if (!res.ok) return fail(res.error, () => proceed(x));
+    setView(res.value.view);
+    list.listOwn(x.kind);
+  }
+
   /** @param {ClaimResponse} claimed */
   function paired(claimed) {
     pids.set(PID_KEY, claimed.pid);
+    store.set(CLAIM_KEY, claimed.pid);
     learn(claimed);
     attach(claimed.pid);
     render();
-    if (!claimed.choices) list.listOwn(claimed.kind);
+    void proceed(claimed);
   }
 
   /** The tab's X-Bloop-Nonce: 32 random bytes as unpadded base64url, the owner of a signed-out claim's key (REL-14). */
@@ -81,12 +99,21 @@ export function createClaim({ render, fail, setView }, { list, link }) {
    * one goes the guest way, which asks for no account.
    * @param {string} code
    * @param {string} [key]
+   * @param {boolean} [late] signing in outlasted the kept code: nothing is sent, it reads as a code gone meanwhile
    * @returns {Promise<void>}
    */
-  async function claim(code, kind = "owner", key = crypto.randomUUID(), resumed = false) {
+  async function claim(code, kind = "owner", key = crypto.randomUUID(), resumed = false, late = false) {
     const headers = { "Idempotency-Key": key, "X-Bloop-Nonce": nonce() };
-    const res = await api.call("POST", "/api/claim", { body: { code, kind }, headers });
+    // Before it is sent: left before the answer, only this tells the tab's screen whose claim it is (screen-boot.js).
+    const sid = store.get(SID_KEY);
+    if (sid) store.set(CLAIM_KEY, refOf(sid));
+    const res = late
+      ? /** @type {const} */ ({ ok: false, error: "code_expired" })
+      : await api.call("POST", "/api/claim", { body: { code, kind }, headers });
     if (res.ok) return paired(res.value);
+    // Refused, nothing of this tab's is claimed; unanswered, it may be, whatever its next try is told.
+    if (refusal(res.error) === "offline") unanswered = key;
+    else if (key !== unanswered) store.remove(CLAIM_KEY);
     const auth = res.error === "auth_required";
     if (auth || (resumed && (res.error === "code_unknown" || res.error === "code_expired"))) {
       const who = api.get("/api/me");
@@ -103,16 +130,16 @@ export function createClaim({ render, fail, setView }, { list, link }) {
     if (!res.ok) {
       const kind = refusal(res.error);
       if (kind !== "dead") return fail(kind === "offline" ? "offline" : res.error, () => resume(pid));
+      // A tab the phone threw away comes back here once its session is over: the code it scanned has expired. The pid is
+      // gone, so the next opening reads as no code ("Scan the Code").
       drop(pid);
-      // A dead pid reads as no pairing ("Scan the Code").
-      nocode = true;
       return fail("pairing_invalid");
     }
     const view = /** @type {PhoneView} */ (res.value);
     learn(view);
     setView(view, pid);
     attach(pid);
-    if (view.confirmed && LIVE_CLAIM.includes(view.state)) list.listOwn(view.kind);
+    if (LIVE_CLAIM.includes(view.state)) void proceed(view);
   }
 
   return {
@@ -128,7 +155,7 @@ export function createClaim({ render, fail, setView }, { list, link }) {
       }
       const kept = takeClaim(store);
       // The owner claim again with its key, so a lost answer still replays.
-      if (kept) return claim(kept.code, "owner", kept.key, true);
+      if (kept) return claim(kept.code, "owner", kept.key, true, kept.late);
       if (pid) return resume(pid);
       nocode = true;
       fail("pairing_invalid");

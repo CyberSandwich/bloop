@@ -4,6 +4,8 @@ import { toHex } from "../ids.ts";
 import { concat, latin1, majorBrand, readCapped } from "../seams/guest-drop/bytes.ts";
 import { PDF_WINDOW_BYTES, scanPdfChunks } from "../seams/guest-drop/pdf-scan.ts";
 import {
+  type Hashes,
+  hashesSchema,
   isDocument,
   KIND_BY_EXT,
   type Kind,
@@ -216,6 +218,37 @@ export function checkMeta(bytes: Uint8Array, ctx: { kind: Kind }) {
   if ((ctx.kind === "image") !== (m.image !== undefined)) throw new OutputError("meta.json", "image");
   if (m.info && ctx.kind !== "image") throw new OutputError("meta.json", "info");
   return m;
+}
+
+// ---------------------------------------------------------------- the hash job's check.json
+
+/** The page hashes a check.json must hold: a picture file is one page, a video has none. */
+const hashedPages = (ctx: { kind: Kind; rendered: number }): number =>
+  ctx.kind === "image" ? 1 : ctx.kind === "video" ? 0 : ctx.rendered;
+
+/** check.json, parsed: one hash for every page and counts that add up, or null. */
+export function checkHashes(raw: unknown, ctx: { kind: Kind; rendered: number }): Hashes | null {
+  const r = hashesSchema.safeParse(raw);
+  return r.success && r.data.pages.length === hashedPages(ctx) ? r.data : null;
+}
+
+const LOOKUPS_MAX = 4000;
+
+/**
+ * Every hash to look up of a stored check.json, or "unknown" unless it covers the whole file: never a shorter list. A
+ * picture is as many entries as it has different hashes, all of its quality, so a match of any is a match of the picture.
+ */
+export function hashesOf(
+  raw: unknown,
+  ctx: { kind: Kind; rendered: number; total: number },
+): { hash: string; quality: number }[] | "unknown" {
+  if (hashedPages(ctx) < 1 || ctx.total !== ctx.rendered) return "unknown";
+  const checked = checkHashes(raw, ctx);
+  if (!checked || checked.pictures.skipped > 0) return "unknown";
+  const all = [...checked.pages, ...checked.pictures.hashes].flatMap(({ hash, turned, quality }) =>
+    [hash, ...turned].map((h) => ({ hash: h, quality })),
+  );
+  return all.length > LOOKUPS_MAX ? "unknown" : all;
 }
 
 // ---------------------------------------------------------------- per-piece streaming guard

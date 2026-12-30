@@ -1,11 +1,20 @@
 // The one pre-flight of a picked or dropped file, before a byte moves: its type (the format table), then its size. The
 // library's intake and the phone's Add a File both ask it; each adds its own caps (the quota, the session's places).
 // The server checks again, and the bytes themselves (DROP-02).
-import { glyphOf, isFormat } from "../shared/formats.js";
+import { EXTS, glyphOf, isFormat, presentable } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
 
 /** Not a type bloop stores: a HEIC is sent only as the JPEG this browser can make of it (design.md, Upload). */
 export const HEIC = /\.(heic|heif)$/i;
+
+const accept = (/** @type {readonly string[]} */ exts) => exts.map((ext) => `.${ext}`).join(",");
+/** What a picker offers: every type the format table names. */
+export const ACCEPT = accept(EXTS);
+/** The phone's: with no HEIC in it an iPhone hands a photo over as a JPEG, which any browser can send (core/photo.js). */
+const PHONE_EXTS = EXTS.filter((ext) => !HEIC.test(`.${ext}`));
+export const PHONE_ACCEPT = accept(PHONE_EXTS);
+/** A guest's and the demo's: what a screen shows with no conversion (routes/stage.ts), and every photo, which is sent as a JPEG or PNG. */
+export const GUEST_ACCEPT = accept(PHONE_EXTS.filter((ext) => glyphOf(ext) === "image" || presentable(ext, false)));
 
 /** @param {string} name @returns {string} the extension, lower case, without its dot; "" for none */
 const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";

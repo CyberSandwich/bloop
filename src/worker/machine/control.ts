@@ -6,18 +6,28 @@ import { type ItemRef, sameShown, shownFault, showOf } from "../items.ts";
 import type { Effect, EventOf, Machine, MachineConfig, StartCause, Step } from "../machine.ts";
 import { close, endSession, fail, ok, PRE_APPROVAL, SECOND, type Session, unconfirmed, withStart } from "./step.ts";
 
-/** The kinds a live screen pages through in its viewer; anything else it only opens. */
-const LIVE_VIEWER: readonly ItemKind[] = ["deck", "pdf", "doc"];
+/** The kinds a live screen shows in its viewer; anything else it only opens. */
+const LIVE_VIEWER: readonly ItemKind[] = ["deck", "pdf", "doc", "image", "video"];
 
 /**
  * A live session takes a command from a confirmed owner's phone, or the screen's own report (a reload resuming its
- * page), and only for an item its viewer pages through (PAIR-13).
+ * page), and only for an item its viewer shows (PAIR-13).
  */
 function liveRefusal(m: Machine, ev: EventOf<"control">, items: readonly ItemRef[]): "wrong_state" | null {
   if (ev.from === "phone" && (m.pairing?.kind !== "owner" || unconfirmed(m))) return "wrong_state";
   const item = items.find((i) => i.id === ev.shown.item);
   const show = item?.kind === "file" ? showOf(item) : null;
   return show !== null && LIVE_VIEWER.includes(show) ? null : "wrong_state";
+}
+
+/** Whether the phone's latest turn is not on the screen yet. */
+export const awaits = (session: Session | null): boolean => (session?.phoneV ?? 0) > (session?.screenV ?? 0);
+
+/** The screen drew the phone's latest turn: the phone is told, since it says so while it waits. */
+export function seen(m: Machine, ev: EventOf<"seen">): Step {
+  if (!IN_SESSION.includes(m.state) || !m.session) return fail("wrong_state");
+  if (!awaits(m.session) || ev.base < (m.session.phoneV ?? 0)) return ok(m);
+  return ok({ ...m, session: { ...m.session, screenV: Math.min(ev.base, m.v) } }, [{ fx: "push", to: "phone" }]);
 }
 
 export function control(m: Machine, ev: EventOf<"control">): Step {
@@ -35,7 +45,9 @@ export function control(m: Machine, ev: EventOf<"control">): Step {
   // Seqs order one sender only. A screen report built on a view from before the phone's latest turn is older than
   // it, so it changes nothing (REL-13); a report with no base (a client from before it) is not ordered.
   if (ev.from === "screen" && ev.base !== undefined && ev.base < (m.session.phoneV ?? 0)) return ok(m);
-  const withSeq = { ...m.session, seq: { ...seq, [ev.from]: ev.seq } };
+  // A report on the phone's latest turn also says that the turn is on the screen.
+  const drew = ev.from === "screen" ? { screenV: Math.min(ev.base ?? m.v, m.v) } : {};
+  const withSeq = { ...m.session, seq: { ...seq, [ev.from]: ev.seq }, ...drew };
   // The screen's report is a sign the session started; the phone's command is not, since the screen may be dark.
   const { session, effects } = ev.from === "screen" ? withStart(withSeq, ev.now) : { session: withSeq, effects: [] };
   // `steps` is the screen's to report: a phone's is dropped (a phone that echoes its view still works), and on the
@@ -44,8 +56,11 @@ export function control(m: Machine, ev: EventOf<"control">): Step {
   const { steps: _echoed, ...bare } = ev.shown;
   const keep = was?.item === ev.shown.item && was.page === ev.shown.page ? was.steps : undefined;
   const shown: Shown = ev.from === "phone" ? { ...bare, ...(keep === undefined ? {} : { steps: keep }) } : ev.shown;
-  // Absolute: the same `shown` again is stored for its seq and pushes nothing.
-  if (sameShown(was, shown)) return ok({ ...m, session }, effects);
+  // Absolute: the same `shown` again is stored for its seq and pushes nothing, unless the phone waits for it.
+  if (sameShown(was, shown)) {
+    const told: Effect[] = awaits(m.session) && !awaits(session) ? [{ fx: "push", to: "phone" }] : [];
+    return ok({ ...m, session }, [...effects, ...told]);
+  }
   const firstShownAt = session.firstShownAt ?? ev.now;
   const phoneV = ev.from === "phone" ? { phoneV: m.v + 1 } : {};
   return ok({ ...m, session: { ...session, shown, firstShownAt, ...phoneV } }, [
@@ -72,11 +87,18 @@ export function length(m: Machine, ev: EventOf<"length">, cfg: MachineConfig): S
   return ok({ ...m, session: { ...session, endsAt, auditedEndsAt: audited ? endsAt : base } }, effects);
 }
 
-/** A launch hands the file to an app, which has started nothing until it fetches: the cause if none comes. */
+/**
+ * A launch hands the file to an app, which has started nothing until it fetches: the cause if none comes. It may arrive
+ * after the fetch, or after a HEAD or the viewer already opened the session, which stays open.
+ */
 export function launched(m: Machine, ev: EventOf<"launched">): Step {
-  if (m.state !== "approved" || !m.session) return fail("wrong_state");
+  if (!IN_SESSION.includes(m.state) || !m.session) return fail("wrong_state");
+  const state = m.state === "approved" ? "opening" : m.state;
+  if (state === m.state && m.session.openMode === ev.mode) return ok(m);
   const session = { ...m.session, openMode: ev.mode, ...withCause(m.session, "launch_no_fetch") };
-  return ok({ ...m, state: "opening", session }, [{ fx: "push", to: "both" }]);
+  // Kept on the pairing, as a download is: a phone that slept through the session still has to say what to close.
+  const pairing = ev.mode === "protocol" && m.pairing ? { ...m.pairing, launched: true } : m.pairing;
+  return ok({ ...m, state, pairing, session }, [{ fx: "push", to: "both" }]);
 }
 
 export function fetched(m: Machine, ev: EventOf<"fetched">): Step {

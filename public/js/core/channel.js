@@ -13,8 +13,8 @@ const FATAL = /** @type {ReadonlySet<ErrorCode>} */ (new Set(["unauthorized", "p
 export const refusal = (code) =>
   code === "offline" || code === "service_down" ? "offline" : FATAL.has(code) ? "dead" : "retry";
 
-/** Reconnect delays after the 1st, 2nd, ... failure; the last repeats. */
-const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000, 30_000];
+/** Reconnect delays after the 1st, 2nd, ... failure; 30 s from the fifth on. */
+const RECONNECT_DELAYS = [1000, 2000, 5000, 10_000];
 /** A socket with no first frame by now is abandoned and polling starts at once (a proxy that holds the upgrade). */
 const CONNECT_TIMEOUT_MS = 4000;
 /** Once the socket is found blocked, it is tried again this often while polling carries the page. */
@@ -22,16 +22,12 @@ const BLOCKED_PROBE_MS = MINUTE_MS;
 
 /**
  * Half to all of a step, so screens that lost their sockets together (a deploy) do not return in the same second.
- * @param {number} ms @param {() => number} [random] in [0, 1)
+ * @param {number} ms
  */
-const jitter = (ms, random = Math.random) => (0.5 + random() / 2) * ms;
+const jitter = (ms) => (0.5 + Math.random() / 2) * ms;
 
-/**
- * @param {number} failures consecutive failures, 1 for the first
- * @param {() => number} [random] in [0, 1)
- */
-const reconnectDelay = (failures, random = Math.random) =>
-  jitter(RECONNECT_DELAYS[Math.min(Math.max(failures, 1), RECONNECT_DELAYS.length) - 1] ?? 30_000, random);
+/** The wait after the `n`th failure in a row (1 for the first), spread by `jitter`. @param {number} n */
+export const retryIn = (n) => jitter(RECONNECT_DELAYS[n - 1] ?? 30_000);
 
 /** The tab's memory that its network swallows the socket; not a `bloop.` key, so a session's end keeps it. */
 const BLOCKED_KEY = "ws";
@@ -45,6 +41,10 @@ export function openChannel(o) {
   let live = false;
   /** @type {SocketLike | null} */
   let socket = null;
+  /** The socket that has said its hello: the server takes one from each. @type {SocketLike | null} */
+  let greeted = null;
+  /** What a hello says beside the credential. @type {{fo?: "main"}} */
+  let extra = {};
   /** @type {ReturnType<typeof setTimeout> | null} */
   let retryTimer = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -85,19 +85,22 @@ export function openChannel(o) {
         auth: o.credential,
         hidden,
         active: () => !closed && !live,
-        fatal: (code) => {
-          if (!FATAL.has(code)) return false;
-          stop();
-          o.onError(code);
-          return true;
-        },
+        fatal: (code) => FATAL.has(code) && refused(code),
         onView: o.onView,
         onLink: o.onLink,
       }),
     ));
   /** Polls now; one loop at a time. */
   const startPolling = () => {
-    if (!closed && !live) void poll().then((p) => !closed && !live && p.start());
+    if (closed || live) return;
+    poll().then(
+      (p) => !closed && !live && p.start(),
+      () => {
+        // The network went before the polling was ever loaded: that is offline too, and the next failure asks again.
+        poller = null;
+        if (!closed && !live) o.onLink("offline");
+      },
+    );
   };
   const stopPolling = () => void poller?.then((p) => p.stop());
 
@@ -109,7 +112,7 @@ export function openChannel(o) {
     failures += 1;
     // Three failed reconnects in a row start the polling fallback.
     if (failures >= 3) startPolling();
-    retryTimer = setTimeout(connect, flag() ? jitter(BLOCKED_PROBE_MS) : reconnectDelay(failures));
+    retryTimer = setTimeout(connect, flag() ? jitter(BLOCKED_PROBE_MS) : retryIn(failures));
   }
 
   function connect() {
@@ -121,7 +124,8 @@ export function openChannel(o) {
     ws.onopen = () => {
       opened = true;
       lastHeard = Date.now();
-      ws.send(encodeFrame({ t: "hello", [o.helloKey]: o.credential }));
+      ws.send(encodeFrame({ t: "hello", [o.helloKey]: o.credential, ...extra }));
+      greeted = ws;
       void import("./health.js").then((m) => {
         if (socket !== ws) return;
         health = m.watch({
@@ -129,10 +133,7 @@ export function openChannel(o) {
           heard: () => lastHeard,
           hidden,
           drop,
-          replace: (w) => {
-            drop(w);
-            nudge();
-          },
+          replace,
         });
       });
     };
@@ -145,8 +146,13 @@ export function openChannel(o) {
       } catch {
         return;
       }
-      if (frame?.v !== 1) return;
-      if (frame.t === "pong") return;
+      if (frame?.v !== 1 || frame.t === "pong") return;
+      // Also the answer to a hello that came late, over a session that runs on: a read decides, while the socket retries.
+      // Before the block below: a refusal is no connection, so the retries keep their growing wait.
+      if (frame.t === "error" && frame.code === "unauthorized") {
+        drop(ws);
+        return startPolling();
+      }
       if (!live) {
         live = true;
         failures = 0;
@@ -160,10 +166,8 @@ export function openChannel(o) {
       if (frame.t === "state") {
         pushed += 1;
         o.onView(frame.view);
-      } else if (frame.t === "error") {
-        if (FATAL.has(frame.code)) stop();
-        o.onError(frame.code);
-      } else o.onFrame?.(frame);
+      } else if (frame.t === "error") refused(frame.code);
+      else o.onFrame?.(frame);
     };
     ws.onclose = ws.onerror = () => drop(ws);
     // A proxy that holds the upgrade (or the first frame) fires neither close nor error: poll now, retry the socket.
@@ -185,10 +189,23 @@ export function openChannel(o) {
     lost();
   }
 
+  /** Drops it and connects again now. @param {SocketLike} ws */
+  function replace(ws) {
+    drop(ws);
+    nudge();
+  }
+
   /** @param {SocketLike} ws */
   function shut(ws) {
     ws.onclose = ws.onerror = ws.onmessage = ws.onopen = null;
     ws.close();
+  }
+
+  /** Tells the page; a dead credential stops the channel first. @param {ErrorCode} code */
+  function refused(code) {
+    if (FATAL.has(code)) stop();
+    o.onError(code);
+    return true;
   }
 
   function stop() {
@@ -212,6 +229,11 @@ export function openChannel(o) {
     },
     nudge,
     refresh,
+    /** Every hello from now on says this too; a socket that has said its own is replaced. @param {typeof extra} more */
+    rehello(more) {
+      extra = more;
+      if (socket && socket === greeted) replace(socket);
+    },
     /**
      * The tab is visible again. A live socket is pinged when it has been quiet; one that is down reconnects, and its
      * hello carries the state (no read), or, polling, the next poll comes now.

@@ -71,7 +71,7 @@
   border-radius: var(--r-pill);
   background: var(--robin-deep);
   color: var(--surface);
-  box-shadow: var(--sh-tile);
+  box-shadow: var(--sh-lift);
   font-size: var(--fs-16);
   font-weight: 700;
   font-variant-numeric: tabular-nums;

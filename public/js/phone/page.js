@@ -32,7 +32,7 @@ export const c = {
   leaving: false,
   fault: null,
   words: null,
-  left: { ppt: false, download: false },
+  left: { ppt: false, download: false, shared: false },
 };
 
 export const look = () => ({

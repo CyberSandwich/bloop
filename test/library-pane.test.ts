@@ -13,9 +13,10 @@ import { file, folder, NOW, wire } from "./library-fixtures.ts";
 // core/ui.js listens on the window as it loads; the modules are loaded by a built path (the test types have no DOM).
 vi.stubGlobal("addEventListener", () => {});
 const load = (name: string) => import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/library/${name}.js`);
-const { fileProblem, kindOf, mediaOf } = await load("../core/drop");
-const { ACCEPT, groupByFolder, refusedToast, screen, walk } = await load("preflight");
-const { settled } = await load("media");
+const { ACCEPT, GUEST_ACCEPT, PHONE_ACCEPT, fileProblem, kindOf, mediaOf } = await load("../core/drop");
+const { groupByFolder, refusedToast, screen, walk } = await load("preflight");
+const { boxMedia, settled } = await load("media");
+const { setLinkSource } = await load("links");
 const { rowId, serverOwns, serviceToasts, upItem, withRows } = await load("upload");
 const { failLine } = await load("detail");
 const { supportLink } = await load("fix");
@@ -137,7 +138,7 @@ describe("the information rows", () => {
     const r = rows("wk");
     expect(r.get("Kind")).toBe("Folder");
     expect(r.get("Items")).toBe("4");
-    expect(r.get("Contents")).toBe("2 Presentations, 1 Folder, 1 Document");
+    expect(r.get("Contents")).toBe("2 Decks, 1 Folder, 1 Document");
     expect(r.get("Where")).toBe("All Files");
   });
 
@@ -159,7 +160,7 @@ describe("the information rows", () => {
       "heic",
       [
         ["Dimensions", "3024 x 4032 (12 MP)"],
-        ["Date Taken", "Nov 24, 2026 at 2:41 PM"],
+        ["Date Taken", "Nov 24, 2026 at 14:41"],
         ["Camera", "Apple iPhone 15 Pro"],
         ["Lens", "Back Camera"],
       ],
@@ -297,6 +298,32 @@ describe("when a box's face has its size", () => {
   });
 });
 
+describe("a box whose link does not come", () => {
+  // The phone's chooser has no links: asking again at every redraw froze its page.
+  it("shows the file's tile, and a redraw does not ask again", async () => {
+    const node = () => ({
+      cls: "",
+      append() {},
+      setAttribute(name: string, value: string) {
+        if (name === "class") this.cls = value;
+      },
+    });
+    vi.stubGlobal("document", { createElement: node, createElementNS: node });
+    const mint = vi.fn(() => Promise.resolve(null));
+    setLinkSource(mint);
+    let drawn: ReturnType<typeof node>[] = [];
+    let draws = 0;
+    // The limit ends the loop this test is about.
+    const repaint = () => {
+      if (++draws <= 20) drawn = boxMedia(get("pic"), { repaint });
+    };
+    repaint();
+    await new Promise((r) => setTimeout(r, 0));
+    expect([draws, mint.mock.calls.length]).toEqual([2, 1]);
+    expect(drawn[0]?.cls).toContain("fm-big");
+  });
+});
+
 const dropped = (name: string, size = 1) => new File([new Uint8Array(size)], name);
 // biome-ignore lint/suspicious/noExplicitAny: the browser's entry type is structural
 type Entry = any;
@@ -409,12 +436,12 @@ it("UP-15 what is not added is told once: one file keeps its own toast, several 
   expect(many.label).toContain("Unsupported File Type, Not Enough Space");
 });
 
-it("the picker accepts exactly every format the validators know", () => {
-  expect(ACCEPT.split(",").sort()).toEqual(
-    Object.keys(FORMATS)
-      .map((t) => `.${t}`)
-      .sort(),
-  );
+// Break: a type is added to the table and one of the pickers greys it out.
+it("the pickers offer every format the validators know, the phone's all but HEIC, a guest's what needs no conversion", () => {
+  const known = Object.keys(FORMATS).map((t) => `.${t}`);
+  expect(ACCEPT.split(",")).toEqual(known);
+  expect(PHONE_ACCEPT.split(",")).toEqual(known.filter((t) => t !== ".heic" && t !== ".heif"));
+  expect(GUEST_ACCEPT.split(",").sort()).toEqual([".gif", ".jpeg", ".jpg", ".mov", ".mp4", ".pdf", ".png", ".webp"]);
 });
 
 it("a JPEG with no rendition yet shows its original", () => {
@@ -481,9 +508,9 @@ describe("a failed file's card", () => {
     ["password", "Protected by a password", "convert_password"],
     ["unsupported", "Can't present this type", "convert_unsupported"],
     ["start_failed", "Couldn't prepare it to present here", "convert_start_failed"],
-    ["service_down", "Something went wrong on our side", "convert_internal"],
-    ["", "Something went wrong on our side", "convert_internal"],
-    ["weird", "Something went wrong on our side", "convert_internal"],
+    ["service_down", "Something went wrong at Bloop", "convert_internal"],
+    ["", "Something went wrong at Bloop", "convert_internal"],
+    ["weird", "Something went wrong at Bloop", "convert_internal"],
   ])(
     "code %s reads as its fix, a converter that failed to start as its own line, any other as ours",
     (code, line, told) => {
@@ -499,14 +526,14 @@ describe("a failed file's card", () => {
 
 describe("files the service refused are told once per kind", () => {
   const snap = (id: number, name: string, loaded: number) => ({ id, name, size: 10, loaded }) as never;
-  it("sent in full: one counted Failed to Prepare toast, Try Again asks again for every file", () => {
+  it("sent in full: one counted Couldn't Prepare toast, Try Again asks again for every file", () => {
     const retried: number[] = [];
     const toasts = serviceToasts(
       [snap(1, "a.pdf", 10), snap(2, "b.pdf", 10), snap(3, "c.pdf", 10)],
       (f: { id: number }) => retried.push(f.id),
     );
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ title: "3 Failed to Prepare", body: "", tone: "error" });
+    expect(toasts[0]).toMatchObject({ title: "Couldn't Prepare 3 Files", body: "", tone: "error" });
     toasts[0]?.action?.run();
     expect(retried).toEqual([1, 2, 3]);
   });

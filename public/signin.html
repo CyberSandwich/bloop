@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/auth-card.css">
     <link rel="stylesheet" href="/css/signin.css">
     <script type="module" src="/js/signin.js"></script>
   </head>
@@ -21,7 +22,7 @@
       <span class="framed logo" aria-hidden="true"><img src="/favicon.svg" width="32" height="32" alt=""><img class="name" src="/img/bloop-name.svg" width="92" height="32" alt=""></span>
     </header>
     <div id="mascot"></div>
-    <main id="main" class="column auth signin">
+    <main id="main" class="column auth auth-card signin">
       <noscript><p class="nojs">Logging in needs JavaScript, turn it on, then try again</p></noscript>
       <!-- biome-ignore lint/a11y/useSemanticElements: a switch of two buttons floating over the card, not a form's fieldset -->
       <div class="tabs glass" role="group" aria-label="Log In or Sign Up">
@@ -36,13 +37,15 @@
         <button type="button" class="btn primary" id="passkey" data-feature="signin-passkey" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg><span class="face"><span>Log In with a Passkey</span></span></button>
         <button type="submit" class="btn secondary" id="go" data-feature="signin-email"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg><span class="face"><span>Email a Code</span></span></button>
         <p class="small" id="legal" hidden>By continuing you confirm you are 18 or over and accept the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Notice</a></p>
+        <p class="small"><a href="/articles/reporting" target="_blank" rel="noopener">How to Report Something</a></p>
+        <p class="small" id="lost"><a href="mailto:hi@bloop.here?subject=Can%27t%20Log%20In" data-feature="signin-help">Can't Log In?</a></p>
         <!-- build:waitlist -->
         <a class="btn primary" id="waitlist" href="https://tally.so/r/Yj4KAN?source=signin" target="_blank" rel="noopener" data-feature="signin-waitlist" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/></svg><span class="face"><span>Join the Waitlist</span></span></a>
         <!-- /build:waitlist -->
       </form>
       <div id="step" hidden></div>
       <div id="captcha" class="captcha"></div>
-      <div class="notice" id="notice" role="status"></div>
     </main>
+    <div class="notice" id="notice" role="status"></div>
   </body>
 </html>

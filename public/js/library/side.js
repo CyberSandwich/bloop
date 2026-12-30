@@ -16,6 +16,7 @@ import { perform, register } from "./commands.js";
 import { device } from "./device.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
+import { names } from "./list.js";
 import { savePrefs } from "./prefs.js";
 import { mountPull, searchField } from "./pull.js";
 import { insetPx, room } from "./room.js";
@@ -33,6 +34,9 @@ const TYPE_TILE = {
   links: ["link", "link"],
   other: ["any", "file"],
 };
+
+// The list names itself by the same words.
+names.group = (key) => C.group[/** @type {keyof typeof C.group} */ (key)] ?? key;
 
 /** The add actions a docked sidebar can hold, in the order they leave when the window is too short (the last first). */
 const DOCKABLE = ["add-link", "new-folder", "upload"];
@@ -182,7 +186,7 @@ function current(s, place) {
 const pinPic = (it) => (it.isFolder ? glyph("folder") : el("span", { class: "fm-pin-pic" }, [kindTile(it)]));
 
 /**
- * Mounts the sidebar into #side, and the phone's second search field into #pull (pull.js). The sidebar's field is built
+ * Mounts the sidebar into #side, and the search field above the list into #pull (pull.js). The sidebar's field is built
  * once and never replaced, so what is typed in it keeps its caret.
  * @param {ReturnType<typeof import("./state.js").createStore>} state
  */
@@ -239,6 +243,11 @@ export function mountSide(state) {
     if (s.tree?.all.some((i) => !i.isFolder)) nodes.push(go("recents", "clock", F.recents, false));
     // While rows are dragged, Trash and Pinned are there to take them, though empty or folded.
     if (s.tree?.trash.length || s.carrying) nodes.push(go("trash", "trash-2", F.trash, true));
+    // Another page, so a link; there only while the server says public pages are on.
+    if (s.answer?.switches?.public === "on")
+      nodes.push(
+        keyed.get("page", [], () => el("a", { class: "fm-nav", href: "/page" }, [glyph("eye"), label(C.ownPage)])),
+      );
     const pins = s.pins.map((id) => liveItem(s, id)).filter((it) => it !== undefined);
     if (pins.length || s.carrying) {
       const open = !shut("pins") || !!s.carrying;
@@ -272,7 +281,7 @@ export function mountSide(state) {
         for (const g of types) {
           const on = s.view === "kind" && s.group === g;
           const [palette, ic] = TYPE_TILE[g] ?? TYPE_TILE.other ?? ["any", "file"];
-          const text = C.group[/** @type {keyof typeof C.group} */ (g)] ?? g;
+          const text = names.group(g);
           nodes.push(
             place(
               `type:${g}`,

@@ -42,7 +42,7 @@ const BARS = {
   // What is moving leads (`n`, the count), then Cancel, a folder to move into, and Move Here where it may land.
   move: [
     { id: "n" },
-    { id: "move-cancel" },
+    { id: "move-cancel", icon: "x", step: 4 },
     { id: "new-folder", icon: "folder-plus", step: 3 },
     { id: "move-here", tone: "ink" },
   ],
@@ -311,6 +311,8 @@ export function mountDock(state) {
       const key = b.apart ? b.id : "main";
       groups.set(key, [...(groups.get(key) ?? []), buttons.get(`${kind}:${b.id}`, face, () => buttonEl(face))]);
     }
+    // Read before a bubble that stays takes its new buttons.
+    const held = bars.contains(document.activeElement);
     const nodes = [...groups].map(([key, kids]) => {
       const bubble = bubbles.get(key, 0, () =>
         el("div", { class: "fm-bar glass", role: "toolbar", "data-bubble": key }),
@@ -321,6 +323,13 @@ export function mountDock(state) {
     bubbles.apply(bars, nodes);
     buttons.done();
     bubbles.done();
+    // The button that had the focus went with its bar (Move Here, Cancel): the list has it next, at its Tab stop.
+    if (held && !bars.contains(document.activeElement))
+      /** @type {HTMLElement | null} */ (
+        document.querySelector('#list .fm-row[tabindex="0"], #list button.fm-add')
+      )?.focus({
+        preventScroll: true,
+      });
     // The buttons' steps for the room there is, before a move reads where they end.
     fitSteps(bars);
     if (was) morphBar(dock, was);

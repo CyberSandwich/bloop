@@ -1,12 +1,25 @@
 // The typed code and its countdown: drawing a new code, copying it or the site's address, and the bar that runs down
 // the code's life.
 /** @import {CodeView} from "../../src/shared/protocol.ts" */
-import { qrLabel } from "./core/format.js";
 import { qrMatrix, qrPath } from "./core/qr.js";
 import { CODE_GRACE_MS, CODE_TTL_MS } from "./core/timing.js";
 import { setText } from "./core/ui.js";
 import { after, buttons, cancel, dom, s, serverNow } from "./screen-state.js";
 import { format } from "./shared/codes.js";
+
+/** Spoken form for the QR label: "K 7 M, Q 9 X". @param {string} code */
+function spelled(code) {
+  const chars = [...code];
+  return `${chars.slice(0, 3).join(" ")}, ${chars.slice(3).join(" ")}`;
+}
+
+/**
+ * The label design.md section 10 requires on the QR image.
+ * @param {string} code
+ * @param {string} host
+ */
+const qrLabel = (code, host) =>
+  `QR code, scan with your phone, or enter the code ${spelled(code)} at ${host} slash code`;
 
 function uncopied() {
   for (const b of [buttons.site, buttons.copy]) b.classList.remove("is-copied");
@@ -20,6 +33,13 @@ export function updateCount() {
   dom.count.style.setProperty("--left", String(left));
 }
 
+/** No code on the card: the one it held cannot be claimed any more. */
+export function dropCode() {
+  s.shown = null;
+  setText(dom.typedCode, "");
+  dom.qrPanel.classList.add("is-empty");
+}
+
 export function drawCode(/** @type {CodeView} */ code) {
   if (code.code === s.shown) return;
   const first = s.shown === null;
@@ -28,6 +48,8 @@ export function drawCode(/** @type {CodeView} */ code) {
   cancel("copied");
   uncopied();
   const paint = () => {
+    // Dropped or replaced while it faded.
+    if (s.shown !== code.code) return;
     dom.qrPathEl.setAttribute("d", qrPath(qrMatrix(code.qrUrl)));
     dom.qrSvg.setAttribute("aria-label", qrLabel(code.code, location.host));
     setText(dom.typedCode, format(code.code));

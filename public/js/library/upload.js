@@ -10,6 +10,7 @@ import { createApi } from "../core/api.js";
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { V } from "../core/copy-library-pane.js";
+import { ACCEPT } from "../core/drop.js";
 import { crossfade, fade, glide, timing } from "../core/motion.js";
 import { codeToast } from "../core/refusal.js";
 import { still } from "../core/still.js";
@@ -23,7 +24,7 @@ import { register } from "./commands.js";
 import { resolveClashes } from "./dialogs.js";
 import { move, paintUp } from "./list.js";
 import { MENU_ICONS } from "./menu-icons.js";
-import { ACCEPT, groupByFolder, refusedToast, screen, walk } from "./preflight.js";
+import { groupByFolder, refusedToast, screen, walk } from "./preflight.js";
 import { store } from "./state.js";
 import { fileItem, pathOf } from "./tree.js";
 
@@ -61,7 +62,6 @@ export function upItem({ id, name, bytes, parent, at, paused }) {
       status: "checking",
       createdAt: at,
       updatedAt: at,
-      selected: false,
       disabled: false,
       derived: { state: "none" },
       ...(parent ? { folderId: parent } : {}),
@@ -112,7 +112,7 @@ export const rowId = (f) => f.fileId ?? `up:${f.id}`;
  */
 export function serviceToasts(files, retry) {
   return [
-    { one: V.couldntPrepare, many: V.failedPrepare, group: files.filter((f) => f.loaded >= f.size) },
+    { one: F.failed, many: V.failedPrepare, group: files.filter((f) => f.loaded >= f.size) },
     { one: V.couldntUpload, many: V.failedUpload, group: files.filter((f) => f.loaded < f.size) },
   ].flatMap(({ one: single, many, group }) => {
     const [one] = group;
@@ -461,9 +461,9 @@ export function start({ engine, post = makeFolder } = {}) {
 /** A row's picture that stands for a passing state: an upload's kind tile over its fill, or the converting ring. */
 const PASSING = ".fm-row.upload, .fm-row:has(.fm-conv)";
 /** The parts of a row's picture box that are not its picture. */
-const NOT_PICTURE = ".fm-box, .fm-chev, .fm-mark";
+const NOT_PICTURE = ".fm-box, .fm-mark";
 
-/** The picture in a row's box, without the tick and the chevrons. @param {Element | null | undefined} row */
+/** The picture in a row's box, without the tick and the folder's arrow. @param {Element | null | undefined} row */
 const pictureOf = (row) => [...(row?.querySelector(".fm-pic")?.children ?? [])].filter((n) => !n.matches(NOT_PICTURE));
 
 /**

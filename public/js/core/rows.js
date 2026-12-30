@@ -21,10 +21,10 @@ export const linkTo = (
 export const linkRow = (/** @type {string} */ url, /** @type {string} */ cls, face) =>
   linkTo(url, { class: cls }, [...face, icon(ICONS["arrow-up-right"], true), el("span", { class: "sr" }, ["New Tab"])]);
 
-/** The index of the row that carries the rule above the links (components.css `.split`): the first link, when only files come before it; else -1. @param {readonly Item[]} items */
+/** The index of the row that carries the rule above the links (components.css `.split`): the first link, when anything comes before it; else -1. @param {readonly Item[]} items */
 export const splitAt = (items) => {
   const i = items.findIndex((item) => item.kind === "link");
-  return i > 0 && items.slice(0, i).every((item) => item.kind === "file") ? i : -1;
+  return i > 0 ? i : -1;
 };
 
 /** A 40 px tile holding the type glyph. @param {import("../types.js").IconPart[]} parts */
@@ -44,27 +44,16 @@ function thumb(parts, src, fit = false) {
 
 /**
  * The row's face from its parts: the tile, then the name (head and tail, for the middle ellipsis) over line 2.
- * @param {Node | null} pic none on a row of text alone @param {[string, string]} name @param {Node | null} line
+ * @param {Node} pic @param {[string, string]} name @param {Node} line
  * @returns {Node[]}
  */
 const rowBody = (pic, [head, tail], line) => [
-  ...(pic ? [pic] : []),
+  pic,
   el("span", { class: "row-text" }, [
     el("span", { class: "row-name" }, [el("span", { class: "head" }, [head]), el("span", { class: "tail" }, [tail])]),
-    ...(line ? [line] : []),
+    line,
   ]),
 ];
-
-/**
- * A row of text alone, the account and admin pages': the name over an optional line, then what ends it (a text action,
- * a chip).
- * @param {string} name @param {string} line @param {Node[]} [end]
- */
-export const textRow = (name, line, end = []) =>
-  el("div", { class: "row" }, [
-    ...rowBody(null, splitName(name), line ? el("span", { class: "small" }, [line]) : null),
-    ...end,
-  ]);
 
 /**
  * @param {Item} item

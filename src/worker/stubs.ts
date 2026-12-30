@@ -29,23 +29,21 @@ export function userLibraryStub(
   return ns.get(ns.idFromName(userId));
 }
 
-/** The user's open pages refetch; a socket that cannot be told reconnects and polls, so a failure is only logged. */
-export const tellChanged = (env: Pick<Env, "USER_LIBRARY" | "PUBLIC_ORIGIN">, userId: string): Promise<void> =>
-  userLibraryStub(env, userId)
-    .changed()
-    .catch(() => console.error(JSON.stringify({ evt: "library_changed_failed" })));
-
 export function directoryStub(env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN">): DurableObjectStub<Directory> {
   const ns = inJurisdiction(env.DIRECTORY as DurableObjectNamespace<Directory>, env.PUBLIC_ORIGIN);
   return ns.get(ns.idFromName("directory"));
 }
 
-/** One Converter per file version: the id is the pair, so a version has at most one live job. */
+/**
+ * One Converter per file version and job: the id is all three, so a version has at most one live conversion and one
+ * live hash job (convert/hash-job.ts), each with a record, an alarm and a container of its own.
+ */
 export function converterStub(
   env: Pick<Env, "CONVERTER" | "PUBLIC_ORIGIN">,
   fileId: string,
   version: number,
+  job: "convert" | "hash" = "convert",
 ): DurableObjectStub<Converter> {
   const ns = inJurisdiction(env.CONVERTER as DurableObjectNamespace<Converter>, env.PUBLIC_ORIGIN);
-  return ns.get(ns.idFromName(`${fileId}:v${version}`));
+  return ns.get(ns.idFromName(`${fileId}:v${version}${job === "hash" ? ":hash" : ""}`));
 }

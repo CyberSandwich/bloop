@@ -9,11 +9,13 @@ export type Policy =
   | "screen"
   | "library"
   | "auth"
+  | "preview"
   | "report"
   | "worker"
   | "api"
   | "api-revalidate"
   | "thumb"
+  | "page-view"
   | "file-origin"
   | "file-pptx"
   | "file-pdf"
@@ -81,6 +83,7 @@ const PAGE_OF: Readonly<Partial<Record<Policy, PermissionPage>>> = {
   app: "wake",
   library: "library",
   auth: "auth",
+  preview: "auth",
 };
 
 export const BASE_HEADERS: Readonly<Record<string, string>> = {
@@ -117,11 +120,13 @@ export const CSP: Readonly<Record<Policy, string>> = {
   screen: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; ${PAGE_TAIL}`,
   // The file manager is the app policy plus what the screen page has, so previews play, plus the frames a video link
   // plays in (public/js/shared/links.js playerOf): each player's own address, no wildcard, and no other page frames
-  // them. The file origin and the R2 endpoint are added at serve time.
+  // them. The file origin is added at serve time.
   library: `default-src 'none'; ${SELF}; media-src 'self'; connect-src 'self'; worker-src 'self'; frame-src ${PLAYER_FRAMES}; ${PAGE_TAIL}`,
   // Sign-in, invite, account and admin: the app policy plus the Turnstile widget; /report is the same
   // policy without the passkey permissions.
   auth: TURNSTILE_CSP,
+  // The member's page editor and admin: the sign-in policy, and a frame for `page-view`, which is the app's own.
+  preview: withSource(TURNSTILE_CSP, "frame-src", "'self'"),
   report: TURNSTILE_CSP,
   // A viewer worker script (the SheetJS and CSV workers, the pdf.js worker) fetches nothing and loads only its own
   // origin's scripts: a parsed file can never reach the network from inside it.
@@ -130,6 +135,10 @@ export const CSP: Readonly<Record<Policy, string>> = {
   "api-revalidate": API_CSP,
   // A same-origin link preview picture (PREVIEW-01): an image an <img> loads, never a frame.
   thumb: API_CSP,
+  // A member's public page as visitors will see it, in a frame of the app's own editor or admin panel: no script, no
+  // form, nothing from elsewhere, and no other site may frame it.
+  "page-view":
+    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin; frame-ancestors 'self'",
   // The workers.dev host answers only what it must; a document there could run nothing.
   "file-origin": "default-src 'none'; sandbox; frame-ancestors 'none'",
   "file-pptx": "default-src 'none'; sandbox; frame-ancestors 'none'",
@@ -160,12 +169,14 @@ const EXTRA: Readonly<Record<Policy, Record<string, string>>> = {
   screen: {},
   library: {},
   auth: {},
+  preview: {},
   report: {},
   worker: {},
   // X-Bloop marks an answer as ours, so the client can tell a campus filter's block page from a real reply.
   api: { "Cache-Control": "no-store", "X-Bloop": "1" },
   // A read the client revalidates with an ETag (the library list): kept private, never shared, never reused unasked.
   "api-revalidate": { "Cache-Control": "private, no-cache", "X-Bloop": "1" },
+  "page-view": { "Cache-Control": "no-store" },
   // The handler sets Cache-Control: a good picture is cached, a failure never is (it answers under `api`).
   thumb: {},
   // A cross-origin probe from the app reads it; the handler adds Access-Control-Allow-Origin.
@@ -196,12 +207,14 @@ export interface PlayerSources {
   scripts: string;
 }
 
-/** The player is the one response the app's own page frames, so it alone carries no X-Frame-Options. */
+/** The answers the app's own pages frame carry no X-Frame-Options: `frame-ancestors` says who may. */
+const FRAMED: ReadonlySet<Policy> = new Set(["file-player", "page-view"]);
+
 export function headersFor(policy: Policy, player?: PlayerSources): Record<string, string> {
   const base = { ...BASE_HEADERS };
   let csp = CSP[policy];
+  if (FRAMED.has(policy)) delete base["X-Frame-Options"];
   if (policy === "file-player") {
-    delete base["X-Frame-Options"];
     // Without sources it stays fail-closed: framed by no one, scripts of its host's own origin.
     if (player) {
       csp = csp
@@ -218,45 +231,33 @@ export function headersFor(policy: Policy, player?: PlayerSources): Record<strin
 }
 
 /**
- * `csp` with `sources` appended to `directive`, which is added when absent. How the file origin and the R2 EU
- * endpoint reach the policies: both come from configuration, so the static `_headers` cannot carry them.
+ * `csp` with `source` appended to `directive`, which is added when absent. How the file origin
+ * reaches the policies: it comes from configuration, so the static `_headers` cannot carry it.
  */
-function withSources(csp: string, directive: string, sources: readonly string[]): string {
-  if (sources.length === 0) return csp;
+function withSource(csp: string, directive: string, source: string): string {
   const parts = csp.split("; ");
   const at = parts.findIndex((p) => p === directive || p.startsWith(`${directive} `));
-  if (at < 0) parts.splice(1, 0, `${directive} ${sources.join(" ")}`);
-  else parts[at] = `${parts[at]} ${sources.join(" ")}`;
+  if (at < 0) parts.splice(1, 0, `${directive} ${source}`);
+  else parts[at] = `${parts[at]} ${source}`;
   return parts.join("; ");
 }
 
-/** What a page's CSP gains at serve time. Null entries add nothing. */
-export interface PageSources {
-  fileOrigin: string | null;
-  r2Endpoint: string | null;
-}
+/** Pages whose policy gains the file origin at serve time. */
+export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; frame?: boolean }>> = {
+  // `frame`: the page frames the animated player from the file origin (ANIM-01), and no other page frames anything.
+  "/s": { policy: "screen", frame: true },
+  "/library": { policy: "library" },
+};
 
-/** Pages whose policy is completed at serve time: the policy, and which of the two sources each takes. */
-export const DYNAMIC_PAGES: Readonly<Record<string, { policy: Policy; file: boolean; r2: boolean; frame?: boolean }>> =
-  {
-    // `frame`: the page frames the animated player from the file origin (ANIM-01), and no other page frames anything.
-    "/s": { policy: "screen", file: true, r2: false, frame: true },
-    "/a": { policy: "app", file: false, r2: true },
-    "/library": { policy: "library", file: true, r2: true },
-  };
-
-/** The full CSP of a dynamic page, or null for any other path. */
-export function pageCsp(page: string, sources: PageSources): string | null {
+/** The full CSP of a dynamic page, or null for any other path. No file origin adds nothing. */
+export function pageCsp(page: string, fileOrigin: string | null): string | null {
   const spec = DYNAMIC_PAGES[page];
   if (!spec) return null;
   let csp = CSP[spec.policy];
-  const file = spec.file && sources.fileOrigin ? [sources.fileOrigin] : [];
-  const r2 = spec.r2 && sources.r2Endpoint ? [sources.r2Endpoint] : [];
-  if (file.length > 0) {
-    for (const directive of ["img-src", "media-src"]) csp = withSources(csp, directive, file);
-  }
-  if (spec.frame && file.length > 0) csp = withSources(csp, "frame-src", file);
-  return withSources(csp, "connect-src", [...file, ...r2]);
+  if (!fileOrigin) return csp;
+  const directives = ["img-src", "media-src", "connect-src", ...(spec.frame ? ["frame-src"] : [])];
+  for (const directive of directives) csp = withSource(csp, directive, fileOrigin);
+  return csp;
 }
 
 const chosen = new WeakMap<Response, Policy>();
@@ -281,7 +282,7 @@ export const policyOf = (response: Response, fallback: Policy): Policy => chosen
 export function withHeaders(response: Response, policy: Policy): Response {
   const out = new Response(response.body, response);
   // The static layer's own base headers ride on the asset: the one that forbids framing must go too.
-  if (policy === "file-player") out.headers.delete("X-Frame-Options");
+  if (FRAMED.has(policy)) out.headers.delete("X-Frame-Options");
   for (const [name, value] of Object.entries(headersFor(policy, playerOf.get(response)))) out.headers.set(name, value);
   return out;
 }

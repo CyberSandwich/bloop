@@ -3,6 +3,17 @@
 // progress, a preview and a reason.
 /** @import {AddRec, PhonePage} from "../types.js" */
 
+/** Still on its way to the server. @type {readonly AddRec["state"][]} */
+const COMING = ["preparing", "uploading", "waiting", "checking"];
+
+/**
+ * Whether a guest's files can be shown now: one is ready, and none is still on its way, since Show takes the ready ones
+ * alone and ends the adding.
+ * @param {Pick<PhonePage, "adds" | "view">} c
+ */
+export const allIn = ({ adds, view }) =>
+  !!view?.staged.some((r) => r.ready) && !adds.some((a) => COMING.includes(a.state));
+
 /**
  * The page's added files: its own records, after the server's staged rows this page holds none for (a reload).
  * @param {Pick<PhonePage, "adds" | "view">} c

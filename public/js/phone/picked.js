@@ -31,7 +31,7 @@ export function mountPicked(store) {
     pill.replaceChildren(
       ...ids.slice(0, shown).map((id) => {
         const it = tree.byId.get(id);
-        const pic = el("span", { class: "fm-pic", "aria-hidden": "true" }, it ? picture(it) : []);
+        const pic = el("span", { class: "fm-pic", "aria-hidden": "true" }, it ? picture(it, true) : []);
         if (it?.status === "uploading") setRing(pic, sent?.[id] ?? 0);
         return pic;
       }),

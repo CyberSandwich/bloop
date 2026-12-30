@@ -1,0 +1,386 @@
+/* The phone in a session, /a (loaded by phone.js at the claim; design.md section 7, Phone page). The page is one window
+   that never scrolls: the time, Stop, Black Screen and End on top, what there is to read under them, and the pads at the
+   foot, under the thumb. After components.css and phone.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.is-live {
+  --gap: var(--space-3);
+  /* every box on the page has the bar's corner; what sits in one takes it less its distance */
+  --r-list: var(--r-bar);
+  /* a pad is hit without looking: 72 px is a quarter over the 9.6 mm a thumb needs when it looks (Parhi 2006) */
+  --pad-h: clamp(72px, 13dvh, 112px);
+  /* the row on screen says so in words (core/remote-ui.js) */
+  --pick-bar: none;
+  /* the pads' column in a window wider than tall */
+  --drive-w: clamp(270px, 42vw, 460px);
+  /* the most the list takes over a slide or notes: two rows and half of the next, so it is seen to go on */
+  --list-h: 156px;
+  /* what the group leaves at either side */
+  --side: var(--inset);
+  /* core/notes.js reads it: the list folds to the file on screen */
+  --folds: 1;
+  /* the strip under the slide that holds its count, so nothing lies on the slide */
+  --foot: 28px;
+  overflow: hidden;
+}
+/* On the stack itself: the chooser's dock leaves its own lift on the body. */
+.is-live > .toast-stack {
+  --toast-lift: calc(var(--drive-h, 0px) + 8px);
+}
+.page-phone.is-live .column.column {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template:
+    "top" var(--frame-h)
+    "list" minmax(72px, 1fr)
+    "slide" auto
+    "notes" auto
+    "drive" auto / minmax(0, 1fr);
+  gap: var(--gap) var(--space-4);
+  place-content: stretch;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  padding: calc(var(--inset) + env(safe-area-inset-top)) max(var(--inset), env(safe-area-inset-right))
+    calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--inset), env(safe-area-inset-left));
+}
+/* With a slide the list keeps to its height; the slide takes the rest. */
+.page-phone.is-live .column.column:has(> .slot) {
+  grid-template-rows: var(--frame-h) fit-content(var(--list-h)) minmax(0, 1fr) auto auto;
+}
+/* With notes the slide keeps its own shape, 130 px of notes at least under it. */
+.page-phone.is-live .column.column:has(> .notes) {
+  grid-template-rows:
+    var(--frame-h) fit-content(var(--list-h))
+    minmax(0, min(36dvh, (100vw - 2 * var(--inset)) / var(--ratio, 1.78) + var(--foot)))
+    minmax(130px, 1fr) auto;
+}
+.page-phone.is-live .column::after {
+  content: none;
+}
+.is-live .column > :is(.list, .preview, .notes, .flow) {
+  margin: 0;
+}
+.is-live .actions {
+  display: contents;
+}
+/* ---- The top row ---- */
+.is-live .buttons.buttons {
+  grid-area: top;
+  display: flex;
+  flex-flow: row;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.is-live .actions .btn {
+  flex: none;
+  min-height: 0;
+  padding: 0 clamp(12px, 4vw, 20px);
+  border-radius: var(--r-list);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-edge);
+  font-size: var(--fs-17);
+}
+/* "Ends in" gives way first, then the time, never "Reconnecting" (phone/actions.js). */
+.is-live #ends.btn {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+  overflow: hidden;
+}
+.is-live #ends:is(.soon, .offline) {
+  color: var(--robin-ink);
+}
+/* The far corner, where the room screen has its own; its question opens under it. */
+.is-live [data-action="end"].btn {
+  margin-left: auto;
+  background: var(--rose);
+  color: var(--rose-ink);
+}
+.is-live .on-air {
+  display: contents;
+}
+.is-live .on-air .btn[data-black] {
+  width: 48px;
+  padding: 0;
+}
+.is-live .on-air .btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+/* ---- What there is to read ---- */
+.is-live .flow {
+  grid-row: 2 / -1;
+  grid-column: 1 / -1;
+  align-self: center;
+  text-align: center;
+  pointer-events: none;
+}
+.is-live .column > .list {
+  grid-area: list;
+  align-self: start;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* A row alone in the list needs no word for it. */
+:is(.notes-folded, .list > :only-child) .on-screen {
+  display: none;
+}
+/* The slide's place: whatever is in it is as large as it holds. */
+.slot {
+  grid-area: slide;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.preview {
+  position: relative;
+  width: min(100cqw, (100cqh - var(--foot)) * var(--ratio, 1.78));
+  overflow: hidden;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+}
+.preview > .count {
+  display: block;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--foot);
+  text-align: center;
+}
+.preview picture,
+.preview img,
+.preview canvas {
+  display: block;
+  width: 100%;
+}
+.preview canvas {
+  height: auto;
+}
+.preview img {
+  aspect-ratio: auto 16 / 9;
+}
+/* The neighbour a drag brings in lies over the slide's box, which the count below it keeps. */
+.preview picture.ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+/* Too low a slot for a slide anyone can read. */
+@container (max-height: 75px) {
+  .preview {
+    display: none;
+  }
+}
+/* A photo or a video: its picture, or its type's tile, where a deck has its slide. */
+.face {
+  display: grid;
+  place-items: center;
+  width: min(100cqw, 420px);
+  height: min(100cqh, 300px);
+}
+.face > img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.face > .thumb {
+  width: auto;
+  height: min(100%, 180px);
+  aspect-ratio: 1;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-edge);
+}
+.face .icon {
+  width: 72px;
+  height: 72px;
+}
+/* Nothing to drive: why, where the slide would be. */
+.wait {
+  display: grid;
+  place-items: center;
+  width: min(100cqw, 420px);
+  aspect-ratio: 16 / 9;
+  max-height: 100cqh;
+  margin: 0;
+  border-radius: var(--r-list);
+  background: var(--g1);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+/* ---- The pads, in the library's bar (dock.css): no tap waits on the double-tap zoom ---- */
+.is-live :is(.btn, .bubbles, button.row) {
+  touch-action: manipulation;
+}
+.bubbles {
+  --frame-h: var(--pad-h);
+  grid-area: drive;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  align-items: stretch;
+  margin: 0;
+  border: 0;
+}
+.bubbles,
+.bubbles > .framed {
+  min-width: 0;
+}
+.bubbles.bubbles > .framed > .icon {
+  display: block;
+}
+/* A photo on the screen has nothing to drive: no empty bar. */
+.bubbles:not(:has(> .framed:not([hidden]))) {
+  --glass-filter: none;
+  background: none;
+  box-shadow: none;
+}
+/* Present stands over the pads, which never move: a second tap on it meets nothing. */
+.bubbles > :is([data-present], [data-action="back"]) {
+  --frame-h: 56px;
+  grid-column: 1 / -1;
+}
+/* The demo on one device: the way back to the screen shares Present's row. */
+.bubbles:has(> [data-action="back"]):has(> [data-present]:not([hidden])) {
+  grid-template-columns: 1fr 1fr 1fr;
+  & > [data-present] {
+    grid-column: 2 / -1;
+  }
+  & > [data-action="back"] {
+    grid-column: 1;
+    font-size: var(--fs-15);
+    text-align: center;
+    white-space: normal;
+  }
+  & > :is([data-step="1"], [data-play]) {
+    grid-column: 2 / -1;
+  }
+}
+.bubbles > :is([data-step="1"], [data-play]) .icon {
+  width: 40px;
+  height: 40px;
+}
+.bubbles > .scope {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-align: center;
+}
+.tally {
+  display: none;
+}
+/* ---- A window wider than tall: read on the left, drive on the right ---- */
+@media (min-width: 640px) and (orientation: landscape) and (max-height: 599.98px) {
+  .page-phone.is-live .column.column:has(> .bubbles) {
+    grid-template:
+      "top top" var(--frame-h)
+      "list drive" fit-content(var(--list-h))
+      "slide drive" minmax(0, 1fr) / minmax(0, 1fr) var(--drive-w);
+  }
+  /* Short: the slide gives way to the notes; its count stands where Present was. */
+  .page-phone.is-live .column.column:has(> .notes) {
+    grid-template:
+      "top top" var(--frame-h)
+      "list drive" fit-content(var(--list-h))
+      "notes drive" minmax(0, 1fr) / minmax(0, 1fr) var(--drive-w);
+  }
+  .column:has(> .notes) > .slot {
+    display: none;
+  }
+  /* Nothing to drive beside it: the middle of the window. */
+  .column:not(:has(> .bubbles > .framed:not([hidden]))) > .slot {
+    grid-column: 1 / -1;
+  }
+  .bubbles {
+    grid-template-rows: 56px minmax(0, 1fr);
+  }
+  .bubbles:not(:has(> .square:not([hidden]))) {
+    grid-template-rows: 56px;
+    align-self: start;
+  }
+  .bubbles > .framed:not([data-present], [data-action="back"]) {
+    grid-row: 2;
+    height: auto;
+  }
+  .bubbles > .scope,
+  .bubbles.is-on > .tally {
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: center;
+  }
+  .bubbles:not(.is-on) > .scope {
+    display: none;
+  }
+  /* Presenting, with nothing to say in Present's row: the bar ends under it, and the pads stay where they were. */
+  .column:not(:has(> .notes)) > .bubbles.is-on:has(> .scope.sr):not(:has(> [data-action="back"])) {
+    grid-template-rows: 0 minmax(0, 1fr);
+    row-gap: 0;
+    margin-top: 62px;
+  }
+  .column:has(> .notes) > .bubbles.is-on:not(:has(> [data-action="back"])) > .tally {
+    display: block;
+    margin: 0;
+    font-size: var(--fs-22);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .is-live > .toast-stack {
+    --toast-lift: 0px;
+    inset-inline: var(--inset) calc(var(--drive-w) + 2 * var(--inset));
+    justify-content: flex-start;
+  }
+}
+/* A desk's window: the group keeps a hand's size in the middle, under the same top row. */
+@media (min-width: 640px) and (orientation: landscape) and (min-height: 600px) {
+  .is-live {
+    --folds: 0;
+    --side: max(var(--pad), (100vw - 1040px) / 2);
+  }
+  .page-phone.is-live .column.column {
+    padding-inline: var(--side);
+    padding-bottom: max(var(--pad), (100dvh - 760px) / 2);
+  }
+  .page-phone.is-live .column.column:has(> .bubbles) {
+    grid-template:
+      "top top" var(--frame-h)
+      "list slide" minmax(0, 1fr)
+      "list drive" auto / minmax(0, 1fr) var(--drive-w);
+    gap: var(--gap) var(--space-5);
+  }
+  .page-phone.is-live .column.column:has(> .notes) {
+    grid-template:
+      "top top" var(--frame-h)
+      "list slide" fit-content(40%)
+      "notes slide" minmax(0, 1fr)
+      "notes drive" auto / minmax(0, 1fr) var(--drive-w);
+  }
+}
+/* ---- The session's end: a card under the time it changes; End, Stop and Next stay live beside it ---- */
+.is-live #length[open] {
+  position: fixed;
+  z-index: var(--z-float);
+  --under: calc(var(--inset) + env(safe-area-inset-top) + var(--frame-h) + 8px);
+  inset: var(--under) auto auto max(var(--side), env(safe-area-inset-left));
+  width: min(100vw - 2 * var(--inset), 340px);
+  margin: 0;
+  /* A short window scrolls the card, never the sheet (components.css), which would cut the card's shadow. */
+  max-height: calc(100dvh - var(--under) - var(--inset));
+  overflow: visible;
+}
+/* End's question opens under the button that asked, never where Next was. */
+.is-live .fm-dialog:modal {
+  margin: calc(var(--inset) + env(safe-area-inset-top) + var(--frame-h) + 8px)
+    max(var(--side), env(safe-area-inset-right)) auto auto;
+}

@@ -29,7 +29,7 @@
   border-radius: var(--r-inner);
 }
 :is(.fm-menu, .sheet-menu) .menu-item:focus-visible {
-  outline: none;
+  outline-offset: -2px;
   background: var(--wash);
 }
 :is(.fm-menu, .sheet-menu, .fm-rows) kbd {

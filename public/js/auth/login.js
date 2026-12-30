@@ -2,11 +2,12 @@
 // the code, the passkey, and the way back from a provider or from the mail that says the email changed. The code request
 // answers the same for any address. A warning is a toast and the field's own flag; the page stays as it is.
 import { COPY } from "../core/copy-auth.js";
+import { CODE } from "../core/copy-code-step.js";
 import { SIGNIN } from "../core/copy-signin.js";
 import { ariaFlag, byId, el, focusTitle, setText } from "../core/ui.js";
 import { normalizeEmail } from "../shared/email.js";
-import { MINUTE_MS } from "../shared/units.js";
-import { loadCard, show, soldOut } from "../signin.js";
+import { loadCard, show, soldOut, view } from "../signin.js";
+import { loaded } from "./loaded.js";
 import {
   authConfig,
   lazyTurnstile,
@@ -17,7 +18,8 @@ import {
   verifyCode,
   verifyOidc,
 } from "./net.js";
-import { landing } from "./rules.js";
+import { isTransport, landing, OPTIONS_FRESH_MS, refusalLine } from "./rules.js";
+import { termsLine } from "./terms.js";
 
 /** @typedef {import("../core/copy-signin.js").Words} Words */
 const form = byId("email-form");
@@ -31,7 +33,6 @@ const line = byId("line");
 const next = new URLSearchParams(location.search).get("next");
 const challenge = lazyTurnstile(byId("captcha"), "signin");
 const goWords = go.textContent ?? "";
-let challengeId = "";
 let busy = false;
 
 /** Whether the server takes new members (the config's `signup`); a config that did not come reads as no. */
@@ -60,30 +61,42 @@ function say(heading, text) {
   focusTitle(title);
 }
 
-/** Asks for a code to the typed address; a widget that could not run reads as the network blocking it. */
-async function request() {
+/**
+ * Asks for a code to the address; a widget that could not run reads as the network blocking it.
+ * @param {string} address @returns {Promise<{ok: boolean, value?: any, error?: string}>}
+ */
+async function request(address) {
   const token = await challenge.token();
   if (!token) return { ok: false, error: "network_blocked" };
-  const res = await requestCode(email.value.trim(), token);
-  if (res.ok) challengeId = res.value.challengeId;
-  return res;
+  return requestCode(address, token);
 }
 
-/** @param {{submit: (digits: string) => Promise<any>, resend: () => Promise<any>, line: string}} how */
-async function showCode({ submit, resend, line: sentLine }) {
+/**
+ * `terms`: the Terms line stands over the code, as the way here did not show it.
+ * @param {{submit: (digits: string) => Promise<any>, resend: () => Promise<any>, line: string, terms: boolean}} how
+ */
+async function showCode({ submit, resend, line: sentLine, terms }) {
   form.hidden = true;
   step.hidden = false;
   say(COPY.codeTitle, sentLine);
-  const [{ codeStep }, { offerPasskey }] = await Promise.all([import("./code-entry.js"), import("./offer.js")]);
+  const toForm = () => {
+    step.hidden = true;
+    form.hidden = false;
+    setText(line, "");
+  };
+  const other = el("button", { class: "btn text", type: "button", "data-feature": "signin-other" }, [CODE.codeOther]);
+  const [{ codeStep }, { offerPasskey }] = await loaded(
+    () => Promise.all([import("./code-entry.js"), import("./offer.js")]),
+    step,
+    line,
+  );
   const code = codeStep({
     submit: async (digits) => {
       const res = await submit(digits);
       // The places went while the code was on its way: back on Sign Up, which now says so.
       if (!res.ok && res.error === "signup_full") {
         tell(SIGNIN.signupFull);
-        step.hidden = true;
-        form.hidden = false;
-        setText(line, "");
+        toForm();
         soldOut();
         focusTitle(title);
       }
@@ -91,9 +104,20 @@ async function showCode({ submit, resend, line: sentLine }) {
     },
     resend,
     done: (res) => {
-      code.node.hidden = true;
+      // The form too: Another Email may have brought it back while the code was being checked.
+      code.node.hidden = form.hidden = true;
       offerPasskey(step, () => location.assign(landing(res.value.next)));
     },
+    // A code from Log In, or after a provider, can make an account too. Sign Up said it a step earlier. For everyone alike:
+    // who is new is never told.
+    before: terms ? termsLine() : undefined,
+    other,
+  });
+  other.addEventListener("click", () => {
+    code.destroy();
+    toForm();
+    show(view);
+    email.focus();
   });
   step.replaceChildren(code.node);
   code.focus();
@@ -104,16 +128,17 @@ async function showCode({ submit, resend, line: sentLine }) {
 /** @type {ReturnType<typeof signInOptions> | null} */
 let options = null;
 let optionsAt = 0;
-// Under the server's challenge lifetime (CHALLENGE_TTL_MS, 5 min, src/worker/auth/webauthn.ts): an older prefetch is refused.
-const OPTIONS_FRESH_MS = 4 * MINUTE_MS;
+function ahead() {
+  options = signInOptions();
+  optionsAt = Date.now();
+}
 const webauthn = () => import("../core/webauthn.js");
 /** The first focus of the email field: Turnstile and the passkey module load on the first intent, never at first paint. */
 export function warm() {
   challenge.warm();
   if (!passkey.hidden) {
     webauthn().catch(() => {});
-    options ??= signInOptions();
-    optionsAt = Date.now();
+    if (!options) ahead();
   }
 }
 
@@ -124,8 +149,11 @@ function label(card, btn, text) {
   else setText(/** @type {HTMLElement} */ (btn.querySelector(".face")?.lastElementChild), text);
 }
 
-/** The email form's send: a code to the typed address, then the code step. */
-export async function submit() {
+/**
+ * The email form's send: a code to the typed address, then the code step.
+ * @param {"in" | "up"} from the side it was pressed on; the switch may turn while the code is on its way
+ */
+export async function submit(from) {
   if (busy) return;
   if (!navigator.cookieEnabled) return void tell(SIGNIN.noCookies);
   const typed = email.value.trim();
@@ -133,14 +161,21 @@ export async function submit() {
   busy = go.disabled = true;
   const card = await loadCard();
   label(card, go, COPY.checking);
-  const res = await request();
+  const res = await request(typed);
   busy = go.disabled = false;
   label(card, go, !res.ok && res.error === "network_blocked" ? COPY.tryAgain : goWords);
   if (res.ok) {
+    // This step's own: a New Code still on its way after Another Email must not reach the next one.
+    let { challengeId } = res.value;
     return showCode({
       submit: (digits) => verifyCode(challengeId, digits, next),
-      resend: request,
-      line: COPY.sent,
+      resend: async () => {
+        const again = await request(typed);
+        if (again.ok) challengeId = again.value.challengeId;
+        return again;
+      },
+      line: SIGNIN.sent(typed),
+      terms: from === "in",
     });
   }
   if (res.error === "email_invalid") return warn(SIGNIN.warnBad);
@@ -160,9 +195,11 @@ export async function tap() {
     const [{ get }, got] = await Promise.all([webauthn(), asked]);
     const credential = got.ok ? await get(got.value.options) : null;
     if (!got.ok) return refused(got);
-    if (!credential) return;
+    // Canceled: the next tap finds its options waiting, as the first did.
+    if (!credential) return ahead();
     const res = await signInPasskey(got.value.challengeId, credential, next);
     if (res.ok) return location.assign(landing(res.value.next));
+    ahead();
     tell(SIGNIN.passkeyFailed);
   } finally {
     signingIn = false;
@@ -178,7 +215,7 @@ function askRevert(token) {
     SIGNIN.revertGo,
   ]);
   const keep = el("button", { class: "btn secondary", type: "button", "data-feature": "email-revert-skip" }, [
-    COPY.notNow,
+    CODE.notNow,
   ]);
   step.replaceChildren(el("div", { class: "actions" }, [change, keep]));
   const back = () => {
@@ -193,9 +230,14 @@ function askRevert(token) {
   change.addEventListener("click", async () => {
     change.disabled = true;
     const res = await revertEmail(token);
-    setText(line, res.ok ? SIGNIN.revertDone : res.error === "offline" ? COPY.offline : SIGNIN.revertDead);
-    if (res.ok || res.error !== "offline") back();
-    else change.disabled = false;
+    // The network, the limit or the service: the link still stands, so the question does too.
+    if (!res.ok && isTransport(res.error)) {
+      setText(line, refusalLine(res.error));
+      change.disabled = false;
+      return;
+    }
+    setText(line, res.ok ? SIGNIN.revertDone : SIGNIN.revertDead);
+    back();
   });
 }
 
@@ -212,5 +254,6 @@ export function arrive(hash) {
       resend: () =>
         new Promise(() => location.assign(`/auth/${provider}/start${next ? `?next=${encodeURIComponent(next)}` : ""}`)),
       line: SIGNIN.oidcSent,
+      terms: true,
     });
 }

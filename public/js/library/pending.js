@@ -7,6 +7,7 @@ import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { didntLoad } from "../core/did-not-load.js";
 import { toast } from "../core/toast.js";
+import { isFormat } from "../shared/formats.js";
 import { commandById, perform, register } from "./commands.js";
 import { dropsOn } from "./gesture.js";
 import { need } from "./regions.js";
@@ -58,6 +59,14 @@ const movesHere = (s) =>
   s.folder !== s.moving.from &&
   dropsOn(s.tree?.byId ?? new Map(), s.moving.ids, s.folder ?? "");
 
+/** Share is there once the server says public pages are on: for one link that opens, or one file bloop shows, no video. @param {State} s @param {string | undefined} arg */
+export const shareable = (s, arg) => {
+  const [it, ...more] = targets(s, arg);
+  if (s.answer?.switches.public !== "on" || !it || more.length > 0 || !live(s, arg) || it.status === "failed")
+    return false;
+  return isLink(it) ? !!it.url : it.status !== "uploading" && it.group !== "videos" && isFormat(it.ext);
+};
+
 /** A write: its work is the writes region's (writes.js), loaded on first use and warmed on intent. @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} [keys] */
 const writes = (id, label, when, keys = []) => loads(id, label, when, keys, "writes");
 
@@ -99,6 +108,7 @@ register(
       ],
       "info",
     ),
+    loads("share", M.cmd.share, shareable, [], "share"),
     writes("copy", M.cmd.copy, (s, arg) => s.view !== "trash" && hasSel(s, arg), [{ key: "c", mod: true }]),
     // Nothing is copied, nor done, before the writes are in: their own `when` takes over (writes.js).
     writes("paste", M.cmd.paste, () => false, [{ key: "v", mod: true }]),

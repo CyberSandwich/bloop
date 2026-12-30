@@ -5,7 +5,7 @@
 
 /** A step that asks for the last build of its page. */
 export const END = -1;
-/** The most builds a page carries: the pairing's `shown.step` bound (src/shared/protocol/pairing.ts). */
+/** The most builds a page carries: the pairing's `shown.step` bound (src/shared/contract/pairing.ts). */
 export const MAX_STEPS = 99;
 
 /**

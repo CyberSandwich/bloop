@@ -5,7 +5,7 @@ order: 3
 title: Security
 description: What Bloop holds, where it runs, what can stay on a PC, and how to report a problem.
 panel: true
-effective: 2026-11-25
+effective: {{releaseDay}}
 version: 1.0
 ---
 
@@ -13,7 +13,7 @@ Bloop puts a file on a shared screen without putting your account there. This pa
 
 ## How It Works {#how}
 
-1. **Scan.** The Screen shows a code that works once, for {{code.ttl}}. Your phone scans it and shows a number to match against the Screen.
+1. **Scan.** The Screen shows a code that works once, for {{code.ttl}}. Your phone scans it and shows three numbers; you tap the one the Screen shows.
 2. **Approve.** You choose Items on your phone and tap Approve. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link per approved Item. The Screen never gets your account, your other files or a way to list them.
 :::
@@ -85,33 +85,35 @@ Bloop runs on Cloudflare Workers. Its database (D1) and Guest File storage (R2) 
 
 ## What the PC Holds {#pc}
 
-A Session ID and a link to each approved Item, in the browser's session storage, cleared when the Session ends. While a file is open, PowerPoint holds the copy it opened. When OneDrive is live, PowerPoint may also get a Microsoft download link for the file, which can work for up to 1 hour.
+A Session ID in the browser's session storage and a link to each approved Item in the page's memory, both cleared when the Session ends. While a file is open, PowerPoint holds the copy it opened. When OneDrive is live, PowerPoint may also get a Microsoft download link for the file, which can work for up to 1 hour.
 :::
 :::open
-Bloop runs on Cloudflare Workers. Its database (D1), your Library and Guest Files (R2), and Session and Library state (Durable Objects) are held in Cloudflare's EU jurisdiction. Files are converted in Cloudflare's EU jurisdiction too. The few things kept outside the EU, such as Bloop's own logs and the converter's program image, are listed in [Privacy 8.1](/privacy#8.1). Each request is handled at the nearest Cloudflare data center, so Bloop says "stored in the EU", never "UK only". The database can be restored to any minute in the last 30 days; files are never copied into that history, so a file deleted for good is gone. Who processes what, and for how long: [Privacy, Who Helps Run Bloop](/privacy#processors) and [How Long Bloop Keeps It](/privacy#retention).
+Bloop runs on Cloudflare Workers. Its database (D1), your Library and Guest Files (R2), and Session and Library state (Durable Objects) are held in Cloudflare's EU jurisdiction. Files are converted in Cloudflare's EU jurisdiction too. The few things kept outside the EU, such as Bloop's own logs and the converter's program image, are listed in [Privacy 8.1](/privacy#8.1). Each request is handled at the nearest Cloudflare data center, so Bloop says "stored in the EU", never "UK only". The database can be restored to any minute in the last 30 days; files are never copied into that history, so a file deleted for good is gone, except for a copy kept as evidence. Who processes what, and for how long: [Privacy, Who Helps Run Bloop](/privacy#processors) and [How Long Bloop Keeps It](/privacy#retention).
 
 ## Your Files {#files}
 
 - **Uploads** go over HTTPS to storage in the EU, in parts that resume if your connection drops. Each upload link is for one part of one file.
 - **Checks.** Every file is checked by its bytes, not its name, once it arrives. Files with macros, ActiveX, embedded programs, scripts in a PDF or links to outside content are refused, and a file is never stored as a type other than the one its bytes prove.
 - **Conversion.** To show a file in the browser, Bloop converts it in an isolated virtual machine with no internet access, destroyed after each job, with a time limit at every step; macros never run. Each output is checked before it is stored.
-- **Separate address.** Files reach a Screen from a separate Bloop address that sets no cookies and runs no scripts of its own, so a file cannot reach your log-in.
+- **Separate address.** Converted slides reach a Screen from a separate Bloop address, or from bloop.here where a network blocks that one; original files come from bloop.here. Every file is sent with a fixed type and a policy that forbids scripts.
 - **At rest.** Cloudflare encrypts the database and stored files at rest. They are not end-to-end encrypted: Bloop's server reads a file to convert and show it.
-- **Your Library only.** Every request for a file is checked against its owner, its status and its version at the moment it is fetched, so a deleted, trashed or disabled file stops at once, even on a Screen.
+- **Your Library only.** Every request for a file is checked against its owner, its status and its version at the moment it is fetched, so a deleted, trashed or disabled file stops at once, even on a Screen. A Screen that has lost its connection can show the open slide for a few minutes more; End on the Screen takes it off at once.
 
+:::
 ## Who Can See Your Files {#access}
 
 - **You**, on any device where you are logged in.
 - **A Screen**, only the Items you approve, only during the Session. Bloop sends speaker notes only to your phone, though a .pptx opened on the Screen is your original file and still contains its own notes.
-- **The person who runs Bloop** can technically open any file or record Bloop stores. Bloop's admin tools never show a file's name or open its contents: for a reported file they can only disable it, after saving a copy as evidence, and every action is recorded with its reason. The full rule: [Privacy, Who Can See Your Data](/privacy#access).
+- **The person who runs Bloop** can technically open any file or record Bloop stores. Bloop's admin tools never show a file's name or open its contents: they can only keep a copy of a file as evidence and, after a report, disable it ([how long a copy is kept](/privacy#5.5)), and every action is recorded with its reason. The full rule: [Privacy, Who Can See Your Data](/privacy#access).
 - **No one else.** Bloop has no other staff, and does not sell or share files.
 
+:::open
 ## Log In {#sign-in}
 
 - Accounts are by invite only. An invite is a random 256-bit link, stored only as a hash, bound to one email, single use, and valid for {{retention.invite}}. Opening the link never uses it up.
 - Log-in uses a 6-digit code sent to your email, valid for {{limits.emailCode}} and 5 tries, or a passkey. A code is stored only as a keyed hash, and never appears in an email's subject.
 - Adding a passkey, changing your email or deleting your Account asks you to confirm again with a fresh code or your passkey; adding a passkey or changing your email also sends a notice to your email.
-- Your log-in is a `__Host-` cookie, replaced at every log-in, that lasts 30 days unused and 90 days at most. Account lists your sign-ins and live Screens; you can end any one, or sign out everywhere.
+- Your log-in is a `__Host-` cookie, replaced at every log-in, that lasts 30 days unused and 90 days at most. Account lists your sign-ins and live Screens; you can end any one, or log out everywhere.
 - Your email is the way back into your Account, so anyone who controls your mailbox can log in as you. Protect it with its own multi-factor log-in.
 
 ## Encryption and Links {#encryption}
@@ -124,7 +126,7 @@ Bloop runs on Cloudflare Workers. Its database (D1), your Library and Guest File
 
 ## What the PC Holds {#pc}
 
-A Session ID and a link to each approved Item, in the browser's session storage, cleared when the Session ends. While a file is open, PowerPoint holds the copy it opened. Slides shown in the browser are held in the page's memory and its cache for at most 5 minutes. When OneDrive is live, PowerPoint may also get a Microsoft download link for the file, which can work for up to 1 hour.
+A Session ID in the browser's session storage and a link to each approved Item in the page's memory, both cleared when the Session ends. While a file is open, PowerPoint holds the copy it opened. Slides shown in the browser are held in the page's memory until the Session ends at the latest; Bloop tells the browser not to cache them. When OneDrive is live, PowerPoint may also get a Microsoft download link for the file, which can work for up to 1 hour.
 :::
 
 ## What Can Stay Behind {#stay}
@@ -141,7 +143,7 @@ When OneDrive arrives:
 ## Threats Bloop Plans For {#threats}
 
 :::preview
-- **QR relay or a sticker over the code:** the phone shows a number to match against the Screen before Approve.
+- **QR relay or a sticker over the code:** the phone asks you to pick the number the Screen shows before Approve.
 - **Shoulder surfing:** a seen code is already used or soon expires, and the first phone to claim it locks the pairing.
 - **Forgotten Session:** it ends by itself when its time runs out.
 - **Unwanted content:** a Guest File never opens by itself; someone at the Screen must click Open.
@@ -153,9 +155,9 @@ When OneDrive arrives:
 - **Shoulder surfing:** a seen code is already used or soon expires, and the first phone to claim it locks the pairing.
 - **Forgotten Session:** it ends by itself when its time runs out.
 - **Unwanted content:** a Guest File never opens by itself; someone at the Screen must click Open, and anyone there can press End or Report.
-- **A harmful file:** checked by its bytes, converted in an isolated machine with no internet access, and served from a separate address with no cookies.
+- **A harmful file:** checked by its bytes, converted in an isolated machine with no internet access, and sent with a fixed type and a policy that forbids scripts.
 - **Wrong screen:** the phone says to approve only a Screen you can see in front of you.
-- **Stolen log-in or lost phone:** end that log-in, or sign out everywhere, from Account on any device.
+- **Stolen log-in or lost phone:** end that log-in, or log out everywhere, from Account on any device.
 :::
 
 The full threat model, written for IT teams: [Threat Model for IT Teams](/articles/threat-model-for-it-teams).
@@ -198,14 +200,14 @@ If you look after shared PCs and want to know what Bloop does on them:
 :::preview
 - **Nothing to install.** The Screen is a web page; PowerPoint opens files read-only from a link that expires.
 - **The PC gets little.** Never an account, a way to list files, or a way to approve.
-- **A record of use.** Every approval, open and end is recorded with who, which Item, which Screen and when (no file contents, tokens or IP addresses). An export for your organization is available on request.
-- **Tested.** Each threat Bloop mitigates has a named test that runs on every change.
+- **A record of use.** Approvals and ends are recorded: which Items, which Screen and when, and whose Account, if one was used (no file contents, tokens or IP addresses). An export for your organization is available on request.
+- **Tested.** Most threats Bloop mitigates have a named test that runs on every change.
 :::
 :::open
 - **Nothing to install.** The Screen is a web page; PowerPoint opens files read-only from a link that expires, and other files show in the browser.
 - **The PC gets little.** Never an account, a way to list files, speaker notes, or a way to approve.
-- **A record of use.** Every approval, open and end is recorded with who, which Item, which Screen and when (no file contents, tokens or IP addresses). An export for your organization is available on request.
-- **Tested.** Each threat Bloop mitigates has a named test that runs on every change, including a set of hostile files run through the converter.
+- **A record of use.** Approvals and ends are recorded: which Items, which Screen and when, and whose Account, if one was used (no file contents, tokens or IP addresses). An export for your organization is available on request.
+- **Tested.** Most threats Bloop mitigates have a named test that runs on every change.
 :::
 - **Questions or a review:** email <{{email}}>. Where data is kept and for how long: [Where It Runs](#where) and [Privacy, How Long Bloop Keeps It](/privacy#retention).
 
@@ -216,6 +218,7 @@ No external audit or penetration test yet, and no Cyber Essentials certificate y
 ## What Changed {#changes}
 
 :::preview
+- {{releaseDay}}, to Version 1.0: the phone shows three numbers to pick from, [who can see your files](#access), what the PC holds, what is recorded, and which threats have a test.
 - Version 1.0, 2026-11-25: first published version.
 - Earlier versions were shown for review before this one; they are replaced and never took effect.
 :::

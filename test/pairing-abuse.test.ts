@@ -8,6 +8,7 @@ import { parseConfig, problemVars } from "../src/worker/config.ts";
 import { holdBinding } from "../src/worker/do/sockets.ts";
 import { allowedLink } from "../src/worker/items.ts";
 import { drawChoices } from "../src/worker/seams/pairing.ts";
+import { spendStub } from "../src/worker/spend/guard.ts";
 import { directoryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -23,6 +24,7 @@ import {
   later,
   links,
   member,
+  opened,
   openSocket,
   pair,
   phoneSocket,
@@ -134,9 +136,52 @@ describe("the code and the claim", () => {
     expect((await claim(next)).status).toBe(200);
   });
 
+  it("a claim key reused with another body is idempotency_key_reused from the Screen too, where two claims at once meet", async () => {
+    const scr = await screen("demo");
+    const phone = { kind: "owner" as const, ipHash: "a", userId: null, passHash: null };
+    const idem = { owner: "device", keyHash: "a".repeat(64), bodyHash: "b".repeat(64) };
+    expect((await screenObject(scr.ref).claim(scr.code, phone, idem)).ok).toBe(true);
+    const reused = await screenObject(scr.ref).claim(scr.code, phone, { ...idem, bodyHash: "c".repeat(64) });
+    expect(reused).toMatchObject({ ok: false, error: "idempotency_key_reused" });
+  });
+
+  it("every demo screen counts against the day's demo sessions and a live one does not; past the cap a demo create is 429", async () => {
+    const guard = spendStub(env as never, "public");
+    const today = async () => (await guard.snapshot()).counters.demo_session.day;
+    const before = await today();
+    await screen("live");
+    await screen("demo");
+    expect(await today()).toBe(before + 1);
+    await guard.setOverrides({ demo_session_day: before + 1 });
+    // One demo slot for this address: a refused create must give it back.
+    const body = JSON.stringify({ mode: "demo" });
+    const headers = { "Content-Length": String(body.length) };
+    const create = { body, headers, ip: freshIp(), vars: { DEMO_MAX_PER_IP: "1" } };
+    try {
+      const over = await api("/api/screens", create);
+      expect([over.status, codeOf(over)]).toEqual([429, "rate_limited"]);
+    } finally {
+      await guard.setOverrides({});
+    }
+    expect((await api("/api/screens", create)).status).toBe(201);
+  });
+
+  it("the screen names the guest file it shows by its stored object, server side only, and never as a library file", async () => {
+    const { scr, sock } = await opened(validPdf(), "Talk.pdf");
+    const item = (await api<View>("/api/screen/state", { auth: scr.sid })).body.items[0].id;
+    expect((await shownBy(scr.sid, cmd(item))).status).toBe(200);
+    const [row] = await d1(
+      "SELECT r2_key FROM guest_item WHERE session_id = (SELECT id FROM session WHERE screen_ref = ?)",
+      scr.ref,
+    );
+    const screenDo = screenObject(scr.ref);
+    expect([await screenDo.shownGuestFile(), await screenDo.shownLibraryFile()]).toEqual([row?.r2_key, null]);
+    sock.close();
+  });
+
   it("PAIR-06 SRC-01 a cross-origin, cross-site or form write is refused and changes nothing; a body over 4 KB, or an approve with a name, url or ref, is refused", async () => {
     const scr = await screen("demo");
-    const { pid } = (await claim(scr.code)).body;
+    const { pid } = await pair(scr.code);
     for (const origin of ["https://evil.example", "null", null]) {
       const res = await api("/api/approve", {
         body: { ids: [DECK.id] },
@@ -230,17 +275,77 @@ describe("the code and the claim", () => {
   });
 
   it("PAIR-09 screen creation, claims and the file listing are limited per address or session; others are unaffected", async () => {
-    // RL_DEMO_CREATE 12 a minute, RL_CLAIM 20, RL_FILES 20.
+    // RL_DEMO_CREATE 12 a minute, RL_CLAIM 120, RL_FILES 20.
     const ip = freshIp();
     await limitedWithin(12, 24, () => api("/api/screens", { body: { mode: "demo" }, ip }));
     expect((await api("/api/screens", { body: { mode: "demo" }, ip: freshIp() })).status).toBe(201);
     const claimIp = freshIp();
-    await limitedWithin(20, 40, () => claim("!!", "owner", { ip: claimIp }));
-    const { pid } = (await claim((await screen("demo")).code)).body;
+    await limitedWithin(120, 241, () => claim("!!", "owner", { ip: claimIp }));
+    const { pid } = await pair((await screen("demo")).code);
     const filesIp = freshIp();
     await limitedWithin(20, 40, () => api("/api/files", { auth: pid, ip: filesIp }));
-    const otherPid = (await claim((await screen("demo")).code)).body.pid;
+    const otherPid = (await pair((await screen("demo")).code)).pid;
     expect((await api("/api/files", { auth: otherPid, ip: filesIp })).status).toBe(200);
+  });
+
+  // One address can be a whole building. Per minute: 30 rooms turn slides and read a photo or video.
+  const token = "A".repeat(43);
+  it.each([
+    ["slide turns and notes", 300, (ip: string) => api("/api/control", { body: cmd("i1"), ip })],
+    ["file reads", 300, (ip: string) => api(`/f/${token}/a.pdf`, { ip })],
+    ["library thumbnails", 600, (ip: string) => api(`/p/${token}/t.webp`, { ip })],
+  ])(
+    "PAIR-09 a building of 30 rooms behind one address: %s pass %i times a minute, then meet the limit",
+    async (_n, least, call) => {
+      const ip = freshIp();
+      await limitedWithin(least, 2 * least + 1, () => call(ip));
+    },
+  );
+
+  // Break: rooms that open on the same minute wait for later minutes to get a code.
+  it("PAIR-09 a hundred rooms behind one address each get a code at the same start, then meet the limit", async () => {
+    const ip = freshIp();
+    await limitedWithin(100, 241, () => api("/api/screens", { body: { mode: "live" }, ip }));
+  });
+
+  // Break: the minute's burst, held all hour, gives one address more screens than the old 30 a minute did.
+  it("PAIR-09 one network's screens stop at the hour's count, and another network's go on", async () => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ screen_net_hour: 2 });
+    try {
+      const create = async (ip: string) => (await api("/api/screens", { body: { mode: "live" }, ip })).status;
+      const ip = freshIp();
+      expect([await create(ip), await create(ip), await create(ip)]).toEqual([201, 201, 429]);
+      expect(await create(freshIp())).toBe(201);
+    } finally {
+      await guard.setOverrides({});
+    }
+  });
+
+  it("PAIR-07 addresses of one IPv6 network count as one, for wrong codes and for claims a minute", async () => {
+    let host = 0;
+    // The networks differ in their third group; within one, every request has its own subnet and host.
+    const from = (net: number) => ({ ip: `2001:db8:${net}:${++host}::${host.toString(16)}` });
+    for (const c of "ABCDEFGHJK") expect((await claim(c.repeat(6), "owner", from(1))).status).toBe(404);
+    expect((await claim("MMMMMM", "owner", from(1))).status).toBe(429);
+    await limitedWithin(120, 241, () => claim("!!", "owner", from(2)));
+  });
+
+  it("DROP-05 one address starts at most 60 session files a minute, whatever phone it uses", async () => {
+    const ip = freshIp();
+    const { pid } = (await claim((await screen("demo")).code)).body;
+    await limitedWithin(60, 121, () => api("/api/stage", { body: {}, auth: pid, ip }));
+    const other = (await claim((await screen("demo")).code)).body.pid;
+    expect((await api("/api/stage", { body: {}, auth: other, ip })).status).toBe(429);
+  });
+
+  it("VID-02 library thumbnails at their limit never refuse a room's file, nor the reverse", async () => {
+    const spent = (name: string) =>
+      ({ [name]: { limit: async () => ({ success: false }) } }) as unknown as Record<string, string>;
+    const status = async (path: string, name: string) => (await api(path, { ip: freshIp(), vars: spent(name) })).status;
+    const [file, thumb] = [`/f/${token}/a.pdf`, `/p/${token}/t.webp`];
+    expect([await status(file, "RL_PREVIEW"), await status(thumb, "RL_FETCH")]).toEqual([404, 404]);
+    expect([await status(file, "RL_FETCH"), await status(thumb, "RL_PREVIEW")]).toEqual([429, 429]);
   });
 });
 
@@ -332,7 +437,7 @@ describe("what a credential allows", () => {
     for (const s of [...idle, real, other, phone]) s.close();
   });
 
-  it("PAIR-10 RL_UPGRADE is spent per screen and network and answers 429 before the Screen object; an IPv6 /64 is one budget", async () => {
+  it("PAIR-10 RL_UPGRADE is spent per screen and network and answers 429 before the Screen object; an IPv6 /48 is one budget", async () => {
     const scr = await screen("demo");
     const path = `/api/screen/ws?ref=${scr.ref}`;
     const rotating = ["2001:db8:1:2::1", "2001:db8:1:2:ffff::9"];
@@ -340,7 +445,7 @@ describe("what a credential allows", () => {
     await limitedWithin(30, 45, async () => ({
       status: await upgrade(path, { ip: rotating[n++ % 2] as string }),
     }));
-    expect(await upgrade(path, { ip: "2001:db8:1:3::1" })).toBe(101);
+    expect(await upgrade(path, { ip: "2001:db8:2::1" })).toBe(101);
     const another = await screen("demo");
     expect(
       await upgrade(`/api/screen/ws?ref=${another.ref}`, {
@@ -421,10 +526,14 @@ describe("what a credential allows", () => {
       { ...cmd(DECK.slot), page: 1001 },
       { ...cmd(DECK.slot), present: "yes" },
       { ...cmd(DECK.slot), item: "i".repeat(33) },
-      { ...cmd(DECK.slot), extra: 1 },
     ]) {
       expect(codeOf(await control(pid, body)), JSON.stringify(body)).toBe("bad_request");
     }
+    // A later version's field is dropped: the command counts, and neither view carries it.
+    const later = await control<View>(pid, { ...cmd(DECK.slot), extra: 1 });
+    expect(later.status).toBe(200);
+    expect(later.body.shown).toMatchObject({ item: DECK.slot, page: 1, present: false });
+    expect(later.body.shown).not.toHaveProperty("extra");
     const claimed = (await claim((await screen("demo")).code)).body.pid;
     expect(codeOf(await control(claimed, cmd(DECK.slot)))).toBe("wrong_state");
     await api("/api/end", { body: {}, auth: pid });
@@ -584,7 +693,7 @@ describe("what a credential allows", () => {
 
 describe("what a view holds and who may set it", () => {
   const SCREEN_KEYS =
-    "approvedAt choiceBytes code confirmed endReason endsAt items kind match mode now openMode room seq shown stagedCount state upload v".split(
+    "approvedAt choiceBytes code confirmed endReason endsAt items kind latestEnd match mode now openMode room seq shown stagedCount state upload v".split(
       " ",
     );
   const FILE_KEYS = "derived id kind name show size type".split(" ");
@@ -599,7 +708,7 @@ describe("what a view holds and who may set it", () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const waiting = await api<View>("/api/screen/state", { auth: scr.sid });
-    const { pid } = (await claim(scr.code)).body;
+    const { pid } = await pair(scr.code);
     await files(pid);
     await approve(pid, DEMO_IDS);
     const approved = await api<View>("/api/screen/state", { auth: scr.sid });
@@ -607,7 +716,9 @@ describe("what a view holds and who may set it", () => {
     const presenting = await api<View>("/api/screen/state", { auth: scr.sid });
     await api("/api/end", { body: {}, auth: pid });
     const ended = await api<View>("/api/screen/state", { auth: scr.sid });
-    for (const res of [waiting, approved, presenting, ended]) expect(keys(res.body)).toEqual(SCREEN_KEYS);
+    for (const res of [waiting, approved, ended]) expect(keys(res.body)).toEqual(SCREEN_KEYS);
+    // A phone's turn the screen has not drawn yet adds one mark.
+    expect(keys(presenting.body)).toEqual([...SCREEN_KEYS, "awaits"].sort());
     expect(keys(waiting.body.code)).toEqual(["code", "expiresAt", "qrUrl"]);
     expect(keys(waiting.body.room)).toEqual(["registered"]);
     expect(approved.body.items.map((i: View) => keys(i))).toEqual([
@@ -661,6 +772,12 @@ describe("what a view holds and who may set it", () => {
     const view = (await api<Ends>("/api/pair/state", { auth: pid })).body;
     expect(view.maxMinutes).toBe(120);
     expect(left(view)).toBeGreaterThan(59 * MINUTE);
+    // The screen says that time can be added by the same end as the phone's button.
+    const at = async (auth: string, path: string) =>
+      (await api<{ approvedAt?: number; latestEnd: number }>(path, { auth })).body;
+    const wall = await at(scr.sid, "/api/screen/state");
+    expect(wall.latestEnd).toBe((wall.approvedAt ?? 0) + 120 * MINUTE);
+    expect((await at(pid, "/api/pair/state")).latestEnd).toBe(wall.latestEnd);
     const started = Date.now();
 
     // A demo stops at its own 2 hours: approval plus the cap, never 12 hours from now.
@@ -939,7 +1056,7 @@ describe("the guest drop and notes", () => {
       expect(codeOf(await notesOf(item as string, auth)), `${item} ${auth}`).toBe(code);
     }
     expect(codeOf(await api("/api/notes", { auth: pid }))).toBe("bad_request");
-    const guest = (await claim((await screen("demo")).code, "guest")).body.pid;
+    const guest = (await pair((await screen("demo")).code, "guest")).pid;
     const refused = await notesOf(DECK.slot, guest);
     expect(refused.status).toBeGreaterThanOrEqual(400);
     noNotes("guest answer", refused.body);

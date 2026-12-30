@@ -5,7 +5,7 @@
 /** @import {WireLink} from "../shared/links.js" */
 import { F } from "../core/copy-library.js";
 import { group, palette } from "../core/kinds.js";
-import { FORMATS, isFormat } from "../shared/formats.js";
+import { FORMATS, isFormat, isNative } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
 
 /** Recents lists this many files, the ones used last first. */
@@ -16,9 +16,10 @@ const RECENTS_MAX = 14;
  *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
  *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, info: Info | null,
  *   thumb: string | null, count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean,
- *   url?: string, pic?: string | null}} Item
+ *   url?: string, pic?: string | null, fonts?: string[] | undefined}} Item
  *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
  *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.
+ *   `fonts`: the fonts its conversion had to stand in for.
  *   `paused`: an upload this page holds no file for, which choosing the file again resumes.
  *   A link (glyph "link") has no bytes: `url` is its address ("" when it is no http(s) address, which is never opened),
  *   `thumb` is its site's icon (a row's picture) and `pic` its picture (the pane's), tokened urls on the file origin.
@@ -68,6 +69,7 @@ export function fileItem(f, now) {
     days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
     code: f.refusal ?? f.derived.code,
     rendition: f.derived.state === "ready",
+    fonts: f.derived.fontsMissing,
   };
 }
 
@@ -171,6 +173,14 @@ export function pathOf(tree, id) {
   for (let at = tree?.byId.get(id); at; at = at.parent ? tree?.byId.get(at.parent) : undefined) path.unshift(at.id);
   return path;
 }
+
+/**
+ * Whether a file's tick counts in a chooser: not a failed one's, nor one's no screen can show until it is converted (a
+ * PowerPoint deck can be, before its slides are made).
+ * @param {Item | undefined} item
+ */
+export const tickable = (item) =>
+  !!item && item.status !== "failed" && (item.status !== "converting" || (isFormat(item.ext) && isNative(item.ext)));
 
 /** The files among the ticks, in the library's order: what a chooser sends (a ticked folder stands for its files). @param {Tree} tree @param {ReadonlySet<string>} sel @returns {string[]} */
 export const leaves = (tree, sel) => tree.all.filter((i) => !i.isFolder && sel.has(i.id)).map((i) => i.id);

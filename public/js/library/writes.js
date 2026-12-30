@@ -15,12 +15,13 @@ import { W } from "../core/copy-library-writes.js";
 import { ICONS } from "../core/icons.js";
 import { fade, fold, glide, timing } from "../core/motion.js";
 import { still } from "../core/still.js";
-import { toast } from "../core/toast.js";
+import { solved, toast } from "../core/toast.js";
 import { OFFLINE_TOAST } from "../shared/errors.js";
 import { cleanLink } from "../shared/links.js";
+import { askLink } from "./ask-link.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById, go, register } from "./commands.js";
-import { askLink, resolveClashes } from "./dialogs.js";
+import { resolveClashes } from "./dialogs.js";
 import * as E from "./edits.js";
 import { dropsOn } from "./gesture.js";
 import { MENU_ICONS } from "./menu-icons.js";
@@ -274,6 +275,8 @@ export async function write({ edit, send, patch = {}, says = false }, host) {
     };
   }
   mine.after = store.get().reads;
+  solved(W.notSaved);
+  solved(W.noSpace);
   const refused = /** @type {{code?: string}[]} */ (reply.value?.refused ?? []);
   if (refused.some((r) => r.code === "folder_changed")) changed();
   else if (refused.length)

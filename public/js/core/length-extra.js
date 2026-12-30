@@ -1,4 +1,4 @@
-// The Session Expiry sheet's time rules and words, loaded with the sheet (Set stays off until they are in); the sheet's
+// The Change End Time card's time rules and words, loaded with the sheet (Set stays off until they are in); the sheet's
 // parts that a preset needs are in shared/length.js.
 import { MIN_LENGTH_SECONDS } from "../shared/length.js";
 import { HOUR_MS, MINUTE_MS } from "../shared/units.js";

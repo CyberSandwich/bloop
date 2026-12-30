@@ -21,8 +21,14 @@ const host = { load: () => void load(), ready: Promise.resolve() };
 // The table of lazy regions loads after first paint; chrome is fetched with it, so it never waits on the table.
 import("./library/chrome.js").catch(() => {});
 host.ready = import("./library/regions.js")
-  .then(async (regions) => (await regions.need("chrome"))?.mountChrome(store, host))
-  .catch(console.error);
+  .then(async (regions) => (await regions.need("chrome")).mountChrome(store, host))
+  .catch((error) => {
+    console.error(error);
+    // Not awaited: a key pressed meanwhile is not held for the toast.
+    void Promise.all([import("./core/toast.js"), import("./core/did-not-load.js")]).then(([t, d]) =>
+      t.toast(d.didntLoad("Toolbar")),
+    );
+  });
 listen(host);
 // The only writer of the layout band: the page's CSS reads it as data-layout, the store's regions as `layout`.
 fit.add(main, (width) => {

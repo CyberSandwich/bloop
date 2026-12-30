@@ -40,7 +40,7 @@ export function screenCopy(key, f) {
         ...base,
         // The number alone shows (screen.css); the line is for screen readers.
         heading: "",
-        line: `${WAITING_LINE}, your phone shows ${f.match ?? ""}`,
+        line: `${WAITING_LINE}, the number is ${f.match ?? ""}`,
         controls: ["start_over"],
       };
     case "approved":
@@ -63,7 +63,7 @@ export function screenCopy(key, f) {
       const ends = f.endsAt;
       const after = f.guest
         ? VERIFIED.guestDelete && ends
-          ? `: Bloop deletes its copy when this ends at ${ends}`
+          ? `: Bloop deletes its copy when this ends at ${ends}, unless it's reported`
           : ""
         : VERIFIED.autoEnd && ends
           ? `: ends by itself at ${ends}`
@@ -111,34 +111,47 @@ export function screenCopy(key, f) {
       return {
         ...base,
         heading: SESSION_ENDED,
-        line: f.endLine ?? "",
         controls: f.demo ? ["waitlist"] : [],
+        ...endedWords(f),
       };
     case "offline":
       return {
         ...base,
         heading: "Offline",
-        line: f.inSession ? "Reconnecting, you can still end from your phone" : "Reconnecting",
+        line: f.inSession ? "Reconnecting, you can still end from your phone" : "Reconnecting by itself",
+        face: ["wifi-off", "warning"],
       };
     // Until core/net-states.js is in, a plain line.
     case "service_down":
     case "network_blocked":
       return {
         ...base,
-        heading: "Can't Reach Bloop",
+        heading: "Bloop Isn't Responding",
         line: "Trying again by itself",
+        face: ["cloud-off", "error"],
       };
     case "rate_limited":
       return {
         ...base,
-        heading: f.demo ? "Too Many Demos Right Now" : "Busy Right Now",
+        heading: f.demo ? "No Demos Right Now" : "Bloop Is Busy",
         line: "Trying again by itself",
+        face: ["hourglass", "warning"],
       };
     case "error":
       return {
         ...base,
-        heading: "Unable to Open Your File",
-        line: "Try again on your phone",
+        // Any refused tap lands here, and it goes back by itself: only a refused open names the file.
+        ...(f.errored === "open"
+          ? {
+              heading: "Couldn't Open Your File",
+              line: "Try opening it again in a moment",
+              face: /** @type {const} */ (["file-x", "error"]),
+            }
+          : {
+              heading: "That Didn't Work",
+              line: "Going back in a moment",
+              face: /** @type {const} */ (["triangle-alert", "error"]),
+            }),
         alert: true,
       };
     case "demo_open":
@@ -146,15 +159,24 @@ export function screenCopy(key, f) {
   }
 }
 
+/** The end's line, and its face: something left on the PC is not done. @param {ScreenFacts} f @returns {Pick<ScreenCopy, "line" | "face">} */
+function endedWords({ demo, endLine: own, left }) {
+  if (left) return { line: own ?? "", face: ["monitor", "warning"] };
+  const line = demo ? "That was the demo" : own ? `${own}, a new code is coming` : "A new code is coming";
+  return { line, face: ["circle-check", "success"] };
+}
+
 /** Why the session ended, and what a live PC may still hold (residue.js BEYOND_REACH): the line under Session Ended. */
 export function endLine(
   /** @type {import("../../../src/shared/protocol.ts").EndReason | null} */ reason,
-  /** @type {{ppt: boolean, download: string | null}} */ left,
+  /** @type {{ppt: boolean, downloads: string[]}} */ left,
 ) {
+  const [first, second, ...more] = left.downloads;
+  const names = more.length ? `${first} and ${more.length + 1} more` : second ? `${first} and ${second}` : first;
   const line = [
     reason === "auto" ? "Time's up" : "",
     left.ppt ? "close PowerPoint to take your slides off this PC" : "",
-    left.download ? `delete ${left.download} from Downloads before you leave` : "",
+    names ? `delete ${names} from Downloads before you leave` : "",
   ]
     .filter(Boolean)
     .join(", ");

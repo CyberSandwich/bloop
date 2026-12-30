@@ -31,10 +31,9 @@ on:
           - export
           - demo
           - email
-          - signin_code
-          - invites
           - signup
-          - file_origin
+          - public
+          - public_files
       undo:
         description: Undo the rung instead (also enables the deploy workflow again)
         type: boolean
@@ -74,6 +73,8 @@ jobs:
       - name: Plan or apply
         env:
           LOCKDOWN_CF_TOKEN: ${{ secrets.LOCKDOWN_CF_TOKEN }}
+          LOCKDOWN_R2_KEY_ID: ${{ secrets.LOCKDOWN_R2_KEY_ID }}
+          LOCKDOWN_R2_SECRET: ${{ secrets.LOCKDOWN_R2_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

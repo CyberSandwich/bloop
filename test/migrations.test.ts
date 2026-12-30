@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { migrateDirectory } from "../src/worker/do/directory-schema.ts";
 import { applySteps, migrate, STEPS } from "../src/worker/do/schema.ts";
 import { initUserLibraryStorage } from "../src/worker/do/user-library-schema.ts";
+import { type ItemRef, itemView } from "../src/worker/items.ts";
 import { screenObject } from "./harness.ts";
 
 type Sql = DurableObjectStorage["sql"];
@@ -279,7 +280,11 @@ describe("Screen schema 12", () => {
     [{ ...SHOWN, steps: -1 }, null],
     [{ ...SHOWN, step: 1.5 }, null],
     [{ ...SHOWN, step: "1" }, null],
-    [{ ...SHOWN, extra: 1 }, null],
+    // A later version's field: the place on the stage stays, whole for its return.
+    [
+      { ...SHOWN, extra: 1 },
+      { ...SHOWN, extra: 1 },
+    ],
     [{ ...SHOWN, page: 10 }, null],
   ])("step 11 alone leaves a stored `shown` %j as %j, and a second run writes nothing", async (shown, want) => {
     const entries = current();
@@ -373,8 +378,14 @@ describe("Screen schema 12", () => {
   it.each<[string, (s: Rec) => void]>([
     ["null items", (s) => Object.assign(at(s, ...S), { items: null })],
     ["a null item", (s) => Object.assign(at(s, ...S), { items: [null] })],
-    ["type constructor", (s) => Object.assign(at(s, ...I), { source: "mock", ref: "deck-1", type: "constructor" })],
-    ["unknown kind", (s) => Object.assign(at(s, ...I), { kind: "widget" })],
+    ["a type that is no text", (s) => Object.assign(at(s, ...I), { type: 5 })],
+    ["an unknown type with no name", (s) => Object.assign(at(s, ...I), { type: "hologram", name: undefined })],
+    ["an unknown type with an empty id", (s) => Object.assign(at(s, ...I), { type: "hologram", id: "" })],
+    ["an unknown type with a malformed ref", (s) => Object.assign(at(s, ...I), { type: "hologram", ref: "a:1" })],
+    ["an unknown kind with no title", (s) => Object.assign(at(s, ...I), { kind: "widget" })],
+    ["an unknown kind whose title is no text", (s) => Object.assign(at(s, ...I), { kind: "widget", title: 5 })],
+    ["an unknown kind with an empty id", (s) => Object.assign(at(s, ...I), { kind: "widget", title: "A", id: "" })],
+    ["a kind that is no text", (s) => Object.assign(at(s, ...I), { kind: 5, title: "A" })],
     ["malformed library ref", (s) => Object.assign(at(s, ...I), { ref: "short:1" })],
   ])(
     "items the build cannot serve (%s) end the session instead of throwing, and revoke every link",
@@ -388,6 +399,33 @@ describe("Screen schema 12", () => {
       expect(r.again).toEqual([]);
     },
   );
+
+  // Break: a way back from a later version ends the session, or rewrites what that version needs whole on its return.
+  const CARD = { kind: "other", id: "i1", title: "Talk.pptx" };
+  const DERIVED = { slides: true, pdf: false, pages: 9, motion: false };
+  it.each<[string, (s: Rec) => void, object]>([
+    [
+      "an item of a kind of its own",
+      (s) => (at(s, ...S).items as Rec[]).unshift({ kind: "widget", id: "i2", title: "Board Game", board: [1] }),
+      { kind: "other", id: "i2", title: "Board Game" },
+    ],
+    ["a file of a type of its own", (s) => Object.assign(at(s, ...I), { type: "hologram", show: "hologram" }), CARD],
+    ["a type named as an object's own part", (s) => Object.assign(at(s, ...I), { type: "constructor" }), CARD],
+    [
+      "one more conversion flag",
+      (s) => Object.assign(at(s, ...I), { derived: { ...DERIVED, sound: true } }),
+      { kind: "file", id: "i1", derived: DERIVED },
+    ],
+  ])("a live session a later version left with %s goes on, and no wake writes it", async (_name, edit, view) => {
+    const entries = current();
+    edit(entries);
+    const r = await wake(entries);
+    expect([...r.writes, ...r.again].filter((key) => key !== "schemaVersion")).toEqual([]);
+    expect(r.machine).toEqual(entries.machine);
+    const shown = itemView(at(r.after, ...I) as unknown as ItemRef);
+    expect(shown).toMatchObject(view);
+    expect(shown).not.toHaveProperty("derived.sound");
+  });
 
   it("a link record with a purpose this build does not know is revoked; known ones are kept", async () => {
     const links = [

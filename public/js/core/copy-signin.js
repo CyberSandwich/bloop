@@ -18,6 +18,8 @@ export const SIGNIN = {
   inviteOnly: ["Bloop Is Currently Invite Only", "Join the waitlist to get an email when a place opens"],
   /** @type {Words} */
   signupFull: ["No Places Left", "Join the waitlist for the next one"],
+  // The address as it was typed: the same words whether or not it has an account.
+  sent: (/** @type {string} */ email) => `If ${email} can log in, a code is on its way`,
   oidcSent: "If that account can log in, a code is on its way to its email address",
   revertTitle: "Change Your Email Back?",
   revertLine: "Someone changed the email on your account, if it wasn't you, change it back",

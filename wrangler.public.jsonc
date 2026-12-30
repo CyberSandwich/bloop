@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The Worker visitors of public pages reach (src/public-worker/index.ts), apart from the app: one bucket of copies, two
+  // limits, and nothing else. The count of opens (src/public-worker/count.ts) is not bound: Cloudflare refuses a deploy that
+  // binds it while Analytics Engine is off in the account (code 10089), and public pages are off. No database, secret, service or bucket of the app is ever added here:
+  // a fault in the most exposed code then has nothing to reach (test/public/visit.test.ts).
+  "name": "bloop-public",
+  "main": "src/public-worker/index.ts",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-11-22",
+  // No address until one is given to it.
+  "workers_dev": false,
+  "preview_urls": false,
+  // The gateway runs on every request; the two entrypoints behind it are what the cache may answer for (cached.ts).
+  "cache": { "enabled": false },
+  "exports": {
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "Fresh": { "type": "worker", "cache": { "enabled": true } },
+    "Bytes": { "type": "worker", "cache": { "enabled": true } }
+  },
+  "r2_buckets": [{ "binding": "PUBLIC_PAGES", "bucket_name": "bloop-public", "jurisdiction": "eu" }],
+  // Per minute and network. A lecture hall behind one address must pass the first; the second counts look-ups in the
+  // bucket, which is what someone who guesses addresses causes. A page of 200 files needs 201 of them, again each time
+  // the cache lets go of them.
+  "ratelimits": [
+    { "name": "RL_PUBLIC", "namespace_id": "1101", "simple": { "limit": 6000, "period": 60 } },
+    { "name": "RL_PUBLIC_MISS", "namespace_id": "1102", "simple": { "limit": 3000, "period": 60 } }
+  ],
+  // The visitor's one sheet, one script, font and icon: served before the Worker runs, and nothing else is in the folder.
+  "build": { "command": "node tools/build-assets-cli.mjs", "watch_dir": "public" },
+  "assets": { "directory": "./dist-public", "html_handling": "none", "not_found_handling": "none" },
+  // An answer takes a few milliseconds; this bounds what one can cost.
+  "limits": { "cpu_ms": 250 },
+  // Invocation logs off, as in wrangler.jsonc: they keep the full URL, and an item's address is all that opens it.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
+  "vars": {
+    "PUBLIC_PAGES_ORIGIN": "https://bloop-public.dsap.workers.dev",
+    "APP_ORIGIN": "https://bloop.here",
+    // "cache", or anything else for the bucket on every request (cached.ts `FRESH_FROM`).
+    "FRESH_FROM": "cache"
+  }
+}

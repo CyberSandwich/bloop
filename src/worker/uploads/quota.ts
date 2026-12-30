@@ -7,8 +7,11 @@
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db } from "../auth/db.ts";
+import { KIND_BY_EXT } from "../convert/contract.ts";
 import { replaceFile } from "../library/folders.ts";
-import { countedFile, freeName, holdersOf, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { countedFile, freeName, holdersOf, marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { followLibrary } from "../public/follow.ts";
+import { replaceSource } from "../public/store.ts";
 import {
   CLAIM_MS,
   claimFree,
@@ -166,22 +169,29 @@ export async function settleLibrary(
       )
       .bind(u.id, claimToken, now, u.fileId),
     // After the insert: a holder goes only if the file that replaces it landed.
-    ...replaced.map((id) => replaceFile(db, u.userId, id, u.fileId, folder, now, now + (replaceDays ?? 0) * DAY_MS)),
+    ...replaced.flatMap((id) => [
+      replaceFile(db, u.userId, id, u.fileId, folder, now, now + (replaceDays ?? 0) * DAY_MS),
+      ...replaceSource(db, u.userId, id, u.fileId, now),
+    ]),
+    ...(replaced.length > 0 ? followLibrary(db, u.userId, now) : []),
   ]);
   return (closed?.meta.changes ?? 0) > 0;
 }
 
 /**
  * Abort, expiry and a failed complete: the reservation returns and the row closes, unless a fresh claim holds it.
- * `claimToken` is the caller's own claim, which may release; -1 for a caller with none. True: released.
+ * `claimToken` is the caller's own claim, which may release; -1 for a caller with none. True: released. A create that
+ * never opened its upload gives its Idempotency-Key back, so its retry is judged afresh (idem.ts). `only` narrows
+ * which row may go (`UNOPENED`).
  */
 export async function releaseLibrary(
   db: BatchDb,
   u: { id: string; userId: string; bytes: number },
   now: number,
   claimToken = -1,
+  only: string = OPEN,
 ): Promise<boolean> {
-  const free = claimFree(2, 3);
+  const free = `${claimFree(2, 3)} AND ${only}`;
   const [, closed] = await db.batch([
     db
       .prepare(
@@ -190,7 +200,10 @@ export async function releaseLibrary(
       )
       .bind(u.id, claimToken, now - CLAIM_MS, u.bytes, u.userId),
     db
-      .prepare(`UPDATE upload SET aborted_at = ?4 WHERE id = ?1 AND ${OPEN} AND ${free}`)
+      .prepare(
+        `UPDATE upload SET aborted_at = ?4, idem_key = CASE r2_upload_id WHEN '' THEN NULL ELSE idem_key END
+         WHERE id = ?1 AND ${OPEN} AND ${free}`,
+      )
       .bind(u.id, claimToken, now - CLAIM_MS, now),
   ]);
   return (closed?.meta.changes ?? 0) > 0;
@@ -260,7 +273,7 @@ export async function staleChecking(db: Db, now: number, limit: number): Promise
   const { results } = await db
     .prepare(
       `SELECT id, user_id AS userId, r2_key AS r2Key, bytes, ext, created_at AS createdAt FROM library_file
-       WHERE status = 'checking' AND updated_at < ?1 - ${CLAIM_MS} ORDER BY created_at, id LIMIT ?2`,
+       WHERE status = 'checking' AND updated_at < ?1 - ${CLAIM_MS} AND ext != 'bloop' ORDER BY created_at, id LIMIT ?2`,
     )
     .bind(now, limit)
     .all<CheckingFile>();
@@ -274,6 +287,8 @@ export interface ReadyFile {
   ext: string;
 }
 
+const CONVERTED = Object.keys(KIND_BY_EXT);
+
 /**
  * Servable `ready` files whose current version has no conversion row (`derived`): a file made before conversion was on,
  * or one whose start never landed. A start leaves a row, so a file leaves this list once it is tried, except where it
@@ -283,11 +298,11 @@ export async function unconverted(db: Db, limit: number): Promise<ReadyFile[]> {
   const { results } = await db
     .prepare(
       `SELECT f.id, f.user_id AS userId, f.version, f.ext FROM ${SERVABLE_FROM}
-       WHERE ${SERVABLE_WHERE}
+       WHERE ${SERVABLE_WHERE} AND lower(f.ext) IN (${marks(2, CONVERTED.length)})
          AND NOT EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version)
        ORDER BY f.created_at, f.id LIMIT ?1`,
     )
-    .bind(limit)
+    .bind(limit, ...CONVERTED)
     .all<ReadyFile>();
   return results;
 }

@@ -25,10 +25,15 @@ export class D1Metrics implements Metrics {
     private readonly pepper: string | null,
   ) {}
 
-  async record(e: MetricEvent): Promise<void> {
+  async record(e: MetricEvent, again = false): Promise<void> {
+    const ms = e.ms === undefined ? null : Math.round(e.ms);
     await this.db
-      .prepare("INSERT INTO metric_event (at, mode, kind, room_id, name, ms, cause) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(e.at, e.mode, e.kind, e.roomId, e.name, e.ms === undefined ? null : Math.round(e.ms), e.cause ?? null)
+      .prepare(
+        `INSERT INTO metric_event (at, mode, kind, room_id, name, ms, cause) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+         WHERE ?8 = 0 OR NOT EXISTS (SELECT 1 FROM metric_event WHERE at = ?1 AND mode = ?2 AND kind = ?3
+           AND room_id IS ?4 AND name = ?5 AND ms IS ?6 AND cause IS ?7)`,
+      )
+      .bind(e.at, e.mode, e.kind, e.roomId, e.name, ms, e.cause ?? null, Number(again))
       .run();
   }
 

@@ -2,11 +2,14 @@
 // would take to reach it. The pages themselves are never copied; states.js loads the real one and stubs.js answers it.
 import { CODE_TTL_MS } from "../js/core/timing.js";
 import { ACCOUNT_STATES } from "./fixtures-account.js";
+import { ACCOUNT_MORE_STATES } from "./fixtures-account-more.js";
 import { addStates } from "./fixtures-add.js";
 import { AUTH_STATES } from "./fixtures-auth.js";
 import { FILES_STATES } from "./fixtures-files.js";
 import { gapStates } from "./fixtures-gaps.js";
 import { liveStates } from "./fixtures-live.js";
+import { PAGE_STATES } from "./fixtures-page.js";
+import { PUBLIC_STATES } from "./fixtures-public.js";
 import { REPORT_STATES } from "./fixtures-report.js";
 import { HANG, OFFLINE, ok, refuse } from "./stubs.js";
 
@@ -14,6 +17,8 @@ const MIN = 60_000;
 const MB = 1024 * 1024;
 const now = () => Date.now();
 const abs = (/** @type {string} */ path) => new URL(path, location.href).href;
+/** A link answer's set: every mode named, null where none was minted. */
+const linkSet = (/** @type {object} */ set = {}) => ({ protocol: null, download: null, pdf: null, view: null, ...set });
 
 // ---- Items: the demo account's files (src/shared/demo-catalog.ts), a PDF and a link ---------------------------------
 const file = (/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ type, show = "image") => ({
@@ -66,6 +71,9 @@ const screenView = (/** @type {object} */ o) => ({
   linkOpen: null,
   openMode: null,
   endsAt: null,
+  // A link is minted only for an approved session, so a photo or a video needs it to show.
+  approvedAt: ["approved", "opening", "open"].includes(/** @type {any} */ (o)?.state) ? now() : null,
+  latestEnd: null,
   endReason: null,
   upload: null,
   choiceBytes: 0,
@@ -123,16 +131,16 @@ function screen(id, title, view, o = {}) {
     surface: "s",
     search: view.mode === "demo" || o.demo ? "mode=demo" : "",
     api: {
-      "POST /api/screens": o.create ?? (() => ok({ sid: "gallery.screen-secret", view: make() })),
+      "POST /api/screens": o.create ?? (() => ok({ sid: "gallery.screen-secret", room: ROOM, view: make(), fo: null })),
       "POST /api/screen/link": (/** @type {any} */ body) => {
         const at = body?.item ?? view.items.findIndex((/** @type {any} */ i) => i.kind === "file");
         const media = /** @type {Record<string, string>} */ (MEDIA)[view.items[at]?.id ?? ""];
         // A file with no media here mints nothing, so no window opens and no download starts by itself.
-        if (!media) return ok({ item: at, links: {} });
+        if (!media) return ok({ item: at, links: linkSet() });
         const url = abs(media);
         return ok({
           item: at,
-          links: body?.purpose === "download" ? { download: url } : { view: url },
+          links: linkSet(body?.purpose === "download" ? { download: url } : { view: url }),
         });
       },
       "GET /api/screen/state": () => ok(make()),
@@ -163,27 +171,26 @@ const entry = (
   /** @type {number} */ ago = 2 * 60 * MIN,
 ) => ({
   ...item,
-  size: bytes,
+  size: Math.round(bytes),
   modifiedAt: now() - ago,
 });
 const OWN_FILES = [
-  entry({ ...DECK, id: "e1", name: "Quarterly Review.pptx" }, 4.2 * MB),
+  entry({ ...DECK, id: "e1", name: "Quarterly Review.pptx", fontsMissing: ["Aptos", "Aptos Display"] }, 4.2 * MB),
   entry({ ...PDF, id: "e2", name: "Budget.pdf" }, 1.1 * MB, 26 * 60 * MIN),
   entry({ ...HORIZONTAL, id: "e3", name: "Site Photo.jpg" }, 3 * MB, 5 * 24 * 60 * MIN),
 ];
 /** The demo's one folder, as GET /api/files answers it (src/shared/demo-catalog.ts DEMO_FOLDER): it holds the two photos. */
 const DEMO_FOLDER = { id: "folder-photos", parentId: null, name: "Photos" };
-/** The demo files' sizes as the server lists them (its bundled files' bytes, src/worker/seams/file-source/mock.ts); a link has none. */
+/** The demo files' sizes as the server lists them (its bundled files' bytes, src/worker/seams/file-source/mock.ts); a link has neither size nor time. */
 const DEMO_SIZES = new Map([
   [DECK, 263_748],
   [HORIZONTAL, 237_233],
   [VERTICAL, 227_225],
-  [CLIP, 3.1 * MB],
+  [CLIP, Math.round(3.1 * MB)],
 ]);
 const DEMO_FILES = [DECK, HORIZONTAL, VERTICAL, CLIP, LINK].map((i) => ({
   ...i,
-  size: DEMO_SIZES.get(i) ?? null,
-  modifiedAt: 0,
+  ...(i === LINK ? {} : { size: DEMO_SIZES.get(i) ?? null, modifiedAt: 0 }),
   ...(i === HORIZONTAL || i === VERTICAL ? { folderId: DEMO_FOLDER.id } : {}),
 }));
 const PID = "gallery.phone-secret";
@@ -235,11 +242,12 @@ export const PATHS = {
   code: "/code",
   library: "/library",
   signin: "/signin",
-  invite: "/invite",
+  invite: "/invite#t=gallery",
   restricted: "/restricted",
   admin: "/admin",
   account: "/account",
   report: "/report",
+  page: "/page",
 };
 
 /** @type {ReturnType<typeof screen>[]} */
@@ -248,6 +256,11 @@ export const STATES = [
   screen("s-waiting", "Waiting, with the QR (room-sized windows only)", screenView({ code: code() })),
   screen("s-waiting-demo", "Waiting, demo", screenView({ ...demo, code: code() })),
   screen("s-scanned", "Claimed: the phone shows its number", screenView({ state: "claimed", match: "42", code: null })),
+  screen(
+    "s-scanned-demo",
+    "Claimed, demo: the screen's number",
+    screenView({ ...demo, state: "claimed", match: "42", code: null }),
+  ),
   screen("s-choosing", "Choosing on the phone", screenView({ state: "choosing", match: "42" })),
   screen(
     "s-staged-waiting",
@@ -266,6 +279,7 @@ export const STATES = [
     screenView({
       state: "approved",
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   screen(
@@ -275,6 +289,7 @@ export const STATES = [
       state: "opening",
       openMode: "protocol",
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   screen(
@@ -285,6 +300,19 @@ export const STATES = [
       openMode: "protocol",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
+    }),
+  ),
+  screen(
+    "s-open-guest",
+    "A guest's file with a long name open in PowerPoint, with when its copy goes",
+    screenView({
+      state: "open",
+      kind: "guest",
+      openMode: "protocol",
+      ...ends(),
+      items: [{ ...DECK, name: "Cell biology, revision seminar with the worked answers.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   screen(
@@ -295,6 +323,7 @@ export const STATES = [
       openMode: "download",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   screen(
@@ -305,6 +334,7 @@ export const STATES = [
       openMode: "pdf",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   // Room screen: the viewer, where Download, Present and the video pill follow the media
@@ -338,11 +368,11 @@ export const STATES = [
   screen("s-service-down", "Can't reach bloop", screenView(), {
     create: () => refuse("internal", 503),
   }),
-  screen("s-rate-limited", "Busy right now", screenView(), {
+  screen("s-rate-limited", "Bloop is busy", screenView(), {
     create: () => refuse("rate_limited", 429, { retryAfter: 60 }),
   }),
-  screen("s-error", "Unable to open the file", screenView({ state: "approved", items: [DECK] }), {
-    frames: [{ t: "error", code: "upstream_failed" }],
+  screen("s-error", "Couldn't open the file", screenView({ state: "approved", items: [DECK] }), {
+    frames: [{ t: "error", code: "upstream_failed", now: now() }],
   }),
 
   // Phone: loading, the pick and the lists
@@ -356,34 +386,56 @@ export const STATES = [
   ),
   phone("p-empty", "No files", phoneView({}), { files: [] }),
   phone("p-approve", "Live: choose and Approve", phoneView({})),
+  phone("p-choose-preparing", "Live: a deck and a document being prepared, and one of each not today", phoneView({}), {
+    files: [
+      { ...OWN_FILES[0], preparing: true },
+      { ...entry(file("e4", "Handout.docx", "docx"), 0.4 * MB), preparing: true },
+      { ...entry(file("e5", "Tomorrow.pptx", "pptx"), 0.4 * MB), held: "day" },
+      { ...entry(file("e6", "Agenda.docx", "docx"), 0.4 * MB), preparing: true, held: "day" },
+      ...OWN_FILES.slice(1),
+    ],
+  }),
   phone("p-approve-unregistered", "Live: unregistered room", phoneView({ room: { registered: false } })),
-  phone("p-approve-demo", "Demo: all items ticked", phoneView({ ...demo })),
+  phone("p-approve-demo", "Demo: the deck ticked", phoneView({ ...demo })),
   phone("p-choose-demo", "Demo: nothing ticked", phoneView({ ...demo }), {
     steps: [{ clickAll: "#list .fm-row.is-sel > .fm-pic" }],
   }),
-  // The demo, so every item is ticked and Approve has something to send.
+  // The folder opens by a tap on a phone, by the arrow at its row's end wider; then one of its two photos is ticked.
+  phone("p-choose-some", "Demo: a folder with some of its files ticked", phoneView({ ...demo }), {
+    steps: [
+      { click: `[data-id="${DEMO_FOLDER.id}"]` },
+      // Open already: a tap on the page, which does nothing.
+      {
+        click: `body:has([data-id="${DEMO_FOLDER.id}"][aria-expanded="true"]), .fm-act[data-act="toggle-open"][data-id="${DEMO_FOLDER.id}"]`,
+      },
+      { click: `[data-kids="${DEMO_FOLDER.id}"] .fm-pic` },
+    ],
+  }),
+  // The demo, so the deck is ticked and Approve has something to send.
   phone("p-approving", "Approving", phoneView({ ...demo }), {
     api: { "POST /api/approve": () => HANG },
     steps: [{ click: "[data-action=approve]:enabled" }],
   }),
   phone("p-guest-add", "Guest: add a file", phoneView({ kind: "guest" })),
-  // Phone: a session (Revoke, the remote)
+  // Phone: a session (End, the remote)
   phone(
     "p-opening",
     "Opening",
     phoneView({
       state: "approved",
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   phone(
     "p-open",
-    "Open, with Revoke",
+    "Open, with End",
     phoneView({
       state: "open",
       openMode: "protocol",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   phone(
@@ -394,6 +446,7 @@ export const STATES = [
       openMode: "download",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   phone(
@@ -404,6 +457,7 @@ export const STATES = [
       openMode: "pdf",
       ...ends(),
       items: [{ ...DECK, name: "Quarterly Review.pptx" }],
+      shown: shown(DECK.id, { via: "app" }),
     }),
   ),
   phone(
@@ -464,22 +518,31 @@ export const STATES = [
   ),
   phone(
     "p-revoke-ask",
-    "Revoke's question",
+    "End's question",
     phoneView({
+      ...demo,
       state: "open",
-      openMode: "protocol",
       ...ends(),
-      items: [DECK],
+      items: [DECK, HORIZONTAL, LINK],
+      shown: shown(DECK.id, { page: 2 }),
     }),
     {
       steps: [{ click: "[data-action=end]" }],
     },
   ),
   // Phone: the ends and the failures
-  phone("p-ended", "Session ended", phoneView({ state: "ended", endReason: "phone" })),
+  {
+    ...phone("p-ended", "Session ended", phoneView({ state: "open", ...ends(), items: [DECK] })),
+    frames: () => [
+      { t: "state", view: phoneView({ state: "open", ...ends(), items: [DECK] }) },
+      { t: "state", view: phoneView({ state: "ended", endReason: "phone", v: 2 }) },
+    ],
+  },
+  phone("p-ended-unseen", "Session ended, never seen approved", phoneView({ state: "ended", endReason: "phone" })),
   phone("p-canceled", "Canceled", phoneView({ state: "ended", endReason: "canceled" })),
   phone("p-expired", "The code expired", phoneView({ state: "waiting" })),
-  phone("p-no-code", "No code: scan the QR", phoneView({}), {
+  { ...phone("p-no-code", "No code: scan the QR", phoneView({})), local: {} },
+  phone("p-reloaded", "Reopened after its session was over", phoneView({}), {
     api: { "GET /api/pair/state": () => refuse("pairing_invalid", 401) },
   }),
   phone("p-offline", "Offline", phoneView({}), {
@@ -487,15 +550,38 @@ export const STATES = [
   }),
   claim("p-taken", "The code is taken", refuse("code_taken", 409)),
   claim("p-code-expired", "The code expired (scan)", refuse("code_expired", 410)),
+  {
+    ...claim("p-early", "Early access: a live code, signed out, in open mode", null),
+    api: {
+      "POST /api/claim": () => refuse("auth_required", 401),
+      "GET /api/me": () => ok({ source: "library", signedIn: false, launchMode: "open" }),
+    },
+  },
+  {
+    ...claim("p-logged-out", "Not logged in: a live code, signed out, in preview", null),
+    api: {
+      "POST /api/claim": () => refuse("auth_required", 401),
+      "GET /api/me": () => ok({ source: "library", signedIn: false, launchMode: "preview" }),
+    },
+  },
+  // Kept across a sign-in, and never too old for whatever moment the gallery is pinned to.
+  {
+    ...claim("p-scan-again", "The code went while its owner logged in", refuse("code_expired", 410)),
+    search: "",
+    session: { "bloop.resume": JSON.stringify({ code: "482915", key: "k1", at: Number.MAX_SAFE_INTEGER }) },
+  },
   claim("p-rate-limited", "Too many tries", refuse("rate_limited", 429, { retryAfter: 60 })),
-  claim("p-error", "Something went wrong", refuse("upstream_failed", 502)),
+  claim("p-error", "Something went wrong", refuse("bad_request", 400)),
   claim("p-service-down", "Can't reach bloop", refuse("internal", 503)),
 
   ...AUTH_STATES,
   ...ACCOUNT_STATES,
+  ...ACCOUNT_MORE_STATES,
   ...REPORT_STATES,
   ...FILES_STATES,
-  ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry }),
+  ...PAGE_STATES,
+  ...PUBLIC_STATES,
+  ...liveStates({ screen, phone, screenView, phoneView, shown, ends, entry, linkSet }),
   ...addStates({ phone, phoneView, demo, file, ends }),
   ...gapStates({
     screen,

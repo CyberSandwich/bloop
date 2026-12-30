@@ -42,8 +42,8 @@ function svg(tag, attrs, kids = []) {
   return node;
 }
 
-/** The ring's figure, a whole percent. @param {number} p 0 to 1 */
-const pctOf = (p) => `${Math.round(p * 100)}%`;
+/** The ring's figure, a whole percent; none at 0. @param {number} p 0 to 1 */
+const pctOf = (p) => (p > 0 ? `${Math.round(p * 100)}%` : "");
 
 /** The ring's parts: fills clockwise from the top along the tile's own rounded edge, the percentage inside. @param {number} p 0 to 1 */
 export function ring(p) {
@@ -65,7 +65,7 @@ export function ring(p) {
   ];
 }
 
-/** The ring as a row's tile, named by what it stands for (Converting, Uploading). @param {number} p @param {string} label */
+/** The ring as a row's tile, named by what it stands for (Preparing, Uploading). @param {number} p @param {string} label */
 export const ringTile = (p, label) => el("span", { class: "thumb fm-conv", role: "img", "aria-label": label }, ring(p));
 
 /** Moves a ring tile's fill and figure to `p` in place, so the fill glides there (its transition) and focus stays. @param {Element} tile @param {number} p */

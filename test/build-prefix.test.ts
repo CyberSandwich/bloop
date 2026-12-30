@@ -4,16 +4,18 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { COPY } from "../public/js/core/copy-auth.js";
 import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
 import { buildFolder } from "../tools/build-prefix.mjs";
 import { staticHeadersFile } from "../tools/static-headers.mjs";
 
 /** build-assets.mjs is loaded by URL: this project's types (the Workers' URL) clash with the node ones it uses, so its import must not be followed. */
-const { build, builtFiles } = (await import(
+const { build, builtFiles, visitorFiles } = (await import(
   /* @vite-ignore */ new URL("../tools/build-assets.mjs", import.meta.url).href
 )) as {
   build: (root: string, generated: string[], extra: Map<string, unknown>, dev: boolean, keepOld?: boolean) => unknown;
   builtFiles: (root: string, generated?: string[], dev?: boolean) => Map<string, Buffer | string>;
+  visitorFiles: () => Map<string, Buffer | string>;
 };
 
 const REPO = join(import.meta.dirname, "..");
@@ -121,11 +123,28 @@ describe("the real pages", () => {
     for (const rel of withNav) expect(readFileSync(join(REPO, "public", rel), "utf8"), rel).toContain(ACCOUNT_PILL_OUT);
   });
 
+  it("carry the Terms line on /signin word for word as the code step and the invite say it", () => {
+    const page = readFileSync(join(REPO, "public/signin.html"), "utf8");
+    const line = /id="legal" hidden>(.*?)<\/p>/.exec(page)?.[1] ?? "";
+    expect(line.replace(/<[^>]+>/g, "")).toBe(COPY.confirm + COPY.terms + COPY.and + COPY.privacy);
+  });
+
   it("keep the plain sheets the Worker's own pages link", () => {
     const worker = readFileSync(join(REPO, "src/worker/auth/error-page.ts"), "utf8");
     const linked = [...worker.matchAll(/href="\/(css\/[^"]+)"/g)].map((m) => m[1] ?? "");
     expect(linked.length).toBeGreaterThan(0);
     for (const sheet of linked) expect(out.has(sheet), sheet).toBe(true);
+  });
+});
+
+describe("the public Worker's own folder", () => {
+  it("holds what a public page loads, and no page or script of the app", () => {
+    const held = [...visitorFiles().keys()].sort();
+    const font = expect.stringMatching(/^fonts\/inter-latin-[0-9a-f]{8}\.woff2$/);
+    expect(held).toEqual(["css/visit.css", "favicon.svg", font, "js/visit.js"]);
+    const worker = readFileSync(join(REPO, "src/public-worker/cached.ts"), "utf8");
+    const named = [...worker.matchAll(/(?:style|script): "\/([^"]+)"/g)].map((m) => m[1]);
+    expect(named).toEqual(["css/visit.css", "js/visit.js"]);
   });
 });
 

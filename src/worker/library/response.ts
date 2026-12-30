@@ -1,9 +1,9 @@
-// What the library routes send: a file row as the page reads it, and the list answer around it (seam: library).
+// What the library routes send: a file row as the page reads it, and the limits (seam: library).
 // Null fields are left out, so a row names only what is true of it.
 import { type Glyph as FileKind, FORMATS, isFormat } from "../../../public/js/shared/formats.js";
 import { DAY_HELD } from "../convert/codes.ts";
 import type { Info } from "../convert/contract.ts";
-import { type FileRow, UP_NEXT_MAX } from "./store.ts";
+import type { FileRow } from "./store.ts";
 
 /** What the row's glyph says it is (design.md "Library"); a stored type outside the table reads as a document. */
 const kindOf = (ext: string): FileKind => (isFormat(ext) ? FORMATS[ext].glyph : "document");
@@ -33,7 +33,6 @@ export interface WireRow {
   lastPresentedAt?: number;
   openedAt?: number;
   folderId?: string;
-  selected: boolean;
   trashedAt?: number;
   purgeAfter?: number;
   disabled: boolean;
@@ -47,7 +46,6 @@ export interface WireRow {
     info?: Info;
   };
   thumb?: string;
-  folder?: string;
 }
 
 export function wireRow(
@@ -65,7 +63,6 @@ export function wireRow(
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    selected: row.selected,
     disabled: row.disabled,
     derived: { state: derived.state },
   };
@@ -84,7 +81,6 @@ export function wireRow(
     out.derived.total = progress.total;
   }
   if (thumb) out.thumb = thumb;
-  if (row.folder !== undefined) out.folder = row.folder;
   return out;
 }
 
@@ -96,7 +92,6 @@ export const limitsWire = (config: {
   folderDepth: number;
   maxFolders: number;
 }) => ({
-  upNext: UP_NEXT_MAX,
   folderDepth: config.folderDepth,
   maxFolders: config.maxFolders,
   trashDays: config.trashDays,

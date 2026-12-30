@@ -35,7 +35,7 @@ export interface Resolved {
 export interface FileSource {
   readonly kind: "mock" | "graph" | "library";
   /**
-   * At most `limit` presentable files, newest edit first (the library: Up Next first). Never .pptm or macro-enabled
+   * At most `limit` presentable files, newest edit first. Never .pptm or macro-enabled
    * types. A source with folders names each file's `folderId` and lists its folders; a flat one (Graph) leaves both out.
    */
   listRecent(

@@ -11,8 +11,8 @@ export const SECOND = 1000;
 /** An approved session that shows or fetches nothing in this long is a failed start (REL-16). */
 export const START_SECONDS = 15;
 
-/** A live pairing whose phone has not picked the match yet: every owner or guest action waits for it (PAIR-14). */
-export const unconfirmed = (m: Machine): boolean => m.mode === "live" && m.pairing?.confirmed === false;
+/** A pairing whose phone has not picked the match yet: every owner or guest action waits for it (PAIR-14). */
+export const unconfirmed = (m: Machine): boolean => m.pairing?.confirmed === false;
 
 /**
  * The session's first sign of life: `startedAt` set once, and the one ok data point while the start was awaited. A
@@ -44,6 +44,9 @@ export const newSession = (items: ItemRef[], minted: number[]): Session => ({
   seq: { phone: 0, screen: 0 },
 });
 
+/** The code a phone can use: one the Directory has not taken yet leaves the one before it in place. */
+export const heldCode = ({ current, previous }: Machine["codes"]) => (current?.pending ? previous : current);
+
 export function codeRemovals(codes: Machine["codes"]): Effect[] {
   return [codes.current, codes.previous].flatMap((c) =>
     c ? [{ fx: "directory.remove" as const, code: c.value }] : [],
@@ -70,6 +73,9 @@ export const close = (m: Machine): Step =>
     { fx: "deleteAll" },
   ]);
 
+/** Both sides hear of an end before any effect that waits for another service: the screen clears whatever D1 or R2 do. */
+export const TOLD: Effect = { fx: "push", to: "both" };
+
 export function endSession(m: Machine, now: number, cfg: MachineConfig, reason: EndReason, actor: Actor): Step {
   if (!m.pairing) return fail("wrong_state");
   const next: Machine = {
@@ -85,12 +91,15 @@ export function endSession(m: Machine, now: number, cfg: MachineConfig, reason: 
     endReason: reason,
     closeAt: closeAtFor(m.sockets, now, cfg),
   };
-  const effects: Effect[] = [...codeRemovals(m.codes)];
-  if (m.session?.approvedAt != null) effects.push({ fx: "revokeLinks" });
-  effects.push(...purgeEffects(m), { fx: "audit", type: "ended", actor });
+  const effects: Effect[] = m.session?.approvedAt != null ? [{ fx: "revokeLinks" }] : [];
+  effects.push(TOLD, ...codeRemovals(m.codes), ...purgeEffects(m), { fx: "audit", type: "ended", actor });
   if (m.session?.approvedAt != null) {
     effects.push({ fx: "metric", name: "session_minutes", ms: now - m.session.approvedAt });
   }
-  effects.push({ fx: "push", to: "both" });
+  // Still awaited at the end: a failed start as well, so every approved session writes exactly one point.
+  if (m.session?.startBy != null) {
+    const cause = m.session.startCause ?? (now < m.session.startBy ? "ended_early" : "timeout");
+    effects.push({ fx: "start", ok: false, cause });
+  }
   return ok(next, effects);
 }

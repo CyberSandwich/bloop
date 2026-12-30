@@ -13,8 +13,6 @@ import { ZIP_LIMITS } from "./index.ts";
 export type FormatType = FileType;
 /** A refusal code: a `DropError`, plus `encrypted` (a password protected file; the library's own copy). */
 export type Refusal = DropError | "encrypted";
-/** The code a guest's phone knows for a refusal: it has no copy for `encrypted`. */
-export const dropError = (error: Refusal): DropError => (error === "encrypted" ? "bad_structure" : error);
 
 interface Format {
   /** What the first bytes say the file is; null for text, which has no magic. `zip` and `cfb` hold several types. */

@@ -9,10 +9,12 @@ import {
   codeRemovals,
   endSession,
   fail,
+  heldCode,
   ok,
   PRE_APPROVAL,
   purgeEffects,
   SECOND,
+  TOLD,
 } from "./step.ts";
 
 /** The claimed code, if `value` is still claimable. The previous code lives only until `grace` after its successor. */
@@ -20,7 +22,10 @@ function findCode(m: Machine, value: string, now: number, cfg: MachineConfig): "
   const { current, previous } = m.codes;
   if (current?.value === value) return "current";
   if (previous?.value === value) {
-    const successorGrace = current ? current.issuedAt + cfg.codeGraceSeconds * SECOND : Number.POSITIVE_INFINITY;
+    const successorGrace =
+      current && !current.pending
+        ? (current.keptAt ?? current.issuedAt) + cfg.codeGraceSeconds * SECOND
+        : Number.POSITIVE_INFINITY;
     return now < successorGrace ? "previous" : null;
   }
   return null;
@@ -48,8 +53,8 @@ function dropToWaiting(
     endReason: reason,
     closeAt: closeAtFor(m.sockets, now, cfg),
   };
-  const effects: Effect[] = [...codeRemovals(m.codes), ...purgeEffects(m)];
-  effects.push({ fx: "audit", type: "canceled", actor, ...(cause ? { cause } : {}) }, { fx: "push", to: "both" });
+  const effects: Effect[] = [TOLD, ...codeRemovals(m.codes), ...purgeEffects(m)];
+  effects.push({ fx: "audit", type: "canceled", actor, ...(cause ? { cause } : {}) });
   return ok(next, effects);
 }
 
@@ -61,15 +66,17 @@ export function codeNext(m: Machine, ev: EventOf<"code.next">, cfg: MachineConfi
   if (m.state === "ended" && m.endedAt !== null && now - m.endedAt < cfg.endedMinSeconds * SECOND) {
     return fail("rate_limited");
   }
+  const held = heldCode(m.codes);
   const code: Code = {
     value: ev.value,
+    pending: true,
     issuedAt: now,
     expiresAt: now + (cfg.codeTtlSeconds + cfg.codeGraceSeconds) * SECOND,
   };
   const next: Machine = {
     ...m,
     state: "waiting",
-    codes: { current: code, previous: m.codes.current },
+    codes: { current: code, previous: held },
     codeRequests: [...recent, now],
     pairing: null,
     session: null,
@@ -79,9 +86,27 @@ export function codeNext(m: Machine, ev: EventOf<"code.next">, cfg: MachineConfi
     closeAt: closeAtFor(m.sockets, now, cfg),
   };
   const effects: Effect[] = [{ fx: "directory.put", code: code.value, expiresAt: code.expiresAt }];
-  if (m.codes.previous) effects.push({ fx: "directory.remove", code: m.codes.previous.value });
-  effects.push({ fx: "push", to: "screen" });
+  const { previous } = m.codes;
+  if (previous && previous !== held) effects.push({ fx: "directory.remove", code: previous.value });
   return ok(next, effects);
+}
+
+/** The Directory took the code: from here on the views show it. A later ask or a cancel may have replaced it. */
+export function codeKept(m: Machine, ev: EventOf<"code.kept">): Step {
+  const { current } = m.codes;
+  if (!current?.pending || current.value !== ev.value) return ok(m);
+  const { pending: _, ...code } = current;
+  return ok({ ...m, codes: { ...m.codes, current: { ...code, keptAt: ev.now } } }, [{ fx: "push", to: "screen" }]);
+}
+
+/**
+ * Withdraws a code the Directory did not take: the one before it is the screen's again. The screen is told: after an
+ * ended session it waits now, with no code.
+ */
+export function codeLost(m: Machine, ev: EventOf<"code.lost">): Step {
+  const { current, previous } = m.codes;
+  if (current?.value !== ev.value) return ok(m);
+  return ok({ ...m, codes: { current: previous, previous: null } }, [{ fx: "push", to: "screen" }]);
 }
 
 export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Step {
@@ -94,9 +119,9 @@ export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Ste
   const code = slot ? m.codes[slot] : null;
   if (!slot || !code) return fail("code_expired");
   if (now >= code.expiresAt) return fail("code_expired");
-  // Every live claim carries the pick (PAIR-14); a demo has none.
-  const choices = m.mode === "live" ? (ev.choices ?? null) : null;
-  if (m.mode === "live" && !(choices && validChoices(choices, ev.match))) return fail("bad_request");
+  // Every claim carries the pick (PAIR-14).
+  const { choices } = ev;
+  if (!validChoices(choices, ev.match)) return fail("bad_request");
   const next: Machine = {
     ...m,
     state: "claimed",
@@ -111,7 +136,7 @@ export function claim(m: Machine, ev: EventOf<"claim">, cfg: MachineConfig): Ste
       phoneSession: ev.userId === null ? null : (ev.phoneSession ?? null),
       passHash: ev.passHash,
       staged: [],
-      confirmed: choices === null,
+      confirmed: false,
       choices,
     },
     endReason: null,
@@ -134,7 +159,7 @@ export const validChoices = (v: unknown, match: string): v is string[] =>
 /**
  * The phone's pick (PAIR-14). Right: the pairing is confirmed. Wrong: the claim drops to waiting as a cancel does, with
  * cause `match_wrong`, and the Screen object answers the phone `match_wrong`. One pick per claim: a confirmed pairing
- * and a demo one take any later pick as a no-op, in session too, so a retried match-and-approve answers as the first.
+ * takes any later pick as a no-op, in session too, so a retried match-and-approve answers as the first.
  */
 export function match(m: Machine, ev: EventOf<"match">, cfg: MachineConfig): Step {
   const { pairing } = m;

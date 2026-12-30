@@ -1,20 +1,22 @@
 // The library as a FileSource (seam: file source): what a screen lists and fetches is exactly what the serving
 // predicate allows, checked at fetch time against the owner's row, never from a cached listing. An entry's id is the
 // file's ref, `<id>:<version>`, so a newer version of the same file is a different, unlisted file. The listing is the
-// owner's whole presentable library (formats.js), each file with its folder, and the live folders. A file shown from a
+// owner's whole library a room can open (store.ts `servableRecent`), each file with its folder, and the live folders. A file shown from a
 // rendition is served that rendition, read from the version's finished conversion the one way the bundle is
 // (library/bundle.ts).
-import { FORMATS, isFormat, type Present } from "../../../../public/js/shared/formats.js";
+import { FORMATS, isFormat, type Present, presentable } from "../../../../public/js/shared/formats.js";
 import { MIB } from "../../../../public/js/shared/units.js";
-import type { FileEntry, FileType, LinkPurpose, SourceError } from "../../../shared/protocol.ts";
+import type { FileEntry, FileType, LinkEntry, LinkPurpose, SourceError } from "../../../shared/protocol.ts";
 import { dbOf } from "../../auth/db.ts";
 import { notesSchema } from "../../convert/contract.ts";
 import { outputKey, prefixOf } from "../../convert/keys.ts";
 import { readRun } from "../../convert/results.ts";
-import { validLibraryRef } from "../../items.ts";
+import { savedLink, validLibraryRef } from "../../items.ts";
 import type { LibraryBucket } from "../../library/bucket.ts";
 import { assetOf, storedBundle } from "../../library/bundle.ts";
 import { folderTree } from "../../library/folders.ts";
+import type { OwnHosts } from "../../library/link-guard.ts";
+import { type LinkRow, roomLinks } from "../../library/link-store.ts";
 import { type LibDb, type Pinned, type Servable, servable, servableRecent } from "../../library/store.ts";
 import type { FileSource, Resolved, SourceContext } from "./index.ts";
 
@@ -22,6 +24,9 @@ export interface LibrarySourceEnv {
   DB: LibDb;
   LIBRARY: LibraryBucket;
 }
+
+/** The part of a full list kept for links (1 in this many), so a library of many files still offers them. */
+const LINKS_SHARE = 10;
 
 /** A notes file is validated when stored; a larger one is not read. */
 const NOTES_MAX_BYTES = MIB;
@@ -88,14 +93,39 @@ interface Found {
 
 export class LibraryFileSource implements FileSource {
   readonly kind = "library";
-  constructor(private readonly env: LibrarySourceEnv) {}
+  /** `own`: bloop's hosts, which no saved link may name. Left out by a caller that reads files alone: it gets no link. */
+  constructor(
+    private readonly env: LibrarySourceEnv,
+    private readonly own: OwnHosts | null = null,
+  ) {}
+
+  /** A saved link as the room may show it: its address judged from the row at every read (LINK-01). */
+  private linkEntry(row: LinkRow): LinkEntry[] {
+    const url = this.own && savedLink(row.url, this.own);
+    return url ? [{ kind: "link", id: row.id, url, title: row.name, folderId: row.folderId }] : [];
+  }
 
   async listRecent(ctx: SourceContext, limit: number) {
     if (ctx.userId === null || ctx.pinned === undefined) return { ok: false, error: "auth_required" } as const;
     const rows = await servableRecent(this.env.DB, ctx.userId, ctx.pinned, limit);
-    const found = rows.flatMap((s) => entryOf(s) ?? []);
-    if (found.length === 0) return { ok: false, error: "no_files" } as const;
-    // Read only once the pinned session served files: a signed-out phone is told no folder names either.
+    const files = rows.flatMap(({ fontsMissing, preparing, held, ...s }): FileEntry[] => {
+      const entry = entryOf(s);
+      if (!entry) return [];
+      const waits = preparing && !presentable(entry.type, false);
+      return [
+        {
+          ...entry,
+          ...(fontsMissing.length ? { fontsMissing } : {}),
+          ...(waits ? { preparing: true } : {}),
+          ...(held ? { held: "day" } : {}),
+        },
+      ];
+    });
+    const saved = (await roomLinks(this.env.DB, ctx.userId, ctx.pinned)).flatMap((row) => this.linkEntry(row));
+    const links = saved.slice(0, Math.max(Math.ceil(limit / LINKS_SHARE), limit - files.length));
+    const found = files.slice(0, limit - links.length);
+    if (found.length + links.length === 0) return { ok: false, error: "no_files" } as const;
+    // Read only once the pinned session served something: a signed-out phone is told no folder names either.
     const folders = (await folderTree(this.env.DB, ctx.userId)).map(({ id, parentId, name }) => ({
       id,
       parentId,
@@ -104,22 +134,29 @@ export class LibraryFileSource implements FileSource {
     // Trashing a folder trashes the files in it, but the two reads are not one snapshot: a file whose folder went
     // between them is listed at the root, never under a folder the list does not hold.
     const live = new Set(folders.map((f) => f.id));
-    const files = found.map((f) => (f.folderId && !live.has(f.folderId) ? { ...f, folderId: null } : f));
-    return { ok: true, files, folders } as const;
+    const placed = <T extends { folderId?: string | null | undefined }>(e: T): T =>
+      e.folderId && !live.has(e.folderId) ? { ...e, folderId: null } : e;
+    return { ok: true, files: found.map(placed), links: links.map(placed), folders } as const;
   }
 
   /**
-   * The named refs that are servable now for the pinned owner, read by id rather than by listing; an invalid or
-   * unservable ref is left out. Whether the phone was shown them is the Screen object's check, not this one.
+   * The named files and links that are servable now for the pinned owner, read by id rather than by listing; an invalid
+   * or unservable one is left out. Whether the phone was shown them is the Screen object's check, not this one.
    */
   async named(
     ctx: SourceContext,
     refs: readonly string[],
-  ): Promise<{ ok: true; entries: FileEntry[] } | { ok: false; error: SourceError }> {
+  ): Promise<{ ok: true; entries: (FileEntry | LinkEntry)[] } | { ok: false; error: SourceError }> {
     const { userId, pinned } = ctx;
     if (userId === null || pinned === undefined) return { ok: false, error: "auth_required" };
     const rows = await servable(this.env.DB, userId, refs.filter(validLibraryRef).map(refOf), pinned);
-    return { ok: true, entries: [...rows.values()].flatMap((s) => entryOf(s) ?? []) };
+    // A file's ref carries its version; a link's is its bare id.
+    const linkIds = refs.filter((ref) => !validLibraryRef(ref));
+    const links = (await Promise.all(linkIds.map((id) => roomLinks(this.env.DB, userId, pinned, id)))).flat();
+    return {
+      ok: true,
+      entries: [...[...rows.values()].flatMap((s) => entryOf(s) ?? []), ...links.flatMap((row) => this.linkEntry(row))],
+    };
   }
 
   async resolve(ctx: SourceContext, fileId: string, purpose?: LinkPurpose) {

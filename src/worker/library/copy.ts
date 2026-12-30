@@ -41,6 +41,7 @@ interface Source {
   sha256: string | null;
   crc32: number | null;
   r2_key: string;
+  module: string | null;
 }
 
 type Outcome = { id: string } | { code: BatchCode };
@@ -49,7 +50,7 @@ type Outcome = { id: string } | { code: BatchCode };
 async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<string>): Promise<Outcome> {
   const src = await d.db
     .prepare(
-      `SELECT name, ext, bytes, status, disabled_at, sha256, crc32, r2_key FROM library_file
+      `SELECT name, ext, bytes, status, disabled_at, sha256, crc32, r2_key, module FROM library_file
        WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND status != 'purged'`,
     )
     .bind(d.userId, id)
@@ -62,7 +63,16 @@ async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<s
   if (refused) return { code: refused };
   const copy = newRef();
   const name = copied(src.name, names);
-  const file = { id: copy, name, ext: src.ext, bytes: src.bytes, sha256: src.sha256, crc32: src.crc32, folderId: to };
+  const file = {
+    id: copy,
+    name,
+    ext: src.ext,
+    bytes: src.bytes,
+    sha256: src.sha256,
+    crc32: src.crc32,
+    folderId: to,
+    module: src.module,
+  };
   try {
     const bytes = async () => {
       const original = await bucketOf(d.env.LIBRARY).get(src.r2_key);

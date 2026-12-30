@@ -11,7 +11,8 @@ html:has(.page-site) {
   background: var(--paper);
 }
 .page-site :where(.doc, .faq) a:not(.btn),
-.cell a {
+.cell a,
+.step a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -44,7 +45,7 @@ html:has(.page-site) {
 .nav-pill {
   height: var(--nav-h);
   border-radius: var(--r-bar);
-  box-shadow: var(--glass-edge), var(--sh-nav);
+  box-shadow: var(--sh-edge);
   pointer-events: auto;
   transition:
     background-color var(--dur-in) var(--ease-out),
@@ -68,7 +69,7 @@ html:has(.page-site) {
   }
 }
 .nav.is-scrolled :is(.nav-logo, .nav-pill) {
-  box-shadow: var(--glass-edge), var(--sh-pill);
+  box-shadow: var(--sh-lift);
 }
 /* Undoes the UA's popover box. Safari 15 and 16 drop a whole list holding :popover-open, so a shared one is in :is(). */
 .nav-links {
@@ -159,7 +160,7 @@ html:has(.page-site) {
     padding: var(--list-pad);
     border: 0;
     border-radius: var(--r-bar);
-    box-shadow: var(--sh-glass);
+    box-shadow: var(--sh-lift);
     transform-origin: 100% 0;
     transition:
       opacity var(--dur-out) var(--ease-out),
@@ -203,7 +204,7 @@ html:has(.page-site) {
       padding: 6px;
       border-radius: var(--r-bar);
       background: var(--glass-solid);
-      box-shadow: var(--glass-edge), var(--sh-nav);
+      box-shadow: var(--sh-lift);
     }
   }
 }
@@ -211,10 +212,8 @@ html:has(.page-site) {
 .hero {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: calc(var(--nav-h) + 40px) var(--pad);
+  /* No full height: the picture starts on the first screen. */
+  padding: calc(var(--nav-h) + 40px) var(--pad) 48px;
   text-align: center;
 }
 .hero h1 {
@@ -294,6 +293,14 @@ html:has(.page-site) {
   color: var(--muted);
   font-size: var(--fs-15);
 }
+/* 44 px to the finger, and the line keeps its height. */
+p.hint a {
+  display: inline-block;
+  margin-block: -11px;
+  padding-block: 11px;
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
 .btn .arrow {
   margin-right: -4px;
   transition: transform var(--dur-out) var(--ease-out);
@@ -320,7 +327,7 @@ html:has(.page-site) {
   overflow: hidden;
   border-radius: var(--r-stage);
   background: var(--g1);
-  box-shadow: var(--sh-frame);
+  box-shadow: var(--sh-lift);
   transform-origin: 50% 0;
 }
 .stage img {
@@ -352,30 +359,29 @@ html:has(.page-site) {
   }
 }
 
-:is(.features, .connect, .faq, .close-text) > h2,
+:is(.it, .faq, .close-text) > h2,
 .doc h1 {
   font-size: var(--fs-30);
   line-height: 1.04;
   letter-spacing: -0.035em;
 }
-:is(.features, .connect, .faq) > h2 {
+:is(.it, .faq) > h2 {
   text-align: center;
 }
 @media (min-width: 640px) {
-  :is(.features, .connect, .faq, .close-text) > h2,
+  :is(.it, .faq, .close-text) > h2,
   .doc h1 {
     font-size: var(--fs-38);
   }
 }
 @media (min-width: 768px) {
-  :is(.features, .connect, .faq, .close-text) > h2,
+  :is(.it, .faq, .close-text) > h2,
   .doc h1 {
     font-size: var(--fs-54);
   }
 }
 .how,
-.features,
-.connect,
+.it,
 .faq {
   width: min(100% - 2 * var(--pad), 1136px);
   margin: 0 auto;
@@ -389,7 +395,6 @@ html:has(.page-site) {
     padding-top: 56px;
   }
 }
-/* Each word fills on its own view timeline by a clipped gradient: axe would grade an opacity as dim text. */
 .why {
   width: min(100% - 2 * var(--pad), 22em);
   margin: 0 auto;
@@ -400,56 +405,13 @@ html:has(.page-site) {
   letter-spacing: -0.025em;
   text-align: center;
 }
-/* A selection takes the visible words once, not the hidden copy too. */
-.why .sr {
-  user-select: none;
-}
 @media (min-width: 768px) {
   .why {
     font-size: var(--fs-40);
   }
 }
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    /* --why runs 0 to 1 from the paragraph's top reaching 10% above the view's bottom to its bottom reaching the
-       center (the 50% 10% insets; design.md, Why); word --i of --n (site.js) fills over its own slice. */
-    .why p {
-      view-timeline: --why-view;
-      view-timeline-inset: 50% 10%;
-    }
-    .why-words {
-      animation: why linear both;
-      animation-timeline: --why-view;
-      animation-range: cover;
-    }
-    .why-words > * {
-      display: inline-block;
-      margin-inline: -0.025em;
-      padding-inline: 0.025em;
-      background:
-        linear-gradient(90deg, currentColor 50%, color-mix(in srgb, var(--ink) 50%, var(--paper)) 0) 0 0 / 200% 100%;
-      background-position-x: calc(100% - 100% * clamp(0, var(--why) * var(--n) - var(--i), 1));
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-  }
-}
-@property --why {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-@keyframes why {
-  to {
-    --why: 1;
-  }
-}
-.connect,
 .faq {
   max-width: 760px;
-}
-.faq {
   padding-bottom: var(--section);
 }
 
@@ -458,19 +420,15 @@ h3 {
 }
 
 /* The warm backdrop (design.md, Look); paper without color-mix. */
-.frag,
 .panel,
-.close-panel,
-.band {
+.close-panel {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   background: var(--paper);
 }
-.frag::before,
 .panel::before,
-.close-panel::before,
-.band::before {
+.close-panel::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -482,17 +440,10 @@ h3 {
     radial-gradient(ellipse at 15% 80%, color-mix(in srgb, var(--rose) 70%, var(--robin-deep)), transparent 58%),
     var(--warn-wash);
 }
-.step:nth-child(2) .frag::before {
-  scale: -1 1;
-}
-.step:nth-child(3) .frag::before {
-  scale: 1 -1;
-}
 .panel::before {
   scale: -1 -1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .frag::before,
   .panel::before,
   .close-panel::before {
     animation: drift 40s ease-in-out infinite alternate;
@@ -524,24 +475,21 @@ h3 {
   }
 }
 /* Liquid glass. Ink only: --muted fails 4.5:1 here. */
-:is(.frag, .band) .glass,
 .group,
 .close-card {
   position: relative;
   box-shadow:
     inset 0 -1px 3px var(--edge-shade),
-    var(--sh-pill);
+    var(--sh-edge);
 }
 /* The close card keeps .glass's fill: on the clear one the logo sank into the peach. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  :is(.frag, .band) .glass,
   .group {
     background: var(--glass-clear);
     -webkit-backdrop-filter: var(--glass-clear-filter);
     backdrop-filter: var(--glass-clear-filter);
   }
 }
-:is(.frag, .band) .glass::after,
 .group::after,
 .close-card::after {
   content: "";
@@ -557,7 +505,6 @@ h3 {
   pointer-events: none;
 }
 
-/* An auto column would grow to the stills' unbreakable pill and widen the page. */
 .steps,
 .grid {
   display: grid;
@@ -570,10 +517,14 @@ h3 {
 .grid {
   margin-top: 40px;
 }
-.step {
-  padding: 24px 24px 12px;
+.step,
+.cell {
+  padding: 24px;
   border-radius: var(--r-content);
   background: var(--surface);
+}
+.cell {
+  background: var(--paper);
 }
 .step h2 {
   display: flex;
@@ -593,128 +544,13 @@ h3 {
   color: var(--paper);
   font-size: var(--fs-15);
 }
-.step h2 + p,
+.step p,
 .cell p {
   margin-top: 6px;
   color: var(--ink-2);
 }
-.frag {
-  container-type: inline-size;
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  margin: 0 -12px;
-  padding: 20px 12px;
-  border-radius: calc(var(--r-content) - 12px);
-  user-select: none;
-}
-.step h2 + p {
-  margin-bottom: 24px;
-}
-/* The illustration is the app's parts drawn inert: the row face, selected as a tint with the tick on the thumbnail
-   (components.css .row), and the controls bar. */
-.frag-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 52px;
-  padding: 6px;
-  border-radius: var(--r-chip);
-  font-size: var(--fs-15);
-  font-weight: 600;
-}
-.frag-row.is-sel {
-  background: var(--sel);
-}
-.frag-row.is-sel:has(+ .is-sel) {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  box-shadow: 0 2px var(--sel);
-}
-.frag-row.is-sel + .is-sel {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  box-shadow: 0 -2px var(--sel);
-}
-.frag-tile {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  overflow: hidden;
-  border-radius: var(--r-chip);
-  background: var(--surface);
-}
-.frag-tile img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.frag-tile .fit {
-  object-fit: contain;
-}
-/* Two classes: it outranks the liquid glass's position. */
-.frag-row > .frag-tick {
-  position: absolute;
-  left: 24px;
-  top: calc(50% - 4px);
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--glass-solid);
-  box-shadow: var(--sh-glass);
-}
-.frag-row > .frag-tick .icon {
-  width: 14px;
-  height: 14px;
-}
-.frag-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  padding: var(--space-2);
-  border-radius: var(--r-panel);
-  justify-self: center;
-}
-.frag-controls .btn {
-  padding: 0 var(--space-4);
-}
-.frag-count {
-  padding: 0 var(--space-2);
-  font-size: var(--fs-15);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* The bar's own width, not the window's: the count goes before a button does. */
-@container (max-width: 300px) {
-  .frag-count {
-    display: none;
-  }
-}
-.frag-qr {
-  scale: 1;
-}
-.frag-qr-tile {
-  display: grid;
-  place-items: center;
-  justify-self: center;
-  padding: 20px;
-  border-radius: var(--r-field);
-}
-.frag-list {
-  display: grid;
-  gap: 2px;
-  padding: var(--space-2);
-  border-radius: var(--r-field);
-}
 
-.features {
+.it {
   padding-bottom: var(--section);
   margin-top: var(--section);
   background: var(--surface);
@@ -731,52 +567,9 @@ h3 {
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  /* Subgrid: every still starts on one line at the tallest one's height. */
-  .step {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-  }
-}
-.cell {
-  padding: 24px;
-  border-radius: var(--r-content);
-  background: var(--paper);
-}
-/* Still: six drifting bands would repaint for decoration. */
-.band {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 96px;
-  margin: -24px -24px 0;
-  padding-inline: 24px;
-  border-radius: var(--r-content) var(--r-content) 0 0;
-}
-.cell:nth-child(2n) .band::before {
-  scale: -1 1;
-}
-.cell:nth-child(n + 4) .band::before {
-  rotate: 180deg;
-}
-.cell:nth-child(3n) .band::before {
-  translate: 12%;
-}
-.band-tile {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--r-field);
-}
-@media (max-width: 767.98px) {
-  .band {
-    height: 80px;
-  }
 }
 .cell h3 {
-  margin: 16px 0 0;
+  margin: 0;
   font-size: var(--fs-19);
   line-height: 1.3;
   letter-spacing: -0.02em;
@@ -825,12 +618,7 @@ h3 {
   border-radius: var(--r-tile);
   background: var(--glass-solid);
 }
-.group-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-.group :is(h2, h3) {
+.group h2 {
   margin: 0;
   font-size: var(--fs-17);
   line-height: 1.3;
@@ -851,12 +639,6 @@ h3 {
 }
 .rows li + li {
   box-shadow: 0 -1px 0 var(--hairline);
-}
-.group-head .chip {
-  flex: none;
-  margin-left: auto;
-  padding-block: 6px;
-  font-size: var(--fs-14);
 }
 .rows .yes,
 .never {
@@ -914,7 +696,8 @@ h3 {
   line-height: 1.6;
   color: var(--muted);
 }
-.faq-more {
+.faq-more,
+.it-more {
   margin-top: 32px;
   color: var(--muted);
   font-size: var(--fs-16);
@@ -1019,7 +802,6 @@ h3 {
 @media (prefers-reduced-transparency: reduce) {
   .nav.is-scrolled :is(.nav-logo, .nav-pill),
   :is(.nav-links:popover-open),
-  :is(.frag, .band) .glass,
   .group,
   .close-card {
     background: var(--surface);
@@ -1027,11 +809,13 @@ h3 {
     backdrop-filter: none;
   }
 }
-/* Forced colors drop shadows and fills: glass and pills keep an edge. */
+/* Forced colors drop shadows and fills: glass, cards and pills keep an edge. */
 @media (forced-colors: active) {
   .glass:not(.nav-links),
   :is(.nav-links:popover-open),
   .group,
+  .step,
+  .cell,
   .btn,
   .chip {
     border: 1px solid;

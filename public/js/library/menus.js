@@ -14,7 +14,8 @@ import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
-import { commandById, perform, pressOf, register, select } from "./commands.js";
+import { commandById, perform, register, select } from "./commands.js";
+import { pressOf } from "./gesture.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
@@ -43,6 +44,7 @@ const ICON_OF = /** @type {Record<string, keyof typeof ICONS>} */ ({
   reveal: "folder-search",
   rename: "pencil",
   info: "info",
+  share: "share",
   pin: "pin",
   unpin: "pin",
   copy: "copy",

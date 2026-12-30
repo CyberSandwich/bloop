@@ -1,23 +1,25 @@
-// The phone page (/a): claims the QR's code (it leaves the address bar first, core/boot-code.js); live, taps the
-// screen's number (phone/numbers.js); lists the items to select and approves them; then the items, the time left and
-// Revoke. This file draws the state; its jobs are in phone/: the chooser, the session's list, the actions (the dock's or
-// the bottom panel's), the claim and the pairing, and the files that reach the page.
+// The phone page (/a): claims the QR's code (it leaves the address bar first, core/boot-code.js); taps the screen's
+// number (phone/numbers.js); lists the items to select and approves them; then the items, the time left and
+// End. This file draws the state; its jobs are in phone/: the chooser, the session's list, the actions (the dock's or
+// the session's top row), the claim and the pairing, and the files that reach the page.
 
-import { addedRows } from "./core/add-rows.js";
+import { addedRows, allIn } from "./core/add-rows.js";
 /** @import {ErrorCode, PhoneStateKey, PhoneView} from "../../src/shared/protocol.ts" */
-import { phoneCopy } from "./core/copy-phone.js";
+import { phoneCopy, plainEnd } from "./core/copy-phone.js";
 import { didntLoad } from "./core/did-not-load.js";
 import { settleDock } from "./core/dock.js";
-import { adopt, firstFile, phoneKey, remoteable } from "./core/states.js";
+import { styled } from "./core/sheet.js";
+import { firstFile } from "./core/states.js";
 import { toast } from "./core/toast.js";
-import { byId, focusTitle, isFramed, reloadOnRestore, setText, show } from "./core/ui.js";
+import { byId, focusTitle, isFramed, reloadOnRestore, setText, show, within } from "./core/ui.js";
 import { createActions } from "./phone/actions.js";
 import { createClaim } from "./phone/claim.js";
 import { createDrop } from "./phone/drop.js";
 import { createList } from "./phone/list.js";
 import { c, drop, home } from "./phone/page.js";
+import { adopt, linked, phoneKey, remoteable } from "./phone/states.js";
 import { ERRORS } from "./shared/errors.js";
-import { IN_SESSION } from "./shared/session.js";
+import { IN_SESSION, LIVE_CLAIM } from "./shared/session.js";
 
 const EXITS = ["done", "code", "end"];
 
@@ -30,7 +32,7 @@ const warn = byId("warn");
 const warnText = byId("warn-text");
 const fileList = byId("file-list");
 const scope = byId("scope");
-const ends = byId("ends");
+const endsIn = byId("ends");
 const actionsEl = byId("actions");
 const polite = byId("polite");
 const pickEl = byId("pick");
@@ -40,6 +42,18 @@ let picker = false;
 /** The chooser (phone/choose.js, lazy), asked for once the claim is in, so it is ready when the list is. @type {((on: boolean, add: boolean) => void) | null} */
 let chooser = null;
 let chooserAsked = false;
+/**
+ * The dead ends (phone/ends.js), asked for as the page starts, beside the claim: one that shows before they are in reads as
+ * still checking, for ENDS_WAIT_MS at most (`endsDue`), then in plain words. @type {typeof import("./phone/ends.js") | null}
+ */
+let ends = null;
+let endsDue = false;
+const ENDS_WAIT_MS = 2000;
+const CHECKING = /** @type {import("./types.js").PhoneCopy} */ (phoneCopy("checking", { file: null }));
+/** The session's own layout (css/live.css) is in; until then it stands in the plain panel. */
+let dressed = false;
+/** The session's rows (phone/items.js, lazy), asked for with the chooser. @type {ReturnType<typeof import("./phone/items.js").mount> | null} */
+let items = null;
 /** @type {((on: boolean) => void) | null} */
 let remote = null;
 let remoteAsked = false;
@@ -56,12 +70,19 @@ function fail(/** @type {ErrorCode} */ code, /** @type {(() => void) | null} */ 
   c.error = key === "typed_wrong" ? "expired" : key;
   c.fault = code;
   c.retry = ["offline", "error", "service_down", "network_blocked"].includes(key) ? retry : null;
+  // What dropped the call may have dropped the words too.
+  if (endsDue && !ends) loadEnds();
   render();
 }
 
 function setView(/** @type {PhoneView} */ view, pid = c.pid) {
+  // An answer that comes after a newer push: `v` only rises on one screen, and an equal one is the same moment.
+  if (c.view && view.v < c.view.v) return;
+  const matched = view.confirmed && !c.view?.confirmed && LIVE_CLAIM.includes(view.state);
   adopt(c, view, drop, pid);
   render();
+  // The push may be all that says so: the answer to the tap can be lost.
+  if (matched) list.listOwn(view.kind);
   remoteFailed();
 }
 
@@ -71,55 +92,67 @@ const list = createList(page);
 const actions = createActions(page, { drop: files, list, letGo });
 const claim = createClaim(page, { list, link: actions.link });
 
-/** The chooser's keys, owner or guest: a live claim picks the screen's number before any of them. @type {PhoneStateKey[]} */
+/** The chooser's keys, owner or guest: a claim picks the screen's number before any of them. @type {PhoneStateKey[]} */
 const CHOOSER = ["match", "empty", "choose", "approving", "approve", "approve_demo", "unregistered", "guest_add"];
 
 /**
- * core/states.js's key with the live pick over it (seam: pairing): here, so the room screen's first load never carries
- * the pick.
+ * phone/states.js's key with the pick over it (seam: pairing). The tab that is its own demo screen has no other screen
+ * to compare (phone/claim.js picks for it).
  */
 const withPick = (/** @type {PhoneStateKey} */ key) =>
-  c.info?.choices && !c.view?.confirmed && CHOOSER.includes(key) ? "pick" : key;
+  c.info?.choices && !c.view?.confirmed && !home() && CHOOSER.includes(key) ? "pick" : key;
 
 /** Where the remote shows (a demo, or a live deck the screen's viewer holds; opening or open), and so its Reload toast. */
 const remoteOn = () => remoteable(c.view) && ["opening", "open"].includes(phoneKey(c));
 
 /**
- * What the page says in a state: the key, the page's state and the two facts only the page knows.
+ * What the page says in a state: the key, the page's state and the two facts only the page knows. Null while a dead end's
+ * words are on their way.
  * @param {PhoneStateKey} key @param {import("./types.js").PhonePage} state @param {{back: boolean, nocode: boolean}} page
  */
 function wordsFor(key, state, page) {
   const v = state.view;
+  const facts = {
+    file: firstFile(v?.items ?? [])?.name ?? null,
+    account: state.account,
+    demo: state.info?.mode === "demo",
+    back: page.back,
+    nocode: page.nocode,
+    live: !!v && IN_SESSION.includes(v.state),
+    picked: state.selected.length > 0,
+    again: !!state.retry && state.retry !== actions.endSession,
+    revoking: state.retry === actions.endSession,
+    holding: list.holding(),
+    added: addedRows(state).length,
+    ready: allIn(state),
+    left: state.left,
+    graph: state.graph,
+    unregistered: state.info?.mode === "live" && state.info.registered === false,
+    matched: v?.confirmed === true,
+  };
   return (
-    state.words?.(key) ??
-    phoneCopy(key, {
-      file: firstFile(v?.items ?? [])?.name ?? null,
-      account: state.account,
-      demo: state.info?.mode === "demo",
-      back: page.back,
-      nocode: page.nocode,
-      live: !!v && IN_SESSION.includes(v.state),
-      revoking: state.retry === actions.endSession,
-      holding: list.holding(),
-      added: addedRows(state).length,
-      left: state.left,
-      unregistered: state.info?.mode === "live" && state.info.registered === false,
-    })
+    state.words?.(key) ?? phoneCopy(key, facts) ?? ends?.endCopy(key, facts) ?? (endsDue ? plainEnd(key, facts) : null)
   );
 }
 
 function render() {
-  const key = withPick(phoneKey(c));
+  const at = withPick(phoneKey(c));
   const v = c.view;
   const demo = c.info?.mode === "demo";
   const nocode = claim.typed();
-  const copy = wordsFor(key, c, { back: home(), nocode });
+  const words = wordsFor(at, c, { back: home(), nocode });
+  const key = words ? at : "checking";
+  const copy = words ?? CHECKING;
+
+  // A link's row asks the screen, so it shows whatever the first file opened as.
+  if (!c.error && linked(v)) copy.files = "items";
 
   files.allow(copy.add || copy.actions.some((a) => a.id === "send-file"));
   back.setAttribute("href", home() ? "/s?mode=demo" : "/");
-  // One way out: a result has Done, a dead code Enter Code, a session Revoke. A typed /a was never a code.
-  const exit = copy.actions.some((a) => EXITS.includes(a.id));
-  show(back, nocode || !exit);
+  // One way out: a result has Done, a dead code Enter Code, a session End. A typed /a was never a code, and a tab that
+  // is its own screen goes back to it for the next one.
+  const exit = copy.actions.some((a) => EXITS.includes(a.id) && !(a.id === "code" && home()));
+  show(back, nocode || (!exit && key !== "pick"));
   show(skelTitle, key === "checking");
   show(title, key !== "checking" && copy.title !== "");
   setText(title, copy.title);
@@ -127,39 +160,42 @@ function render() {
   show(fileName, copy.name !== "");
   setText(fileName, copy.name);
   setText(body, copy.body);
+  ends?.draw(copy, c);
 
   show(warn, copy.warn !== "");
   setText(warnText, copy.warn);
 
-  // The files to tick are the chooser's; the session's items are this page's list, rebuilt by content (a rebuild loses
-  // focus).
+  // The files to tick are the chooser's, the session's items those of phone/items.js.
   if (c.info && !chooserAsked) {
     chooserAsked = true;
+    const lost = () => toast(didntLoad("Files"));
+    void styled("/css/live.css").then(() => {
+      dressed = true;
+      render();
+    });
+    import("./phone/items.js").then((m) => {
+      items = m.mount(setView);
+      render();
+    }, lost);
     import("./phone/choose.js")
       .then((m) => m.mount({ render, list, drop: files }))
-      .then(
-        (sync) => {
-          chooser = sync;
-          render();
-        },
-        () => toast(didntLoad("Files")),
-      );
+      .then((sync) => {
+        chooser = sync;
+        render();
+      }, lost);
   }
   chooser?.(copy.files === "list" || copy.files === "skeleton", copy.add);
-  show(fileList, copy.files === "items");
-  if (copy.files === "items") {
-    const [tap, same] = [String(!!remote), JSON.stringify(v?.items ?? [])];
-    if (c.rows !== tap || c.source !== same) list.buildItems(v?.items ?? [], !!remote);
-    [c.rows, c.source] = [tap, same];
-  }
+  show(fileList, copy.files === "items" && !!items);
+  items?.(copy.files === "items" ? v : null, !!remote);
 
   show(scope, copy.scope !== "");
   setText(scope, copy.scope);
-  show(ends, copy.ends && !!v?.endsAt);
+  show(endsIn, copy.ends && !!v?.endsAt);
   actions.renderActions(copy.actions, copy.loading, key === "pick" || CHOOSER.includes(key));
-  // After the row is built: it measures Revoke beside it.
-  actions.countDown();
-  if (!copy.actions.some((a) => a.id === "end")) actions.closeRevoke();
+  const ending = copy.actions.some((a) => a.id === "end");
+  if (!ending) actions.closeEnd();
+  // A session is one window with End in its corner; a failure in it is a dead end's card.
+  document.body.classList.toggle("is-live", dressed && ending && !copy.face && !copy.plain);
   // The remote (core/remote-ui.js, lazy): fetched on a demo claim, so it is ready at the approval; a live phone asks
   // when its deck is up.
   const on = remoteOn();
@@ -177,6 +213,8 @@ function render() {
     );
   }
   remote?.(on);
+  // After the row is whole: the words give way to the buttons beside them.
+  actions.countDown();
   // The number step (phone/numbers.js, lazy) on a claim with choices; a.html's skeleton tiles hold its boxes until it
   // lands.
   show(pickEl, key === "pick");
@@ -190,17 +228,33 @@ function render() {
 
   // The number step's own sending state writes here too (phone/numbers.js), so a render mid-pick leaves it.
   if (key !== "pick") setText(polite, key === "approving" ? "Approving" : "");
-  // A message with no list (a result, a dead code, a failure) centers as one group; a session with Revoke alone does not,
-  // unless it is the ending that failed.
-  document.body.classList.toggle(
-    "is-ended",
-    copy.files === "none" &&
-      (c.retry === actions.endSession || copy.actions.some((a) => ["done", "code", "retry"].includes(a.id))),
-  );
+  // A page with no list and no face of its own (core/early.js, or a dead end in plain words) centers as one group.
+  document.body.classList.toggle("is-ended", !copy.face && (!!c.words || copy.plain === true || key === "first_use"));
   if (key !== c.key) {
     c.key = key;
     if (key !== "checking" && key !== "approving") focusTitle(title);
+    // This step has no title to land on, so the reader hears its legend.
+    if (key === "pick") setText(polite, pickEl.querySelector("legend")?.textContent ?? "");
   }
+}
+
+function loadEnds() {
+  // Its parts and its sheet by name, so all come in one round trip, the claim's own.
+  const load = Promise.all([
+    import("./phone/ends.js"),
+    styled("/css/message.css"),
+    import("./core/copy-ends.js"),
+    import("./core/message.js"),
+    import("./core/message-icons.js"),
+    import("./shared/support.js"),
+  ]).then(([m]) => {
+    ends = m;
+    render();
+  });
+  void within(load, ENDS_WAIT_MS).then(() => {
+    endsDue = true;
+    if (!ends) render();
+  });
 }
 
 /** The pairing is over on the server: its channel and its pid go. */
@@ -224,7 +278,7 @@ function picked(/** @type {PhoneView} */ view) {
 }
 
 function start() {
-  // The floating panel's height, so the toast sits just above it (app.css --toast-lift).
+  // The floating panel's height, so the toast sits just above it (components.css --toast-lift).
   const panel = /** @type {HTMLElement} */ (actionsEl.parentElement);
   // A new width refits Ends in at once, not at the next second.
   new ResizeObserver(() => {
@@ -241,13 +295,16 @@ function start() {
   }).observe(dock);
   if (isFramed()) {
     c.error = "framed";
+    loadEnds();
     render();
     return;
   }
   render();
   reloadOnRestore();
   setInterval(actions.countDown, 1000);
+  // The claim before the words: over HTTP/1.1 their files take every connection, and it would wait for one.
   void claim.begin();
+  loadEnds();
 }
 
 start();

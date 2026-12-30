@@ -12,7 +12,7 @@ A shared PC should not remember the last person who used it. Bloop does what a w
 
 When a session ends, from the phone, from the Screen or by itself:
 
-- **On the server,** Bloop drops every link, the pairing secrets, the list of files the phone was shown, and any Guest File. Links stop working the moment the session ends, so a copy of one kept in a list is dead.
+- **On the server,** Bloop drops every link, the pairing secrets, the list of files the phone was shown, and any Guest File; only of a reported one a copy is kept, as evidence ([how long](/privacy#retention)). Links stop working the moment the session ends, so a copy of one kept in a list is dead.
 - **In the browser,** the Screen page holds only a session ID in the browser's session storage, and the links live in memory. On end the page clears them, asks the browser to clear the site's storage, and closes any PDF window it opened.
 
 The room PC never held the presenter's account, so there is no account on the PC to sign out of.

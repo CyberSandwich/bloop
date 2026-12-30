@@ -1,0 +1,253 @@
+/* The account and admin pages, after base.css, components.css and auth.css: one column of white cards, one row for every list,
+   and the fields a card or a question holds. Admin has no look of its own: only its tabs are named here. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+/* ---- The page: one column of cards, 640 wide without its padding ---- */
+.column:is(.account, .admin) {
+  max-width: calc(640px + 2 * var(--pad));
+  justify-content: flex-start;
+}
+.column.account > .body {
+  margin-top: var(--space-2);
+}
+
+/* ---- The card: a button at a row's end is --r-card, --space-4 in, so the two corners are concentric ---- */
+.card {
+  container-type: inline-size;
+  margin-top: var(--space-4);
+  padding: var(--space-2);
+  border-radius: calc(var(--r-card) + var(--space-4));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.card h2 {
+  margin: 0;
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  font-size: var(--fs-19);
+  line-height: 1.3;
+}
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-2) var(--space-2) 0 0;
+}
+/* On a phone a long heading puts its button on a row of its own: the button is the heading's, not the first row's. */
+@container (max-width: 340px) {
+  .card-head {
+    padding-bottom: var(--space-3);
+  }
+}
+.card-head > h2 {
+  flex: 1 1 auto;
+  padding-top: var(--space-1);
+}
+.card > .small {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  font-size: var(--fs-15);
+}
+/* Buttons stand flat on a card, as on the log-in card: full on a phone, their own width beside it.
+   `#step` is there for its weight: the bar of components.css is written with it. */
+.card > .actions,
+.card > :is(form, #step) > .actions {
+  flex-flow: row wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  border-radius: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.card > .actions > .btn,
+.card > :is(form, #step) > .actions > .btn {
+  flex: 0 1 auto;
+}
+@container (max-width: 420px) {
+  .card > .actions > .btn,
+  .card > :is(form, #step) > .actions > .btn {
+    flex: 1 1 0;
+    min-width: max-content;
+  }
+}
+/* What ends the account stands apart. */
+.card[aria-labelledby="c-delete"] {
+  margin-top: var(--space-6);
+}
+/* Still loading: the first card's box, so the page has its shape. */
+#view:empty::before {
+  content: "";
+  display: block;
+  height: 112px;
+  border-radius: calc(var(--r-card) + var(--space-4));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+/* The last line, from where a card's words start; each link is tall enough to tap. */
+.foot {
+  margin-top: var(--space-4);
+  padding: 0 var(--space-2);
+}
+.foot > a {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  color: var(--robin-ink);
+  font-weight: 600;
+  line-height: 44px;
+}
+.foot > a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+
+/* ---- The row: words, then what acts on them. Nothing is cut: a line wraps, and an action that does not fit beside the words
+   stands under them, at their left ---- */
+.card .row {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: 6px;
+}
+.card .row-text {
+  flex: 1 1 132px;
+  gap: var(--space-1);
+}
+.card .row-name {
+  display: block;
+  overflow: visible;
+  font-size: var(--fs-16);
+}
+.card .row-text > .small {
+  overflow: visible;
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.card .row > .chip {
+  flex: none;
+  padding-block: var(--space-1);
+  font-size: var(--fs-14);
+}
+.card .row-text .chip {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding-block: 1px;
+  overflow-wrap: normal;
+}
+.card :is(.row, .card-head) > .btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  font-size: var(--fs-15);
+}
+.row-end {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* A report's own words: ink, at reading size, whole. */
+.row-detail {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.card .row:has(.row-detail) {
+  padding-block: var(--space-2);
+}
+.card .row:has(.row-detail) > .row-text {
+  flex-basis: 100%;
+}
+@container (max-width: 420px) {
+  .card .row:is(.is-long, :has(> .btn ~ .btn)):has(> :is(.btn, .select)) > .row-text {
+    flex-basis: 100%;
+  }
+  .card .row:has(> .btn) + .row {
+    margin-top: var(--space-2);
+  }
+}
+.more {
+  display: grid;
+  margin-top: var(--space-4);
+}
+
+/* ---- Fields in a card and in a question ---- */
+.card > :is(form, .copy-frame) {
+  padding: var(--space-2) var(--space-2) 0;
+}
+.card > :is(form, #step) > .actions {
+  padding-inline: 0;
+}
+.card .field {
+  border-radius: var(--r-card);
+}
+.card .field-error {
+  margin-bottom: 0;
+}
+.card .field-error:not(.is-on) {
+  display: none;
+}
+#cap {
+  margin-top: var(--space-2);
+}
+.card > .copy-frame {
+  padding-bottom: var(--space-2);
+}
+.copy-frame .paste-row {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: var(--space-2);
+}
+.copy-frame .field {
+  flex: 1 1 200px;
+  box-shadow: inset 0 0 0 1px var(--g1);
+}
+.copy-frame .btn {
+  flex: 1 0 auto;
+}
+.card .row > .select {
+  flex: none;
+  width: 168px;
+}
+.row .field {
+  width: 100%;
+  height: 44px;
+  font-size: var(--fs-15);
+  text-overflow: ellipsis;
+}
+/* A question with several fields scrolls inside the window; every field reads from the left. */
+.fm-form {
+  max-height: calc(100dvh - 2 * var(--inset));
+  overflow: auto;
+}
+.fm-dialog .field:not(.code) {
+  text-align: left;
+}
+.fm-form .area {
+  min-height: 104px;
+}
+/* Two answers and Cancel: read, stacked and tabbed in one order. */
+@container (max-width: 290px) {
+  .fm-form > .fm-btns:has(> :nth-child(3)) {
+    flex-direction: column;
+  }
+}
+
+/* ---- The tabs: every one shows at every width, in one row where they fit, else in more ---- */
+.column.admin > .tabs {
+  flex-wrap: wrap;
+  width: 100%;
+}
+.column.admin .tab {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+/* Forced colors drop shadows: the card keeps an edge. */
+@media (forced-colors: active) {
+  .card {
+    border: 1px solid;
+  }
+}

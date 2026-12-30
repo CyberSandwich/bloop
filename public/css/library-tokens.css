@@ -45,3 +45,9 @@
   --dur-float: 200ms;
   --dur-pulse: 1600ms;
 }
+/* A finger's size for the list's heads and panel toggles: for a finger, and in any window narrower than a desk's. */
+@media (pointer: coarse), (max-width: 1023.98px) {
+  :root {
+    --head-h: 44px;
+  }
+}

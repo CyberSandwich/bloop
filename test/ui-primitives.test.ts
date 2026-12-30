@@ -1,5 +1,6 @@
 // The client's shared UI parts that hold logic: the menu's keys and placement, and the toast's life and focus return.
 // Project `node`: the toast runs against a small stand-in for the document.
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { place, placeAtPoint, step, typeahead } from "../public/js/core/menu-keys.js";
 
@@ -114,7 +115,7 @@ const page = {
   activeElement: null as Node | null,
   createElement: () => new Node(),
   createElementNS: () => new Node(),
-  querySelector: () => null,
+  querySelectorAll: () => [],
 };
 
 const stackOf = () => page.body.children.find((n) => n.className === "toast-stack");
@@ -130,14 +131,67 @@ const drain = () => {
 
 describe("toast", async () => {
   vi.stubGlobal("document", page);
-  const { toast } = await import("../public/js/core/toast.js");
+  const { solved, toast } = await import("../public/js/core/toast.js");
 
   beforeEach(() => {
     vi.useFakeTimers();
   });
   afterEach(() => {
+    solved();
     drain();
     for (const n of [...page.body.children]) n.remove();
+  });
+  const titles = () => {
+    vi.advanceTimersByTime(200);
+    return toasts().map((n) => wordsOf(n)?.children[0]?.textContent);
+  };
+  const LOST = { title: "Not Saved", body: "Try again", tone: "error" } as const;
+
+  it.each([
+    ["a line that says what to do", LOST, true],
+    ["an action", { title: "Files Didn't Load", body: "", tone: "error", action: { label: "Reload", run() {} } }, true],
+    ["nothing to do", { title: "Couldn't Copy", body: "", tone: "error" }, false],
+    ["a file's name for a line", { title: "Still Failed", body: "a.pptx", named: true, tone: "error" }, false],
+  ] as const)("a failure with %s stays: %#", (_, options, stays) => {
+    toast(options);
+    vi.advanceTimersByTime(60_000);
+    expect(titles()).toEqual(stays ? [options.title] : []);
+  });
+
+  it("a failure that stays closes by its own button, by Escape, and once it is solved", () => {
+    for (const close of [
+      // The button's click is the toast's.
+      (t: Node) => t.children[1] && t.fire("click"),
+      (t: Node) => t.fire("keydown", { key: "Escape", preventDefault() {} }),
+      () => solved("Not Saved"),
+    ]) {
+      toast(LOST);
+      solved("Another");
+      expect(titles()).toEqual(["Not Saved"]);
+      close(shown() as Node);
+      expect(titles()).toEqual([]);
+    }
+  });
+
+  // Break: a change that worked closed "Confirm It's You", and the action waiting on it was lost without a word.
+  it("a question its caller holds open outlives what was solved, asked again in red too", () => {
+    const left = vi.fn();
+    const question = { title: "Confirm It's You", ms: 0, action: { label: "Email Me a Code", run() {} }, left };
+    toast({ ...question, body: "" });
+    toast({ ...question, body: "Couldn't Send", tone: "error" });
+    solved();
+    expect(titles()).toEqual(["Confirm It's You", "Confirm It's You"]);
+    expect(left).not.toHaveBeenCalled();
+    solved("Confirm It's You");
+    expect(titles()).toEqual([]);
+  });
+
+  it("a note gives way before a failure that stays, and a failure met again comes in anew", () => {
+    toast(LOST);
+    for (const title of ["a", "b", "c"]) toast({ title, body: "" });
+    expect(titles()).toEqual(["Not Saved", "b", "c"]);
+    toast(LOST);
+    expect(titles()).toEqual(["b", "c", "Not Saved"]);
   });
 
   it.each([
@@ -247,9 +301,11 @@ describe("toast", async () => {
 describe("a refused sign-in request", async () => {
   vi.stubGlobal("document", page);
   const { failed } = await import("../public/js/auth/notify.js");
-  const { isTransport } = await import("../public/js/auth/rules.js");
+  const { isTransport, refusalLine } = await import("../public/js/auth/rules.js");
+  const { solved } = await import("../public/js/core/toast.js");
 
   afterEach(() => {
+    solved();
     drain();
     for (const n of [...page.body.children]) n.remove();
   });
@@ -257,30 +313,71 @@ describe("a refused sign-in request", async () => {
   it.each([
     ["offline", "You're Offline", ""],
     ["rate_limited", "Too Many Tries", "Wait a minute"],
-    ["service_down", "Bloop Is Unavailable", "Try again in a moment"],
-    ["email_invalid", "Invalid Email", ""],
-    ["network_blocked", "This Network Blocks bloop", ""],
+    ["internal", "Bloop Isn't Responding", "Try again in a moment"],
+    ["network_blocked", "This Network Blocks Bloop", ""],
     ["something_else", "Didn't Work", "Try again"],
   ])("a %s failure is a toast titled by its cause, not a line under the field", (error, title, body) => {
     vi.useFakeTimers();
-    failed({ error }, error === "network_blocked" ? ["This Network Blocks bloop", ""] : undefined);
+    failed({ error });
     const t = shown() as Node;
     expect(wordsOf(t)?.children.map((n) => n.textContent)).toEqual([title, body]);
   });
 
-  it("only the network, the limit and the service are transport; a wrong code is not", () => {
-    expect(["offline", "rate_limited", "service_down"].map(isTransport)).toEqual([true, true, true]);
-    expect(["code_invalid", "email_invalid", "network_blocked", ""].map(isTransport)).toEqual([
-      false,
-      false,
-      false,
-      false,
+  // A dead link or a wrong code is said only of an answer about the link or the code (login.js askRevert, code-entry.js).
+  it.each([
+    ["offline", true, "Check your connection, then try again"],
+    ["rate_limited", true, "Too many tries, wait a minute"],
+    ["service_down", true, "Bloop isn't responding, try again in a moment"],
+    ["internal", true, "Bloop isn't responding, try again in a moment"],
+    ["network_blocked", true, "Something on this network blocked Bloop"],
+    ["code_invalid", false, null],
+    ["invite_dead", false, null],
+    ["email_invalid", false, null],
+    ["", false, null],
+  ])("the answer %j is about the way there: %s", (error, transport, line) => {
+    expect(isTransport(error)).toBe(transport);
+    // Whatever a caller says of the rest.
+    if (line) expect(refusalLine(error, "That passkey didn't work")).toBe(line);
+  });
+});
+
+describe("Confirm It's You", () => {
+  // A good passkey failed after five minutes, and a refused one only changed the button: nobody was told.
+  it("asks for new options when it stood too long, and says when the passkey was refused", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("PublicKeyCredential", {});
+    const signInOptions = vi.fn(async () => ({ ok: true, value: { challengeId: "c", options: {} } }));
+    vi.doMock("../public/js/auth/code-entry.js", () => ({}));
+    vi.doMock("../public/js/core/webauthn.js", () => ({ get: async () => ({}) }));
+    vi.doMock("../public/js/auth/net.js", () => ({
+      me: async () => ({ ok: true, value: { passkeys: 1 } }),
+      signInOptions,
+      reauthPasskey: async () => ({ ok: false, error: "passkey_invalid" }),
+    }));
+    const { proveFresh } = await browserModule("../auth/stepup.js");
+    const proved = proveFresh();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(signInOptions).toHaveBeenCalledTimes(1);
+    // The button's click is the toast's too.
+    const asked = shown();
+    asked?.children[1]?.fire("click");
+    asked?.fire("click");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(signInOptions).toHaveBeenCalledTimes(2);
+    expect(wordsOf(shown())?.children.map((n) => n.textContent)).toEqual([
+      "Confirm It's You",
+      "That passkey didn't work",
     ]);
+    shown()?.fire("click");
+    expect(await proved).toBe(false);
+    drain();
+    vi.unstubAllGlobals();
   });
 });
 
 describe("the code step's Paste", async () => {
-  const { clipboardText, digitsOf } = await import("../public/js/auth/rules.js");
+  const { clipboardText, digitsOf } = await import("../public/js/auth/code-rules.js");
 
   it("reads the clipboard's text, which the field then reduces to its digits", async () => {
     const text = await clipboardText({
@@ -344,5 +441,41 @@ describe("linger", () => {
     );
     expect(moving).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(moving).toHaveBeenCalledOnce());
+  });
+});
+
+describe("the shadows", () => {
+  /** The declarations a stylesheet gives exactly this selector. */
+  const declared = (sheet: string, selector: string) => {
+    const css = readFileSync(`public/css/${sheet}.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    return rules.flatMap(([, name = "", body = ""]) => (name.trim() === selector ? [body] : [])).join("");
+  };
+
+  it("are both the hairline on a phone: iOS Safari cuts a shadow off at its bars", () => {
+    const root = [...declared("base", ":root").matchAll(/--sh-[^;]*;/g)].map(([line]) => line);
+    expect(root.slice(0, 2)).toEqual([
+      "--sh-edge: var(--glass-edge), 0 0 0 1px var(--hairline);",
+      "--sh-lift: var(--sh-edge);",
+    ]);
+  });
+
+  it("are these two alone, in every sheet", () => {
+    for (const sheet of readdirSync("public/css").filter((name) => name.endsWith(".css"))) {
+      const used = readFileSync(`public/css/${sheet}`, "utf8").match(/--sh-[a-z-]+/g) ?? [];
+      const other = used.filter((name) => !["--sh-edge", "--sh-lift"].includes(name));
+      expect(other, sheet).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["dock", ".fm-bar"],
+    ["components", ".fm-dialog"],
+    ["components", ".sheet > :is(.sheet-foot, .fm-controls)"],
+    ["components", ":is(form, #step) > .actions"],
+    ["components", ".fm-controls"],
+    ["legal", ".copied"],
+  ])("%s.css: %s, at a phone window's foot, takes the lift alone", (sheet, selector) => {
+    expect(declared(sheet, selector).match(/box-shadow:[^;]*/g)).toEqual(["box-shadow: var(--sh-lift)"]);
   });
 });

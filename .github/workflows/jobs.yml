@@ -1,0 +1,38 @@
+name: jobs
+
+# Fails when rooms work but a job is late or failed, or mail is refused, so that it is seen by mail and never looks like an
+# outage (uptime.yml). GitHub mails for each failed run, so only the first bad run of a UTC day fails.
+# A run that cannot ask GitHub fails too. At 20 past, the hourly jobs of the Worker have had their turn, and a daily one
+# that failed was run again (src/worker/cron.ts).
+on:
+  schedule:
+    - cron: "20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+concurrency:
+  group: jobs
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HEALTH_URL: https://bloop.here/api/health
+      WAIT_SECONDS: "30"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Prints statuses alone (000: no answer in 10 seconds), never a body: the log is public.
+      - run: |
+          ask() { curl --silent --output /dev/null --max-time 10 --retry 1 --retry-delay "$WAIT_SECONDS" --write-out '%{http_code}' "$HEALTH_URL$1" || true; }
+          all=$(ask "")
+          rooms=$(ask "?of=rooms")
+          echo "all: $all, rooms: $rooms"
+          if [ "$all" = 200 ]; then exit 0; fi
+          if [ "$rooms" != 200 ]; then echo "::warning::not ok: rooms do not work, which the uptime workflow mails"; exit 0; fi
+          told=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow jobs.yml --status failure --created ">=$(date -u +%F)" --json databaseId --jq length)
+          if [ "$told" != 0 ]; then echo "::warning::still not ok: a job is late or failed, or mail is refused; already mailed today"; exit 0; fi
+          echo "::error::a job is late or failed, or mail is refused; the Worker's log names it (health_failed)"
+          exit 1

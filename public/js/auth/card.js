@@ -12,6 +12,8 @@ import { byId } from "../core/ui.js";
 /** The sheet this file moves by; signin.js waits for it before it uses anything here. */
 export const ready = styled("/css/signin-motion.css");
 
+export { keepClear } from "./toast-room.js";
+
 /** The morph's clock (signin.css). */
 const morph = () => timing("--dur-morph", "--ease-morph");
 /** How far the old words travel as the new come in, px. */
@@ -56,11 +58,7 @@ let sizes;
  * @param {HTMLElement} main @param {() => void} change @param {HTMLElement} [tab]
  */
 export function hold(main, change, tab) {
-  // With its foot margin and padding, which hold the notice's room: so the form has its room all the way.
-  const size = () => {
-    const { marginBottom, paddingBottom } = getComputedStyle(main);
-    return { height: `${main.offsetHeight}px`, marginBottom, paddingBottom };
-  };
+  const size = () => ({ height: `${main.offsetHeight}px` });
   const tabs = /** @type {HTMLElement} */ (main.querySelector(".tabs"));
   const [from, had, was] = [size(), shown(main), tintAt(tabs, tabs.querySelector('[aria-pressed="true"]'))];
   growing?.cancel();

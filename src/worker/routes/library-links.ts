@@ -2,8 +2,9 @@
 // same batch bodies as files and folders (routes/library-write.ts, folders.ts). Every query names the owner (LIB-01), and the
 // add runs once per Idempotency-Key. The fetch of the address's title, icon and picture is library/links.ts; its
 // assets are stored under the link's own prefix and reach the page only as tokened FILE_ORIGIN urls (LINK-04).
-import { z } from "zod";
+
 import { cleanLink } from "../../../public/js/shared/links.js";
+import { LINK_URL_MAX, libraryLinkBody, libraryNameBody } from "../../shared/contract/requests-library.ts";
 import { fail, json, readJson } from "../http.ts";
 import { newRef } from "../ids.ts";
 import { bucketOf } from "../library/bucket.ts";
@@ -14,26 +15,19 @@ import { describeLink, type Image } from "../library/links.ts";
 import { mintPreview } from "../library/preview.ts";
 import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
-import { readSettings } from "../settings.ts";
-import { capOverridesOf } from "../spend/caps.ts";
-import { spendFor } from "../spend/guard.ts";
+import { shared } from "../spend/client.ts";
+import { spendWithSettings } from "../spend/guard.ts";
 import { limited } from "./common.ts";
 import {
   type Ctx,
   defaultDeps,
   fileBase,
   type Handler,
-  ID,
   type LibraryDeps,
   memberFront,
   once,
   TOKEN_STEP_MS,
 } from "./library-front.ts";
-
-/** The stored address stays within what a URL bar and a D1 row keep comfortably. */
-const URL_MAX = 2048;
-const addBody = z.strictObject({ url: z.string().min(1).max(URL_MAX), folderId: ID.nullable().default(null) });
-const renameBody = z.strictObject({ name: z.string().max(400) });
 
 export interface LinkWire {
   id: string;
@@ -86,8 +80,7 @@ const hostName = (url: string): string => new URL(url).hostname.replace(/^www\./
 
 /** Writes what the fetch found into the bucket and the row. An asset the spend guard refuses is left out. */
 async function keepAssets(ctx: Ctx, row: LinkRow, found: Awaited<ReturnType<typeof describeLink>>): Promise<void> {
-  const caps = capOverridesOf(await readSettings(ctx.env));
-  const meter = spendFor(ctx.env, () => caps);
+  const meter = shared(await spendWithSettings(ctx.env), ctx.member.userId);
   const bucket = bucketOf(ctx.env.LIBRARY);
   const keep = async (image: Image | null, rel: "icon" | "pic"): Promise<string | null> => {
     if (!image || !(await meter.charge("A", 1)).ok) return null;
@@ -116,10 +109,10 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
 
   /** Add Link: the cleaned address is stored at once, then what its site says is fetched and kept; a failed fetch leaves the host as the name. */
   const add: Handler = async (ctx) => {
-    const parsed = await readJson(ctx.request, addBody);
+    const parsed = await readJson(ctx.request, libraryLinkBody);
     if (!parsed.ok) return parsed.response;
     const url = cleanLink(parsed.value.url);
-    if (url === null || url.length > URL_MAX) return fail("bad_request");
+    if (url === null || url.length > LINK_URL_MAX) return fail("bad_request");
     if ((await deps.switches(ctx.env)).uploads !== "on") return fail("service_busy");
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
@@ -149,7 +142,7 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
   };
 
   const rename: Handler = async (ctx, match) => {
-    const parsed = await readJson(ctx.request, renameBody);
+    const parsed = await readJson(ctx.request, libraryNameBody);
     if (!parsed.ok) return parsed.response;
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);

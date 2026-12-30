@@ -12,10 +12,14 @@ import { SECRET_SHAPE } from "./ids.ts";
 import { launchState } from "./mode.ts";
 import { pillRequest, rewriteBody, withAccountPill } from "./nav-pill.ts";
 import { AUTH_SHELLS, MEMBER_PAGES, VARIANTS, type Variant } from "./page-registry.ts";
+import { forward, type PublicSite } from "./public/forward.ts";
 import { type Limiter, spendLimit } from "./rate-limit.ts";
 
 const SHELLS: ReadonlySet<string> = new Set(AUTH_SHELLS);
 const MEMBERS: ReadonlySet<string> = new Set(MEMBER_PAGES);
+
+/** The member's own public page: a page only while public pages are on. */
+const OWN_PAGE = "/page";
 
 const PROTO_NAME = /^[a-z0-9-]+$/;
 const DEV_TREES = /^\/(dev|proto)(\/|\.html$|$)/i;
@@ -144,12 +148,15 @@ async function adminViewing(request: Request, env: PageEnv): Promise<boolean> {
 
 /**
  * Whether the page shows: a session of an active email member the lockout admits (the C gate every member route
- * uses), and for an admin page an address in ADMIN_EMAILS. An Entra user is not a member of the invite-only product,
- * so they see what a signed-out visitor sees.
+ * uses), and for an admin page an address in ADMIN_EMAILS. /account shows to a member in the deletion grace too (C(d)):
+ * Cancel Deletion is there. An Entra user is not a member of the invite-only product, so they see what a signed-out
+ * visitor sees.
  */
-async function memberVisible(request: Request, env: PageEnv, config: Config, admin: boolean): Promise<boolean> {
+async function memberVisible(request: Request, env: PageEnv, config: Config, key: string): Promise<boolean> {
+  const admin = key === "/admin";
   try {
-    const member: Member | null = await pageMember(request, env, config, { fresh: admin });
+    const options = { fresh: admin, allowDeleting: key === "/account" };
+    const member: Member | null = await pageMember(request, env, config, options);
     return member !== null && (!admin || member.admin);
   } catch {
     // A database error hides the page like any other doubt; it never shows it and never answers 500.
@@ -160,20 +167,22 @@ async function memberVisible(request: Request, env: PageEnv, config: Config, adm
 
 /**
  * Answers a static request: a 404 for any form of `/open`, the mode's file for a listed variant, the preview rules for
- * the account pages, else the plain asset. The mode is read only for a path that needs it.
+ * the account pages, else the plain asset, else the way on to a public page. The mode is read only for a path that
+ * needs it, and `site` only for `OWN_PAGE` and one that no page or asset answers.
  */
 export async function servePage(
   original: Request,
   env: PageEnv,
   variants: readonly Variant[] = VARIANTS,
+  site: PublicSite = async () => null,
 ): Promise<Response> {
   // The flag is read off the raw env first, so a request with it off costs nothing and a bad config means off.
   const config = env.DEV_LOCAL === "1" ? configFor(env) : null;
-  if (!config?.ok || !devRelaxed(original, config.config)) return servePath(original, env, variants, false);
+  if (!config?.ok || !devRelaxed(original, config.config)) return servePath(original, env, variants, site, false);
   const proto = protoName(original);
   const state = stateName(original);
   const request = proto || state ? wholeFile(original) : original;
-  return devPage(request, await servePath(request, env, variants, true), env, proto, state);
+  return devPage(request, await servePath(request, env, variants, site, true), env, proto, state);
 }
 
 /** `?proto=<name>` when it is a plain name, else null (the page is served as written). */
@@ -248,6 +257,7 @@ async function servePath(
   original: Request,
   env: PageEnv,
   variants: readonly Variant[],
+  site: PublicSite,
   dev: boolean,
 ): Promise<Response> {
   const url = new URL(original.url);
@@ -266,6 +276,10 @@ async function servePath(
   }
   // The local dev loop's trees look missing unless DEV_LOCAL is on for this request.
   if (!dev && (DEV_TREES.test(path) || key === RESTRICTED)) return missing(env, request, await notFound(env, request));
+  // Its gallery states need no public pages.
+  if (key === OWN_PAGE && !(dev && stateName(request)) && !(await site())) {
+    return missing(env, request, await notFound(env, request));
+  }
   // The dev build's folder name (tools/build-assets.mjs), read by the compare grid on another local port to reload its frames.
   if (path === DEV_BUILD_NAME) {
     const answer = await env.ASSETS.fetch(request);
@@ -283,7 +297,10 @@ async function servePath(
   }
   const shell = SHELLS.has(key);
   const member = MEMBERS.has(key);
-  if (!variant && !shell && !member) return asset(env, request, path);
+  if (!variant && !shell && !member) {
+    const answer = await asset(env, request, path);
+    return (answer.status === 404 && (await forward(path, site))) || answer;
+  }
   // /admin acts on the owner's word, so it never trusts a cached mode (ADR 0026).
   const state = await launchState(env, { fresh: key === "/admin" });
   if (shell || member) {
@@ -292,7 +309,7 @@ async function servePath(
     // A gallery state shows a member page's shell with no session; its API calls are stubbed, and the real ones still need auth.
     if (dev && stateName(request)) return privateCopy(await asset(env, request, path));
     const config = configFor(env);
-    if (config.ok && (await memberVisible(request, env, config.config, key === "/admin"))) {
+    if (config.ok && (await memberVisible(request, env, config.config, key))) {
       return privateCopy(await asset(env, request, path));
     }
     // /admin never reveals itself; the others ask a browser to sign in (the lockout's and an Entra user's refusals too:
@@ -332,12 +349,7 @@ async function asset(env: PageEnv, request: Request, path: string): Promise<Resp
   const config = configFor(env);
   // A 304 too: a browser replaces its stored headers with the revalidation's, so it must carry the same policy.
   if (!(path in DYNAMIC_PAGES) || ![200, 304].includes(response.status) || !config.ok) return response;
-  const { fileOrigin, uploadMode } = config.config.library;
-  const { r2AccountId } = config.config.secrets;
-  const csp = pageCsp(path, {
-    fileOrigin,
-    r2Endpoint: uploadMode === "direct" && r2AccountId ? `https://${r2AccountId}.eu.r2.cloudflarestorage.com` : null,
-  });
+  const csp = pageCsp(path, config.config.library.fileOrigin);
   if (!csp) return response;
   return setHeaders(response, { "Content-Security-Policy": csp });
 }

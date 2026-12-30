@@ -30,15 +30,8 @@ const watch = new IntersectionObserver((es) => {
   for (const e of es) shown.set(e.target, e.isIntersecting);
   pause();
 });
-for (const el of document.querySelectorAll(".sheen,.frag,.panel,.close-panel")) watch.observe(el);
+for (const el of document.querySelectorAll(".sheen,.panel,.close-panel")) watch.observe(el);
 addEventListener("visibilitychange", pause);
-
-// Each why word's index, for its slice of the fill (site.css).
-const words = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".why-words>*"));
-for (const [i, w] of words.entries()) {
-  w.style.setProperty("--i", `${i}`);
-  w.style.setProperty("--n", `${words.length}`);
-}
 
 // A link closes the sheet over its jump; Safari 15, 16 keep the attribute but lack the method.
 const menu = document.getElementById("nav-links");

@@ -80,7 +80,7 @@
   text-decoration: none;
 }
 .toc a[aria-current] {
-  background: var(--g-select);
+  background: var(--g1);
   color: var(--ink);
 }
 .toc .num {
@@ -372,7 +372,7 @@ h2 > a.num::after {
   z-index: var(--z-toast);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
+  box-shadow: var(--sh-lift);
   color: var(--ink);
   font-size: var(--fs-15);
   font-weight: 600;

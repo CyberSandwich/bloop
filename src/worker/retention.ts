@@ -13,7 +13,6 @@ import { D1Metrics } from "./metrics-d1.ts";
 const STALE_SLACK_MS = 5 * MINUTE_MS;
 const GUEST_ROW_DAYS = 30;
 const USER_ROW_DAYS = 30;
-const R2_OPS_MONTHS = 13;
 
 /**
  * The records the privacy notice gives a period (section 5.1), each deleted once its clock passes. The clock of an
@@ -35,18 +34,10 @@ const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
   ["DELETE FROM webhook_event WHERE at < ?1", 3],
 ];
 
-/** The 'YYYY-MM' that is `n` calendar months before `now` (UTC); r2_ops rows older than it are dropped. */
-const monthsBefore = (now: number, n: number): string => {
-  const d = new Date(now);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 7);
-};
-
 export interface RetentionReport {
   auditRows: number;
   metricEvents: number;
   guestFileRows: number;
-  guestPasses: number;
-  r2OpRows: number;
   userRows: number;
   records: number;
   auth: MaintenanceReport;
@@ -97,11 +88,10 @@ export async function runRetention(
      WHERE owner_kind = 'guest' AND guest_scope IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM guest_item i WHERE i.id = derived.file_id AND i.deleted_at IS NULL)`,
   );
+  // guest_file: no longer written; its last rows go like the others.
   const guestFileRows =
     (await changes(db, "DELETE FROM guest_file WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore)) +
     (await changes(db, "DELETE FROM guest_item WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore));
-  const guestPasses = await changes(db, "DELETE FROM guest_pass WHERE expires_at < ?", now);
-  const r2OpRows = await changes(db, "DELETE FROM r2_ops WHERE month < ?", monthsBefore(now, R2_OPS_MONTHS));
   let records = 0;
   for (const [sql, days] of RECORD_SWEEPS) records += await changes(db, sql, now - days * DAY_MS);
   const auth = await authMaintenance(env, config, () => now);
@@ -114,5 +104,5 @@ export async function runRetention(
        AND NOT EXISTS (SELECT 1 FROM phone_session p WHERE p.user_id = app_user.id)`,
     now - USER_ROW_DAYS * DAY_MS,
   );
-  return { auditRows, metricEvents, guestFileRows, guestPasses, r2OpRows, userRows, records, auth };
+  return { auditRows, metricEvents, guestFileRows, userRows, records, auth };
 }

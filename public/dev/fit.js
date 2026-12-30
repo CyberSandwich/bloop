@@ -1,8 +1,14 @@
 // `fit.html?states=<prefix,...>&sizes=<WxH,...>&proto=<name>`: every gallery state at every size, each in an iframe of exactly that
 // size, measured from here (same origin). The result is the table, `<pre id=json>` and `window.fitResult`.
-// Keep the tab in front: a hidden tab never reports a page as settled, and its cells read `unsettled`.
+// `&pages=<path,...>` sweeps pages that have no gallery state; with `pages` and no `states`, no gallery state runs.
+// A prefix that matches no state runs nothing and says so. It passes only on `0 red, 0 unsettled`: a cell that never
+// settled was not judged and fails. Keep the tab in front: while it is hidden the sweep waits.
+// `&look=<name>` runs a named list of states (looks.js) instead; `&sheet` leaves every size standing side by side, scaled,
+// under what was found: one state is one picture for a person to judge.
 import { PATHS, STATES } from "./fixtures.js";
-import { parseSize, SIZES } from "./sizes.js";
+import { KNOWN, LOOKS } from "./looks.js";
+import { measure, narrower, planted } from "./rules.js";
+import { parseSize, SIZES, WHY } from "./sizes.js";
 
 /** The pinned clock every state loads with (metrics.js `?now=`). */
 const NOW = 1_800_000_000_000;
@@ -13,16 +19,24 @@ const ANSWER_MS = 3000;
 const GIVE_UP_MS = 30_000;
 /** A sign-in state with steps runs a real Turnstile check, which the ready signal does not see. */
 const TURNSTILE_MS = 10_000;
-const TAP = 44;
-const KIOSK = new Set(["s", "signin"]);
-const TARGETS = "a, button, input, select, textarea, [role=button], [tabindex]";
-const NATIVE = "a, button, input, select, textarea, [role=button]";
+/** The width a sheet is laid out for; a narrower window scales it down. */
+const SHEET_W = 1880;
 
 const query = new URLSearchParams(location.search);
 const listed = (/** @type {string} */ name, /** @type {string[]} */ fallback) =>
   query.get(name)?.split(",").filter(Boolean) ?? fallback;
-const prefixes = listed("states", ["s-", "auth-"]);
-const states = STATES.filter((s) => prefixes.some((p) => s.id.startsWith(p)));
+const pages = listed("pages", []).map((path) => ({ id: path, surface: "page", path }));
+const look = query.get("look");
+const ids = look === null ? null : (LOOKS[look] ?? [look]);
+const asked = ids ?? listed("states", pages.length ? [] : ["s-", "auth-"]);
+const fits = (/** @type {string} */ id, /** @type {string} */ name) => (ids ? id === name : id.startsWith(name));
+const unknown = asked.filter((name) => !STATES.some((s) => fits(s.id, name)));
+const broken = planted();
+const states =
+  unknown.length || broken
+    ? []
+    : [...new Set(asked.flatMap((name) => STATES.filter((s) => fits(s.id, name)))), ...pages];
+const sheeted = query.has("sheet");
 const proto = query.get("proto");
 const sizes = listed("sizes", SIZES).filter((s) => parseSize(s));
 
@@ -42,20 +56,61 @@ sheet.replaceSync(`
   pre { white-space: pre-wrap; }
   #stage { position: fixed; inset: 0; overflow: hidden; z-index: -1; pointer-events: none; }
   #stage iframe { position: absolute; top: 0; left: 0; border: 0; }
+  .sheet :is(#grid, #json) { display: none; }
+  .sheet #stage { position: static; overflow: visible; display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+  .sheet figure { margin: 0; }
+  .sheet figcaption { width: 0; min-width: 100%; }
+  .sheet figure > div { position: relative; overflow: hidden; outline: 1px solid #888; }
+  .sheet #stage iframe { transform-origin: 0 0; }
 `);
 document.adoptedStyleSheets = [sheet];
+
+document.body.classList.toggle("sheet", sheeted);
+
+/** Where a size stands: on the stage, or on the sheet in a box of its own, scaled so that a row of phones or two rooms fit. */
+function place(
+  /** @type {HTMLIFrameElement} */ frame,
+  /** @type {string} */ size,
+  /** @type {number} */ w,
+  /** @type {number} */ h,
+) {
+  if (!sheeted) return stage.append(frame);
+  const scale = (Math.min(w, h) < 500 ? 0.62 : 0.4) * Math.min(1, document.documentElement.clientWidth / SHEET_W);
+  const box = document.createElement("div");
+  box.style.cssText = `width:${w * scale}px;height:${h * scale}px`;
+  frame.style.transform = `scale(${scale})`;
+  box.append(frame);
+  const figure = document.createElement("figure");
+  figure.append(
+    Object.assign(document.createElement("figcaption"), { textContent: `${size} ${WHY[size] ?? ""}` }),
+    box,
+  );
+  stage.append(figure);
+}
+
+/** The time the tab was in front: a hidden tab draws nothing, so its time counts toward no cell giving up. */
+let away = 0;
+let left = document.hidden ? performance.now() : 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) left = performance.now();
+  else away += performance.now() - left;
+});
+const shownFor = () => (document.hidden ? left : performance.now()) - away;
 
 const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done, ms));
 
 /** metrics.js answers a framing page with its rows and whether it has finished arriving. */
 const answers = new Map();
-addEventListener("message", (e) => answers.get(e.source)?.(e.data));
+addEventListener("message", (e) => {
+  const answer = answers.get(e.source);
+  if (e.origin === location.origin && typeof answer === "function") answer(e.data);
+});
 
 /** Waits until two ready answers in a row agree; false if that never happens. */
 async function settle(/** @type {Window} */ win, /** @type {number} */ least) {
-  const start = performance.now();
+  const start = shownFor();
   let last = "";
-  while (performance.now() - start < GIVE_UP_MS) {
+  while (shownFor() - start < GIVE_UP_MS) {
     await sleep(POLL_MS);
     const answer = new Promise((done) => {
       answers.set(win, done);
@@ -64,87 +119,25 @@ async function settle(/** @type {Window} */ win, /** @type {number} */ least) {
     win.postMessage("parity-measure", location.origin);
     const data = /** @type {any} */ (await answer);
     const rows = data?.ready ? JSON.stringify(data.parity) : "";
-    if (rows && rows === last && performance.now() - start >= least) return true;
+    if (rows && rows === last && shownFor() - start >= least) return true;
     last = rows;
   }
   return false;
 }
 
-/** A short name for an element in a report. */
-const named = (/** @type {Element} */ el) => {
-  const id = el.id ? `#${el.id}` : "";
-  const cls = !id && el.classList.length ? `.${[...el.classList].join(".")}` : "";
-  const text = (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 24);
-  return `${el.localName}${id}${cls}${text ? ` "${text}"` : ""}`;
-};
-
-/** The box of an element a person can see, or null: hidden, screen-reader-only or wholly off the page's start. */
-function seen(/** @type {Element} */ el) {
-  if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
-  const r = el.getBoundingClientRect();
-  return r.width > 1 && r.height > 1 && r.right > 0 && r.bottom > 0 ? r : null;
-}
-
-/** A link among words is held to its line, not to a button's size (WCAG 2.5.8, inline). */
-const inSentence = (/** @type {Element} */ el) => {
-  const words = (/** @type {Element | null | undefined} */ e) => (e?.textContent ?? "").replace(/\s+/g, "").length;
-  return el.localName === "a" && words(el.closest("p")) > words(el);
-};
-
-/** The four checks on a settled page. */
-function measure(/** @type {Window} */ win, /** @type {string} */ surface, /** @type {number} */ width) {
-  const doc = win.document;
-  /** @type {Record<string, string[]>} */
-  const fails = {};
-  /** @type {Record<string, string[]>} */
-  const warns = {};
-  const add = (/** @type {Record<string, string[]>} */ to, /** @type {string} */ check, /** @type {string} */ what) => {
-    to[check] ??= [];
-    to[check].push(what);
-  };
-
-  const root = /** @type {Element} */ (doc.scrollingElement);
-  if (KIOSK.has(surface) && (root.scrollWidth > win.innerWidth + 1 || root.scrollHeight > win.innerHeight + 1))
-    add(fails, "scroll", `page is ${root.scrollWidth}×${root.scrollHeight}`);
-
-  // Under a modal dialog the rest of the page takes no tap.
-  const scope = doc.querySelector("dialog:modal") ?? doc;
-  const targets = [];
-  for (const el of scope.querySelectorAll(TARGETS)) {
-    if (el.closest("[inert]") || (!el.matches(NATIVE) && el.getAttribute("tabindex") === "-1")) continue;
-    const r = seen(el);
-    if (r) targets.push({ el, r });
+/** A page with no state sends no ready signal: it is still once its fonts are in and its height holds for a second. */
+async function still(/** @type {Window} */ win) {
+  const start = shownFor();
+  let last = 0;
+  while (shownFor() - start < GIVE_UP_MS) {
+    await sleep(1000);
+    const doc = win.document;
+    const drawn = !doc.hidden && doc.fonts.status === "loaded";
+    const height = drawn ? /** @type {Element} */ (doc.scrollingElement).scrollHeight : 0;
+    if (height && height === last) return true;
+    last = height;
   }
-  for (const [i, a] of targets.entries()) {
-    for (const b of targets.slice(i + 1)) {
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-      const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (w > 0.5 && h > 0.5)
-        // A toast floats over the page by design.
-        add(
-          a.el.closest(".toast") || b.el.closest(".toast") ? warns : fails,
-          "overlap",
-          `${named(a.el)} x ${named(b.el)} (${Math.round(w)}×${Math.round(h)})`,
-        );
-    }
-    if (!inSentence(a.el) && (a.r.width < TAP - 0.5 || a.r.height < TAP - 0.5))
-      add(width >= 1024 ? warns : fails, "tap", `${named(a.el)} ${Math.round(a.r.width)}×${Math.round(a.r.height)}`);
-  }
-
-  for (const el of doc.body.querySelectorAll("*")) {
-    if (!el.textContent?.trim() || el.clientWidth <= 1 || el.clientHeight <= 1) continue;
-    const style = win.getComputedStyle(el);
-    const x = /hidden|clip/.test(style.overflowX) && el.scrollWidth - el.clientWidth > 1;
-    const y = /hidden|clip/.test(style.overflowY) && el.scrollHeight - el.clientHeight > 1;
-    if ((x || y) && seen(el))
-      add(
-        fails,
-        "clipped",
-        `${named(el)} ${el.scrollWidth}×${el.scrollHeight} in ${el.clientWidth}×${el.clientHeight}`,
-      );
-  }
-  return { fails, warns };
+  return false;
 }
 
 async function run(/** @type {(typeof states)[number]} */ state, /** @type {string} */ size) {
@@ -152,22 +145,47 @@ async function run(/** @type {(typeof states)[number]} */ state, /** @type {stri
   const frame = document.createElement("iframe");
   frame.style.width = `${w}px`;
   frame.style.height = `${h}px`;
-  const extra = `${state.search ? `&${state.search}` : ""}${proto ? `&proto=${encodeURIComponent(proto)}` : ""}`;
-  const loaded = new Promise((done) => frame.addEventListener("load", done, { once: true }));
-  frame.src = `${PATHS[state.surface]}?state=${state.id}${extra}&now=${NOW}&motion=reduce`;
-  stage.append(frame);
+  const loaded = new Promise((done) => frame.addEventListener("load", () => done(true), { once: true }));
+  if ("path" in state) {
+    const url = new URL(state.path, location.href);
+    if (proto) url.searchParams.set("proto", proto);
+    frame.src = url.href;
+  } else {
+    const extra = `${state.search ? `&${state.search}` : ""}${proto ? `&proto=${encodeURIComponent(proto)}` : ""}`;
+    frame.src = `${PATHS[state.surface]}?state=${state.id}${extra}&now=${NOW}&motion=reduce`;
+  }
+  place(frame, size, w, h);
   try {
-    await Promise.race([loaded, sleep(GIVE_UP_MS)]);
+    const arrived = await Promise.race([loaded, sleep(GIVE_UP_MS)]);
     const win = /** @type {Window} */ (frame.contentWindow);
-    const signin = state.id.startsWith("auth-") && state.steps?.length;
-    const settled = await settle(win, signin ? TURNSTILE_MS : 0);
-    const { fails, warns } = measure(win, state.surface, w);
+    let settled;
+    if ("path" in state) {
+      // Before its load a frame holds a blank page, which is perfectly still.
+      settled = Boolean(arrived) && (await still(win));
+    } else {
+      const turnstile = /^(?:auth|report)-/.test(state.id) && state.steps?.length;
+      settled = await settle(win, turnstile ? TURNSTILE_MS : 0);
+    }
+    const { fails, warns, qr } = measure(win, state.surface, w);
+    for (const [cells, rule, begins, why] of KNOWN) {
+      const here = cells.includes(state.id) || cells.includes(`${state.id} ${size}`);
+      const fair = here ? fails[rule]?.filter((what) => what.startsWith(begins)) : [];
+      if (!fair?.length) continue;
+      warns[rule] = [...(warns[rule] ?? []), ...fair.map((what) => `${what}, known: ${why}`)];
+      fails[rule] = fails[rule]?.filter((what) => !fair.includes(what)) ?? [];
+      if (!fails[rule].length) delete fails[rule];
+    }
+    // What gave way for the QR (screen-qr.js), for whoever reads the sheet.
+    const give = win.document.querySelector("main")?.dataset.give?.split(" ").at(-1);
+    // A wrong path still draws the not-found page, which would pass.
+    const status = /** @type {any} */ (win.performance.getEntriesByType("navigation")[0])?.responseStatus;
+    if (status >= 400) fails.status = [`HTTP ${status}`];
     answers.delete(win);
-    return { state: state.id, size, settled, fails, warns };
+    return { state: state.id, size, settled, fails, warns, qr, give };
   } catch (error) {
     return { state: state.id, size, settled: false, fails: { error: [String(error)] }, warns: {} };
   } finally {
-    frame.remove();
+    if (!sheeted) frame.remove();
   }
 }
 
@@ -187,23 +205,48 @@ let done = 0;
 async function worker() {
   while (next < jobs.length) {
     const at = next++;
-    const { state, size, cell } = /** @type {(typeof jobs)[number]} */ (jobs[at]);
+    const { state, size } = /** @type {(typeof jobs)[number]} */ (jobs[at]);
     const result = await run(state, size);
     results[at] = result;
-    const failed = Object.keys(result.fails);
-    // A page that never settled was not judged, so it cannot read green.
-    cell.dataset.r = failed.length ? "fail" : Object.keys(result.warns).length || !result.settled ? "warn" : "pass";
-    cell.textContent = [...failed, ...(result.settled ? [] : ["unsettled"])].join(" ") || "ok";
-    cell.title = Object.entries({ ...result.warns, ...result.fails })
-      .map(([check, what]) => `${check}: ${what.join("; ")}`)
-      .join("\n");
     info.textContent = `${++done} of ${jobs.length}`;
   }
 }
 
+/** The table's cell for a result, or the words under its picture. */
+function show(/** @type {number} */ at) {
+  const { cell } = /** @type {(typeof jobs)[number]} */ (jobs[at]);
+  const result = results[at];
+  const failed = Object.keys(result.fails);
+  // A page that never settled was not judged, so it fails.
+  cell.dataset.r = failed.length || !result.settled ? "fail" : Object.keys(result.warns).length ? "warn" : "pass";
+  cell.textContent = [...failed, ...(result.settled ? [] : ["unsettled"])].join(" ") || "ok";
+  cell.title = Object.entries({ ...result.warns, ...result.fails })
+    .map(([check, what]) => `${check}: ${what.join("; ")}`)
+    .join("\n");
+  // Frames went on the sheet in the order of the jobs.
+  const said = [...(result.give ? [`gave ${result.give}`] : []), ...failed];
+  if (sheeted && said.length) stage.children[at]?.querySelector("figcaption")?.append(`: ${said.join(", ")}`);
+}
+
 info.textContent = `0 of ${jobs.length}`;
 await Promise.all(Array.from({ length: AT_ONCE }, worker));
-const result = { now: NOW, states: states.map((s) => s.id), sizes, results };
+// A busy machine can starve a frame of its time: one that never settled among the others is asked again alone.
+for (const [at, { state, size }] of jobs.entries()) {
+  if (!sheeted && !results[at].settled) results[at] = await run(state, size);
+}
+for (const state of states) narrower(results.filter((r) => r.state === state.id));
+for (const at of jobs.keys()) show(at);
+const result = broken
+  ? { broken }
+  : unknown.length
+    ? { unknown }
+    : { now: NOW, states: states.map((s) => s.id), sizes, results };
 /** @type {HTMLElement} */ (document.getElementById("json")).textContent = JSON.stringify(result);
 Object.assign(window, { fitResult: result });
-info.textContent = `Done: ${results.filter((r) => Object.keys(r.fails).length).length} of ${jobs.length} red`;
+const red = results.filter((r) => Object.keys(r.fails).length).length;
+const unsettled = results.filter((r) => !r.settled).length;
+info.textContent = broken
+  ? `Nothing swept, a planted case failed: ${broken}`
+  : unknown.length
+    ? `No state starts with: ${unknown.join(", ")}`
+    : `${sheeted ? `${states.map((s) => s.id)}. ` : ""}Done: ${states.length} states, ${red} red, ${unsettled} unsettled of ${jobs.length} cells`;

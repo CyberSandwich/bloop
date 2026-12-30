@@ -11,7 +11,7 @@ export interface Located {
   bucket: "LIBRARY" | "GUEST_FILES";
   /** The stored original. */
   originalKey: string;
-  /** Everything derived lives under it: `<prefix>/d/…` for the bundle, `<prefix>/n/notes.json` for the phone. */
+  /** Everything derived lives under it: `<prefix>/d/…` for the bundle, `<prefix>/n/notes.json` for the phone, `<prefix>/c/…` for no route. */
   prefix: string;
   ext: string;
   bytes: number;
@@ -20,13 +20,9 @@ export interface Located {
   userId: string | null;
 }
 
-/**
- * SQL true when a live guest file has the id `col` holds: an added file's `guest_item.id` (Add a File), or the session
- * id of a single-file drop's `guest_file` row. Both are read until `guest_file` is contracted away.
- */
+/** SQL true when a live guest file has the id `col` holds. */
 export const guestServable = (col: string): string =>
-  `(EXISTS (SELECT 1 FROM guest_item i WHERE i.id = ${col} AND i.deleted_at IS NULL)
-    OR EXISTS (SELECT 1 FROM guest_file g WHERE g.session_id = ${col} AND g.deleted_at IS NULL))`;
+  `EXISTS (SELECT 1 FROM guest_item i WHERE i.id = ${col} AND i.deleted_at IS NULL)`;
 
 /** The original's key without its `/orig` leaf; a guest object has no leaf and is its own prefix. */
 export const prefixOf = (originalKey: string): string =>
@@ -56,10 +52,7 @@ export async function locate(db: Db, ownerKind: OwnerKind, fileId: string, versi
       : null;
   }
   const row = await db
-    .prepare(
-      `SELECT r2_key, name, bytes, sha256 FROM guest_item WHERE id = ?1 AND deleted_at IS NULL
-       UNION ALL SELECT r2_key, name, bytes, sha256 FROM guest_file WHERE session_id = ?1 AND deleted_at IS NULL LIMIT 1`,
-    )
+    .prepare("SELECT r2_key, name, bytes, sha256 FROM guest_item WHERE id = ?1 AND deleted_at IS NULL")
     .bind(fileId)
     .first<{ r2_key: string; name: string; bytes: number; sha256: string }>();
   return row
@@ -82,6 +75,10 @@ export function outputKey(prefix: string, rel: string): string {
 }
 
 const notesKey = (prefix: string): string => `${prefix}/n/notes.json`;
+
+/** The hash job's two objects (hash-job.ts). No stored names, so no conversion writes or deletes them and no bundle lists them. */
+export const checkKey = (prefix: string): string => `${prefix}/c/check.json`;
+export const wordsKey = (prefix: string): string => `${prefix}/c/text.json`;
 
 /** Every key the bundle may serve for a published version: its stored names, minus the phone-only notes and the animated deck, which only the predicate in animated.ts serves. */
 export const bundleAllowlist = (outputs: { files: readonly { path: string }[] }): string[] =>

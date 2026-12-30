@@ -24,6 +24,7 @@ const BOTH = [
   "/articles/threat-model-for-it-teams",
   "/articles/what-stays-on-the-pc",
   "/articles/data-and-retention",
+  "/articles/reporting",
   "/sitemap.xml",
   "/robots.txt",
   "/llms.txt",
@@ -33,10 +34,16 @@ export const VARIANTS: readonly Variant[] = Object.freeze([
   { path: "/articles/features", kind: "open-only" },
 ]);
 
+/**
+ * The visitors' one sheet on the app's own address, for a member's page in a preview frame: the Worker writes that html
+ * and cannot know the build's folder. tools/build-assets-cli.mjs puts the same bytes there as in dist-public/.
+ */
+export const PREVIEW_SHEET = "/css/page-view.css";
+
 /** Served and linked in open; in preview served unlinked and noindex, so test accounts reach them on the real host. */
 export const AUTH_SHELLS: readonly string[] = Object.freeze(["/signin", "/invite"]);
 /**
  * Need a session: in preview a signed-out request, or one the lockout refuses, gets the 404 any unknown path gets; a
  * browser navigation to any but /admin gets the sign-in prompt instead (pages.ts, `restricted`).
  */
-export const MEMBER_PAGES: readonly string[] = Object.freeze(["/library", "/account", "/admin"]);
+export const MEMBER_PAGES: readonly string[] = Object.freeze(["/library", "/account", "/page", "/admin"]);

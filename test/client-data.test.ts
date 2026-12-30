@@ -1,8 +1,10 @@
 // The client's data owners read through their public modules: the one fetch wrapper, the size and clock labels, the
 // controls' placement, the refusal words and the format-table readers. Project `node`.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApi } from "../public/js/core/api.js";
+import { openChannel } from "../public/js/core/channel.js";
 import { didntLoad } from "../public/js/core/did-not-load.js";
+import { itemLine } from "../public/js/core/format.js";
 import { placeControls } from "../public/js/core/placement.js";
 import { codeToast, refusalToast } from "../public/js/core/refusal.js";
 import { linkAddress } from "../public/js/library/columns.js";
@@ -81,6 +83,117 @@ it("a clock reads 24 hours with a leading zero", () => {
   expect(clockLabel(Date.UTC(2026, 11, 6, 0, 30), "UTC")).toBe("00:30");
 });
 
+// The server answers a hello it did not get within 5 s with the same `unauthorized` as a wrong one (do/sockets.ts).
+describe("a hello the server refused", () => {
+  /** A channel whose first socket is refused, and what the page then hears; `read` answers the state over HTTP. */
+  const refused = (read: object) => {
+    vi.stubGlobal("document", { hidden: false });
+    const heard = { sockets: 0, views: [] as unknown[], errors: [] as string[] };
+    let first: object | null = null;
+    const channel = openChannel({
+      url: "wss://bloop.test/ws",
+      statePath: "/api/pair/state",
+      credential: "ref.secret",
+      helloKey: "pid",
+      api: { get: async () => read },
+      connect: () => {
+        heard.sockets += 1;
+        const ws = { send() {}, close() {} };
+        first ??= ws;
+        return ws;
+      },
+      onView: (view: unknown) => heard.views.push(view),
+      onError: (code: string) => heard.errors.push(code),
+      onLink() {},
+    } as never);
+    (first as unknown as { onmessage: (e: { data: string }) => void }).onmessage({
+      data: JSON.stringify({ v: 1, t: "error", code: "unauthorized" }),
+    });
+    return { heard, channel };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("late, over a session that runs: the page keeps it, reads it, and connects again", async () => {
+    const { heard, channel } = refused({ ok: true, value: { state: "open" } });
+    await vi.waitFor(() => expect(heard.sockets).toBe(2), 3000);
+    expect(heard.views).toContainEqual({ state: "open" });
+    expect(heard.errors).toEqual([]);
+    channel.stop();
+  });
+
+  it("over a dead credential: the read says so, once, and nothing connects again", async () => {
+    const { heard } = refused({ ok: false, error: "pairing_invalid" });
+    await vi.waitFor(() => expect(heard.errors).toEqual(["pairing_invalid"]), 3000);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect(heard).toEqual({ sockets: 1, views: [], errors: ["pairing_invalid"] });
+  });
+
+  // Break: each refusal counted as a connection, so the wait never grew and the page opened a socket a second.
+  it("every time, with the read failing too: the page waits longer before each new socket", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", { hidden: false });
+    let sockets = 0;
+    const channel = openChannel({
+      url: "wss://bloop.test/ws",
+      statePath: "/api/pair/state",
+      credential: "ref.secret",
+      helloKey: "pid",
+      api: { get: async () => ({ ok: false, error: "offline" }) },
+      connect: () => {
+        sockets += 1;
+        const ws = { send() {}, close() {}, onmessage: (_e: { data: string }) => {} };
+        queueMicrotask(() => ws.onmessage({ data: JSON.stringify({ v: 1, t: "error", code: "unauthorized" }) }));
+        return ws;
+      },
+      onView() {},
+      onError() {},
+      onLink() {},
+    } as never);
+    await vi.advanceTimersByTimeAsync(60_000);
+    channel.stop();
+    vi.useRealTimers();
+    expect(sockets).toBeGreaterThan(2);
+    expect(sockets).toBeLessThan(15);
+  });
+});
+
+// Break: the network goes before the polling part was ever loaded, so it cannot load: the page never hears that it is
+// offline, and never polls again either.
+it("a page whose polling part cannot load is offline, and polls once it can", async () => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  vi.stubGlobal("document", { hidden: false });
+  let away = true;
+  vi.doMock("../public/js/core/poll.js", () => {
+    if (away) throw new TypeError("Failed to fetch dynamically imported module");
+    return { createPoller: (h: { onLink: (link: string) => void }) => ({ start: () => h.onLink("ok"), stop() {} }) };
+  });
+  const { openChannel: open } = await import("../public/js/core/channel.js");
+  const links: string[] = [];
+  const channel = open({
+    url: "wss://bloop.test/ws",
+    connect: () => {
+      const ws = { send() {}, close() {}, onclose() {} };
+      queueMicrotask(() => ws.onclose());
+      return ws;
+    },
+    onLink: (link: string) => links.push(link),
+  } as never);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(new Set(links)).toEqual(new Set(["offline"]));
+  away = false;
+  vi.doUnmock("../public/js/core/poll.js");
+  vi.doMock("../public/js/core/poll.js", () => ({
+    createPoller: (h: { onLink: (link: string) => void }) => ({ start: () => h.onLink("ok"), stop() {} }),
+  }));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(links.at(-1)).toBe("ok");
+  channel.stop();
+  vi.doUnmock("../public/js/core/poll.js");
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
 describe("the controls' placement", () => {
   const stage = { w: 1000, h: 600 };
   const need = { pill: 60, stackW: 80, stackH: 200, inset: 16, rail: false };
@@ -136,26 +249,16 @@ describe("what a refused file says", () => {
   });
 
   it.each([
-    [
-      "online (its build was replaced) is a toast naming it, with Reload",
-      true,
-      { body: "", action: { label: "Reload" } },
-      1,
-    ],
-    [
-      "offline says to check the connection, with no action",
-      false,
-      { body: "Check your connection, then try again" },
-      0,
-    ],
-  ])("a part that failed to load %s", (_what, onLine, shown, reloads) => {
+    ["online (its build was replaced) is a toast naming it, with Reload", true, ""],
+    ["offline says to check the connection, with Reload too", false, "Check your connection, then try again"],
+  ])("a part that failed to load %s", (_what, onLine, body) => {
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
     vi.stubGlobal("navigator", { onLine });
     const toast = didntLoad("Length");
-    expect(toast).toMatchObject({ title: "Length Didn't Load", tone: "error", ...shown });
-    toast.action?.run();
-    expect(reload).toHaveBeenCalledTimes(reloads);
+    expect(toast).toMatchObject({ title: "Length Didn't Load", tone: "error", body, action: { label: "Reload" } });
+    toast.action.run();
+    expect(reload).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
 });
@@ -199,7 +302,7 @@ describe("the link and preference owners the file manager reads", () => {
   });
 
   it.each([
-    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ"],
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "www.youtube.com/watch?v=dQw4w9WgXcQ"],
     ["https://en.wikipedia.org/wiki/Comparative_advantage#History", "en.wikipedia.org/wiki/Comparative_advantage"],
     ["https://us02web.zoom.us/j/123?pwd=SECRET", "us02web.zoom.us/j/123"],
     ["https://x.sharepoint.com/f?e=ABC&id=5&token=T", "x.sharepoint.com/f?id=5"],
@@ -280,14 +383,14 @@ describe("the link and preference owners the file manager reads", () => {
 
 // LINK-05 (seam: library): the frames a video link plays in. Only /library may frame the four players, by their exact
 // addresses; no other page frames anything of the sort.
-const SOURCES = { fileOrigin: "https://files.example.test", r2Endpoint: "https://r2.example.test" };
+const FILES = "https://files.example.test";
 const FRAMES =
   "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com";
 const directive = (csp: string, name: string) => csp.split("; ").find((d) => d.startsWith(`${name} `));
 
 describe("LINK-05 the players /library frames", () => {
   it("names exactly the four players, with no wildcard and no scheme-only source", () => {
-    const csp = pageCsp("/library", SOURCES) ?? "";
+    const csp = pageCsp("/library", FILES) ?? "";
     expect(directive(csp, "frame-src")).toBe(FRAMES);
     expect(directive(csp, "frame-src")).not.toMatch(/\*|\shttps?:(\s|$)|'self'|data:|blob:/);
   });
@@ -305,10 +408,20 @@ describe("LINK-05 the players /library frames", () => {
   });
 
   it("does not let any other page frame them, and the old /files address has no policy", () => {
-    for (const page of ["/a", "/s"]) {
-      const csp = pageCsp(page, SOURCES) ?? "";
-      expect(csp, page).not.toMatch(/youtube|vimeo|loom|ted\.com/);
-    }
-    expect(pageCsp("/files", SOURCES)).toBeNull();
+    expect(pageCsp("/s", FILES)).not.toMatch(/youtube|vimeo|loom|ted\.com/);
+    expect(pageCsp("/files", FILES)).toBeNull();
+  });
+});
+
+describe("a link's host", () => {
+  it("LINK-01 the chooser's row and a session's row name the real host, look-alike letters spelled out", () => {
+    // The first letter is Cyrillic.
+    const url = "https://\u0430pple.com/talk";
+    expect(linkAddress(url)).toBe("xn--pple-43d.com/talk");
+    expect(itemLine({ kind: "link", id: "i1", url, title: "apple.com" })).toBe("Link · xn--pple-43d.com");
+    // "www." is part of the name: www.github.io and github.io can be two people's.
+    expect(itemLine({ kind: "link", id: "i1", url: "https://www.github.io/", title: "G" })).toBe(
+      "Link · www.github.io",
+    );
   });
 });

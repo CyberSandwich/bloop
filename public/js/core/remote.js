@@ -40,24 +40,37 @@ export const canPresent = (/** @type {Item} */ item, /** @type {PhoneView} */ vi
   !!pagesOf(item, view) || onStage(item);
 
 /**
- * The command a tap makes, or null if it changes nothing. A new item starts at page 1, playing with sound (TUNE: a
+ * The command a tap makes, or null if it changes nothing. A new item starts at page 1, or where this phone last saw it
+ * (`left`), playing with sound (TUNE: a
  * screen that holds sound reports blocked again), presenting on if it can. Sound from blocked asks for sound. `step`
  * (Next, Prev) walks the builds, then turns the page (Prev opens the earlier page at its last build); `slide` turns
- * the page at its start. The result keeps `steps` while the command is out, so a second tap still walks builds.
+ * the page at its start. The result keeps `steps` while the command is out, so a second tap still walks builds. While
+ * the screen is black a tap only brings the picture back, as a clicker's does, unless it stops or picks another item.
  * @param {PhoneView} view
- * @param {Shown} at
- * @param {{item: string} | {step: number} | {slide: number} | {present: true} | {play: true} | {sound: true}} tap
+ * @param {Shown} from
+ * @param {{item: string} | {step: number} | {slide: number} | {present: true} | {play: true} | {sound: true} | {black: true}} tap
+ * @param {{page: number, step?: number}} [left]
  * @returns {Shown | null}
  */
-function command(view, at, tap) {
+function command(view, from, tap, left) {
+  const { black, ...at } = from;
+  if (black && !("present" in tap) && !("item" in tap && tap.item !== at.item)) return at;
   if ("item" in tap) {
     const item = view.items.find((x) => x.id === tap.item);
     if (item?.kind !== "file") return null;
-    const next = { ...newPage(at), item: item.id, page: 1, present: at.present && canPresent(item, view), ...TUNE };
+    const next = {
+      ...newPage(at),
+      item: item.id,
+      page: 1,
+      ...left,
+      present: at.present && canPresent(item, view),
+      ...TUNE,
+    };
     return item.id === at.item && at.page === 1 && next.present === at.present ? null : next;
   }
   const item = view.items.find((x) => x.id === at.item);
   if (!item) return null;
+  if ("black" in tap) return at.present && canPresent(item, view) ? { ...at, black: true } : null;
   if ("play" in tap) return { ...at, play: !tuneOf(at).play };
   if ("sound" in tap) return { ...at, sound: tuneOf(at).sound === "on" ? "off" : "on" };
   if ("present" in tap) return canPresent(item, view) ? { ...at, present: !at.present } : null;
@@ -87,16 +100,23 @@ export function createRemote(io) {
   let pending = 0;
   /** @type {Shown | null} */
   let mine = null;
+  /** Where each item was last seen, so a deck left for a video comes back on its slide. @type {Map<string, {page: number, step?: number}>} */
+  const places = new Map();
   const at = () => {
     const view = io.view();
-    return pending ? mine : view && current(view);
+    const now = pending ? mine : view && current(view);
+    if (now) places.set(now.item, { page: now.page, ...(now.step === undefined ? {} : { step: now.step }) });
+    return now;
   };
   return {
     at,
+    /** A command is on its way. */
+    busy: () => pending > 0,
     async tap(/** @type {Parameters<typeof command>[2]} */ tap) {
       const view = io.view();
       const from = at();
-      const next = view && from && command(view, from, tap);
+      const left = "item" in tap && tap.item !== from?.item ? places.get(tap.item) : undefined;
+      const next = view && from && command(view, from, tap, left);
       if (!next) return;
       mine = next;
       pending += 1;

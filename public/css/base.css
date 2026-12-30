@@ -25,14 +25,14 @@
   --font: "Inter", "Inter Fallback", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --paper: #f3f3f0;
+  /* A box stands out from the page by this step, not by a shadow. Any darker and --robin-ink on it falls under 4.5:1. */
+  --paper: #eaeae5;
   --surface: #ffffff;
   --ink: #1e1e1c;
   --ink-2: #3a3a36;
   --muted: #66665f;
-  --g2: #a3a39c;
+  --g2: #858580;
   --g1: #dcdcd7;
-  --g-select: #e6e6e2;
   --hairline: rgba(0, 0, 0, 0.08);
   --mint: #cce8df;
   --mint-ink: #1e3d35;
@@ -55,7 +55,6 @@
   --r-tile: 16px;
   --r-xs: 4px;
   --r-2xs: 2px;
-  --choice-h: 64px;
 
   --fs-13: 13px;
   --fs-14: 14px;
@@ -86,22 +85,19 @@
   --rim-fade: rgba(255, 255, 255, 0.2);
   --edge-shade: rgba(0, 0, 0, 0.06);
 
-  /* A lifted surface has no ring: the soft shade on every side draws its top edge. */
-  --sh-soft: 0 0 16px var(--hairline);
-  --sh-frame: var(--sh-soft), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
-  --sh-nav: var(--sh-soft), 0 4px 16px var(--hairline);
-  --sh-pill: var(--sh-soft), 0 10px 30px rgba(0, 0, 0, 0.12);
-
   --glass: rgba(255, 255, 255, 0.62);
   --glass-solid: rgba(255, 255, 255, 0.92);
   --glass-firm: rgba(255, 255, 255, 0.8);
   --glass-filter: blur(24px) saturate(2);
   --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  /* the bar and the dialogs: the softer blur and the pastel orange glass, and the shadow they share */
+  /* the bar and the dialogs: the softer blur and the pastel orange glass */
   --glass-soft-filter: blur(8px) saturate(1.8);
   --bar-glass: rgba(249, 222, 199, 0.4);
   --bar-glass-solid: rgba(249, 222, 199, 0.92);
-  --sh-glass: var(--glass-edge), var(--sh-pill);
+  /* The shadows, by what a thing is: it lies on the page (edge), or it floats or is the slide (lift). On a phone both
+     are the edge: iOS Safari cuts a shadow off at its bars and tints them from that strip. */
+  --sh-edge: var(--glass-edge), 0 0 0 1px var(--hairline);
+  --sh-lift: var(--sh-edge);
   --r-card-lg: calc(var(--r-card) + 8px);
   --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* selected: a tint, never an ink fill */
@@ -114,7 +110,6 @@
   --glyph-dir: 0.88;
   --wash: rgba(120, 120, 128, 0.1);
   --r-sheet: 24px;
-  --side: 280px;
   --row: 56px;
   --r-list: 24px;
   --r-panel: calc(var(--r-card) + var(--space-2));
@@ -133,7 +128,6 @@
   --dur-out: 200ms;
   --dur-in: 250ms;
   --dur-fade: 300ms;
-  --dur-slide: 350ms;
   --dur-enter: 380ms;
 
   /* Stacking, lowest first. A new layer takes a name here; a raw z-index is never written. */
@@ -141,7 +135,6 @@
   --z-lift: 1;
   --z-panel: 5;
   --z-over: 6;
-  --z-rail: 10;
   --z-bar: 20;
   --z-nav: 40;
   --z-present: 50;
@@ -173,6 +166,8 @@
   :root {
     --inset: 12px;
     --pad: 40px;
+    /* reaches 8 px, the least room a menu leaves (menu-keys.js): the window's edge never cuts it */
+    --sh-lift: var(--sh-edge), 0 1px 7px rgba(0, 0, 0, 0.16);
   }
 }
 @media (min-width: 768px) {
@@ -260,7 +255,7 @@ h1[tabindex="-1"]:focus {
   padding: var(--space-3) 20px;
   border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-lift);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);
@@ -296,7 +291,7 @@ h1[tabindex="-1"]:focus {
 }
 .btn.secondary {
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--hairline);
+  box-shadow: var(--sh-edge);
 }
 .btn.text {
   padding: 0 var(--space-3);
@@ -422,7 +417,7 @@ h1[tabindex="-1"]:focus {
   margin: 0;
   padding: var(--space-1) 10px;
   border-radius: var(--r-pill);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-lift);
   color: var(--ink);
   font-size: var(--fs-13);
   font-weight: 600;

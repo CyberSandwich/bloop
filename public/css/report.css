@@ -1,0 +1,35 @@
+/* The report form (/report): its labels, the lines under the reason and the tick. */
+#line + .small {
+  line-height: 44px;
+}
+/* The report form: a menu, a few lines of text and an optional address, one field after another. */
+#report-form > .labeled:not(:first-child) {
+  margin-top: var(--space-4);
+}
+/* What the chosen reason means, under the menu. */
+#help {
+  margin: var(--space-2) 0 0;
+}
+/* The urgent line clears the field under it. */
+#urgent {
+  margin-bottom: 0;
+}
+/* Neither takes room until it is said. */
+#help:empty,
+#urgent:not(.is-on) {
+  display: none;
+}
+#declared-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin-top: var(--space-2);
+}
+#declared {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--ink);
+}

@@ -19,7 +19,7 @@ const carried = (named) => {
 
 /**
  * @param {{wait?: string, sel?: string[], click?: string, clickAll?: string, dblclick?: string, act?: string, arg?: string, type?: [string, string], swipe?: [string, number],
- *   drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
+ *   later?: number, drag?: [string, number][], paste?: [string, number][], pick?: [string, number][], offline?: string,
  *   contextmenu?: [string, number, number], toasts?: "tones" | "info" | "all", style?: [string, string, string], key?: [string, string]}[]} steps
  *   contextmenu: a right-click at dx, dy from the element's bottom left, once the regions after first paint are in; key: a
  *   key pressed in the element (a typed name saved with Enter); style: a custom property set on an element
@@ -29,6 +29,7 @@ const carried = (named) => {
  *   before the dock is in reaches no command); swipe: a drag of dx px across the element; drag: files held over the page; paste: files pasted onto it; pick: files
  *   chosen in the phone's file input once its list shows; offline: the connection drops once the selector shows
  *   wait: the step starts once the selector shows (a command whose region loads on first use has not acted before then);
+ *   later: the page's clock jumps that many ms ahead (a countdown is over)
  *   sel: the rows selected as a keyboard or the desk's click would, which the phone's tap (it opens) never does
  */
 export async function walk(steps) {
@@ -49,6 +50,10 @@ export async function walk(steps) {
       document.body.dispatchEvent(new DragEvent("dragenter", { bubbles: true, dataTransfer: carried(step.drag) }));
     if (step.paste)
       document.body.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: carried(step.paste) }));
+    if (step.later) {
+      const [now, ahead] = [Date.now, step.later];
+      Date.now = () => now() + ahead;
+    }
     if (step.offline && (await appears(step.offline))) dispatchEvent(new Event("offline"));
     if (step.swipe) {
       const node = await appears(step.swipe[0]);
@@ -109,21 +114,17 @@ export async function walk(steps) {
       const [selector, name, value] = step.style;
       /** @type {HTMLElement | null} */ (await appears(selector))?.style.setProperty(name, value);
     }
-    // Toasts held with no timer (the stack holds three): "tones" is a success, a warning and an error over the upload pill
-    // mid-progress; "info" is the plain one and one with Undo.
+    // Toasts held with no timer (the stack holds three): "tones" is a success, a warning and an error; "info" is the
+    // plain one and one with Undo.
     if (step.toasts === "all" && (await appears("#side [data-act]"))) (await import("./toasts-all.js")).showAllToasts();
     else if (step.toasts && (await appears("#side [data-act]"))) {
       // The words come from the copy owners, so the gallery shows what the app says.
-      const [{ toast }, { pill }, { ICONS }, { CHROME_ICONS }, { styled }, { W }, { OFFLINE_TOAST }] =
-        await Promise.all([
-          import("../js/core/toast.js"),
-          import("../js/core/pill.js"),
-          import("../js/core/icons.js"),
-          import("../js/library/chrome-icons.js"),
-          import("../js/core/lazy.js"),
-          import("../js/core/copy-library-writes.js"),
-          import("../js/shared/errors.js"),
-        ]);
+      const [{ toast }, { CHROME_ICONS }, { W }, { OFFLINE_TOAST }] = await Promise.all([
+        import("../js/core/toast.js"),
+        import("../js/library/chrome-icons.js"),
+        import("../js/core/copy-library-writes.js"),
+        import("../js/shared/errors.js"),
+      ]);
       const held = { ms: 0, body: "" };
       if (step.toasts === "info") {
         toast({ ...held, title: W.copied, body: "Lecture 5.pptx", named: true });
@@ -135,16 +136,6 @@ export async function walk(steps) {
           action: { label: "Undo", run: () => {} },
         });
       } else {
-        await styled("/css/upload.css");
-        pill({
-          title: "Lecture 5.pptx",
-          line: "2.1 of 4.8 MB",
-          fill: 0.43,
-          label: "Uploading Lecture 5.pptx",
-          glyph: ICONS["file-text"],
-          sheen: true,
-          slot: [],
-        });
         toast({ ...held, title: "5 Uploaded", tone: "success", icon: CHROME_ICONS.upload });
         toast({ ...held, ...OFFLINE_TOAST, icon: CHROME_ICONS["wifi-off"] });
         toast({ ...held, title: W.notSaved, body: W.notSavedLine, tone: "error" });

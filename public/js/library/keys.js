@@ -7,9 +7,10 @@ import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { typeahead } from "../core/menu-keys.js";
-import { chordLabel, isMac } from "./chords.js";
+import { chordLabel } from "./chords.js";
 import { commandById, extendTo, go, perform, register, select } from "./commands.js";
 import { ready } from "./pending.js";
+import { isMac } from "./platform.js";
 import { store } from "./state.js";
 import { orderOf } from "./tree.js";
 

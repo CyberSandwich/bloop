@@ -20,20 +20,19 @@ const spec = <const V extends readonly string[]>(values: V, def: V[number], name
 
 export const SWITCHES = {
   guest_files: spec(["on", "stopped"], "on", "guest_files"),
-  guest_drop: spec(["open", "pass", "off"], "open", "guest_drop"),
+  guest_drop: spec(["open", "off"], "open", "guest_drop"),
   demo: spec(["on", "off"], "on", "demo"),
   demo_drop: spec(["on", "off"], "on", "demo_drop"),
   uploads: spec(["on", "readonly", "off"], "on", "uploads"),
   convert: spec(["on", "account_only", "off"], "account_only", "convert"),
   convert_video: spec(["on", "off"], "on", "convert_video"),
   email: spec(["on", "admin_only", "off"], "on", "email"),
-  signin_code: spec(["on", "off"], "on", "signin_code"),
-  invites: spec(["on", "off"], "on", "invites"),
   signup: spec(["on", "off"], "off", "signup"),
-  file_origin: spec(["workers_dev", "main", "off"], "workers_dev", "file_origin"),
   export: spec(["on", "off"], "on", "export"),
   previews: spec(["on", "off"], "on", "previews"),
   breaker: spec(["auto", "alert_only"], "auto", "breaker"),
+  public: spec(["on", "off"], "off", "public"),
+  public_files: spec(["on", "off"], "off", "public_files"),
 } as const satisfies Record<string, SwitchSpec>;
 
 const SWITCH_NAMES = Object.keys(SWITCHES) as SwitchName[];

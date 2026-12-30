@@ -1,6 +1,6 @@
 // Download: each selected file, or the one a menu points at, saved as its original (the server's link, links.js). On the
 // phone one file goes to the system's share sheet (Save to Files, Save to Photos, AirDrop), fetched first; where that
-// fetch outlasts the tap's permission a toast's Share asks for a second tap, and where files cannot be shared it is a
+// fetch outlasts the tap's permission a toast's Save asks for a second tap, and where files cannot be shared it is a
 // plain download.
 /** @import {Item} from "./tree.js" */
 import { M } from "../core/copy-library-menus.js";
@@ -40,11 +40,11 @@ export async function shareFile(it, nav = navigator) {
       // The tap's permission ran out while the file was fetched: one more tap shares it.
       if (e instanceof DOMException && e.name === "NotAllowedError")
         toast({
-          title: V.shareReady,
+          title: V.saveReady,
           body: it.name,
           named: true,
           icon: MENU_ICONS.share,
-          action: { label: V.share, run: () => void share() },
+          action: { label: V.save, run: () => void share() },
         });
     });
   return share();

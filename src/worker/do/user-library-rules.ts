@@ -1,11 +1,9 @@
-// The UserLibrary object's row logic over `ctx.storage.sql`: progress with its throttle, the live-screen rows, the
+// The UserLibrary object's row logic over `ctx.storage.sql`: progress, the live-screen rows, the
 // leases and the stored idempotency answers. Plain functions over a SqlLike and a clock, so a test moves time.
 
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "./demo-slots.ts";
 
-/** A file's progress frame goes out at most this often (1.11). */
-const PROGRESS_FRAME_MS = 1000;
 const MAX_SCREEN_ROWS = 20;
 export const EXPORT_LEASE = "export";
 /** Short, and renewed while bytes flow: a client that vanished mid-download is not always noticed, so the lease must lapse by itself. */
@@ -29,29 +27,9 @@ export interface ScreenRow {
   endsAt: number | null;
 }
 
-/**
- * Stores a progress step. True when a frame should go out: the first for this file and stage, or a second since the
- * last frame. `updated_at` is the time of the last frame, so a throttled step changes the counts and nothing else.
- */
-export function recordProgress(sql: SqlLike, p: Progress, now: number): boolean {
-  const prev = sql
-    .exec("SELECT stage, updated_at FROM progress WHERE file_id = ? AND version = ?", p.id, p.version)
-    .toArray()[0] as { stage: string; updated_at: number } | undefined;
-  const frame = !prev || prev.stage !== p.stage || now - prev.updated_at >= PROGRESS_FRAME_MS;
-  if (!prev) {
-    sql.exec("INSERT INTO progress VALUES (?, ?, ?, ?, ?, ?)", p.id, p.version, p.stage, p.done, p.total, now);
-  } else {
-    sql.exec(
-      "UPDATE progress SET stage = ?, done = ?, total = ?, updated_at = ? WHERE file_id = ? AND version = ?",
-      p.stage,
-      p.done,
-      p.total,
-      frame ? now : prev.updated_at,
-      p.id,
-      p.version,
-    );
-  }
-  return frame;
+/** Stores a progress step, over the one before it for this file and version. */
+export function recordProgress(sql: SqlLike, p: Progress, now: number): void {
+  sql.exec("INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?, ?)", p.id, p.version, p.stage, p.done, p.total, now);
 }
 
 export const clearProgress = (sql: SqlLike, id: string, version: number): void => {
@@ -95,25 +73,6 @@ export function putScreen(sql: SqlLike, row: ScreenRow): void {
 export const endScreenRow = (sql: SqlLike, sessionId: string, now: number): void => {
   sql.exec("UPDATE screen SET ends_at = ? WHERE session_id = ? AND ends_at IS NULL", now, sessionId);
 };
-
-/**
- * Closes every socket opened for any of these phone sessions (tag `s:<publicId>`). A repeated or unknown id closes
- * nothing more, so a retried sign-out is harmless. Returns how many sockets were closed.
- */
-export function closeSessionSockets(
-  sockets: { getWebSockets(tag: string): { close(code: number, reason: string): void }[] },
-  publicIds: readonly string[],
-  code: number,
-): number {
-  let closed = 0;
-  for (const id of new Set(publicIds)) {
-    for (const ws of sockets.getWebSockets(`s:${id}`)) {
-      ws.close(code, "session ended");
-      closed++;
-    }
-  }
-  return closed;
-}
 
 /**
  * Ends each row through `end`, which answers true when its Screen confirmed the end; only a confirmed row is marked

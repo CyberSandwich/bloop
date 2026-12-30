@@ -8,7 +8,7 @@ import { OFFLINE_TOAST } from "../shared/errors.js";
 const SLOW_MS = 4000;
 /** a.html's legend holds the same words before this loads. */
 export const LEGEND = "Tap the Screen's Number";
-export const SENDING = "Approving...";
+export const SENDING = "Approving…";
 export const SLOW = "Still approving, keep this page open";
 
 /**

@@ -31,7 +31,7 @@ export const colsOf = (view, saved) =>
 const SECRET = /^(pwd|passcode|password|e|resourcekey|token|key|sig|signature|code)$/i;
 
 /**
- * A stored link as a row shows it: no scheme, no "www.", no fragment, no trailing slash on the path, secrets out of the
+ * A stored link as a row shows it: no scheme, no fragment, no trailing slash on the path, secrets out of the
  * query; the query stays since it can name the page.
  * @param {string} link a stored link
  */
@@ -44,7 +44,7 @@ export function linkAddress(link) {
     // a path that is not valid UTF-8 shows as stored
   }
   for (const name of [...u.searchParams.keys()]) if (SECRET.test(name)) u.searchParams.delete(name);
-  return `${u.hostname.replace(/^www\./, "")}${path}${u.search}`;
+  return `${u.hostname}${path}${u.search}`;
 }
 
 /**
@@ -91,7 +91,7 @@ export function measureColumns(files, tree, cols, now) {
 
 /**
  * Shares out the room the columns do not need, up to `--spread-max` each, so a wide list reads spread; but never the room
- * the longest name on screen needs (kept `--name-gap` clear of the columns). Run after the rows are drawn and whenever
+ * the longest name on screen needs, or the least width a name holds (kept `--name-gap` clear of the columns). Run after the rows are drawn and whenever
  * the list's own width changes.
  * @param {HTMLElement} files
  */
@@ -123,7 +123,9 @@ export function spreadColumns(files) {
   const need = Math.max(
     ...rows.map((r) => {
       const name = /** @type {HTMLElement} */ (r.querySelector(".fm-name"));
-      return name.getBoundingClientRect().left + [...name.children].reduce((n, k) => n + k.scrollWidth, 0);
+      const least = Number.parseFloat(getComputedStyle(/** @type {Element} */ (name.parentElement)).minWidth) || 0;
+      const words = [...name.children].reduce((n, k) => n + k.scrollWidth, 0);
+      return name.getBoundingClientRect().left + Math.max(least, words);
     }),
   );
   const free = (shown[0]?.getBoundingClientRect().left ?? 0) - px(own, "--name-gap") - need;

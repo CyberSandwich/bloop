@@ -25,7 +25,7 @@ Bloop moves the choosing to the presenter's phone. The PC shows a web page, and 
 :::preview
 ## Four Steps {#steps}
 
-1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once and lasts {{code.ttl}}. The phone scans it, or the presenter types it, and the phone shows a two-digit number to match against the Screen.
+1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once and lasts {{code.ttl}}. The phone scans it, or the presenter types it, and the phone shows three numbers; the presenter taps the one the Screen shows.
 2. **Approve.** The presenter chooses the files to show and taps Approve. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. The Screen opens it; on a PC with PowerPoint installed, a deck opens in PowerPoint, read-only.
 4. **End.** The presenter ends the session from the phone, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
@@ -38,7 +38,7 @@ A link is made for one file in one session. It dies {{link.firstFetch}} after it
 
 ## Matching the Right Screen {#match}
 
-The first phone to claim a code locks the pairing, so a code photographed from the back of the room is already used by the time anyone tries it. The match number is a check for a person: it catches a QR sticker placed over a real screen, or a phone pointed at the wrong room. It is one in a hundred and it is not a secret. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
+The first phone to claim a code locks the pairing, so a code photographed from the back of the room is already used by the time anyone tries it. The three-number pick is a check for a person: it catches a QR sticker placed over a real screen, or a phone pointed at the wrong room. The number is one in a hundred and it is not a secret. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
 
 ## Guest Files {#guest}
 
@@ -47,7 +47,7 @@ A presenter who is not logged in to a file service can send a file straight from
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A photo is re-encoded on the phone before it leaves, which removes its location and other metadata. A video has its location fields cleared on the phone.
 - A Guest File never opens by itself. Someone at the Screen must click Open, which proves a person is standing there.
-- Bloop deletes the file when the session ends.
+- Bloop deletes the file when the session ends. If it was reported, a copy is kept as evidence ([how long](/privacy#retention)).
 
 ## How a Session Ends {#ending}
 
@@ -70,7 +70,7 @@ After an upload, Bloop prepares the file once to show in a browser, so a deck st
 
 1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once and lasts {{code.ttl}}. The phone scans it, or the presenter types it. A phone that is not logged in can log in and carry on, try the Demo, or send one file as a Guest File.
 2. **Match.** The Screen shows a two-digit number, and the phone shows three. The presenter taps the one on the Screen. A wrong tap cancels the pairing, and the Screen shows a new code.
-3. **Approve.** The presenter chooses files from the Library and taps Approve. Files already marked Up Next are approved by the match tap itself. Nothing is typed on the PC.
+3. **Approve.** The presenter chooses files from the Library and taps Approve. Nothing is typed on the PC.
 4. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. A deck opens in PowerPoint, read-only, when the PC has it; otherwise, and for other files, the Screen shows the prepared copy in the browser.
 5. **End.** The presenter ends the session from the phone or from Account on any device, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
 
@@ -78,7 +78,7 @@ After an upload, Bloop prepares the file once to show in a browser, so a deck st
 
 The Screen gets the files you approve, each as a link, and nothing else. It never gets your account, your other files, your speaker notes, or any way to list them. It cannot approve anything: only the logged-in phone that made the match can.
 
-Each link is made for one file in one session, stops working when the session ends, and is stored only as a hash. Every fetch checks the file again, so a file you delete stops at once, even on a Screen. [The Security page](/security#encryption) gives the exact limits.
+Each link is made for one file in one session, stops working when the session ends, and is stored only as a hash. Every fetch checks the file again, so a file you delete stops at once, even on a Screen. A Screen that has lost its connection can show the open slide for a few minutes more; End on the Screen takes it off at once. [The Security page](/security#encryption) gives the exact limits.
 
 ## Matching the Right Screen {#match}
 
@@ -92,7 +92,7 @@ A phone that is not logged in can still send one file straight to the Screen as 
 
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A Guest File never opens by itself. Someone at the Screen must click Open, which proves a person is standing there.
-- Bloop deletes the file when the session ends, and two backstops catch any it misses. [The Privacy Notice](/privacy#retention) says how long one can last.
+- Bloop deletes the file when the session ends, and two backstops catch any it misses. If it was reported, a copy is kept as evidence. [The Privacy Notice](/privacy#retention) says how long each can last.
 
 ## How a Session Ends {#ending}
 

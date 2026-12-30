@@ -5,7 +5,6 @@
 import type { Env } from "../env.ts";
 import { newRef } from "../ids.ts";
 import type { TakeTicket } from "../spend/client.ts";
-import { tellChanged } from "../stubs.ts";
 import type { Deps } from "../uploads/pipeline.ts";
 import { findSaved, type UploadRow } from "../uploads/store.ts";
 import { addFile } from "./add.ts";
@@ -109,9 +108,6 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
     const added = await addFile(env, userId, file, bytes, d.config.library, d.now());
     if (!added.ok) return "refused";
     await d.afterReady?.({ id: file.id, userId, version: 1, ext: file.ext });
-    // afterReady tells the page only when a run queued with no request to wait on; this route has one, so the new file
-    // is told here.
-    await tellChanged(env, userId);
     return "saved";
   } catch (e) {
     console.error(

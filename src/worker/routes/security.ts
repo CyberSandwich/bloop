@@ -1,24 +1,24 @@
 // What a signed-in member does to prove and protect the account (seam: auth; AUTH-11, AUTH-12, AUTH-14): register a
 // passkey, prove it is still them (reauth, by code or passkey), and move the account to another address. The revert
 // link is the one public route: it must work from the old mailbox without a session.
-import { z } from "zod";
+
 import { DAY_MS } from "../../../public/js/shared/units.js";
+import { reauthCodeBody, reauthPasskeyBody } from "../../shared/contract/requests.ts";
+import { emailRequestBody, emailRevertBody, registerPasskeyBody } from "../../shared/contract/requests-account.ts";
 import { deviceEpoch, issueCode, newDeviceValue, verifyCode } from "../auth/codes.ts";
 import { deviceCookie, readCookie, SESSION_COOKIE, signedInCookies, withCookies } from "../auth/cookies.ts";
 import { dbOf, isConstraintError } from "../auth/db.ts";
 import { mailAdmins, mailerFor, templateConfig } from "../auth/email.ts";
 import { maskEmail, normalizeEmail } from "../auth/email-norm.ts";
 import { requireFresh } from "../auth/member.ts";
-import { displayName } from "../auth/names.ts";
 import { addPasskey, passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { endSessions, screenDeps } from "../auth/screens.ts";
 import { servicesFor } from "../auth/services.ts";
-import { deviceLabel } from "../auth/sessions.ts";
+import { deviceLabel, deviceName } from "../auth/sessions.ts";
 import { admits } from "../auth/signin.ts";
 import { emailBack, emailChangeCode, emailChanged, passkeyAdded, reauthCode } from "../auth/templates.ts";
 import {
   consumeChallenge,
-  credentialShape,
   logRefusal,
   registrationCeremony,
   verifyAssertion,
@@ -28,16 +28,10 @@ import type { Config } from "../config.ts";
 import { fail, json } from "../http.ts";
 import { type Route, route } from "../router.ts";
 import { type MemberCall, memberRoute } from "./account.ts";
-import { challengeId, code, emptyBody, ipHash, limited, withConfig, write } from "./common.ts";
+import { emptyBody, limited, netHash, withConfig, write } from "./common.ts";
 
 /** How long the old address can undo an email change. */
 const REVERT_DAYS = 7;
-
-const codeBody = z.object({ challengeId, code }).strict();
-const registerBody = z.object({ challengeId, credential: credentialShape, name: displayName.optional() }).strict();
-const reauthPasskeyBody = z.object({ challengeId, credential: credentialShape }).strict();
-const emailRequestBody = z.object({ email: z.string().min(1).max(320) }).strict();
-const revertBody = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{1,64}\.\d{6}$/) }).strict();
 
 const PASSKEY = { limit: "RL_PASSKEY" } as const;
 const CODES = { limit: "RL_CODE" } as const;
@@ -89,7 +83,7 @@ const registerOptions = memberRoute(
   },
 );
 
-const register = memberRoute(["POST"], "/api/me/passkeys", { body: registerBody, ...PASSKEY }, async (call) => {
+const register = memberRoute(["POST"], "/api/me/passkeys", { body: registerPasskeyBody, ...PASSKEY }, async (call) => {
   const { request, env, config, ctx, member, body } = call;
   const stale = requireFresh(member, config);
   if (stale) return stale;
@@ -105,7 +99,10 @@ const register = memberRoute(["POST"], "/api/me/passkeys", { body: registerBody,
   if (!made) return fail("passkey_invalid");
   const pepper = pepperOf(config);
   if (!pepper) return fail("internal");
-  const name = body.name ?? "Passkey";
+  const userAgent = request.headers.get("User-Agent");
+  // A passkey kept on another device (a phone that scanned a code, a security key) is not named after this one.
+  const here = body.credential.authenticatorAttachment !== "cross-platform";
+  const name = body.name ?? ((here && deviceName(userAgent)) || "Passkey");
   try {
     await addPasskey(db, member.userId, made, name, now);
   } catch (error) {
@@ -113,7 +110,7 @@ const register = memberRoute(["POST"], "/api/me/passkeys", { body: registerBody,
     if (isConstraintError(error)) return fail("passkey_invalid");
     throw error;
   }
-  const label = deviceLabel(request.headers.get("User-Agent"));
+  const label = deviceLabel(userAgent);
   const mailer = await mailerFor(env, config, ctx);
   const notice = passkeyAdded({ label, at: now }, templateConfig(config));
   // An admin's passkey unlocks the admin surface a day later, so every admin hears of it, as with an invite (AUTH-21).
@@ -140,7 +137,7 @@ const reauthCodeRequest = memberRoute(
     if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
     const mailer = await mailerFor(env, config, ctx);
     const email = reauthCode({ code: issued.code }, templateConfig(config));
-    void mailer({ to: member.emailNorm, ...email, codeScope: await ipHash(request, config) });
+    void mailer({ to: member.emailNorm, ...email, codeScope: await netHash(request, config) });
     return challenged(config, issued.challengeId);
   },
 );
@@ -148,7 +145,7 @@ const reauthCodeRequest = memberRoute(
 const reauthCodeVerify = memberRoute(
   ["POST"],
   "/api/me/reauth/code/verify",
-  { body: codeBody, ...CODES },
+  { body: reauthCodeBody, ...CODES },
   async (call) => {
     const pepper = pepperOf(call.config);
     if (!pepper) return fail("internal");
@@ -234,7 +231,7 @@ const emailRequest = memberRoute(
     const allowed = await admits(env, config, pepper, to);
     const mailer = await mailerFor(env, config, ctx);
     const email = emailChangeCode({ code: issued.code }, templateConfig(config));
-    const codeScope = await ipHash(request, config);
+    const codeScope = await netHash(request, config);
     if (!taken && allowed) void mailer({ to, ...email, codeScope });
     return challenged(config, issued.challengeId);
   },
@@ -243,7 +240,7 @@ const emailRequest = memberRoute(
 const emailVerify = memberRoute(
   ["POST"],
   "/api/me/email/verify",
-  { body: codeBody, ...CODES, fresh: true },
+  { body: reauthCodeBody, ...CODES, fresh: true },
   async (call) => {
     const { env, config, ctx, member, body } = call;
     const stale = requireFresh(member, config);
@@ -270,14 +267,14 @@ const emailVerify = memberRoute(
       REVERT_DAYS * (DAY_MS / 1000),
     );
     if (revert.limited) return fail("rate_limited", undefined, revert.retryAfterSeconds);
-    const ended = await servicesFor(env, config).sessions.changeEmail({
+    const moved = await servicesFor(env, config).sessions.changeEmail({
       userId: member.userId,
       from: member.emailNorm,
       to,
       keepHash: member.session.hash,
     });
-    if (!ended) return fail("code_invalid");
-    await endSessions(screenDeps, env, member.userId, ended);
+    if (!moved) return fail("code_invalid");
+    await endSessions(screenDeps, env, member.userId);
     const mailer = await mailerFor(env, config, ctx);
     const email = emailChanged(
       { newMasked: maskEmail(to), token: `${revert.challengeId}.${revert.code}`, revertDays: REVERT_DAYS },
@@ -291,26 +288,32 @@ const emailVerify = memberRoute(
 
 /** AUTH-14: the old address's way back, from the mail's link: public, one use, and it signs every device out. */
 const emailRevert = withConfig(async (request, env, config, ctx) => {
-  const body = await write(request, config, revertBody);
+  const body = await write(request, config, emailRevertBody);
   if (!body.ok) return body.response;
   const tooMany = await limited(env, "RL_CODE", request, config);
   if (tooMany) return tooMany;
   const pepper = pepperOf(config);
   if (!pepper) return fail("internal");
   const [id = "", entered = ""] = body.value.token.split(".");
+  // Read before the code is checked: an admin's move before the check kills the code, one after it moves the epoch.
+  const seen = await dbOf(env.DB)
+    .prepare("SELECT u.device_epoch AS epoch FROM email_code c JOIN app_user u ON u.id = c.user_id WHERE c.id = ?")
+    .bind(id)
+    .first<{ epoch: number }>();
   const row = await verifyCode(dbOf(env.DB), pepper, { id, purpose: "email_revert", code: entered });
   if (!row?.userId || !row.newEmailNorm) return fail("code_invalid");
   // Whatever the address is now: this link undoes its own change, even after a later one. Every passkey goes: one
   // registered before the hijack would let the attacker reauth, change the address again, and outlast any revert.
-  const ended = await servicesFor(env, config).sessions.changeEmail({
+  const moved = await servicesFor(env, config).sessions.changeEmail({
     userId: row.userId,
     from: null,
     to: row.emailNorm,
     keepHash: null,
     dropPasskeys: true,
+    epoch: seen?.epoch ?? -1,
   });
-  if (!ended) return fail("code_invalid");
-  await endSessions(screenDeps, env, row.userId, ended);
+  if (!moved) return fail("code_invalid");
+  await endSessions(screenDeps, env, row.userId);
   const mailer = await mailerFor(env, config, ctx);
   void mailer({ to: row.emailNorm, ...emailBack({}, templateConfig(config)) });
   return json({ reverted: true });

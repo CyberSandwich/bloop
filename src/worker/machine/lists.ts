@@ -7,7 +7,6 @@ import {
   fileAt,
   type ItemDraft,
   type ItemRef,
-  isUpNext,
   launchIndex,
   MAX_ITEMS,
   orderItems,
@@ -56,7 +55,8 @@ function approveItems(
       approvedAt: now,
       endsAt: now + minutes * MINUTE_MS,
       startedAt: null,
-      startBy: now + START_SECONDS * SECOND,
+      // Links alone start nothing live: no fetch and no report comes, so none is waited for (REL-16).
+      startBy: m.mode === "live" && launch < 0 ? null : now + START_SECONDS * SECOND,
       startCause: null,
     },
     uploadAt: null,
@@ -149,18 +149,16 @@ export function approve(m: Machine, ev: EventOf<"approve">): Step {
   if (ev.extra && !Object.values(ev.extra).every(validExtra)) return fail("bad_request");
   const staged = stagedDrafts(p, ids);
   if (!staged.ok) return fail(staged.error);
-  // A live list is files the phone was just shown: the route checked each against the source's serving predicate, and
+  // A live list is what the phone was just shown: the route checked each against the source's serving predicate, and
   // the machine, which holds no library, checks they are the ones it was told. This lifts the one-item rule for mock
   // too: harmless, since every item still has to be one the source just listed.
   if (m.mode === "live") {
     const { listed } = p;
-    if (ev.items.some((i) => i.kind !== "file")) return fail("bad_request");
     if (!ev.items.every((i) => listed.includes(i.ref))) return fail("file_not_found");
-    if (isUpNext(ev.items)) {
-      // A library file is read as the pinned user: with none pinned, no one may read it.
-      if (p.userId === null) return fail("auth_required");
-      if (!ev.items.every((i) => validLibraryRef(i.ref))) return fail("bad_request");
-    }
+    const owned = ev.items.filter((i) => i.kind === "link" || i.source === "library");
+    // A library file or a saved link is read as the pinned user: with none pinned, no one may read it.
+    if (owned.length > 0 && p.userId === null) return fail("auth_required");
+    if (!owned.every((i) => i.kind === "link" || validLibraryRef(i.ref))) return fail("bad_request");
   }
   const approval = { now: ev.now, listed: ev.items, ids, minutes: ev.minutes, actor: "phone" } as const;
   return approveStaged(m, p, approval, staged.drafts, ev.extra);
@@ -181,7 +179,8 @@ export function openClick(m: Machine, ev: EventOf<"open.click">): Step {
     if (IN_SESSION.includes(m.state)) return ok(m);
     return fail(m.state === "ended" ? "session_ended" : "wrong_state");
   }
-  return approveItems(m, ev.now, m.session.items, ev.minutes, "screen");
+  // An offer holds a guest's file.
+  return approveItems(m, ev.now, m.session.items as ItemDraft[], ev.minutes, "screen");
 }
 
 export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
@@ -200,7 +199,7 @@ export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
   // A bundle exists once conversion has finished (the item's flags): until its `derivedReady` push it is not asked for.
   if (mode === "bundle" && !file.derived) return fail("wrong_state");
   // Every item's first link is free; `maxMints` counts the links after it. A bundle is the viewer's own read, with no
-  // budget here, so a reload never costs the item its download or PDF link (the control routes' rate limit bounds it).
+  // budget here, so a reload never costs the item its download or PDF link (the route's rate limit bounds it).
   if (mode !== "bundle" && (m.session.minted[item] ?? 0) >= 1 + ev.maxMints) return fail("mint_limit");
   const minted = m.session.minted.map((n, i) => (i === item && mode !== "bundle" ? n + 1 : n));
   // openMode is how the launched item is served: another item's fallback leaves it, and it records what the
@@ -208,7 +207,9 @@ export function fallback(m: Machine, ev: EventOf<"fallback">): Step {
   const served =
     relaunch || mode === "bundle" || item !== launch ? m.session.openMode : effectivePurpose(file.type, mode);
   const session = { ...m.session, minted, openMode: served };
-  return ok({ ...m, session }, [
+  // Kept on the pairing, which outlives the session: the ended view still has to name any item's download.
+  const pairing = mode === "download" && m.pairing ? { ...m.pairing, downloaded: true } : m.pairing;
+  return ok({ ...m, pairing, session }, [
     { fx: "mint", purpose: mode, item },
     ...(relaunch || mode === "bundle" ? [] : [{ fx: "metric" as const, name: "fallback" as const }]),
     { fx: "push", to: "both" },

@@ -34,11 +34,48 @@ async function loadNotes(api, pid, item) {
   return Array.isArray(notes) ? notes.map((note) => (typeof note === "string" ? note : "")) : null;
 }
 
+/** The note's sizes, read at arm's length; the first is the start. */
+const SIZES = /** @type {const} */ ([
+  ["Medium", 22],
+  ["Large", 28],
+  ["Small", 17],
+]);
+const KEY = "notes-size";
+/** The size this phone last chose; storage may be blocked. */
+const kept = () => {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+};
+const keep = (/** @type {string} */ name) => {
+  try {
+    localStorage.setItem(KEY, name);
+  } catch {
+    // blocked: the choice lasts as long as the page
+  }
+};
+
 /** The notes box: it scrolls inside itself and keeps its size whatever it holds; a page with no note shows a glass pill. */
 function createBox() {
   const text = el("p", { class: "notes-text" });
   const none = el("p", { class: "notes-none glass" }, ["No Notes for This Slide"]);
-  const box = el("div", { class: "notes", role: "region", "aria-label": "Notes", tabindex: "0" }, [text, none]);
+  const size = el("button", { type: "button", class: "notes-size" }, ["Aa"]);
+  const box = el("div", { class: "notes", role: "region", "aria-label": "Notes", tabindex: "0" }, [size, text, none]);
+  let at = SIZES.findIndex(([name]) => name === kept());
+  const sized = () => {
+    const [name, px] = SIZES[at] ?? SIZES[0];
+    size.ariaLabel = `Notes Size, ${name}`;
+    box.style.setProperty("--notes-size", `var(--fs-${px})`);
+    return name;
+  };
+  if (at < 0) at = 0;
+  sized();
+  size.addEventListener("click", () => {
+    at = (at + 1) % SIZES.length;
+    keep(sized());
+  });
   let held = "";
   let shown = "";
   return {
@@ -63,17 +100,17 @@ function createBox() {
 }
 
 /**
- * Places the box over the panel (the remote puts the preview above it, and takes either away where the column has no
- * room) and, upright, folds the list to the row on screen. Returns the function the remote calls on every paint.
+ * Places the box before the pads and, where css/live.css says so, folds the list to the row on screen. Returns the
+ * function the remote calls on every paint.
  * @param {PhonePage} c
  * @param {() => Shown | null | false} at the slide on screen; false while the remote is away
- * @param {() => void} place the remote's own: the fold changes the column, so a tap runs it like a paint does
+ * @param {() => void} place the remote's own: a tap on the fold runs it like a paint does
+ * @param {HTMLElement} pads
  * @returns {() => void}
  */
-export function mount(c, at, place) {
+export function mount(c, at, place, pads) {
   const api = createApi();
   const list = /** @type {HTMLElement} */ (document.getElementById("file-list"));
-  const panel = /** @type {HTMLElement} */ (document.querySelector(".column > .actions"));
   const { box, show } = createBox();
   /** Per session and item: a note read for one pairing is never shown for another. @type {Map<string, string[]>} */
   const held = new Map();
@@ -95,7 +132,7 @@ export function mount(c, at, place) {
     }
   }
 
-  /** Where notes.css folds the list (a phone held upright), read from the page, not from a width written here too. */
+  /** Where live.css folds the list, read from the page, not from a width written here too. */
   const folding = () => getComputedStyle(list).getPropertyValue("--folds") === "1";
 
   function update() {
@@ -135,7 +172,7 @@ export function mount(c, at, place) {
     }
     if (!folds || folded) {
       show(noteFor(notes, now.page), `${it.id}:${now.page}`);
-      if (!box.isConnected) panel.before(box);
+      if (!box.isConnected) pads.before(box);
     } else box.remove();
   }
 

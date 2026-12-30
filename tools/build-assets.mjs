@@ -5,12 +5,13 @@
 // public/: the CLI adds it, written from src/worker/headers.ts (tools/static-headers.mjs).
 // The CLI is tools/build-assets-cli.mjs; wrangler.jsonc `build` runs it before a local `wrangler dev` and `wrangler deploy`
 // (the CI deploy job sets PREBUILT_DIST and ships the check job's dist/).
+// The public Worker has a folder of its own, dist-public/ (`visitorFiles`), so no page of the app is ever served there.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { transformSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 import { buildFolder, prefixAssets } from "./build-prefix.mjs";
 import { immutableUnits } from "./immutable-units.mjs";
 
@@ -268,6 +269,47 @@ export function staleBuilt(files) {
   );
 }
 
+const VISITOR_SHEETS = ["base", "components", "files", "message", "visit"];
+/** Rules of the shared sheets for a toast alone: a public page has none. */
+const TOAST_RULES = /(?<=^|[{}])\.toast[^{},]*\{[^{}]*\}/g;
+
+/** The visitors' sheet, whole. @param {string} root */
+export const visitorSheet = (root = REPO) =>
+  VISITOR_SHEETS.map((name) => minifyCss(readFileSync(join(root, `public/css/${name}.css`), "utf8"), `${name}.css`))
+    .join("")
+    .replace(TOAST_RULES, "");
+
+/**
+ * What the public Worker serves beside its answers: one sheet, one script, and what the sheet names. Their addresses
+ * stay the same from build to build and are asked for again at each visit (static-headers.mjs `visitorHeadersFile`), so
+ * HTML the cache still holds never names a file that is gone.
+ * @param {string} root
+ * @returns {Map<string, Buffer | string>} by path under dist-public/
+ */
+export function visitorFiles(root = REPO) {
+  const src = join(root, "public");
+  const css = visitorSheet(root);
+  const { outputFiles } = buildSync({
+    entryPoints: [join(src, "js/visit.js")],
+    ...{ bundle: true, minify: true, format: "esm", target: TARGET, write: false },
+  });
+  const named = [...css.matchAll(/url\("?\/([^")]+)"?\)/g)].map((hit) => /** @type {string} */ (hit[1]));
+  /** @type {Map<string, Buffer | string>} */
+  const files = new Map([
+    ["css/visit.css", css],
+    ["js/visit.js", /** @type {{ text: string }} */ (outputFiles[0]).text],
+  ]);
+  for (const rel of [...named, "favicon.svg"]) files.set(rel, readFileSync(join(src, rel)));
+  return files;
+}
+
+/** Brings `<root>/dist-public` to `visitorFiles`. @param {string} root @param {(rels: string[]) => string} headers */
+export function buildVisitor(root = REPO, headers = () => "") {
+  const files = visitorFiles(root);
+  files.set("_headers", headers([...files.keys()]));
+  return bring(join(root, "dist-public"), files);
+}
+
 /**
  * Brings `<root>/dist` to the build of `<root>/public`. Stale files go first, then any path of the wrong kind (a
  * file that became a folder, or the reverse). A changed file is written to a per-process temp name and renamed
@@ -303,8 +345,17 @@ export function build(root = REPO, generated = [], extra = new Map(), dev = fals
     );
   }
 
-  const kept = (/** @type {string} */ rel) => IN_FLIGHT.test(rel) || (keepOld && OLD_BUILD.test(rel));
-  const deleted = walk(out).filter((rel) => !files.has(rel) && !kept(rel));
+  return bring(out, files, (rel) => keepOld && OLD_BUILD.test(rel));
+}
+
+/**
+ * @param {string} out
+ * @param {Map<string, Buffer | string>} files all of what `out` shall hold
+ * @param {(rel: string) => boolean} [keep] an old file that stays
+ * @returns {{ written: string[], deleted: string[] }}
+ */
+function bring(out, files, keep = () => false) {
+  const deleted = walk(out).filter((rel) => !files.has(rel) && !IN_FLIGHT.test(rel) && !keep(rel));
   for (const rel of deleted) rmSync(join(out, rel), { force: true });
 
   /** @type {string[]} */

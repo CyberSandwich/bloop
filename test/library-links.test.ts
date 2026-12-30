@@ -1,11 +1,16 @@
 // Library links through the public routes: Add Link (the fetch is the one fake site below), the shared batch routes, the
 // whole-library read, the tokened asset path, ownership, idempotency and the purge. Each case makes its own users.
 // The SSRF refusals are test/link-fetch.test.ts. Project `worker`.
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { newRef } from "../src/worker/ids.ts";
+import { bucketOf } from "../src/worker/library/bucket.ts";
 import { LATE_WRITE_WINDOW_MS, purgeDueFiles } from "../src/worker/library/purge.ts";
-import { api, cookie, d1, freshIp, member, call as send } from "./harness.ts";
-import { asMember, folder, type Who } from "./library-live.ts";
+import { libDbOf } from "../src/worker/library/store.ts";
+import { LibraryFileSource } from "../src/worker/seams/file-source/library.ts";
+import { api, cookie, d1, freshIp, member, screenObject, call as send } from "./harness.ts";
+import { approveAs, as, asMember, folder, libraryFile, listed, pairedMember, type Who } from "./library-live.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: library answers are read by field
 type Body = Record<string, any>;
@@ -337,6 +342,7 @@ describe("a link in the library", () => {
       expect([path, answer.status, answer.body.code, answer.body.done]).toEqual([path, 404, "not_found", []]);
     }
     expect((await patch(mine, `/api/library/links/${live}`, { name: "mine now" })).status).toBe(404);
+    await post(mine, "/api/library/trash/delete", { all: true });
     expect([await row(gone), await row(live)]).toEqual(before);
     expect((await tree(mine)).body.links.map((l: Body) => l.id)).toEqual([own]);
   });
@@ -400,5 +406,163 @@ describe("the purge of links", () => {
     await post(m, "/api/library/trash", { links: [id] });
     await purge(m);
     expect((await row(id))?.purge_after as number).toBeGreaterThan(Date.now() + 29 * DAY);
+  });
+});
+
+describe("a saved link in the room", () => {
+  const TALK = "https://talks.example/gains";
+  /** A saved link's row, written straight in: what a room may show is judged from the row, whoever wrote it. */
+  async function saved(m: Who, url: string, over: Record<string, string | number> = {}): Promise<string> {
+    const cells = { id: newRef(), user_id: m.id, url, name: "Gains", created_at: 1, updated_at: 1, ...over };
+    const names = Object.keys(cells);
+    await d1(
+      `INSERT INTO library_link (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      ...Object.values(cells),
+    );
+    return cells.id;
+  }
+  const paired = async () => {
+    const m = await member();
+    return { ...(await pairedMember(m)), m };
+  };
+  const items = async (pid: string, m: Who) => (await listed(pid, m.sid)).body.items ?? [];
+  const startBy = (ref: string) =>
+    runInDurableObject(
+      screenObject(ref),
+      (_, state) => state.storage.kv.get<{ session: { startBy: number | null } }>("machine")?.session.startBy,
+    );
+  /** The library source as a request holds it once `phoneIdentity` has answered: what changes after that, it must see. */
+  async function source(m: Who) {
+    const [phone] = await d1("SELECT public_id FROM phone_session WHERE user_id = ?", m.id);
+    const pinned = { publicId: String(phone?.public_id), now: Date.now() };
+    const ctx = { mode: "live", userId: m.id, folderId: null, pinned } as never;
+    const lib = new LibraryFileSource({ DB: libDbOf(env.DB), LIBRARY: bucketOf(env.LIBRARY) }, { zones: [] });
+    return {
+      list: (limit = 100) => lib.listRecent(ctx, limit),
+      named: async (id: string) => {
+        const found = await lib.named(ctx, [id]);
+        return found.ok ? found.entries.map((e) => e.id) : found;
+      },
+    };
+  }
+  const onScreen = async (sid: string) => (await api<Body>("/api/screen/state", { auth: sid })).body.items;
+
+  it("a link added from the phone is listed, approved and on the screen, after the files in their order", async () => {
+    fakeSite();
+    const { m, scr, pid } = await paired();
+    const [b, a] = [await libraryFile(m.id, { name: "B.pptx" }), await libraryFile(m.id, { name: "A.pptx" })];
+    const added = (await addLink(m, SITE)).body;
+    expect(await items(pid, m)).toContainEqual({
+      kind: "link",
+      id: added.id,
+      url: SITE,
+      title: added.name,
+      folderId: null,
+    });
+    expect((await approveAs(pid, m.sid, [added.id, b.ref, a.ref])).status).toBe(200);
+    const shown = await onScreen(scr.sid);
+    expect(shown.map((i: Body) => i.name ?? i.url)).toEqual(["B.pptx", "A.pptx", SITE]);
+    expect(JSON.stringify(shown)).not.toContain(added.id);
+  });
+
+  it("a library of links alone is a list, and one can be shown alone", async () => {
+    const { m, scr, pid } = await paired();
+    const id = await saved(m, TALK);
+    expect((await items(pid, m)).map((i) => i.id)).toEqual([id]);
+    expect((await approveAs(pid, m.sid, [id])).status).toBe(200);
+    expect(await onScreen(scr.sid)).toEqual([{ kind: "link", id: "i1", url: TALK, title: "Gains" }]);
+    expect(await startBy(scr.ref)).toBeNull();
+  });
+
+  it("REL-16 only a session with a file to start waits for a start", async () => {
+    const { m, scr, pid } = await paired();
+    const [file, id] = [await libraryFile(m.id), await saved(m, TALK)];
+    await listed(pid, m.sid);
+    expect((await approveAs(pid, m.sid, [file.ref, id])).status).toBe(200);
+    expect(await startBy(scr.ref)).toBeGreaterThan(Date.now());
+  });
+
+  it("LINK-01 an address the link guard refuses is neither listed nor approved", async () => {
+    const { m, pid } = await paired();
+    const good = await saved(m, TALK);
+    expect((await items(pid, m)).map((i) => i.id)).toEqual([good]);
+    for (const url of [
+      "http://talks.example/",
+      "javascript:alert(1)",
+      "https://talks.example:8443/",
+      "https://127.0.0.1/",
+      "https://printer.local/",
+      "not an address",
+    ]) {
+      await d1("UPDATE library_link SET url = ? WHERE id = ?", url, good);
+      expect((await approveAs(pid, m.sid, [good])).body, url).toMatchObject({ code: "file_not_found" });
+      expect((await listed(pid, m.sid)).body, url).toMatchObject({ code: "no_files" });
+    }
+    await d1("UPDATE library_link SET url = 'https://files.example.test/f/x' WHERE id = ?", good);
+    const ours = as(m.sid, { auth: pid });
+    const vars = { ...ours.vars, FILE_ORIGIN: "https://files.example.test" };
+    expect((await api("/api/files", { ...ours, vars })).body).toMatchObject({ code: "no_files" });
+  });
+
+  it("LINK-01 a link in the trash, another member's, or one the phone was not shown is not approved", async () => {
+    const { m, pid } = await paired();
+    const [kept, gone] = [await saved(m, TALK), await saved(m, TALK, { name: "Gone" })];
+    const theirs = await saved(await member(), TALK);
+    expect((await items(pid, m)).map((i) => i.id).sort()).toEqual([kept, gone].sort());
+    expect((await post(m, "/api/library/trash", { links: [gone] })).status).toBe(200);
+    const unseen = await saved(m, TALK, { name: "Later" });
+    for (const id of [gone, theirs, unseen])
+      expect((await approveAs(pid, m.sid, [id])).body).toMatchObject({ code: "file_not_found" });
+    expect((await items(pid, m)).map((i) => i.id)).not.toContain(gone);
+  });
+
+  it("LINK-01 an owner suspended, being deleted or signed out has no link listed or approved", async () => {
+    for (const change of [
+      "UPDATE app_user SET suspended_at = 1 WHERE id = ?",
+      "UPDATE app_user SET status = 'deleting' WHERE id = ?",
+      "DELETE FROM phone_session WHERE user_id = ?",
+    ]) {
+      const { m, pid } = await paired();
+      const id = await saved(m, TALK);
+      expect((await items(pid, m)).map((i) => i.id)).toEqual([id]);
+      await d1(change, m.id);
+      expect((await listed(pid, m.sid)).body, change).toMatchObject({ code: "auth_required" });
+      expect((await approveAs(pid, m.sid, [id])).body, change).toMatchObject({ code: "auth_required" });
+    }
+  });
+
+  it("LINK-01 an account that changes after the identity check, before the read, gives no link, folder or name", async () => {
+    for (const change of [
+      "UPDATE app_user SET suspended_at = 1 WHERE id = ?",
+      "UPDATE app_user SET status = 'deleting' WHERE id = ?",
+      "DELETE FROM phone_session WHERE user_id = ?",
+    ]) {
+      const m = await member();
+      const id = await saved(m, TALK, { folder_id: await folder(m, "Reading") });
+      const lib = await source(m);
+      expect(await lib.named(id)).toEqual([id]);
+      await d1(change, m.id);
+      expect(await lib.named(id), change).toEqual([]);
+      expect(await lib.list(), change).toEqual({ ok: false, error: "no_files" });
+    }
+  });
+
+  it("LIB-01 another member's link is not found by its id", async () => {
+    const [m, other] = [await member(), await member()];
+    const theirs = await saved(other, TALK);
+    expect(await (await source(m)).named(theirs)).toEqual([]);
+    expect(await (await source(other)).named(theirs)).toEqual([theirs]);
+  });
+
+  it("a library that fills the list keeps a tenth of it for links, and a few links take no more than they need", async () => {
+    const m = await member();
+    for (let i = 0; i < 12; i++) await libraryFile(m.id, { ext: "pdf", name: `${i}.pdf` });
+    const count = async () => {
+      const got = await (await source(m)).list(10);
+      return got.ok ? [got.files.length, got.links.length] : got;
+    };
+    expect(await count()).toEqual([10, 0]);
+    for (let i = 0; i < 3; i++) await saved(m, TALK, { name: `Link ${i}` });
+    expect(await count()).toEqual([9, 1]);
   });
 });

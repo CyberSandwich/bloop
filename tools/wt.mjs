@@ -7,9 +7,9 @@
 //                                   unless --force
 // Not $TMPDIR: tmp cleanup deleted live worktrees with unpushed work.
 // The symlinks are files to git, so .gitignore names them with no trailing slash.
-import { existsSync, lstatSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fail, git, MAIN } from "./lib.mjs";
 
 const LINKS = ["CLAUDE.md", "internal", "tasks", ".claude", "node_modules", "public/proto"];
@@ -53,8 +53,12 @@ if (!fetched.ok) console.warn(`wt: fetch failed, branching off the local origin/
 // node_modules is linked from the main checkout, so a lockfile change on origin/main it lacks gives the lane stale tools.
 const lock = git(["diff", "--quiet", "origin/main", "--", "package-lock.json"], MAIN);
 if (!lock.ok) {
+  // node_modules may be a link to an install elsewhere; `npm ci` in the checkout would replace the link with a folder.
+  const modules = join(MAIN, "node_modules");
+  const home = isLink(modules) ? dirname(realpathSync(modules)) : MAIN;
+  const copy = home === MAIN ? "" : `cp "${MAIN}/package.json" "${MAIN}/package-lock.json" "${home}/" && `;
   fail(`the main checkout's dependencies are behind origin/main; first run:
-  git -C "${MAIN}" merge --ff-only origin/main && npm --prefix "${MAIN}" ci --cache "$TMPDIR/npm"`);
+  git -C "${MAIN}" merge --ff-only origin/main && ${copy}npm --prefix "${home}" ci --cache "$TMPDIR/npm"`);
 }
 // --no-track: setting an upstream writes .git/config, which the agent sandbox refuses.
 const exists = git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], MAIN).ok;

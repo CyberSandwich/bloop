@@ -6,7 +6,7 @@ import { bundleAllowlist, outputKey, prefixOf } from "../convert/keys.ts";
 import { type Outputs, outputsSchema, playable, readRun } from "../convert/results.ts";
 import type { Asset } from "../seams/open-path/bundle.ts";
 import { bucketOf } from "./bucket.ts";
-import { libDbOf, type Pinned, type Servable, servable } from "./store.ts";
+import { type ADMIN_LOOK, libDbOf, type Pinned, type Servable, servable } from "./store.ts";
 
 /** The bindings a read needs: the routes pass their Env, the library source its own. */
 type Stores = { DB: unknown; LIBRARY: unknown };
@@ -35,18 +35,24 @@ export type Stored = LibraryStored | GuestStored;
 /** The bindings reading `S` needs: a guest bundle also needs the guest bucket, so a library-only caller cannot read one. */
 type StoresFor<S extends Stored> = [S] extends [LibraryStored] ? Stores : GuestStores;
 
-/** The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. */
+/**
+ * The owner is the caller's (a link's pairing, a token's row), never a request's: the predicate scopes to it. `pinned` is
+ * the phone session it is read for, or an admin's look (store.ts).
+ */
 export async function storedBundle(
   env: Stores,
   userId: string,
   fileId: string,
   version: number,
-  pinned: Pinned,
+  pinned: Pinned | typeof ADMIN_LOOK | null,
 ): Promise<LibraryStored | null> {
-  const row = (await servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned)).get(fileId);
-  if (!row) return null;
-  const run = await readRun(dbOf(env.DB), fileId, version, "library");
-  if (!run || !playable(run.status) || run.outputs === null) return null;
+  // Read together: the run counts only for a row the serving rule let through.
+  const [rows, run] = await Promise.all([
+    servable(libDbOf(env.DB), userId, [{ id: fileId, version }], pinned),
+    readRun(dbOf(env.DB), fileId, version, "library"),
+  ]);
+  const row = rows.get(fileId);
+  if (!row || !run || !playable(run.status) || run.outputs === null) return null;
   const outputs = outputsSchema.safeParse(JSON.parse(run.outputs));
   return outputs.success
     ? { bucket: "LIBRARY", prefix: prefixOf(row.r2Key), outputs: outputs.data, row, motion: run.has_motion === 1 }

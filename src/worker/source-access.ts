@@ -9,6 +9,7 @@ import type { Env } from "./env.ts";
 import { fail } from "./http.ts";
 import { type ItemDraft, listedLink } from "./items.ts";
 import { bucketOf } from "./library/bucket.ts";
+import { ownHostsOf } from "./library/link-guard.ts";
 import { libDbOf } from "./library/store.ts";
 import { DEMO_LINKS, demoSource } from "./seams/file-source/demo.ts";
 import { GraphFileSource } from "./seams/file-source/graph.ts";
@@ -17,11 +18,11 @@ import { LibraryFileSource } from "./seams/file-source/library.ts";
 
 /**
  * The most rows a library list holds, whatever LIBRARY_MAX_FILES allows: the Screen object keeps every listed ref until
- * approve, and the phone gets them all in one answer. A member holding more sees Up Next, then the newest.
+ * approve, and the phone gets them all in one answer. A member holding more sees the newest.
  */
 const LIBRARY_LIST_MAX = 2000;
 
-/** `links`: the account's web links. Only the demo account has any; Graph and the library offer none. */
+/** `links`: the demo account's web links. A member's saved links come from the library source itself; Graph has none. */
 export type Access =
   | { ok: true; source: FileSource; ctx: SourceContext; links: readonly LinkEntry[]; listLimit: number }
   | { ok: false; response: Response };
@@ -78,7 +79,10 @@ export async function accessForUser(env: Env, config: Config, mode: Mode, who: W
     const pinned = { publicId: who.sessionPublicId, now: Date.now() };
     return {
       ok: true,
-      source: new LibraryFileSource({ DB: libDbOf(env.DB), LIBRARY: bucketOf(env.LIBRARY) }),
+      source: new LibraryFileSource(
+        { DB: libDbOf(env.DB), LIBRARY: bucketOf(env.LIBRARY) },
+        ownHostsOf([config.origin, config.library.fileOrigin]),
+      ),
       ctx: { mode, userId: who.userId, folderId: null, accessToken: noToken, pinned },
       links: [],
       // The whole library up to the cap, not the recents: the phone browses it by folder.
@@ -106,31 +110,30 @@ export async function accessForUser(env: Env, config: Config, mode: Mode, who: W
 const noToken: SourceContext["accessToken"] = async () => ({ ok: false, error: "auth_required" });
 
 /**
- * The phone's list: the source's files (the library's whole, the others' recent), then every link `allowedLink`
- * accepts, as the URL it normalized (LINK-01). `folders` is display data only, never an entry.
+ * The phone's list: the source's files (the library's whole, the others' recent), then its links: a member's saved ones,
+ * or the demo's that `allowedLink` accepts, each as the URL its rule normalized (LINK-01). `folders` is display data
+ * only, never an entry.
  */
 export async function listEntries(
   access: Extract<Access, { ok: true }>,
 ): Promise<{ ok: true; entries: Entry[]; folders?: ListFolder[] } | { ok: false; error: SourceError }> {
-  const listed = await access.source.listRecent(access.ctx, access.listLimit);
+  const { source, ctx, listLimit } = access;
+  const listed =
+    source instanceof LibraryFileSource
+      ? await source.listRecent(ctx, listLimit)
+      : { ...(await source.listRecent(ctx, listLimit)), links: access.links.flatMap((l) => listedLink(l) ?? []) };
   if (!listed.ok) return listed;
   return {
     ok: true,
     ...(listed.folders ? { folders: listed.folders } : {}),
-    entries: [
-      ...listed.files,
-      ...access.links.flatMap((l) => {
-        const listed = listedLink(l);
-        return listed ? [listed] : [];
-      }),
-    ],
+    entries: [...listed.files, ...listed.links],
   };
 }
 
 /**
  * The server's own record of the entries the phone named by id: each must be in the current list (SRC-02), which for
- * the library is any servable file of the pinned owner, read by id: the Screen object holds what it was shown. A
- * folder id is never an entry, so it is file_not_found.
+ * the library is any servable file or saved link of the pinned owner, read by id: the Screen object holds what it was
+ * shown. A folder id is never an entry, so it is file_not_found.
  */
 export async function resolveListed(
   access: Extract<Access, { ok: true }>,

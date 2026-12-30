@@ -98,7 +98,7 @@ async function finish(provider: Provider, began: Awaited<ReturnType<typeof start
 type Done = Awaited<ReturnType<typeof finish>>;
 
 const signIn = async (provider: Provider, claims: Claims) => finish(provider, await start(provider), claims);
-const onCodeStep = (done: Done) => /^\/signin#oidc=(google|microsoft)$/.test(done.location);
+const onCodeStep = (done: Done) => /^\/signin\?next=%2F[^#]*#oidc=(google|microsoft)$/.test(done.location);
 const verify = (done: Done, code: string) => {
   const headers = { Cookie: header({ [WAITING]: done.jar[WAITING] }) };
   return post<{ signedIn?: boolean; next?: string; code?: string }>("/api/auth/oidc/verify", { code }, { headers });
@@ -146,7 +146,9 @@ it.each(answers)("AUTH-26 the provider's answer is checked: %s", async (_n, clai
   expect(q).toMatchObject({ client_id: "google-client-id", scope: "openid email", code_challenge_method: "S256" });
   expect([q.prompt, q.redirect_uri]).toEqual(["select_account", "http://localhost:8787/auth/google/callback"]);
   const done = await finish("google", began, { email: m.email, ...claims }, over);
-  expect([done.location, Boolean(done.jar[SID])]).toEqual(ok ? ["/account", true] : ["/signin#oidc=failed", false]);
+  // The page asked for rides along where the flow's own cookie still names it.
+  const at = done.location.replace("?next=%2Faccount", "");
+  expect([at, Boolean(done.jar[SID])]).toEqual(ok ? ["/account", true] : ["/signin#oidc=failed", false]);
 });
 
 const FOLDER = "Ab3_-Zz9Ab3_-Zz9Ab3_-Z";
@@ -159,6 +161,17 @@ it.each([
   const m = await linkedMember();
   const done = await finish("google", await start("google", undefined, next), { email: m.email });
   expect([done.location, Boolean(done.jar[SID])]).toEqual([expected, true]);
+});
+
+it("AUTH-22 a member whose deletion is scheduled goes to /account, by the provider and by the code after it", async () => {
+  const deleting = "UPDATE app_user SET status = 'deleting', delete_after = ? WHERE id = ?";
+  const linked = await linkedMember();
+  await d1(deleting, Date.now() + 1e9, linked.id);
+  expect((await finish("google", await start("google", undefined, "/library"), {})).location).toBe("/account");
+  const m = await member(addr());
+  await d1(deleting, Date.now() + 1e9, m.id);
+  const step = await finish("google", await start("google", undefined, "/library"), { sub: "g-sub-2", email: m.email });
+  expect((await verify(step, codeOf(m.email))).body).toEqual({ signedIn: true, next: "/account" });
 });
 
 it.each([

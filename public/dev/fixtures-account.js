@@ -44,9 +44,9 @@ const PASSKEYS = [
   },
   { id: "p2", name: "Work laptop", createdAt: Date.now() - 6 * DAY, lastUsedAt: null, backedUp: false },
 ];
-const ME = {
+export const ME = {
   signedIn: true,
-  source: "email",
+  source: "library",
   email: "ada@example.test",
   admin: false,
   launchMode: "open",
@@ -58,7 +58,7 @@ const ME = {
 };
 
 /** @param {string} id @param {string} title @param {Record<string, any>} api @param {object[]} [steps] */
-const account = (id, title, api, steps = []) => ({
+export const account = (id, title, api, steps = []) => ({
   id,
   group: "Account",
   title,
@@ -69,12 +69,14 @@ const account = (id, title, api, steps = []) => ({
     "GET /api/me/sessions": () => ok(SESSIONS),
     "GET /api/me/passkeys": () => ok(PASSKEYS),
     "GET /api/me/connections": () => ok({ connections: [], available: [] }),
+    "GET /api/me/screens": () => ok({ screens: [] }),
+    "GET /api/page": () => refuse("not_found", 404),
     ...api,
   },
   frames: () => [],
   steps,
 });
-const TAB = (/** @type {string} */ name) => [click(`#tab-${name}`)];
+export const TAB = (/** @type {string} */ name) => [click(`#tab-${name}`)];
 
 const SWITCHES = [
   ["guest_files", ["on", "stopped"], "on"],
@@ -83,12 +85,18 @@ const SWITCHES = [
   ["email", ["on", "admin_only", "off"], "on"],
   ["export", ["on", "off"], "on"],
 ].map(([name, values, value]) => ({ name, values, value }));
-const STATUS = {
+export const STATUS = {
   mode: "preview",
   lockout: false,
   gates: { "gate.ico": true, "gate.osa": false, "gate.legal": false },
   launchReady: false,
+  publicTold: { state: "off", files: false },
+  publicSteps: {},
+  publicNoticeDays: 30,
+  publicNeeds: [],
+  publicFilesNeeds: [],
   switches: SWITCHES,
+  restoreHeld: false,
   trips: [
     {
       switch: "uploads",
@@ -107,13 +115,35 @@ const REPORT = {
   budgetUsd: 50,
   monthToDateUsd: 12.4,
   projectedUsd: 31.2,
+  percentOfBudget: 24.8,
   meters: [
-    { label: "Email sends", unit: "mails", today: 14, monthToDate: 212, monthToDateUsd: 0.21 },
-    { label: "Converter time", unit: "minutes", today: 38.5, monthToDate: 640, monthToDateUsd: 9.6 },
-    { label: "R2 writes", unit: "ops", today: 1200, monthToDate: 18400, monthToDateUsd: 2.59 },
-  ],
+    { meter: "email", label: "Email sends", unit: "mails", today: 14, monthToDate: 212, monthToDateUsd: 0.21 },
+    { meter: "convert", label: "Converter time", unit: "minutes", today: 38.5, monthToDate: 640, monthToDateUsd: 9.6 },
+    { meter: "r2_a", label: "R2 writes", unit: "ops", today: 1200, monthToDate: 18400, monthToDateUsd: 2.59 },
+  ].map((m) => ({
+    ...m,
+    last7: m.today * 7,
+    last30: m.monthToDate,
+    p95: m.today,
+    historyDays: 30,
+    floor: 0,
+    ceiling: m.today * 10,
+    tripLine: m.today * 9,
+    warnLine: m.today * 7,
+    wantPctOfCeiling: 50,
+    nearCeiling: false,
+    suggestedCeiling: m.today * 10,
+    ceilingVar: "",
+  })),
+  gauges: [{ name: "r2_storage_bytes", value: 212e9, warnAt: 1200e9, stopAt: 1500e9, usd: 3.18 }],
+  visitors: { state: "on", todayUsd: 0.04, monthUsd: 0.61, dayLineUsd: 0.5, monthLineUsd: 5 },
+  trips: [],
+  unmeasured: ["log ingest (no dataset read yet)", "R2 operation CopyPart (no known price class)"],
+  sources: "Cloudflare Analytics, and the site's own counters",
+  nextReview: "2027-01-01",
+  adminUrl: "https://example.test/admin#spend",
 };
-const MEMBERS = [
+export const MEMBERS = [
   {
     id: "m1",
     email: "grace@example.test",
@@ -122,6 +152,8 @@ const MEMBERS = [
     suspendedReason: null,
     lastSeenAt: Date.now() - 2 * 60 * MIN,
     usedBytes: 84 * 1024 * 1024,
+    quotaBytes: 5 * 1024 * 1024 * 1024,
+    heldUntil: null,
   },
   {
     id: "m2",
@@ -131,6 +163,8 @@ const MEMBERS = [
     suspendedReason: null,
     lastSeenAt: Date.now() - 12 * DAY,
     usedBytes: 0,
+    quotaBytes: 5 * 1024 * 1024 * 1024,
+    heldUntil: null,
   },
   {
     id: "m3",
@@ -140,9 +174,11 @@ const MEMBERS = [
     suspendedReason: "abuse",
     lastSeenAt: Date.now() - 3 * DAY,
     usedBytes: 1500 * 1024 * 1024,
+    quotaBytes: 10 * 1024 * 1024 * 1024,
+    heldUntil: null,
   },
 ];
-const REPORTS = [
+export const REPORTS = [
   {
     id: "r1",
     createdAt: Date.now() - 3 * 60 * MIN,
@@ -150,7 +186,18 @@ const REPORTS = [
     category: "child_safety",
     detail: "A slide on the screen showed something that must not be there.",
     hasFile: true,
+    email: null,
+    guestFile: false,
+    fileDisabled: false,
+    heldUntil: null,
+    copyRefused: false,
+    copyMissing: false,
+    copyGone: false,
     ncaFiled: false,
+    page: null,
+    item: null,
+    rev: null,
+    finding: false,
     status: "open",
     resolution: null,
   },
@@ -161,7 +208,18 @@ const REPORTS = [
     category: "spam",
     detail: "A link in a deck goes to a scam page.",
     hasFile: false,
+    email: null,
+    guestFile: false,
+    fileDisabled: false,
+    heldUntil: null,
+    copyRefused: false,
+    copyMissing: false,
+    copyGone: false,
     ncaFiled: false,
+    page: null,
+    item: null,
+    rev: null,
+    finding: false,
     status: "open",
     resolution: null,
   },
@@ -172,7 +230,18 @@ const REPORTS = [
     category: "copyright",
     detail: "Slides copied from a paid course.",
     hasFile: true,
+    email: null,
+    guestFile: false,
+    fileDisabled: false,
+    heldUntil: null,
+    copyRefused: false,
+    copyMissing: false,
+    copyGone: false,
     ncaFiled: true,
+    page: null,
+    item: null,
+    rev: null,
+    finding: false,
     status: "resolved",
     resolution: "disabled",
   },
@@ -214,13 +283,13 @@ export const ACCOUNT_STATES = [
   admin(
     "admin-reports",
     "Admin: reports",
-    { "GET /api/admin/reports": () => ok({ reports: REPORTS }) },
+    { "GET /api/admin/reports": () => ok({ reports: REPORTS, next: null, ordinaryCopiesFull: false }) },
     TAB("reports"),
   ),
   admin(
     "admin-reports-nca-ask",
     "Admin: reports, record an NCA filing",
-    { "GET /api/admin/reports": () => ok({ reports: REPORTS }) },
+    { "GET /api/admin/reports": () => ok({ reports: REPORTS, next: null, ordinaryCopiesFull: false }) },
     [...TAB("reports"), feature("admin-report-nca")],
   ),
 ];

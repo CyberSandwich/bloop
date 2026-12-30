@@ -2,13 +2,14 @@
 // each state sets (the next code, the end of Session Ended, the recovery from an error).
 /** @import {ScreenStateKey} from "../../src/shared/protocol.ts" */
 /** @import {ScreenControl, ScreenLauncher} from "./types.js" */
+import { retryIn } from "./core/channel.js";
 import { screenCopy } from "./core/copy-screen.js";
-import { itemName } from "./core/format.js";
+import { itemName } from "./core/item-name.js";
 import { firstFile, hasPdf, screenKey } from "./core/states.js";
 import { refOf } from "./core/store.js";
 import { CODE_GRACE_MS, ENDED_QR_RETURN_MS, ENDED_SKIP_GRACE_MS, ERROR_RECOVER_MS } from "./core/timing.js";
 import { focusTitle, lostFocus, setText, show } from "./core/ui.js";
-import { drawCode, updateCount } from "./screen-code.js";
+import { drawCode, dropCode, updateCount } from "./screen-code.js";
 import { fitQr } from "./screen-qr.js";
 import { after, buttons, cancel, DEMO, dom, ending, reportLink, s, serverNow } from "./screen-state.js";
 import { clockLabel } from "./shared/date.js";
@@ -23,8 +24,12 @@ const MODE = {
   ended: "ended",
 };
 
-/** The network failures' words, loaded by the first one. @type {typeof import("./core/net-states.js") | null} */
-let net = null;
+/**
+ * What draws a dead end (core/message.js) and the network failures' words, asked for as the screen starts: once it is offline
+ * they could not come. Until then, and if they never do, a plain heading and line. @type {(typeof import("./core/message.js") & typeof import("./core/net-states.js")) | null}
+ */
+let ends = null;
+let endsAsked = false;
 
 export const keyNow = () =>
   screenKey({
@@ -44,6 +49,20 @@ export function requestCode() {
 export function createPaint({ viewer, launcher }) {
   /** The item the viewer shows, as the launcher's mint targets it. */
   const target = () => (viewer.item() ? viewer.at() : undefined);
+  /** When the code that `rotate` replaces runs out, 0 with none; null while the screen does not wait. @type {number | null} */
+  let runsOut = null;
+
+  function warm() {
+    if (endsAsked) return;
+    endsAsked = true;
+    Promise.all([import("./core/message.js"), import("./core/net-states.js")]).then(
+      ([part, net]) => {
+        ends = { ...part, ...net };
+        if (s.scene !== null) render();
+      },
+      () => (endsAsked = false),
+    );
+  }
 
   function render() {
     const key = keyNow();
@@ -77,12 +96,13 @@ export function createPaint({ viewer, launcher }) {
       demo: DEMO,
       click: launcher.needsClick(),
       endLine: ending.line,
+      errored: s.errored,
       host: location.host,
       // A spent mint budget hides the item's fallbacks: another click could only be refused.
       mintable: !launcher.spent(target()),
       presentable: viewer.presentable(),
       arriving: viewer.arriving(),
-      net,
+      endLeft: ending.left,
     };
   }
 
@@ -99,18 +119,15 @@ export function createPaint({ viewer, launcher }) {
       openMode: v?.openMode ?? null,
       click: f.click,
       endLine: f.endLine,
+      left: f.endLeft,
+      errored: f.errored,
       inSession: !!v?.endsAt && v.state !== "ended",
       host: f.host,
     };
     const copy = screenCopy(key, facts);
-    if (key === "service_down" || key === "network_blocked") {
-      if (f.net) Object.assign(copy, f.net.screenNet(key, facts));
-      else
-        void import("./core/net-states.js").then((m) => {
-          net = m;
-          render();
-        });
-    }
+    if (ends && (key === "service_down" || key === "network_blocked")) Object.assign(copy, ends.screenNet(key, facts));
+    ends?.message(dom.pane, copy.face);
+    if (copy.face) warm();
 
     if (f.parks) viewer.park(copy.heading);
     const changed = dom.heading.textContent !== copy.heading;
@@ -125,8 +142,9 @@ export function createPaint({ viewer, launcher }) {
     dom.main.dataset.mode = mode;
     for (const c of ["glass", "fm-controls"]) dom.controls.classList.toggle(c, mode === "viewer");
     dom.qrPanel.classList.toggle("is-scanned", mode === "scanned");
-    const code = v?.code && mode === "waiting" ? v.code : null;
+    const code = v?.code && mode === "waiting" && v.code.expiresAt > serverNow() ? v.code : null;
     if (code) drawCode(code);
+    else if (mode === "waiting") dropCode();
     show(dom.count, !!code);
     dom.qrPanel.classList.toggle("is-empty", s.shown === null);
     setText(dom.matchEl, v?.match ?? "");
@@ -177,10 +195,10 @@ export function createPaint({ viewer, launcher }) {
     // A photo on its way holds Present's place, disabled, so the pill keeps one shape.
     show(buttons.present, presents);
     buttons.present.toggleAttribute("disabled", !f.presentable);
-    // With the sidebar showing, the h1 is visually hidden: focus lands on the selected row instead. With no heading
+    // With more items the h1 is visually hidden and the list's button names the item: focus lands there. With no heading
     // (an unregistered room) there is no title to land on; the stage's live region announces the line.
-    const row = document.querySelector("#items [aria-current]");
-    const title = row instanceof HTMLElement && row.offsetParent ? row : copy.heading ? dom.heading : null;
+    const handle = document.getElementById("handle");
+    const title = handle?.offsetParent ? handle : copy.heading ? dom.heading : null;
     if (changed && title && lostFocus()) focusTitle(title);
     fitQr();
     if (mode === "waiting") updateCount();
@@ -190,15 +208,30 @@ export function createPaint({ viewer, launcher }) {
   function schedule(/** @type {ScreenStateKey} */ key) {
     const v = s.view;
     if (key === "waiting" && v) {
-      if (!v.code) after("rotate", 0, requestCode);
-      else after("rotate", Math.max(0, v.code.expiresAt - CODE_GRACE_MS - serverNow()), requestCode);
-    } else cancel("rotate");
+      const at = v.code?.expiresAt ?? 0;
+      // A repaint over the same code leaves the asks as they run.
+      if (at !== runsOut) {
+        runsOut = at;
+        after("rotate", at - CODE_GRACE_MS - serverNow(), rotate);
+        after("expire", at - serverNow(), render);
+      }
+    } else {
+      runsOut = null;
+      cancel("rotate");
+    }
 
-    if (key === "ended") after("ended", Math.max(0, ending.hold - (Date.now() - ending.since)), leaveEnded);
+    if (key === "ended") after("ended", ending.hold - (Date.now() - ending.since), leaveEnded);
     else cancel("ended");
 
     if (key === "error") after("error", ERROR_RECOVER_MS, recover);
     else cancel("error");
+  }
+
+  // Asks until a view brings another code. From the third wait on: the server takes six asks a minute.
+  function rotate(tries = 3) {
+    requestCode();
+    after("rotate", retryIn(tries), () => rotate(tries + 1));
+    render();
   }
 
   // A refusal (rate_limited) changes no view, so the timer asks again after each floor until the screen leaves ended.
@@ -224,5 +257,5 @@ export function createPaint({ viewer, launcher }) {
     render();
   }
 
-  return { render, skipEnded, target };
+  return { render, warm, skipEnded, target };
 }

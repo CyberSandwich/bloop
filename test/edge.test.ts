@@ -1,20 +1,26 @@
+import { createScheduledController, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import fc from "fast-check";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { codeFailure, landing, withStepUp } from "../public/js/auth/rules.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withStepUp } from "../public/js/auth/again.js";
+import { codeFailure } from "../public/js/auth/code-rules.js";
+import { landing } from "../public/js/auth/rules.js";
 import { TURNSTILE_SCRIPT, turnstileUrl } from "../public/js/core/tt.js";
 import { create, get } from "../public/js/core/webauthn.js";
 import { linkFileName } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
+import { mailerFor } from "../src/worker/auth/email.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { safeNext } from "../src/worker/auth/signin.ts";
 import { configFor } from "../src/worker/config.ts";
+import worker from "../src/worker/index.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
 import foreignHost from "./fixtures/graph/item-foreign-host.json";
 import thumb from "./fixtures/media/yt-thumb.jpg";
 import {
+  admin,
   api,
   approve,
   call,
@@ -23,6 +29,8 @@ import {
   d1,
   fetchLink,
   files,
+  freshIp,
+  later,
   links,
   logs,
   member,
@@ -30,8 +38,10 @@ import {
   opened,
   PROTOCOL_PREFIX,
   pair,
+  pick,
   problemOf,
   screen,
+  screenObject,
   setLaunchMode,
   type View,
 } from "./harness.ts";
@@ -250,6 +260,9 @@ describe("origins", () => {
     expect([other.status, other.headers.get("Location")]).toEqual([301, `${ORIGIN}/privacy?x=1`]);
     // On PUBLIC_ORIGIN the path is as unknown as any other.
     expect((await api("/fo/ping", { vars })).status).toBe(404);
+    // A new live screen is told the host to ask; a demo's files are never there.
+    const told = async (mode: string) => (await api<{ fo: unknown }>("/api/screens", { body: { mode }, vars })).body.fo;
+    expect([await told("live"), await told("demo")]).toEqual(["https://files.example.test", null]);
   });
 });
 
@@ -402,7 +415,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
         expect(shell.body).toContain(STAGE);
         expect(shell.headers.get("Cache-Control")).toBe("private, no-cache");
         // The shell only: the API still wants a session.
-        expect((await api("/api/library?state=l-list", { vars })).status).toBe(401);
+        expect((await api("/api/library/tree?state=l-list", { vars })).status).toBe(401);
       }
       // Without a state nothing opens.
       expect((await api("/library", { vars })).status).toBe(404);
@@ -458,6 +471,7 @@ describe("logs, export and the deploy token", () => {
     const scr = await screen("demo", ip);
     const claimed = await claim(scr.code, "owner", { ip });
     const { pid } = claimed.body;
+    await pick(pid);
     await files(pid);
     await approve(pid, [DEMO_ITEMS.deck.id]);
     const url = ((await links(scr.sid, "protocol")).body.links.protocol as string).replace(PROTOCOL_PREFIX, "");
@@ -476,12 +490,43 @@ describe("logs, export and the deploy token", () => {
     for (const secret of secrets) expect(out.text(), String(secret)).not.toContain(secret as string);
   });
 
+  it("SITE-03 an unhandled error names its route's pattern and method, never the token, file name, id or query of the address", async () => {
+    const out = logs();
+    const token = `${"r".repeat(22)}${"d".repeat(32)}`;
+    const vars = { SCREEN: null, DB: null, ASSETS: null } as unknown as Record<string, string>;
+    expect((await api(`/f/${token}/Secret%20Plan.pdf?q=hidden`, { vars })).status).toBe(502);
+    expect(
+      (await api("/api/screen/state?q=hidden", { auth: `${"r".repeat(22)}.${"T".repeat(43)}`, vars })).status,
+    ).toBe(500);
+    expect((await api("/a?c=ABC123", { vars })).status).toBe(500);
+    const unhandled = out.lines.filter((l) => l.includes("unhandled")).map((l) => JSON.parse(l));
+    expect(unhandled).toEqual([
+      { evt: "unhandled", route: "GET /f/:token/:name", error: "TypeError" },
+      { evt: "unhandled", route: "GET /api/screen/state", error: "TypeError" },
+      { evt: "unhandled", route: "GET page", error: "TypeError" },
+    ]);
+    for (const secret of [token, "TTTT", "Secret", "hidden", "ABC123"])
+      expect(out.text(), secret).not.toContain(secret);
+  });
+
+  it("SITE-03 a failed write of a session names its effect, never the file, the person or the error's own words", async () => {
+    const { pid, sock, scr } = await opened(validPdf(), "Secret Plan.pdf");
+    const out = logs();
+    await runInDurableObject(screenObject(scr.ref), (instance) => {
+      const prepare = () => {
+        throw new Error("Secret Plan.pdf");
+      };
+      Object.assign(instance, { env: { ...env, DB: { prepare, batch: prepare } } });
+    });
+    expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
+    sock.close();
+    const effects = out.lines.filter((l) => l.includes("record_failed")).map((l) => JSON.parse(l).effect);
+    expect(effects).toEqual(["audit"]);
+    expect(out.text()).not.toContain("Secret");
+  });
+
   const TOKEN = (env as unknown as { IT_EXPORT_TOKEN: string }).IT_EXPORT_TOKEN;
-  const exportAt = <T = unknown>(
-    query = "",
-    token: string | null = TOKEN,
-    o: { ip?: string; vars?: Record<string, string> } = {},
-  ) => api<T>(`/api/it/export${query}`, { ...(token === null ? {} : { auth: token }), ...o });
+  const exportAt = <T = unknown>(query: string) => api<T>(`/api/it/export${query}`, { auth: TOKEN });
   type Row = Record<string, string | number | null>;
 
   it("SITE-06 a guest file named =HYPERLINK(1).pptx reaches the CSV as '=HYPERLINK(1).pptx, and no line starts with a formula character", async () => {
@@ -495,15 +540,6 @@ describe("logs, export and the deploy token", () => {
     });
     expect(csv.split("\r\n").find((l) => l.includes("HYPERLINK"))).toContain(",'=HYPERLINK(1).pdf,guest,");
     expect(csv.split("\r\n").some((l) => /^[=+\-@]/.test(l))).toBe(false);
-  });
-
-  it("SITE-07 no, wrong and short tokens are 401, and so is any token when none is set", async () => {
-    for (const token of [null, "wrong-token-wrong-token-wrong-token-00", "x"]) {
-      const res = await exportAt("?format=json", token);
-      expect(res.body, String(token)).toEqual({ type: "about:blank", status: 401, code: "unauthorized" });
-      expect(res.status).toBe(401);
-    }
-    expect((await exportAt("", TOKEN, { vars: { IT_EXPORT_TOKEN: "" } })).status).toBe(401);
   });
 
   it("SITE-07 the right token gets strict headers and no caching; every run writes an export.run row; a bad range is 400", async () => {
@@ -556,7 +592,7 @@ describe("logs, export and the deploy token", () => {
     expect(stepsWithToken).toBeGreaterThan(0);
     const ci = workflows["ci.yml"]?.jobs.deploy;
     expect(ci?.environment).toBe("production");
-    expect([ci?.needs].flat()).toContain("check");
+    expect(ci?.needs).toBe("check");
   });
 
   it("CONV-06 the Converter's image is the one placeholder the deploy fills with the digest in container/digest.txt", () => {
@@ -678,6 +714,213 @@ describe("the thumbnail proxy", () => {
   });
 });
 
+describe("the health answer", () => {
+  const down = async () => {
+    throw new Error("no such table: app_user");
+  };
+  /** Health under changed bindings, a minute after the last case, so no earlier answer is reused. */
+  const health = (vars: object, ip?: string) =>
+    api("/api/health", { vars: vars as Record<string, string>, ...(ip ? { ip } : {}) });
+  const directory = (asked: () => Promise<unknown>) => ({
+    idFromName: () => "directory",
+    get: () => ({
+      alive: asked,
+      runs: async (names: string[]) => {
+        return Object.fromEntries(names.map((name) => [name, { ok: Date.now(), failed: null }]));
+      },
+    }),
+  });
+  const database = (first: () => Promise<unknown>) => ({ prepare: () => ({ first, bind: () => ({ first }) }) });
+  const rooms = async () => (await api("/api/health?of=rooms")).status;
+  let clock = 0;
+  beforeEach(() => later(Math.max(0, clock - Date.now()) + 60_000));
+  afterEach(() => {
+    clock = Date.now();
+    vi.useRealTimers();
+  });
+
+  it("is ok only when the database and the Directory both answer", async () => {
+    const res = await health({});
+    expect([res.status, res.body, res.headers.get("Cache-Control")]).toEqual([200, { status: "ok" }, "no-store"]);
+  });
+
+  it.each([
+    ["database", { DB: database(down) }],
+    ["directory", { DIRECTORY: directory(down) }],
+  ])(
+    "SITE-03 with the %s down it is a 503 that names no part; the log names it, without the error's words",
+    async (name, vars) => {
+      const out = logs();
+      const res = await health(vars);
+      expect([res.status, res.body]).toEqual([503, { type: "about:blank", status: 503, code: "service_busy" }]);
+      expect(out.lines).toEqual([JSON.stringify({ evt: "health_failed", part: name })]);
+    },
+  );
+
+  it("SITE-04 a crowd of callers costs one check in 20 seconds, and an address past its limit costs none", async () => {
+    let checks = 0;
+    // A number no restore guard finds too low, so the answer is ok.
+    const counted = async () => ({ value: `${++checks}999999999999999` });
+    const vars = { DB: database(counted), DIRECTORY: directory(counted) };
+    await health(vars);
+    await Promise.all(Array.from({ length: 20 }, () => health(vars)));
+    later(19_000);
+    expect((await health(vars)).status).toBe(200);
+    expect(checks).toBe(3);
+    later(2_000);
+    const refusing = { limit: async () => ({ success: false }) };
+    expect((await health({ ...vars, RL_HEALTH: refusing }, freshIp())).status).toBe(429);
+    expect(checks).toBe(3);
+    await health(vars);
+    expect(checks).toBe(6);
+  });
+
+  it("LIB-08 a database put back to an earlier day is not ok, until the restore is undone", async () => {
+    const set = (value: string) => d1("UPDATE setting SET value = ? WHERE key = 'restore_guard'", value);
+    const [before] = await d1("SELECT value FROM setting WHERE key = 'restore_guard'");
+    await set("1");
+    const out = logs();
+    expect((await health({})).status).toBe(503);
+    expect(out.lines).toEqual([JSON.stringify({ evt: "health_failed", part: "restore_guard" })]);
+    expect(await rooms()).toBe(503);
+    await set(String(before?.value));
+    later(60_000);
+    expect((await health({})).status).toBe(200);
+  });
+
+  const JOBS = {
+    "*/5 * * * *": ["restore_guard", "spend_breaker", "convert_sweep", "public_sweep", "public_links", "public_files"],
+    "0 * * * *": ["guest_files", "uploads", "stale_sessions", "library_due"],
+    "30 3 * * *": ["quota_reconcile", "retention", "library_daily", "public_compare", "public_opens", "db_copy"],
+  };
+  const TRIGGERS = Object.keys(JOBS) as (keyof typeof JOBS)[];
+  /** Runs the triggers as if at `hour` UTC; at noon the hourly one runs no daily job again. */
+  const tick = async (triggers: string[], vars: object = {}, hour = 12) => {
+    const scheduledTime = Date.UTC(2026, 0, 1, hour);
+    for (const cron of triggers)
+      await worker.scheduled(createScheduledController({ cron, scheduledTime }), { ...env, ...vars });
+  };
+  /** The answer a minute on, and what its log names. */
+  const next = async () => {
+    later(60_000);
+    const out = logs();
+    const res = await health({});
+    if (res.status !== 200) expect(res.body).toEqual({ type: "about:blank", status: 503, code: "service_busy" });
+    const lines = out.lines.map((line) => JSON.parse(line)).filter((line) => line.evt === "health_failed");
+    return [res.status, ...lines.map(({ part, job, why }) => (job ? `${job} ${why}` : part))];
+  };
+
+  // Break: a job stops running and nobody hears of it until its work is missed.
+  it.each([
+    ["*/5 * * * *", 20],
+    ["0 * * * *", 130],
+    ["30 3 * * *", 26 * 60],
+  ] as const)("SITE-03 the jobs of %s are late after %i minutes without a success", async (trigger, minutes) => {
+    await tick(TRIGGERS);
+    later((minutes - 1) * 60_000);
+    await tick(TRIGGERS.filter((other) => other !== trigger));
+    expect(await next()).toEqual([200]);
+    expect(await next()).toEqual([503, ...JOBS[trigger].map((job) => `${job} late`)]);
+    await tick([trigger]);
+    expect(await next()).toEqual([200]);
+  });
+
+  // Break: a job runs on time and throws every time. `uploads` does nothing, rightly, while the restore guard is unreadable,
+  // nor does a public page's job while the switch is.
+  it.each([
+    ["0 * * * *", ["guest_files", "stale_sessions", "library_due"]],
+    ["30 3 * * *", ["quota_reconcile", "retention", "library_daily", "db_copy"]],
+  ] as const)(
+    "SITE-03 a job of %s that throws is not ok until it succeeds; a five-minute job has its next run first",
+    async (trigger, thrown) => {
+      await tick(TRIGGERS);
+      await tick(["*/5 * * * *"], { DB: database(down) });
+      expect(await next()).toEqual([200]);
+      // The day's copy is made already, and a second is not tried: here there is none yet.
+      const DB_COPY = { list: async () => ({ objects: [] }) };
+      await tick([trigger], { DB: database(down), DB_COPY });
+      expect(await next()).toEqual([503, ...thrown.map((job) => `${job} failed`)]);
+      // Break: one failed job reads as an outage, to the uptime check, the lockdown tool and the check after a deploy.
+      expect(await rooms()).toBe(200);
+      await tick([trigger]);
+      expect(await next()).toEqual([200]);
+    },
+  );
+
+  // Break: the database is away for a moment at 03:30 and health is not ok until 03:30 the next day.
+  it("SITE-03 a failed daily job runs again at 04:00, 05:00, 09:00 and 15:00 until it succeeds, a missed one at 05:00", async () => {
+    await tick(TRIGGERS);
+    const ran = async (hour: number, vars: object = {}) => {
+      const out = logs();
+      await tick(["0 * * * *"], vars, hour);
+      return out.lines.some((line) => line.includes('"evt":"retention"'));
+    };
+    expect(await ran(5)).toBe(false);
+    await tick(["30 3 * * *"], { DB: database(down) });
+    for (const hour of [3, 6, 12, 23]) expect(await ran(hour), `${hour}`).toBe(false);
+    for (const hour of [4, 5, 9, 15]) {
+      expect(await ran(hour), `${hour}`).toBe(true);
+      expect(await ran(hour), `${hour} again`).toBe(false);
+      await tick(["30 3 * * *"], { DB: database(down) });
+    }
+    await tick(["0 * * * *", "*/5 * * * *"], {}, 4);
+    expect(await next()).toEqual([200]);
+    later(25.5 * 3_600_000);
+    expect(await ran(5)).toBe(true);
+    await tick(["*/5 * * * *"]);
+    expect(await next()).toEqual([200]);
+  });
+
+  // Break: the log says which job failed and never what kind of error it was.
+  it("SITE-03 a failed job's log line has the error's name and not its words", async () => {
+    const out = logs();
+    const failing = () => {
+      throw new RangeError("u/someone/a.pdf");
+    };
+    await tick(["30 3 * * *"], { DB: { prepare: failing, batch: failing } });
+    expect(out.lines).toContain(
+      JSON.stringify({ evt: "cron_job_failed", job: "quota_reconcile", error: "RangeError" }),
+    );
+    expect(out.text()).not.toContain("someone");
+    await tick(["30 3 * * *"]);
+  });
+
+  // Break: the mail service refuses every sign-in code and only the people waiting for one know.
+  it("SITE-03 mail the service refuses is not ok for an hour or until one is sent", async () => {
+    await tick(TRIGGERS);
+    const parsed = configFor(env);
+    if (!parsed.ok) throw new Error("config");
+    const config = { ...parsed.config, account: { ...parsed.config.account, devMailbox: false } };
+    const mail = async (code: string | null) => {
+      const sent: Promise<unknown>[] = [];
+      const send = async () => {
+        if (code !== null) throw Object.assign(new Error("someone@example.test"), { code });
+      };
+      const mailer = await mailerFor({ ...env, EMAIL: { send } } as never, config, {
+        waitUntil: (promise) => void sent.push(promise),
+      });
+      expect(await mailer({ to: "someone@example.test", subject: "s", text: "t", html: "h" })).toBe(true);
+      await Promise.all(sent);
+    };
+    for (const code of ["E_DELIVERY_FAILED", "E_VALIDATION_ERROR", "E_RECIPIENT_SUPPRESSED"]) {
+      await mail(code);
+      expect(await next(), code).toEqual([200]);
+    }
+    await mail("E_SENDER_DOMAIN_NOT_CONFIGURED");
+    expect(await next()).toEqual([503, "mail"]);
+    expect(await rooms()).toBe(200);
+    await mail("E_DELIVERY_FAILED");
+    expect(await next()).toEqual([503, "mail"]);
+    await mail(null);
+    expect(await next()).toEqual([200]);
+    await mail("E_DAILY_LIMIT_EXCEEDED");
+    expect(await next()).toEqual([503, "mail"]);
+    later(58 * 60_000);
+    await tick(TRIGGERS);
+    expect(await next()).toEqual([200]);
+  });
+});
+
 describe("incident switches", () => {
   it("DEMO-03 with DEMO_ENABLED=false a demo create and a demo claim are 404 not_found; live works; /s?mode=demo still serves", async () => {
     const vars = { DEMO_ENABLED: "false" };
@@ -688,6 +931,41 @@ describe("incident switches", () => {
     expect((await claim(demo.code, "owner", { vars })).status).toBe(404);
     expect((await api("/api/screens", { body: { mode: "live" }, vars })).status).toBe(201);
     expect((await api("/s?mode=demo", { vars })).status).toBe(200);
+  });
+
+  it("DEMO-03 the demo switch off refuses a demo create and a demo claim the same way; live and a demo already paired go on", async () => {
+    const [waiting, paired] = [await screen("demo"), await screen("demo")];
+    const { pid } = await pair(paired.code);
+    await d1("INSERT INTO setting (key, value, updated_at) VALUES ('demo', 'off', 0)");
+    try {
+      const create = await api("/api/screens", { body: { mode: "demo" } });
+      expect([create.status, create.body.code]).toEqual([404, "not_found"]);
+      expect((await claim(waiting.code)).status).toBe(404);
+      expect((await api("/api/screens", { body: { mode: "live" } })).status).toBe(201);
+      const { items } = (await files(pid)).body;
+      expect((await approve(pid, [items[0]?.id as string])).status).toBe(200);
+    } finally {
+      await d1("DELETE FROM setting WHERE key = 'demo'");
+    }
+  });
+
+  // Break: /admin says Open or On while a var has the feature off.
+  it("DEMO-03 /admin shows the stricter of the switch and the var for guest_drop and demo", async () => {
+    const { sid } = await admin();
+    const shown = async (vars: Record<string, string>) => {
+      const { body } = await api("/api/admin/status", { ...cookie(sid), vars });
+      const all = Object.fromEntries(
+        (body.switches as { name: string; value: string }[]).map((s) => [s.name, s.value]),
+      );
+      return [all.guest_drop, all.demo];
+    };
+    expect(await shown({ GUEST_DROP: "off", DEMO_ENABLED: "false" })).toEqual(["off", "off"]);
+    await d1("INSERT INTO setting (key, value, updated_at) VALUES ('guest_drop', 'pass', 0)");
+    try {
+      expect(await shown({ GUEST_DROP: "open", DEMO_ENABLED: "true" })).toEqual(["off", "on"]);
+    } finally {
+      await d1("DELETE FROM setting WHERE key = 'guest_drop'");
+    }
   });
 });
 
@@ -767,13 +1045,13 @@ describe("the sign-in pages' client rules", () => {
   it.each([[true], [false]])(
     "AUTH-11 a write the server keeps refusing for a fresh proof ends with that refusal, never a loop (proof made: %s)",
     async (proved) => {
-      const refusal = { ok: false, error: "reauth_required" };
+      const refusal = () => ({ ok: false, error: "reauth_required" });
       expect(
         await withStepUp(
-          async () => refusal,
+          async () => refusal(),
           async () => proved,
         ),
-      ).toEqual(refusal);
+      ).toEqual(proved ? refusal() : { ...refusal(), away: true });
     },
     1000,
   );

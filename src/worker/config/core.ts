@@ -39,9 +39,7 @@ export const coreVars = {
     .describe(
       "mock: the bundled demo account. graph: Microsoft Graph, which needs the Entra settings. library: the signed-in member's own library files.",
     ),
-  FILE_LIST_LIMIT: int(1, 200)
-    .default(50)
-    .describe("The most entries the phone lists: Up Next first, then the newest."),
+  FILE_LIST_LIMIT: int(1, 200).default(50).describe("The most entries the phone lists, the newest first."),
   OPEN_PATH_MODE: z
     .enum(["redirect", "stream"])
     .default("redirect")
@@ -133,15 +131,19 @@ export const coreVars = {
   SESSION_DEFAULT_MINUTES: z.coerce
     .number()
     .positive()
-    .default(60)
+    .default(120)
     .describe(
       "The length every session starts with until the phone changes it (POST /api/session/length), never past the mode's cap; production range 2 to SESSION_MAX_MINUTES.",
     ),
-  DEMO_ENABLED: z.enum(["true", "false"]).describe("false refuses every demo create and every claim of a demo code."),
+  DEMO_ENABLED: z
+    .enum(["true", "false"])
+    .describe(
+      "false refuses every demo create and every claim of a demo code; the stricter of this and the demo switch applies.",
+    ),
   GUEST_DROP: z
     .enum(["off", "open", "pass"])
     .describe(
-      "Guest policy for live rooms: off, open (no host, no pass) or pass (a pass is required). Every drop waits for the Open click on the screen.",
+      "Guest policy for live rooms: off, open (no host, no pass) or pass (a pass is required). Every drop waits for the Open click on the screen. The stricter of this and the guest_drop switch applies.",
     ),
   GUEST_MAX_BYTES: int(1, PLATFORM_BODY_CAP)
     .default(26_214_400)
@@ -163,16 +165,6 @@ export const coreVars = {
   GUEST_STORAGE_BUDGET_BYTES: int(1, Number.MAX_SAFE_INTEGER)
     .default(5_368_709_120)
     .describe("Live guest bytes allowed in R2 at once; past it a drop gets storage_full."),
-  R2_CLASS_A_MONTHLY_CAP: int(1, Number.MAX_SAFE_INTEGER)
-    .default(500_000)
-    .describe(
-      "R2 puts and lists bloop may perform per UTC calendar month: 50% of the free tier's 1M, because the billing period may not align with calendar months and any 30 days span two. At the cap drops get storage_full.",
-    ),
-  R2_CLASS_B_MONTHLY_CAP: int(1, Number.MAX_SAFE_INTEGER)
-    .default(5_000_000)
-    .describe(
-      "R2 gets and heads per UTC calendar month: 50% of the free tier's 10M. At the cap /f/ reads of guest files answer upstream_failed (502).",
-    ),
   YT_THUMB_ORIGIN: optional(z.url().max(MAX_ORIGIN_CHARS)).describe(
     "Test only. The origin of a local stand-in for i.ytimg.com that the thumbnail route fetches from; refused unless PUBLIC_ORIGIN is a local address, so it is never set in a deployment.",
   ),

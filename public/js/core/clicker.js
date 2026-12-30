@@ -1,5 +1,5 @@
-// A presenter's clicker sends F5 (its play button) and Home and End: loaded as soon as the viewer shows its first item,
-// so the first key is already intercepted (F5 would reload the page mid-talk).
+// A presenter's clicker sends F5 (its play button), Home and End, and B or a full stop (its blank button): loaded as soon
+// as the viewer shows its first item, so the first key is already intercepted (F5 would reload the page mid-talk).
 
 /** Home and End: the first and the last page (`go` clamps the far one). */
 const EDGES = /** @type {Record<string, number>} */ ({ Home: 0, End: Number.MAX_SAFE_INTEGER });
@@ -13,12 +13,22 @@ const EDGES = /** @type {Record<string, number>} */ ({ Home: 0, End: Number.MAX_
  *   pages: () => boolean,
  *   ask: (on: boolean) => void,
  *   jump: (to: number) => void,
- * }} h `live`: an item is shown and the viewer is not parked
+ *   blank: () => void,
+ *   lift: () => boolean,
+ * }} h `live`: an item is shown and the viewer is not parked; `blank`: black, or the picture again; `lift`: the picture
+ *   again, and whether it was black
  */
 export function clickerKeys(h) {
   document.addEventListener("keydown", (e) => {
     const edge = EDGES[e.key];
-    if ((e.key !== "F5" && edge === undefined) || e.altKey || e.ctrlKey || e.metaKey || !h.live()) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || !h.live()) return;
+    // Only while presenting, where nothing on the page takes typing (WCAG 2.1.4).
+    if ((e.key === "b" || e.key === "B" || e.key === ".") && h.presenting()) {
+      e.preventDefault();
+      if (!e.repeat) h.blank();
+    } else if (e.key === " " && !(e.target instanceof HTMLButtonElement) && h.presenting() && h.lift())
+      e.preventDefault();
+    if (e.key !== "F5" && edge === undefined) return;
     if (e.key === "F5") {
       e.preventDefault();
       if (!e.repeat && !h.typing(e.target) && !h.presenting() && h.can()) h.ask(true);

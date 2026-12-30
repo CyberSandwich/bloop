@@ -14,7 +14,9 @@ export function routes(count) {
         fileId: `gf${n}`,
         partBytes: body.bytes,
         parts: 1,
+        done: [],
         mode: "proxy",
+        expiresAt: Date.now() + 24 * 60 * 60_000,
         urls: [{ n: 1, url: `/api/uploads/g${n}/parts/1` }],
       });
     },

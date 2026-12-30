@@ -1,6 +1,14 @@
 // Sign-in by emailed code or passkey and the invite flow (seam: auth; AUTH-10, AUTH-12, AUTH-20, INV-01 to INV-05,
 // MODE-01). Every route here is public: write checks, the platform limit, Turnstile where mail leaves, then D1.
-import { z } from "zod";
+
+import { passkeyOptionsBody } from "../../shared/contract/requests.ts";
+import {
+  codeRequestBody,
+  codeVerifyBody,
+  inviteAcceptBody,
+  invitePeekBody,
+  passkeyVerifyBody,
+} from "../../shared/contract/requests-signin.ts";
 import { isKnown, issueCode, verifyCode } from "../auth/codes.ts";
 import { DEVICE_COOKIE, readCookie, SESSION_COOKIE, withCookies } from "../auth/cookies.ts";
 import { dbOf, isConstraintError, isForeignKeyError } from "../auth/db.ts";
@@ -10,28 +18,22 @@ import { acceptStatements, liveInviteById, liveInviteByToken, placeLeft } from "
 import { resolveMember } from "../auth/member.ts";
 import { passkeyById, passkeysOf, usedPasskey } from "../auth/passkeys.ts";
 import { servicesFor } from "../auth/services.ts";
-import { admits, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
+import { admits, nextFor, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
 import { type SignupWho, signupWho } from "../auth/signup.ts";
 import { signinCode } from "../auth/templates.ts";
 import { verifyTurnstile } from "../auth/turnstile.ts";
-import { assertionCeremony, consumeChallenge, credentialShape, logRefusal, verifyAssertion } from "../auth/webauthn.ts";
+import { assertionCeremony, consumeChallenge, logRefusal, verifyAssertion } from "../auth/webauthn.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json } from "../http.ts";
 import { newRef } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { type Route, route } from "../router.ts";
-import { challengeId, code, ipHash, limited, withConfig, write } from "./common.ts";
+import { spendWithSettings } from "../spend/guard.ts";
+import { limited, netHash, withConfig, write } from "./common.ts";
 
 /** The widget's action per form: a token made for one cannot pass another (turnstile.ts). The sign-in page sets the same. */
 const ACTION = { signin: "signin", invite: "invite" } as const;
-
-const turnstile = z.string().min(1).max(2048);
-
-const codeRequestBody = z.object({ email: z.string().min(1).max(320), turnstile }).strict();
-const codeVerifyBody = z.object({ challengeId, code, next: z.string().max(64).optional() }).strict();
-const peekBody = z.object({ token: z.string().max(200) }).strict();
-const acceptBody = z.object({ token: z.string().max(200), turnstile }).strict();
 
 type Handler = (
   request: Request,
@@ -76,15 +78,15 @@ const codeRequest = withPepper(async (request, env, config, ctx, pepper) => {
   if (refused) return refused;
 
   // The same reads and the same bucket write for every address; only the mail differs, and it leaves from waitUntil.
-  const [state, mailer, scope] = [
-    await launchState(env),
-    await mailerFor(env, config, ctx),
-    await ipHash(request, config),
-  ];
-  const [existing, newcomer] = [
-    await signInWho(env, config, pepper, emailNorm, state),
-    await signupWho(env, config, pepper, emailNorm),
-  ];
+  const [state, mailer, scope] = await Promise.all([
+    launchState(env),
+    mailerFor(env, config, ctx),
+    netHash(request, config),
+  ]);
+  const [existing, newcomer] = await Promise.all([
+    signInWho(env, config, pepper, emailNorm, state),
+    signupWho(env, config, pepper, emailNorm),
+  ]);
   const who = existing ?? newcomer;
   const known =
     who?.kind === "member" && (await isKnown(readCookie(request, DEVICE_COOKIE), pepper, who.userId, who.epoch));
@@ -97,7 +99,8 @@ const codeRequest = withPepper(async (request, env, config, ctx, pepper) => {
   if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
   if (who && who.kind !== "full") {
     const email = signinCode({ code: issued.code }, templateConfig(config));
-    void mailer({ to: emailNorm, ...email, codeScope: scope });
+    // Neither an account nor an invite: the send counts on what people with neither share.
+    void mailer({ to: emailNorm, ...email, codeScope: scope, stranger: who.kind === "signup" });
   }
   return challenged(config, issued.challengeId);
 });
@@ -124,7 +127,7 @@ const codeVerify = withPepper(async (request, env, config, _ctx, pepper) => {
         : who.kind === "bootstrap"
           ? await bootstrap(env, config, pepper, request, row.emailNorm)
           : await signUp(env, config, pepper, request, row.emailNorm, who);
-    return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
+    return withCookies(json({ signedIn: true, next: nextFor(who, body.value.next) }), cookies);
   } catch (error) {
     // The last place went, or the invite died, after the check above: nothing was written.
     if (isForeignKeyError(error)) return fail(who.kind === "signup" ? "signup_full" : "code_invalid");
@@ -165,7 +168,7 @@ function signUp(
 }
 
 const invitePeek = withConfig(async (request, env, config) => {
-  const body = await write(request, config, peekBody);
+  const body = await write(request, config, invitePeekBody);
   if (!body.ok) return body.response;
   const tooMany = await limited(env, "RL_INVITE", request, config);
   if (tooMany) return tooMany;
@@ -182,7 +185,7 @@ async function signedInAsAnother(request: Request, env: Env, config: Config, ema
 }
 
 const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
-  const body = await write(request, config, acceptBody);
+  const body = await write(request, config, inviteAcceptBody);
   if (!body.ok) return body.response;
   const tooMany = await limited(env, "RL_INVITE", request, config);
   if (tooMany) return tooMany;
@@ -192,7 +195,7 @@ const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
   const invite = await liveInviteByToken(db, body.value.token, Date.now());
   if (!invite) return fail("invite_dead");
   if (await signedInAsAnother(request, env, config, invite.emailNorm)) return fail("invite_refused");
-  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
+  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_not_admitted");
   const member = await db.prepare("SELECT 1 AS hit FROM app_user WHERE email_norm = ?").bind(invite.emailNorm).first();
   if (member) return fail("already_member");
   // The code goes to the invite's own address, whoever holds the link (INV-02).
@@ -205,7 +208,7 @@ const inviteAccept = withPepper(async (request, env, config, ctx, pepper) => {
   if (issued.limited) return fail("rate_limited", undefined, issued.retryAfterSeconds);
   const mailer = await mailerFor(env, config, ctx);
   const email = signinCode({ code: issued.code }, templateConfig(config));
-  void mailer({ to: invite.emailNorm, ...email, codeScope: await ipHash(request, config) });
+  void mailer({ to: invite.emailNorm, ...email, codeScope: await netHash(request, config) });
   return challenged(config, issued.challengeId);
 });
 
@@ -220,7 +223,7 @@ const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   const invite = row?.inviteId ? await liveInviteById(db, row.inviteId, now) : null;
   if (!invite) return fail("invite_dead");
   if (await signedInAsAnother(request, env, config, invite.emailNorm)) return fail("invite_refused");
-  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_refused");
+  if (!(await admits(env, config, pepper, invite.emailNorm))) return fail("invite_not_admitted");
   const userId = newRef();
   try {
     const cookies = await startSession(
@@ -240,11 +243,6 @@ const inviteVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   }
 });
 
-const passkeyOptionsBody = z.object({ purpose: z.enum(["signin", "reauth"]).default("signin") }).strict();
-const passkeyVerifyBody = z
-  .object({ challengeId, credential: credentialShape, next: z.string().max(64).optional() })
-  .strict();
-
 /** AUTH-12: the options of an assertion ceremony. Sign-in is open to anyone; reauth names a live member's own credentials. */
 const passkeyOptions = withConfig(async (request, env, config) => {
   const body = await write(request, config, passkeyOptionsBody);
@@ -259,6 +257,11 @@ const passkeyOptions = withConfig(async (request, env, config) => {
     const credentials = await passkeysOf(db, member.member.userId);
     if (credentials.length === 0) return fail("passkey_invalid");
     who = { purpose: "reauth", userId: member.member.userId, credentials };
+  } else {
+    // Open to anyone and writes D1 rows: one network's count, so its bill has a bound.
+    const spend = await spendWithSettings(env);
+    const taken = await spend.take("passkey_options", 1, await netHash(request, config));
+    if (!taken.ok && taken.reason === "cap_hit") return fail("rate_limited", undefined, taken.retryAfterSeconds);
   }
   const { options, challengeId: id, cookie } = await assertionCeremony(db, config, who, Date.now());
   return withCookies(json({ options, challengeId: id }), [cookie]);
@@ -296,7 +299,7 @@ const passkeyVerify = withPepper(async (request, env, config, _ctx, pepper) => {
   }
   await usedPasskey(db, stored.userId, stored.id, verified.counter, verified.backedUp, now);
   const cookies = await startSession(env, config, pepper, request, who, `passkey:${stored.id}`);
-  return withCookies(json({ signedIn: true, next: safeNext(body.value.next) }), cookies);
+  return withCookies(json({ signedIn: true, next: nextFor(who, body.value.next) }), cookies);
 });
 
 export const signinRoutes: readonly Route[] = [

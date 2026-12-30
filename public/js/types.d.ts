@@ -21,7 +21,7 @@ export interface ScreenPage {
   /** Server clock minus this clock. */
   skew: number;
   link: "ok" | "offline" | "down" | "blocked";
-  errored: boolean;
+  errored: false | FailedAct;
   limited: boolean;
   sid: string | null;
   channel: Channel | null;
@@ -33,7 +33,7 @@ export interface ScreenPage {
 }
 
 /** A resumed or created screen, or why there is none. */
-export type Booted = { ok: true; sid: string; view: ScreenView } | { ok: false; error: string };
+export type Booted = { ok: true; sid: string; view: ScreenView; fo?: string | null } | { ok: false; error: string };
 
 /** The phone page's own state (phone.js): the PhoneCtx it maps to a key, and what only the page needs. */
 export interface PhonePage extends PhoneCtx {
@@ -47,6 +47,8 @@ export interface PhonePage extends PhoneCtx {
   source: unknown;
   actionIds: string;
   account: boolean;
+  /** The list was refused signed out, and its source is OneDrive: a drive to connect, not an account to log in to. */
+  graph?: boolean;
   skew: number;
   maxBytes: number;
   /** The files this phone is adding, in the order picked (core/add.js). */
@@ -57,8 +59,11 @@ export interface PhonePage extends PhoneCtx {
   fault: ErrorCode | null;
   /** A lazy module's words, over the shared table for the keys it owns (core/early.js). */
   words: Words | null;
-  /** What the room PC was handed this session: PowerPoint launched, a download minted (what Session Ended names). */
-  left: { ppt: boolean; download: boolean };
+  /**
+   * What the room PC was handed this session: PowerPoint launched, a download minted (what Session Ended names).
+   * `shared`: this page saw an approved session; false never means nothing was shared (phone/states.js adopt).
+   */
+  left: { ppt: boolean; download: boolean; shared: boolean };
 }
 
 /** One file this phone is adding: its own progress, thumbnail and reason, beside the server's staged row of it. */
@@ -175,8 +180,8 @@ export interface ScreenLauncher {
   onView: (view: ScreenView) => void;
   /** A click is needed to open (no gesture at launch, or a blocked popup). */
   needsClick: () => boolean;
-  /** What this PC may still hold: PowerPoint was launched, the name of a download it started. Read before an end resets it. */
-  left: () => { ppt: boolean; download: string | null };
+  /** What this PC may still hold: PowerPoint was launched, the names of the downloads it started. Read before an end resets it. */
+  left: () => { ppt: boolean; downloads: string[] };
   /** Close the PDF window this page opened. */
   closePdf: () => void;
   /** Drop every link and timer (the residue step). */
@@ -195,6 +200,8 @@ export interface ScreenCopy {
   controls: ScreenControl[];
   /** Announce assertively. */
   alert: boolean;
+  /** A dead end's: the message part draws it. */
+  face?: Face;
 }
 
 export interface ScreenFacts {
@@ -215,8 +222,12 @@ export interface ScreenFacts {
   click?: boolean;
   /** The line under Session Ended (endLine in copy-screen.js). */
   endLine?: string;
+  /** The room PC may still hold something of the ended session. */
+  left?: boolean;
   /** A session is running (approved to open). */
   inSession?: boolean;
+  /** The act behind the `error` state. */
+  errored?: false | FailedAct;
   /** The address to ask IT to allow (`location.host`). */
   host?: string;
 }
@@ -252,6 +263,10 @@ export interface PhoneCopy {
   actions: PhoneAction[];
   /** The primary action shows its progress label. */
   loading: boolean;
+  /** A dead end's: the message part draws it. */
+  face?: Face;
+  /** A dead end in plain words, with no part to draw it. */
+  plain?: boolean;
 }
 
 /** A lazy module's words for the phone keys it owns (core/early.js); null for the shared table's. */
@@ -265,7 +280,7 @@ export interface EarlyIo {
   /** The refused attempt's Idempotency-Key, kept with the code across sign-in. */
   key: string;
   /** GET /api/me, asked beside the claim; `launchMode` says whether early access may show, `signedIn` how rescan reads. */
-  who: Promise<Reply<{ launchMode?: string; signedIn?: boolean } | null>>;
+  who: Promise<Reply<{ launchMode?: string; signedIn?: boolean; source?: string } | null>>;
   store: ReturnType<typeof keptStore>;
   claim: (code: string, kind?: string, key?: string, resumed?: boolean) => Promise<void>;
 }
@@ -274,32 +289,45 @@ export interface PhoneFacts {
   file: string | null;
   /** The phone is signed in to OneDrive, so it can disconnect. */
   account?: boolean;
+  /** `auth_required` came from OneDrive (PhonePage). */
+  graph?: boolean | undefined;
   /** A demo room, which needs no account line. */
   demo?: boolean;
   /** This tab is also the demo screen (the one-device round trip), so it can go back to it. */
   back?: boolean;
   /** /a opened with no code and no pairing. */
   nocode?: boolean;
-  /** An approved session is up: a failure keeps Revoke. */
+  /** An approved session is up: a failure keeps End. */
   live?: boolean;
-  /** The failure was Revoke's own, so Revoke alone retries it. */
+  /** A file is ticked, so a failure may name it. */
+  picked?: boolean;
+  /** The page holds what failed, so Try Again can rerun it. */
+  again?: boolean;
+  /** The failure was End's own, so End alone retries it. */
   revoking?: boolean;
   /** Ticked files still uploading: Approve is held, saying how many (D10). */
   holding?: number;
-  /** Files this phone has added (a guest's page says it waits for the screen). */
+  /** Files this phone has added, the ones still on their way or refused included. */
   added?: number;
+  /** One of them is ready and none is still on its way: a guest's page says to press the screen's Show. */
+  ready?: boolean;
   /** What the room PC was handed, for the Session Ended line. */
-  left?: { ppt: boolean; download: boolean };
+  left?: { ppt: boolean; download: boolean; shared?: boolean };
   /** A live room screen that is not registered: the chooser warns from its first list. */
   unregistered?: boolean;
+  /** The screen's number was picked on this phone. */
+  matched?: boolean;
 }
+
+/** What failed on the room screen: "open" covers open, download and PDF; "other" is a pushed error, its act unknown. */
+export type FailedAct = "open" | "restart" | "other";
 
 export interface ScreenCtx {
   view: ScreenView | null;
   link: "ok" | "offline" | "down" | "blocked";
   /** An action or a pushed error failed; clears after a pause. */
-  errored: boolean;
-  /** Creating the screen was refused with `rate_limited` (the demo caps, DEMO-02); the page retries. */
+  errored: false | FailedAct;
+  /** Creating the screen was refused with `rate_limited` (the demo caps, DEMO-02), or `not_found` (demos are off); the page retries. */
   limited?: boolean;
 }
 
@@ -332,4 +360,10 @@ export interface PhoneCtx {
 }
 
 /** A child of a 24 px glyph: a bare path's `d`, or a tag with its attributes (core/icons.js). */
+/** A message part's glyph and tone (core/message.js): success done, warning not yet, error stopped, plain nothing wrong. */
+export type Face = readonly [
+  keyof typeof import("./core/message-icons.js").MESSAGE_ICONS,
+  "plain" | "success" | "warning" | "error",
+];
+
 export type IconPart = string | [string, Record<string, string>];

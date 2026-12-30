@@ -1,10 +1,31 @@
 // Reports and the Tally waitlist webhook, at the route: OSA-06 (report spam) and WAIT-01 (a forged or stale webhook).
 // `siteverify` stands in for Cloudflare's Turnstile; every other limit and check is the Worker's own.
-import { runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runInDurableObject, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dbOf } from "../src/worker/auth/db.ts";
 import { clearDevMailbox, readDevMailbox } from "../src/worker/auth/email.ts";
 import { hmacHex } from "../src/worker/ids.ts";
-import { admin, api, cookie, d1, freshIp, later, screen, screenObject } from "./harness.ts";
+import worker from "../src/worker/index.ts";
+import { COPIES_MAX_BYTES, holdFiles, releaseHolds, settleHolds } from "../src/worker/library/hold.ts";
+import { bucketOf, R2GuestDrop } from "../src/worker/seams/guest-drop/r2.ts";
+import { spendFor } from "../src/worker/spend/guard.ts";
+import {
+  admin,
+  api,
+  cookie,
+  d1,
+  freshIp,
+  later,
+  member,
+  request,
+  screen,
+  screenObject,
+  session,
+  stagePut,
+} from "./harness.ts";
+import { as, libraryFile, pairedMember } from "./library-live.ts";
+import { validPdf } from "./zip-builder.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by key across shapes
 type J = Record<string, any>;
@@ -14,10 +35,13 @@ const TURNSTILE = {
   TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
 };
 let siteverifyAction = "report";
+/** Each case takes a day of its own, so it has the admin's whole allowance of report mails. */
+let day = 0;
 
 beforeEach(async () => {
   await d1("DELETE FROM report");
   clearDevMailbox();
+  later(++day * 86_400_000);
   siteverifyAction = "report";
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -93,6 +117,28 @@ describe("reports", () => {
     expect(await d1("SELECT file_id FROM report WHERE detail = ?", detail)).toEqual([{ file_id: expected }]);
   });
 
+  // Break: the tick or the address stops being asked for, or a report with neither is turned away.
+  it("an intimate image report by or for the person in it needs the tick and an address; any other is taken without", async () => {
+    const image = (body: Record<string, unknown>) =>
+      send({ category: "intimate_image", detail: "on a slide", ...body });
+    const email = "ada@example.test";
+    const refused = [{ standing: "self", declared: true }, { standing: "acting", email }, { standing: "self" }];
+    for (const body of refused) expect((await image(body)).status, JSON.stringify(body)).toBe(400);
+    expect(await count("SELECT count(*) AS n FROM report")).toBe(0);
+    const taken = [
+      { standing: "self", declared: true, email },
+      { standing: "acting", declared: true, email },
+    ];
+    for (const body of [...taken, { standing: "neither" }, {}])
+      expect((await image(body)).status, JSON.stringify(body)).toBe(201);
+    expect((await d1("SELECT detail FROM report")).map((r) => r.detail).sort()).toEqual([
+      "By someone acting for the person in it. Declared true. on a slide",
+      "Neither of the person reporting nor for the person in it. on a slide",
+      "Of the person reporting. Declared true. on a slide",
+      "on a slide",
+    ]);
+  });
+
   it("a report from a Screen names its session, never a file, and the admin mail holds nothing the reporter typed", async () => {
     const ref = "Zm9vYmFyYmF6cXV4MTIzNA";
     await d1(
@@ -108,6 +154,16 @@ describe("reports", () => {
     expect(mail?.subject).toBe("New Bloop Report");
     expect(mail?.text).toContain("child safety report");
     expect(mail?.text).not.toContain("private words");
+  });
+
+  it("a reporter's address is in the admin's list, and in no answer to anyone else", async () => {
+    const email = "reporter@example.test";
+    const sent = await send({ category: "intimate_image", standing: "self", declared: true, email });
+    const path = "/api/admin/reports";
+    expect((await api<J>(path, cookie((await admin()).sid))).body.reports).toMatchObject([{ email }]);
+    const others = [sent, await api(path), await api(path, cookie(await session((await member()).id)))];
+    expect(others.map((r) => r.status)).toEqual([201, 404, 404]);
+    expect(JSON.stringify(others.map((r) => r.body))).not.toContain(email);
   });
 
   it.each([
@@ -129,6 +185,7 @@ describe("reports", () => {
     ["three reports inside one window mail once", [0, 1, 2], "illegal_content", 1],
     ["a steady trickle mails once per window, not once ever", [0, 6, 12, 18], "illegal_content", 2],
     ["a child-safety report always mails", [0, 1, 2], "child_safety", 3],
+    ["an intimate image report always mails", [0, 1, 2], "intimate_image", 3],
   ])("OSA-06 flood: %s", async (_n, minutes, category, expected) => {
     // A minute into the next 10-minute mail window.
     later(10 * 60_000 - (Date.now() % (10 * 60_000)) + 60_000);
@@ -139,6 +196,553 @@ describe("reports", () => {
       expect((await send({ category, detail: `flood ${m}` })).status).toBe(201);
     }
     expect(mails()).toHaveLength(expected);
+  });
+
+  it("OSA-06 mail: past the allowance of report mails one says more are waiting, and every report is kept", async () => {
+    for (let i = 0; i < 13; i++) {
+      expect((await send({ category: "child_safety", detail: `report ${i}` }, { ip: freshIp() })).status).toBe(201);
+    }
+    expect(await count("SELECT count(*) AS n FROM report")).toBe(13);
+    const subjects = mails().map((m) => m.subject);
+    expect(subjects).toEqual([...Array(10).fill("New Bloop Report"), "Bloop Reports Open: 11 Child Safety, 0 Other"]);
+  });
+});
+
+const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 22);
+const logsOf = (action: string, target: unknown) =>
+  d1("SELECT reason FROM admin_action WHERE action = ? AND target_id = ?", action, target);
+const asAdmin = async () => {
+  const { sid } = await admin();
+  return (path: string, body?: unknown) => api<J>(`/api/admin/${path}`, { ...cookie(sid), ...(body ? { body } : {}) });
+};
+
+describe("moderation actions", () => {
+  // Break: a file disabled on a mistaken report can only be given back by editing the database.
+  it("OSA-05 an admin re-enables a disabled file through its report, once, with the reason logged", async () => {
+    const [m, call, report] = [await member(), await asAdmin(), newId()];
+    const file = await libraryFile(m.id, { disabled_at: 1, disabled_reason: `report ${report}` });
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail, file_id, status) VALUES (?, ?, 'screen', 'other', 'x', ?, 'resolved')",
+      ...[report, Date.now(), file.id],
+    );
+    const enable = () => call(`reports/${report}/enable`, { reason: "appeal upheld" });
+    expect((await enable()).status).toBe(200);
+    expect(await d1("SELECT disabled_at, disabled_reason FROM library_file WHERE id = ?", file.id)).toEqual([
+      { disabled_at: null, disabled_reason: null },
+    ]);
+    expect((await enable()).status).toBe(400);
+    expect(await logsOf("file.enable", file.id)).toEqual([{ reason: "appeal upheld" }]);
+  });
+
+  // Break: a report that arrived by mail has no row, so it misses the queue, the clocks and the log.
+  // Break: a report is turned away for a pasted character, or the character is stored.
+  it("OSA-06 a report's text loses its control characters and keeps its lines and tabs, from the form and from an admin", async () => {
+    const call = await asAdmin();
+    const detail = "One\0.\r\n\tTw\u000bo\u0085.";
+    const made = [await send({ detail }), await call("reports", { category: "other", detail, reason: "mail" })];
+    expect(made.map((r) => r.status)).toEqual([201, 201]);
+    expect(await count("SELECT count(*) AS n FROM report WHERE detail = ?", "One.\r\n\tTwo.")).toBe(2);
+    expect((await send({ detail: "\0\u000b" })).status).toBe(400);
+  });
+
+  it("OSA-01 OSA-05 an admin enters a mailed report: an open row on the email channel and one log row", async () => {
+    const call = await asAdmin();
+    const body = { category: "copyright", detail: "My slides.", email: " Ada@Example.test ", reason: "mail to hi@" };
+    expect((await call("reports", { ...body, reason: " " })).status).toBe(400);
+    const res = await call("reports", body);
+    expect(res.status).toBe(201);
+    expect(await d1("SELECT channel, category, reporter_email, status FROM report WHERE id = ?", res.body.id)).toEqual([
+      { channel: "email", category: "copyright", reporter_email: "ada@example.test", status: "open" },
+    ]);
+    expect(await logsOf("report.enter", res.body.id)).toEqual([{ reason: "mail to hi@" }]);
+  });
+
+  // Break: nothing writes the block list, so a closed account's address can be invited again.
+  it("OSA-05 an admin blocks an address and unblocks it: invites follow, each change is logged, no address is stored", async () => {
+    const owner = await admin();
+    const email = `b-${newId().slice(0, 8)}@example.test`;
+    const vars = { ...TURNSTILE, CODE_PEPPER: "p".repeat(40) };
+    const set = (blocked: boolean, address = email) =>
+      api<J>("/api/admin/blocks", {
+        body: { email: address, blocked, reason: `set ${blocked}` },
+        vars,
+        ...cookie(owner.sid),
+      });
+    const invite = () =>
+      api<J>("/api/admin/invites", {
+        body: { email },
+        vars,
+        headers: { Cookie: cookie(owner.sid).headers.Cookie, "Idempotency-Key": crypto.randomUUID() },
+      });
+    expect((await set(true, ` ${email.toUpperCase()} `)).status).toBe(200);
+    expect((await invite()).body.code).toBe("invite_refused");
+    expect((await set(true)).body).toEqual({ blocked: true, alreadyBlocked: true });
+    const logged = "SELECT target_id FROM admin_action WHERE admin_user_id = ? AND action = 'email.block'";
+    const rows = await d1(logged, owner.id);
+    expect(rows).toHaveLength(1);
+    expect(String(rows[0]?.target_id)).not.toContain("@");
+    expect((await set(false)).body).toEqual({ blocked: false, alreadyBlocked: true });
+    expect((await invite()).status).toBe(201);
+    expect((await set(true, "admin@example.test")).body.code).toBe("forbidden");
+    expect((await set(false, "admin@example.test")).status).toBe(200);
+  });
+
+  const DAYS = 86_400_000;
+  const reportOn = async (fields: { category: string; fileId?: string; sessionId?: string }) => {
+    const id = newId();
+    await d1(
+      "INSERT INTO report (id, created_at, channel, category, detail, file_id, session_id) VALUES (?, ?, 'screen', ?, 'x', ?, ?)",
+      ...[id, Date.now(), fields.category, fields.fileId ?? null, fields.sessionId ?? null],
+    );
+    return id;
+  };
+  const holdsOf = (fileId: string) =>
+    d1(
+      "SELECT report_id, round((release_after - created_at) / 86400000.0) AS days FROM hold WHERE file_id = ?",
+      fileId,
+    );
+
+  // Break: the person's other files of the two weeks can only be copied by hand, or go with their account.
+  it.each([
+    ["child_safety", 365],
+    ["copyright", 14],
+  ])(
+    "OSA-02 OSA-05 an admin holds the owner's two weeks before a %s report for %i days, logged",
+    async (category, days) => {
+      const [m, other, call] = [await member(), await member(), await asAdmin()];
+      const [shown, recent, old, theirs] = [
+        await libraryFile(m.id, { created_at: Date.now() - 20 * DAYS }, "a"),
+        await libraryFile(m.id, { created_at: Date.now() - 13 * DAYS }, "b"),
+        await libraryFile(m.id, { created_at: Date.now() - 15 * DAYS }, "c"),
+        await libraryFile(other.id, { created_at: Date.now() - DAYS }, "d"),
+      ];
+      const report = await reportOn({ category, fileId: shown.id });
+      const res = await call(`reports/${report}/hold`, { reason: "regulation 8" });
+      expect(res.body).toMatchObject({ held: 2, missing: 0, more: false });
+      for (const f of [shown, recent]) expect(await holdsOf(f.id)).toEqual([{ report_id: report, days }]);
+      for (const f of [old, theirs]) expect(await holdsOf(f.id)).toEqual([]);
+      expect(await logsOf("report.hold", report)).toEqual([{ reason: "regulation 8" }]);
+    },
+  );
+
+  // Break: a guest file is gone at session end, with no way to keep it.
+  it("OSA-02 an admin holds the one guest file a report names, for 14 days", async () => {
+    const [call, session, item, other] = [await asAdmin(), newId(), newId(), newId()];
+    for (const id of [item, other]) {
+      await env.GUEST_FILES.put(`g/${id}`, "guest bytes");
+      await d1(
+        "INSERT INTO guest_item (id, session_id, r2_key, bytes, type, sha256, name, created_at) VALUES (?, ?, ?, 11, 'pdf', '', 'n', 1)",
+        ...[id, session, `g/${id}`],
+      );
+    }
+    const report = await reportOn({ category: "illegal_content", sessionId: session });
+    await d1("UPDATE report SET guest_file_id = ? WHERE id = ?", item, report);
+    const listed = ((await call("reports")).body.reports as J[]).find((r) => r.id === report);
+    expect([listed?.guestFile, listed?.hasFile]).toEqual([true, false]);
+    const res = await call(`reports/${report}/hold`, { reason: "x" });
+    expect(res.body).toMatchObject({ held: 1, missing: 0, more: false });
+    const [row] = await d1("SELECT id, release_after FROM hold WHERE file_id = ?", item);
+    expect(res.body.heldUntil).toBe(row?.release_after);
+    expect(await (await env.LIBRARY.get(`h/${row?.id}`))?.text()).toBe("guest bytes");
+    expect([await holdsOf(item), await holdsOf(other)]).toEqual([[{ report_id: report, days: 14 }], []]);
+  });
+
+  // Break: a hold cannot be seen or ended, or ending it deletes what a filing obliges Bloop to keep.
+  it("OSA-02 OSA-05 a member's hold shows its end on the member and report rows, and a release ends it except for a filed report", async () => {
+    const [m, call] = [await member(), await asAdmin()];
+    const file = await libraryFile(m.id, { created_at: Date.now() - DAYS }, "a");
+    const report = await reportOn({ category: "copyright", fileId: file.id });
+    const rows = async () => {
+      const members = (await call("members")).body.members as J[];
+      const reports = (await call("reports")).body.reports as J[];
+      return [members.find((r) => r.id === m.id)?.heldUntil, reports.find((r) => r.id === report)?.heldUntil];
+    };
+    expect(await rows()).toEqual([null, null]);
+    const held = await call(`members/${m.id}/hold`, { reason: "police asked" });
+    expect(held.body).toMatchObject({ held: 1, missing: 0, more: false });
+    expect(held.body.heldUntil).toBeGreaterThan(Date.now() + 13 * DAYS);
+    expect(await rows()).toEqual([held.body.heldUntil, null]);
+    expect((await call(`members/${m.id}/release`, { reason: "not needed" })).body).toEqual({ heldUntil: null });
+    expect(await rows()).toEqual([null, null]);
+    expect((await call(`members/${m.id}/release`, { reason: "again" })).status).toBe(400);
+    expect(await logsOf("member.hold", m.id)).toEqual([{ reason: "police asked" }]);
+    expect(await logsOf("member.release", m.id)).toEqual([{ reason: "not needed" }]);
+    await call(`reports/${report}/hold`, { reason: "x" });
+    await call(`reports/${report}/nca`, { reference: "NCA-1" });
+    expect((await call(`reports/${report}/release`, { reason: "x" })).body.code).toBe("forbidden");
+    expect((await rows())[1]).toBeGreaterThan(Date.now() + 300 * DAYS);
+  });
+
+  /** Puts `file` on show on `ref`'s screen, in a session of `userId`'s. */
+  async function showing(ref: string, file: { source: string; ref: string }, userId: string | null = null) {
+    await d1(
+      "INSERT INTO session (id, screen_ref, mode, kind, claimed_at, user_id) VALUES (?1, ?2, 'live', ?3, 1, ?4)",
+      ...[`of-${file.ref.slice(2)}`, ref, userId ? "owner" : "guest", userId],
+    );
+    await runInDurableObject(screenObject(ref), (inst) => {
+      const self = inst as unknown as { m: { session: unknown } };
+      const items = [{ id: "i1", kind: "file", name: "a.pdf", type: "pdf", ...file }];
+      self.m = { ...self.m, session: { items, shown: { item: "i1", page: 1, present: false } } };
+    });
+  }
+
+  /** The bytes of a file's copy, or null with none. */
+  const copyOf = async (fileId: string) => {
+    const [row] = await d1("SELECT r2_key FROM hold WHERE file_id = ? LIMIT 1", fileId);
+    return row ? ((await (await env.LIBRARY.get(String(row.r2_key)))?.text()) ?? null) : null;
+  };
+
+  /** A screen whose session shows a guest file that is in the bucket. */
+  async function showingGuestFile() {
+    const [scr, item] = [await screen("live"), newId()];
+    await env.GUEST_FILES.put(`g/${item}`, "guest bytes");
+    await d1(
+      "INSERT INTO guest_item (id, session_id, r2_key, bytes, type, sha256, name, created_at) VALUES (?, ?, ?, 11, 'pdf', '', 'n', 1)",
+      ...[item, `of-${item}`, `g/${item}`],
+    );
+    await showing(scr.ref, { source: "guest", ref: `g/${item}` });
+    return { s: scr.ref, item };
+  }
+
+  // Break: the reported guest file is gone at session end, or every report on it makes another copy.
+  it("OSA-02 reports on a shown guest file share one copy, each with its own period", async () => {
+    const { s, item } = await showingGuestFile();
+    for (const category of ["illegal_content", "child_safety", "copyright"])
+      expect((await send({ s, category })).status).toBe(201);
+    const rows = await d1("SELECT r2_key FROM hold WHERE file_id = ?", item);
+    expect([rows.length, new Set(rows.map((r) => r.r2_key)).size]).toEqual([3, 1]);
+    expect((await holdsOf(item)).map((r) => r.days).sort()).toEqual([14, 14, 365]);
+    expect(await copyOf(item)).toBe("guest bytes");
+    expect(await count("SELECT count(*) AS n FROM report WHERE guest_file_id = ?", item)).toBe(3);
+  });
+
+  // Break: ending an ordinary report's hold deletes the copy a child-safety report needs.
+  it("OSA-02 releasing one report's hold leaves the copy another report still holds", async () => {
+    const { s, item } = await showingGuestFile();
+    const call = await asAdmin();
+    await send({ s, category: "child_safety", detail: "severe" });
+    await send({ s, category: "copyright", detail: "plain" });
+    const idOf = async (detail: string) =>
+      (await d1("SELECT id FROM report WHERE guest_file_id = ? AND detail = ?", item, detail))[0]?.id as string;
+    const release = async (detail: string) => {
+      expect((await call(`reports/${await idOf(detail)}/release`, { reason: "x" })).status).toBe(200);
+      await releaseHolds(env, Date.now());
+    };
+    await release("plain");
+    expect(await copyOf(item)).toBe("guest bytes");
+    // Break: a child abuse report's hold ends, and its file's public item opens, with nobody having decided.
+    const severe = `reports/${await idOf("severe")}`;
+    expect((await call(`${severe}/release`, { reason: "x" })).body.code).toBe("wrong_state");
+    expect(await copyOf(item)).toBe("guest bytes");
+    expect((await call(`${severe}/resolve`, { action: "dismiss", reason: "x" })).status).toBe(200);
+    await release("severe");
+    expect([await copyOf(item), await holdsOf(item)]).toEqual([null, []]);
+  });
+
+  // Break: the admin learns of a child-safety report only after its copy, or never if the sender leaves.
+  it("OSA-06 the admin is mailed and the file marked as held before the copy runs", async () => {
+    const { s, item } = await showingGuestFile();
+    let finish: () => void = () => {};
+    const slow = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const bucket = env.GUEST_FILES;
+    const GUEST_FILES = { head: (k: string) => bucket.head(k), get: (k: string) => slow.then(() => bucket.get(k)) };
+    const ctx = createExecutionContext();
+    const body = { category: "child_safety", detail: "slow", turnstile: "t", s };
+    const vars = { ...env, ...TURNSTILE, GUEST_FILES };
+    const res = await worker.fetch(request("/api/reports", { body }) as never, vars as never, ctx);
+    expect(res.status).toBe(201);
+    await vi.waitFor(() => expect(mails()).toHaveLength(1));
+    expect(await d1("SELECT copied_at FROM hold WHERE file_id = ?", item)).toEqual([{ copied_at: null }]);
+
+    // Break: the session ends while the copy is pending, and its clean-up deletes the only original.
+    const drop = new R2GuestDrop(
+      bucketOf(env.GUEST_FILES),
+      dbOf(env.DB),
+      Date.now,
+      spendFor(env, () => ({})),
+    );
+    await drop.purge(`of-${item}`, `g/${item}`);
+    expect(await env.GUEST_FILES.head(`g/${item}`)).not.toBeNull();
+
+    finish();
+    await waitOnExecutionContext(ctx);
+    expect(await copyOf(item)).toBe("guest bytes");
+    await drop.purge(`of-${item}`, null);
+    expect(await env.GUEST_FILES.head(`g/${item}`)).toBeNull();
+  });
+
+  // Break: the member whose phone showed the reported file signs out, which ends the room, and the evidence goes with it.
+  it.each([
+    ["is made", false],
+    ["is still pending", true],
+  ])(
+    "OSA-02 a sign-out that ends the room leaves a reported guest file's copy, when the copy %s",
+    async (_name, pending) => {
+      const { m, scr, pid } = await pairedMember();
+      const bytes = validPdf();
+      const { fileId } = await stagePut(pid, bytes);
+      const item = String(fileId);
+      expect((await api("/api/approve", as(m.sid, { body: { ids: [], staged: [item] }, auth: pid }))).status).toBe(200);
+      const state = async () => (await api<J>("/api/screen/state", { auth: scr.sid })).body;
+      const shown = { item: (await state()).items[0].id, page: 1, present: false, seq: 1 };
+      expect((await api("/api/screen/shown", { body: shown, auth: scr.sid })).status).toBe(200);
+      const [row] = await d1("SELECT r2_key FROM guest_item WHERE id = ?", item);
+      const original = () => env.GUEST_FILES.head(String(row?.r2_key));
+
+      if (pending)
+        await holdFiles(env, { reportId: newId(), target: { fileIds: [item] }, pendingOnly: true }, Date.now());
+      else expect((await send({ s: scr.ref, category: "child_safety" })).status).toBe(201);
+      expect((await api("/api/me/signout", as(m.sid, { body: {} }))).status).toBe(200);
+      expect((await state()).state).toBe("ended");
+      expect((await original()) !== null).toBe(pending);
+
+      if (pending) await settleHolds(env, Date.now() + 3_600_000);
+      const [held] = await d1("SELECT r2_key FROM hold WHERE file_id = ? AND copied_at IS NOT NULL", item);
+      const copy = await env.LIBRARY.get(String(held?.r2_key));
+      expect(new Uint8Array((await copy?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(bytes);
+    },
+  );
+
+  // Break: ordinary reports fill the allowance, and a child-safety report gets no copy, unseen.
+  it("OSA-06 ordinary reports stop at half the cap; a refused copy still takes the report and shows", async () => {
+    const [plain, severe, late] = [await showingGuestFile(), await showingGuestFile(), await showingGuestFile()];
+    const fill = (bytes: number) =>
+      d1(
+        "INSERT OR REPLACE INTO hold (id, file_id, bucket, r2_key, created_at, release_after, copied_at, bytes) VALUES ('full', 'other', 'library', 'h/full', 1, ?, 1, ?)",
+        ...[Date.now() + DAYS, bytes],
+      );
+    const call = await asAdmin();
+    const refused = async (item: string) => {
+      const listed = (await call("reports")).body.reports as J[];
+      const [row] = await d1("SELECT id FROM report WHERE guest_file_id = ?", item);
+      return listed.find((r) => r.id === row?.id)?.copyRefused;
+    };
+    await fill(COPIES_MAX_BYTES / 2 - 10);
+    expect((await send({ s: plain.s })).status).toBe(201);
+    expect((await send({ s: severe.s, category: "child_safety" })).status).toBe(201);
+    expect([await copyOf(plain.item), await refused(plain.item)]).toEqual([null, true]);
+    expect([await copyOf(severe.item), await refused(severe.item)]).toEqual(["guest bytes", false]);
+    await fill(COPIES_MAX_BYTES);
+    clearDevMailbox();
+    expect((await send({ s: late.s, category: "child_safety" })).status).toBe(201);
+    expect(mails()[0]?.text).toContain("No copy could be kept. Use Hold now, while the file is on the Screen.");
+    expect(mails()[0]?.text).toContain("Storage for the copies of ordinary reports is full.");
+    expect((await call("reports")).body.ordinaryCopiesFull).toBe(true);
+    expect([await copyOf(late.item), await refused(late.item)]).toEqual([null, true]);
+    await d1("DELETE FROM hold WHERE id = 'full'");
+    expect((await call("reports")).body.ordinaryCopiesFull).toBe(false);
+  });
+
+  // Break: copies of members' files are outside every limit, and a stranger's reports can store without end.
+  it("OSA-06 a member's file counts towards the limit on copies; an admin's Hold has none", async () => {
+    const [m, scr, call] = [await member(), await screen("live"), await asAdmin()];
+    const file = await libraryFile(m.id, {}, "theirs");
+    await showing(scr.ref, { source: "library", ref: file.ref }, m.id);
+    await d1(
+      "INSERT INTO hold (id, file_id, bucket, r2_key, created_at, release_after, copied_at, bytes) VALUES ('full', 'other', 'library', 'h/full', 1, ?, 1, ?)",
+      ...[Date.now() + DAYS, COPIES_MAX_BYTES],
+    );
+    expect((await send({ s: scr.ref, category: "child_safety" })).status).toBe(201);
+    expect(await holdsOf(file.id)).toEqual([]);
+    const [row] = await d1("SELECT id FROM report WHERE file_id = ?", file.id);
+    expect((await call(`reports/${row?.id}/hold`, { reason: "x" })).body).toMatchObject({ held: 1 });
+    await d1("DELETE FROM hold WHERE id = 'full'");
+  });
+
+  // Break: a request cut off before its mail leaves the admin unmailed for ever, though the sender tries again.
+  it("OSA-06 a retry of a report whose mail never went is mailed once", async () => {
+    const [key, detail] = [crypto.randomUUID(), `cut ${crypto.randomUUID()}`];
+    const post = () => send({ category: "child_safety", detail }, { key });
+    await post();
+    await d1("UPDATE report SET mailed_at = NULL WHERE detail = ?", detail);
+    clearDevMailbox();
+    await post();
+    await post();
+    expect(mails()).toHaveLength(1);
+  });
+
+  // Break: one of two holds at once fails because the file went, and takes the other's finished copy's rows with it.
+  it("OSA-02 a hold whose copy fails after another finished one keeps both", async () => {
+    const [m, one, two] = [await member(), newId(), newId()];
+    const file = await libraryFile(m.id, {}, "kept");
+    const hold = (reportId: string, over: Partial<typeof env> = {}) =>
+      holdFiles({ ...env, ...over }, { reportId, target: { fileIds: [file.id] } }, Date.now());
+    let first = false;
+    // The second hold has its row and is about to copy: the first runs whole, then the file goes.
+    const DB = {
+      prepare: (sql: string) => {
+        const statement = env.DB.prepare(sql);
+        if (!sql.startsWith("UPDATE hold SET copied_at = NULL")) return statement;
+        return {
+          bind: (...values: unknown[]) => ({
+            run: async () => {
+              await hold(one);
+              first = true;
+              await env.LIBRARY.delete(file.key);
+              return statement.bind(...values).run();
+            },
+          }),
+        };
+      },
+    };
+    const LIBRARY = {
+      head: (key: string) => env.LIBRARY.head(key),
+      get: (key: string) => env.LIBRARY.get(key),
+      put: (key: string, body: ReadableStream) =>
+        first ? body.cancel().then(() => Promise.reject(new Error("the source went"))) : env.LIBRARY.put(key, body),
+    };
+    await hold(two, { DB, LIBRARY } as never);
+    expect(await d1("SELECT count(*) AS n FROM hold WHERE file_id = ? AND copied_at IS NOT NULL", file.id)).toEqual([
+      { n: 2 },
+    ]);
+    expect(await copyOf(file.id)).toBe("kept");
+  });
+
+  // Break: a member deletes the reported file before anyone has looked.
+  it.each([
+    ["child_safety", 1],
+    ["copyright", 0],
+  ])("OSA-02 a %s report on a member's library file makes %i copy at once", async (category, copies) => {
+    const [m, scr] = [await member(), await screen("live")];
+    const file = await libraryFile(m.id, {}, "theirs");
+    await showing(scr.ref, { source: "library", ref: file.ref }, m.id);
+    expect((await send({ s: scr.ref, category })).status).toBe(201);
+    expect(await holdsOf(file.id)).toHaveLength(copies);
+  });
+
+  // Break: two reports at the same moment make two copies.
+  it("OSA-02 holds of one file at the same moment share one copy", async () => {
+    const [m, one, two] = [await member(), newId(), newId()];
+    const file = await libraryFile(m.id, {}, "a");
+    await Promise.all(
+      [one, two].map((reportId) => holdFiles(env, { reportId, target: { fileIds: [file.id] } }, Date.now())),
+    );
+    const rows = await d1("SELECT r2_key FROM hold WHERE file_id = ?", file.id);
+    expect([rows.length, new Set(rows.map((r) => r.r2_key)).size]).toEqual([2, 1]);
+  });
+
+  // Break: a hold that joins a copy while it is being released is left with a row that says kept, and no copy.
+  it.each(["before the release claims the row", "while the object is being deleted"])(
+    "OSA-02 a hold that arrives %s still has its copy",
+    async (when) => {
+      const [m, one, two] = [await member(), newId(), newId()];
+      const file = await libraryFile(m.id, {}, "kept");
+      const hold = (reportId: string) => holdFiles(env, { reportId, target: { fileIds: [file.id] } }, Date.now());
+      await hold(one);
+      await d1("UPDATE hold SET release_after = 1 WHERE report_id = ?", one);
+      let arrived = false;
+      const arrive = async () => {
+        if (arrived) return;
+        arrived = true;
+        await hold(two);
+      };
+      const DB = {
+        prepare: (sql: string) => {
+          const statement = env.DB.prepare(sql);
+          // The release's first write, or in the old order the read it acted on.
+          if (when !== "before the release claims the row" || !/^(UPDATE|DELETE)|AS shared/.test(sql)) return statement;
+          return {
+            bind: (...values: unknown[]) => {
+              const bound = statement.bind(...values);
+              return { run: () => arrive().then(() => bound.run()), first: () => arrive().then(() => bound.first()) };
+            },
+          };
+        },
+        batch: env.DB.batch.bind(env.DB),
+      };
+      const LIBRARY = {
+        get: (key: string) => env.LIBRARY.get(key),
+        delete: async (key: string) => {
+          if (when === "while the object is being deleted") await arrive();
+          await env.LIBRARY.delete(key);
+        },
+      };
+      await releaseHolds({ DB, LIBRARY }, Date.now());
+      expect(arrived).toBe(true);
+      const [row] = await d1("SELECT r2_key, copied_at FROM hold WHERE report_id = ?", two);
+      expect(row?.copied_at).not.toBeNull();
+      expect(await (await env.LIBRARY.get(String(row?.r2_key)))?.text()).toBe("kept");
+    },
+  );
+
+  // Break: a report that names no file holds the files of whoever used that screen last.
+  it("OSA-02 a hold from a report that names no file is refused", async () => {
+    const [m, call, scr] = [await member(), await asAdmin(), newId()];
+    await libraryFile(m.id, {}, "a");
+    await d1(
+      "INSERT INTO session (id, screen_ref, mode, kind, claimed_at, user_id) VALUES (?, ?, 'live', 'owner', 1, ?)",
+      ...[scr, scr, m.id],
+    );
+    const report = await reportOn({ category: "other", sessionId: scr });
+    expect((await call(`reports/${report}/hold`, { reason: "x" })).status).toBe(400);
+  });
+
+  // Break: a file disabled for a report filed with the NCA comes back through another report on it.
+  it("OSA-05 a file a filed report names is not re-enabled through another report", async () => {
+    const [m, call] = [await member(), await asAdmin()];
+    const file = await libraryFile(m.id, { disabled_at: 1 }, "a");
+    const filed = await reportOn({ category: "child_safety", fileId: file.id });
+    const other = await reportOn({ category: "copyright", fileId: file.id });
+    await call(`reports/${filed}/nca`, { reference: "NCA-3" });
+    expect((await call(`reports/${other}/enable`, { reason: "x" })).body.code).toBe("forbidden");
+    expect(await d1("SELECT disabled_at FROM library_file WHERE id = ?", file.id)).toEqual([{ disabled_at: 1 }]);
+  });
+
+  // Break: a filed report's copy ends through a later report on the same member, or through the member's release.
+  it.each(["the filing first", "the other hold first"])(
+    "OSA-02 %s: nothing done for another report or for the member ends a filed report's copies",
+    async (order) => {
+      const [m, call] = [await member(), await asAdmin()];
+      const [x, y, z] = [
+        await libraryFile(m.id, { created_at: Date.now() - DAYS }, "x"),
+        await libraryFile(m.id, { created_at: Date.now() - DAYS }, "y"),
+        await libraryFile(m.id, { created_at: Date.now() - DAYS }, "z"),
+      ];
+      const a = await reportOn({ category: "child_safety", fileId: x.id });
+      const b = await reportOn({ category: "child_safety", fileId: z.id });
+      const file = () => call(`reports/${a}/nca`, { reference: "NCA-4" });
+      await call(`reports/${a}/hold`, { reason: "x" });
+      if (order === "the filing first") await file();
+      await call(`reports/${b}/hold`, { reason: "x" });
+      if (order !== "the filing first") await file();
+      await call(`reports/${b}/release`, { reason: "x" });
+      await call(`members/${m.id}/release`, { reason: "x" });
+      await releaseHolds(env, Date.now());
+      for (const f of [x, y, z]) expect(await copyOf(f.id), f.id).not.toBeNull();
+    },
+  );
+
+  // Break: the member's release ends the copy a child-safety report made.
+  it("OSA-02 a member's release leaves a child-safety report's copy to that report", async () => {
+    const [m, call] = [await member(), await asAdmin()];
+    const file = await libraryFile(m.id, {}, "a");
+    const report = await reportOn({ category: "child_safety", fileId: file.id });
+    await call(`reports/${report}/hold`, { reason: "x" });
+    expect((await call(`members/${m.id}/release`, { reason: "x" })).body.code).toBe("forbidden");
+    await call(`reports/${report}/resolve`, { action: "dismiss", reason: "x" });
+    expect((await call(`reports/${report}/release`, { reason: "x" })).body).toEqual({ heldUntil: null });
+  });
+
+  // Break: the list stops at 100 rows, and the reports past it can never be reached.
+  it("the report list pages by cursor, open reports first, each report once", async () => {
+    const call = await asAdmin();
+    for (let i = 0; i < 105; i++)
+      await d1(
+        "INSERT INTO report (id, created_at, channel, category, detail, status) VALUES (?, ?, 'site', 'other', 'x', ?)",
+        ...[newId(), i % 3, i % 2 ? "open" : "resolved"],
+      );
+    const seen: J[] = [];
+    for (let next = ""; ; ) {
+      const { body } = await call(`reports${next ? `?after=${next}` : ""}`);
+      seen.push(...body.reports);
+      if (!body.next) break;
+      next = body.next;
+    }
+    expect([seen.length, new Set(seen.map((r) => r.id)).size]).toEqual([105, 105]);
+    expect(seen.map((r) => r.status === "open").indexOf(false)).toBe(52);
+    expect((await call("reports?after=1.x")).status).toBe(400);
   });
 });
 

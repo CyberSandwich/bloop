@@ -59,13 +59,14 @@ const OWN = {
   quota_exceeded: [NO_SPACE_TITLE, NO_SPACE_LINE],
   library_full: ["Library Full", "Delete files you don't need"],
   rate_limited: ["Too Many Uploads", "Wait a minute"],
+  limit_reached: ["Limit Reached", "Try again later"],
   service_busy: ["Bloop Is Busy", FEW_MINUTES],
   auth_required: ["Log In to Add Files", ""],
 };
 /** Refusals titled "Not Added": the line, or a function of the name. @type {Record<string, string | ((name: string) => string)>} */
 const CANT = {
   internal: FEW_MINUTES,
-  unauthorized: "Pair this phone again",
+  unauthorized: "Scan the code again",
   forbidden_origin: "Reload this page",
   unsupported_media_type: ADD_AGAIN,
   service_down: FEW_MINUTES,
