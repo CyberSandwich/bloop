@@ -344,13 +344,25 @@ export function followMark(says, host) {
   let upTo = null;
   let rows = 1;
 
+  /** The lines so far, the one it is at too: it is as wide as the widest row of them, and never narrower from line to line. */
+  function said() {
+    if (upTo?.matches(".says-ouch")) return [upTo];
+    const all = [...(upTo?.parentElement ?? view ?? says).children];
+    return upTo ? all.slice(0, all.indexOf(upTo) + 1) : all;
+  }
+  /** Where its longest row ends. @param {Element} line */
+  function right(line) {
+    const words = new Range();
+    words.selectNodeContents(line);
+    return words.getBoundingClientRect().right;
+  }
+
   /** Takes the cut toward its size; the tail keeps its place on the edge. @param {DOMRect} box @param {number} s */
   function grow(box, s) {
     const css = getComputedStyle(says);
     const [side, foot] = [Number.parseFloat(css.paddingRight), Number.parseFloat(css.paddingBottom)];
-    // A greeting or a cry is as wide as its words; from the next line on, the whole width.
     const line = upTo?.getBoundingClientRect();
-    const wide = line && upTo?.matches("h1, strong, .says-ouch") ? line.right - box.x + side : box.width;
+    const wide = tall() ? box.width : Math.max(...said().map(right)) - box.x + side;
     const high =
       line && !tall()
         ? line.y - box.y + Math.min(line.height, rows * Number.parseFloat(css.lineHeight)) + foot

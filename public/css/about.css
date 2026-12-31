@@ -200,6 +200,16 @@ body::before {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  /* Its box, larger than the glass and moved with it, may lie on a button: only the glass takes a tap (it is cut to its
+     outline), and the words where they scroll (about.js). */
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  > .says-pane,
+  > .says-words[tabindex],
+  > .says-words[tabindex] ~ .says-more {
+    pointer-events: auto;
+  }
 }
 .says-pane,
 .says-line {
@@ -207,7 +217,6 @@ body::before {
   z-index: -1;
   /* about-bubble.js's ROOM */
   inset: -24px;
-  pointer-events: none;
 }
 .says-line {
   width: calc(100% + 48px);
