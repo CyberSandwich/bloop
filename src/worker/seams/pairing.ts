@@ -1,14 +1,15 @@
 // Pairing seam: what the Screen and Directory objects offer the Worker.
 import type {
   ClaimResponse,
-  CodeView,
   ErrorCode,
   FileType,
   Kind,
   LinkPurpose,
   LinkResponse,
+  ListFolder,
   MatchResponse,
   Mode,
+  ModuleCommand,
   PairingAccountError,
   PhoneItemExtra,
   PhoneView,
@@ -17,10 +18,12 @@ import type {
   ScreenView,
   ShownCommand,
 } from "../../shared/protocol.ts";
-import type { ItemDraft } from "../items.ts";
+import type { ModuleStart } from "../do/modules.ts";
+import type { ItemDraft, SentLink } from "../items.ts";
 import type { FileRef, StagedRow } from "../machine.ts";
+import type { GuestPolicy } from "./guest-drop/index.ts";
 import type { ClientClass } from "./open-path/links.ts";
-import type { NotesTarget, Pinned } from "./open-path/lookups.ts";
+import type { Pinned } from "./pairing/lookups.ts";
 
 /** What a route hands a creating call for its Idempotency-Key: idem.ts's `fresh` hashes, plus the key's owner. */
 export interface IdemKey {
@@ -36,6 +39,15 @@ export interface IdemKey {
  */
 export type Result<T, E = ErrorCode | PairingAccountError> = { ok: true; value: T } | { ok: false; error: E };
 
+/** The switches a new upload meets: the guest policy in force on a live screen, and `demo_drop` on a demo one. */
+export interface DropSwitches {
+  guestDrop: GuestPolicy;
+  demoDrop: string;
+}
+
+/** What each approved module's game starts from, by the item's ref. */
+export type ModuleStarts = Record<string, ModuleStart>;
+
 /** What Add a File learns of a pairing before it stores a byte. */
 export interface StageSession {
   sessionId: string;
@@ -44,6 +56,8 @@ export interface StageSession {
   byOwner: boolean;
   /** `accountOf` the pairing: the signed-in owner an added file is also saved for; null for a guest or a demo owner. */
   accountId: string | null;
+  /** A demo screen's pairing. */
+  demo: boolean;
 }
 
 /** The account `account_only` counts and a staged file is metered on: a signed-in owner's. A demo screen lets anyone claim as owner, signed out. */
@@ -64,10 +78,11 @@ export interface UsedLink {
   userId: string | null;
   /** The pinned phone session's public id: the library source serves only while that session lives. */
   phoneSession: string | null;
+  /** The phone's own download: saved under the file's own name. */
+  phone?: true;
 }
 export interface PhoneInfo {
   kind: Kind;
-  ipHash: string;
   userId: string | null;
   /** The sign-in's `phone_session.public_id`, pinned with `userId` (ADR 0015). */
   phoneSession?: string | null;
@@ -80,13 +95,12 @@ export interface PhoneInfo {
  */
 export interface PairingStore {
   create(input: { screenRef: string; mode: Mode; roomId: string | null }): Promise<Result<ScreenCreated>>;
-  nextCode(sid: string): Promise<Result<CodeView>>;
-  /** Live: answers the three `choices` and no match (PAIR-14). `idem` keeps the answer for the route's replay. */
+  /** The pairing is whole at once: `match` and `choices` are null (PAIR-14). `idem` keeps the answer for the route's replay. */
   claim(code: string, phone: PhoneInfo, idem?: IdemKey): Promise<Result<ClaimResponse>>;
   /** The first claim answer stored for an Idempotency-Key hash (idem.ts `IdemStore.find`), its pid derived again. */
   idemFind(owner: string, keyHash: string, since: number): Promise<{ bodyHash: string; stored: ClaimResponse } | null>;
   /**
-   * The phone's pick; a wrong one cancels the claim and answers `match_wrong`; a repeat after a right one is a no-op.
+   * The phone's pick on a claim an older build left open; a wrong one cancels the claim and answers `match_wrong`; a repeat after a right one is a no-op.
    * With `idem`, the answer is kept for the key, scoped to the pairing.
    */
   match(pid: string, choice: string, idem?: Omit<IdemKey, "owner">): Promise<Result<MatchResponse>>;
@@ -100,7 +114,7 @@ export interface PairingStore {
   /**
    * The Worker resolves `items` from the source's list; the object refuses an empty list, a repeat or more than
    * MAX_ITEMS (`bad_request`), a live pick not yet made (`match_required`), and a `cookieUser` other than the
-   * claim's pinned user (`pairing_invalid`, signed out included).
+   * claim's pinned user (`pairing_invalid`, signed out included). `links`: a guest's or a demo phone's alone.
    */
   approve(
     pid: string,
@@ -108,26 +122,47 @@ export interface PairingStore {
     cookieUser: string | null,
     extra?: Record<string, PhoneItemExtra>,
     staged?: string[],
+    starts?: ModuleStarts,
+    folders?: ListFolder[],
+    links?: SentLink[],
+  ): Promise<Result<PhoneView>>;
+  /** Items taken out of a live session that runs, never its last, or with `undo` put back where they were: all or none. */
+  removeItems(pid: string, items: string[], undo: boolean, cookieUser: string | null): Promise<Result<PhoneView>>;
+  /**
+   * Library entries added behind the items of a session that runs, all or none, with `approve`'s checks. One it has
+   * already is `wrong_state`, more than MAX_ITEMS in all `session_full`. Nothing launches.
+   */
+  addItems(
+    pid: string,
+    items: ItemDraft[],
+    cookieUser: string | null,
+    extra: Record<string, PhoneItemExtra>,
+    starts: ModuleStarts,
+    folders?: ListFolder[],
   ): Promise<Result<PhoneView>>;
   /**
-   * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
-   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses.
+   * One act in a module of the session. `on`: the switches as the Worker read them. `open`: modules; shut, nothing is
+   * taken. `text`: the audience may be asked for words of its own, and they may be shown.
    */
-  stageSession(pid: string): Promise<Result<StageSession>>;
+  moduleAct(pid: string, command: ModuleCommand, on: { open: boolean; text: boolean }): Promise<Result<PhoneView>>;
+  /**
+   * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
+   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses. The call that starts an
+   * upload brings the switches; the later calls of one under way do not, so it finishes or is cancelled.
+   */
+  stageSession(pid: string, starting?: DropSwitches): Promise<Result<StageSession>>;
   /** A file the phone started adding, ready or not; the object refuses more than MAX_ITEMS (`session_full`). */
   stageAdd(pid: string, row: StagedRow): Promise<Result<PhoneView>>;
   /** The bytes are whole and checked: the row takes the server's type and size and may be approved. */
   stageReady(pid: string, id: string, type: FileType, size: number): Promise<Result<PhoneView>>;
   /** The phone cancels a file it added; its object is deleted. An unknown id changes nothing. */
   stageRemove(pid: string, id: string): Promise<Result<PhoneView>>;
-  /** Where an item's notes live, for the paired phone only, or null for any miss (NOTES-01). */
-  notesTarget(pid: string, itemId: string): Promise<NotesTarget | null>;
   /** The pinned user and sign-in, for the routes' cookie check. */
   pinnedUser(pid: string): Promise<Result<Pinned>>;
   /**
    * The phone's remote: what the screen should show. Absolute, so a repeat is a no-op, and a `seq` not above the
    * phone's last applied one changes nothing. The item must be a file in the approved list and the page within its
-   * pages; live, the phone a confirmed owner and the item a deck, PDF or doc.
+   * pages; live, the phone a confirmed owner's, or a guest's that sent the item itself.
    */
   control(pid: string, command: ShownCommand): Promise<Result<PhoneView>>;
   /** The screen reports its own tap, so the phone's highlight stays true. Same rules as `control`, with its own `seq`. */
@@ -140,8 +175,8 @@ export interface PairingStore {
   /** The screen's answer to ask `n`: whether its browser opened the tab. A stale `n` or a second answer changes nothing. */
   linkOpened(sid: string, n: number, opened: boolean, refused?: true): Promise<Result<ScreenView>>;
   /**
-   * The session ends `seconds` from now, but never past its approval plus the mode's cap. Absolute, so a repeat sets
-   * about the same end again. Approved, opening and open only (`wrong_state` otherwise), in both modes; one that
+   * The session ends `seconds` from now if nothing more is done in it, a demo never past its cap. Absolute, so a repeat
+   * sets about the same end again. Approved, opening and open only (`wrong_state` otherwise), in both modes; one that
    * arrives at or after the end ends the session and answers `session_ended`.
    */
   setLength(pid: string, seconds: number): Promise<Result<PhoneView>>;
@@ -150,8 +185,8 @@ export interface PairingStore {
   /** From waiting, there is no session: the object closes (codes removed, storage deleted, demo slot released). */
   endFromScreen(sid: string): Promise<Result<ScreenView>>;
   endFromPhone(pid: string): Promise<Result<PhoneView>>;
-  /** Polling fallback. A screen poll also rotates the code when it is due, and binds links to its address `ip`. */
-  screenView(sid: string, ip: string): Promise<Result<ScreenView>>;
+  /** Polling fallback. A screen poll also rotates the code when it is due, and binds links to its address `ip`; `modules`: its page can draw them. */
+  screenView(sid: string, ip: string, modules?: boolean): Promise<Result<ScreenView>>;
   phoneView(pid: string): Promise<Result<PhoneView>>;
   /**
    * Mints one more link for an approved file (a download, the PDF or image view, or a relaunch) and pushes it to the
@@ -160,7 +195,13 @@ export interface PairingStore {
    * converted yet is `wrong_state`. `approvedAt` is the session the screen asks for; any other is
    * `link_revoked`.
    */
-  mintFallback(sid: string, mode: LinkPurpose, item: number | null, approvedAt: number): Promise<Result<LinkResponse>>;
+  mintFallback(
+    sid: string,
+    mode: LinkPurpose,
+    item: number | null,
+    approvedAt: number,
+    id?: string,
+  ): Promise<Result<LinkResponse>>;
   /**
    * An /f/ request arrived. Applies the link rules without counting a fetch and answers the link's purpose, so the
    * route can rate-limit before `useLink`: a refused request never spends a fetch (VID-02). Audits a refusal.
@@ -185,7 +226,7 @@ export interface CodeDirectory {
    * so the code is never spent, and is no miss: the phone signs in and claims it. A guest claim the drop refuses
    * answers that refusal unrouted for any code but a demo one, whether it exists or not, and is no miss.
    */
-  lookup(code: string, ipHash: string, now: number, who: ClaimWho): Promise<Lookup>;
+  lookup(code: string, netHash: string, now: number, who: ClaimWho): Promise<Lookup>;
   remove(code: string): Promise<void>;
 }
 
@@ -193,6 +234,8 @@ export interface CodeDirectory {
 export interface ClaimWho {
   kind: Kind;
   signedIn: boolean;
+  /** The signed-in member's id, which their misses count on; absent for anyone else. */
+  account?: string | null;
   guestRefusal: GuestRefusal | null;
 }
 export type GuestRefusal = "drop_disabled" | "pass_required";
@@ -206,27 +249,9 @@ export type Lookup =
 /** The limits on concurrent demo sessions, held in the same object as the codes. */
 export interface DemoCap {
   /**
-   * False when `cap` demo screens already hold a slot, or this IP hash already holds `perIp`. A slot lapses
+   * False when `cap` demo screens already hold a slot, or this network hash already holds `perIp`. A slot lapses
    * after `holdMs`, when its session ends, or on release.
    */
-  demoReserve(screenRef: string, ipHash: string, holdMs: number, cap: number, perIp: number): Promise<boolean>;
+  demoReserve(screenRef: string, netHash: string, holdMs: number, cap: number, perIp: number): Promise<boolean>;
   demoRelease(screenRef: string): Promise<void>;
-}
-
-/** Two numbers are apart when they differ in both digits and neither is the other's digit swap (37 and 73). Symmetric. */
-const apart = (a: string, b: string): boolean => a[0] !== b[0] && a[1] !== b[1] && b !== `${a[1]}${a[0]}`;
-
-/**
- * The live pick's three choices (PAIR-14): the match and two decoys, all three pairwise apart, in ascending order. A
- * glance at either digit tells any two apart, and no decoy shares a digit or a swap with the other decoy: a pair that
- * did (37 and 31) would single out the third as the match. The order is a function of the set, so it leaks nothing;
- * a shuffle is not needed. `rand(n)` answers a uniform integer in [0, n); the Screen object passes `randomInt` (ids.ts).
- */
-export function drawChoices(match: string, rand: (n: number) => number): string[] {
-  if (!/^\d{2}$/.test(match)) throw new RangeError("match: two digits");
-  const all = Array.from({ length: 100 }, (_, n) => String(n).padStart(2, "0"));
-  const pick = (from: readonly string[]): string => from[rand(from.length)] as string;
-  const first = pick(all.filter((d) => apart(match, d)));
-  const second = pick(all.filter((d) => apart(match, d) && apart(first, d)));
-  return [match, first, second].sort();
 }

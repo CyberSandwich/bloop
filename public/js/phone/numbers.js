@@ -1,4 +1,4 @@
-// The live number step (design.md "Phone"): the screen's three numbers as the room screen's own number tiles
+// The number step (design.md "Phone"): the screen's three numbers as the room screen's own number tiles
 // (components.css .num-tile), and the person taps the one the screen shows. A right one confirms the claim; a wrong one
 // cancels it server side (PAIR-14), so a second guess never turns three choices into a coin toss. Markup: a.html's
 // #pick, whose skeleton tiles hold the boxes until this lands; its state: core/pick.js. Loaded on the state that needs it.
@@ -7,7 +7,7 @@
 import { createApi } from "../core/api.js";
 import { createPick, LEGEND, SENDING, SLOW } from "../core/pick.js";
 import { toast } from "../core/toast.js";
-import { el } from "../core/ui.js";
+import { el, setText } from "../core/ui.js";
 
 /**
  * Draws the three tiles over the skeleton ones and takes the taps.
@@ -26,14 +26,21 @@ export function mount(c, io) {
       ),
   );
   for (const skel of box.querySelectorAll(".skel")) skel.remove();
-  legend.after(...tiles);
+  const head = /** @type {HTMLElement} */ (box.querySelector(".head"));
+  // Short enough for one line on the smallest phone; the legend says it whole.
+  const title = head.querySelector("strong");
+  if (title) setText(title, "Match the Number");
+  // This step has no title to land on, so the reader hears its legend.
+  legend.textContent = polite.textContent = LEGEND;
+  head.after(...tiles);
   // A live region is in the page, empty, before its words: one shown and filled in the same tick is often not read.
   line.hidden = false;
 
   const pick = createPick(c, {
     ...io,
     post: (path, body, auth, key) =>
-      createApi().call("POST", path, { body, auth, headers: { "Idempotency-Key": key } }),
+      // Given up, the tiles come back: the same number again has the same key, so it lands once.
+      createApi().call("POST", path, { body, auth, headers: { "Idempotency-Key": key }, timeout: 30_000 }),
     // The tapped tile fills ink at once, the other two wait; the legend says it is sending.
     paint: (tapped, slow) => {
       for (const t of tiles) {

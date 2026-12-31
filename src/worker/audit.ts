@@ -1,7 +1,7 @@
 // AuditLog seam. The Screen object calls `record` at each transition;
 // the D1 implementation is audit-d1.ts, picked in stores.ts.
 import type { Actor, ErrorCode, Kind, Mode, PairingAccountError } from "../shared/protocol.ts";
-import type { AuditType, FileRef } from "./machine.ts";
+import type { AuditType, FileRef, StartCause } from "./machine.ts";
 
 /** Where a session sits, so the first event can create its `session` row. Never a secret, IP or token. */
 export interface SessionContext {
@@ -25,6 +25,8 @@ export interface AuditEvent {
   actor: Actor;
   type:
     | AuditType
+    /** A live session nothing opened in time, or before its end (REL-16): `cause` is a StartCause. */
+    | "start.failed"
     | "grant.created"
     | "grant.deleted"
     | "user.erased"
@@ -36,7 +38,7 @@ export interface AuditEvent {
     fileName?: string;
     source?: FileRef["source"];
     purpose?: string;
-    cause?: ErrorCode | PairingAccountError;
+    cause?: ErrorCode | PairingAccountError | StartCause;
     reason?: string;
     bytes?: number;
     ipMatch?: boolean;
@@ -77,7 +79,8 @@ export interface AuditQuery {
 }
 
 export interface AuditLog {
-  record(e: AuditEvent): Promise<void>;
+  /** `again`: a try before this one may have written the row, so one already there is not written twice. */
+  record(e: AuditEvent, again?: boolean): Promise<void>;
   /** Most recently recorded first; the cursor is the unique `id` of the last row, never a timestamp (rows tie on `at`). */
   forUser(userId: string, limit: number, beforeId?: number): Promise<AuditRow[]>;
   /** IT export of `[from, to)`. CSV cells starting with = + - @ tab or CR get a leading apostrophe. */

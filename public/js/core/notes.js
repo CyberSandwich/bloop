@@ -1,104 +1,123 @@
-// The presenter's notes on the phone (design.md section 7, Phone page): one component, its box, its scrolling and its
-// empty state, loaded by the remote (core/remote-ui.js) on the first Present of a paged item, with its stylesheet. The
-// layout that places it is `mount`. The text is only ever set as text.
-/** @import {Shown} from "../../../src/shared/protocol.ts" */
+// The presenter's notes on the phone (design.md section 7, Phone page): one component, its box and its
+// scrolling, loaded by the remote (core/remote-ui.js) on the first Present of a paged item, with its stylesheet. Where it
+// stands is the remote's. The text is only ever set as text, its bold, italics and lists as elements of ours.
+/** @import {NoteLine, Shown} from "../../../src/shared/protocol.ts" */
 /** @import {PhonePage} from "../types.js" */
 /** @import {Api} from "./api.js" */
 import { createApi } from "./api.js";
 import { pagesOf } from "./demo.js";
-import { ICONS } from "./icons.js";
+import { markEdges } from "./edges.js";
 import { styled } from "./lazy.js";
-import { el, icon } from "./ui.js";
+import { el } from "./ui.js";
 
 await styled("/css/notes.css");
 
-/** One page's note, "" when it has none: a note of only blanks is none. @param {string[]} notes @param {number} page 1-based */
-function noteFor(notes, page) {
-  const note = notes[page - 1] ?? "";
-  return note.trim() === "" ? "" : note;
+/** @typedef {{notes: string[], rich: NoteLine[][]}} Notes `rich`: the same with their look, empty where only the words are known */
+
+/** One page's note, null when it has none: a note of only blanks is none. @param {Notes} all @param {number} page 1-based */
+function noteFor(all, page) {
+  const [note = "", lines = []] = [all.notes[page - 1], all.rich[page - 1]];
+  return note.trim() === "" ? null : { note, lines };
 }
 
-/** Whether any page has a note: a file with none keeps the plain layout. @param {string[]} notes */
-const hasNotes = (notes) => notes.some((note) => note.trim() !== "");
+/** @param {NoteLine["runs"]} runs */
+const words = (runs) =>
+  runs.map(({ text, bold, italic }) => {
+    const inner = italic ? el("em", {}, [text]) : text;
+    return bold ? el("strong", {}, [inner]) : inner;
+  });
+
+/** A note's paragraphs, those of a list in lists as deep as they stand. @param {NoteLine[]} lines @returns {HTMLElement[]} */
+function drawn(lines) {
+  /** @type {HTMLElement[]} */
+  const out = [];
+  /** The lists open at this line, the outermost first. @type {HTMLElement[]} */
+  let open = [];
+  for (const { list, level = 0, runs } of lines) {
+    if (!list) {
+      open = [];
+      // An empty paragraph is PowerPoint's own gap: the paragraphs' margin is one already.
+      if (runs.length) out.push(el("p", {}, words(runs)));
+      continue;
+    }
+    const tag = list === "number" ? "ol" : "ul";
+    // Another kind at the same depth is a list of its own.
+    open = open.slice(0, level + 1);
+    if (open[level] && open[level].localName !== tag) open.pop();
+    while (open.length <= level) {
+      const made = el(tag);
+      const into = open.at(-1);
+      if (into) (into.lastElementChild ?? into).append(made);
+      else out.push(made);
+      open.push(made);
+    }
+    open.at(-1)?.append(el("li", {}, words(runs)));
+  }
+  return out;
+}
 
 /**
  * The item's notes, or null when there are none to be had: a failed call, or an answer that is not a list, is no notes.
  * @param {Pick<Api, "get">} api
  * @param {string | null} pid
  * @param {string} item the phone's own item id
- * @returns {Promise<string[] | null>}
+ * @returns {Promise<Notes | null>}
  */
 async function loadNotes(api, pid, item) {
   const res = await api.get(`/api/notes?item=${encodeURIComponent(item)}`, pid);
-  const notes = res.ok ? res.value?.notes : null;
-  return Array.isArray(notes) ? notes.map((note) => (typeof note === "string" ? note : "")) : null;
+  const { notes, rich } = (res.ok && res.value) || {};
+  if (!Array.isArray(notes)) return null;
+  return {
+    notes: notes.map((note) => (typeof note === "string" ? note : "")),
+    rich: Array.isArray(rich) ? rich : [],
+  };
 }
 
-/** The notes box: it scrolls inside itself and keeps its size whatever it holds; a page with no note shows a glass pill. */
+/** The notes box: it scrolls inside itself. */
 function createBox() {
-  const text = el("p", { class: "notes-text" });
-  const none = el("p", { class: "notes-none glass" }, ["No Notes for This Slide"]);
-  const box = el("div", { class: "notes", role: "region", "aria-label": "Notes", tabindex: "0" }, [text, none]);
+  const text = el("div", { class: "notes-text" });
+  const region = { role: "region", "aria-label": "Notes", tabindex: "0" };
+  const box = el("div", { class: "notes", ...region }, [text]);
+  const more = markEdges(box, text);
   let held = "";
   let shown = "";
   return {
     box,
-    /** @param {string} note "" for none @param {string} slide names the slide: a different one starts at the top */
-    show(note, slide) {
+    /** @param {{note: string, lines: NoteLine[]}} o @param {string} slide names the slide: a different one starts at the top */
+    show({ note, lines }, slide) {
       // A new note fades in over a box already placed (an arriving box has its own entry); a restart needs the class off.
+      const same = note === shown && slide === held;
       if (note !== shown && box.isConnected) {
         box.classList.remove("is-swap");
         box.getBoundingClientRect();
         box.classList.add("is-swap");
       }
       shown = note;
-      text.textContent = note;
-      text.hidden = note === "";
-      none.hidden = note !== "";
-      box.classList.toggle("notes-blank", note === "");
+      if (!same) text.replaceChildren(...(lines.length ? drawn(lines) : [el("p", {}, [note])]));
       if (slide !== held) box.scrollTop = 0;
       held = slide;
+      more();
     },
   };
 }
 
 /**
- * Places the box over the panel (the remote puts the preview above it, and takes either away where the column has no
- * room) and, upright, folds the list to the row on screen. Returns the function the remote calls on every paint.
+ * The notes of the slide on screen, in a box the page places. Returns what the remote asks at every paint: the box, filled,
+ * or null where the slide has none: it then has the room.
  * @param {PhonePage} c
  * @param {() => Shown | null | false} at the slide on screen; false while the remote is away
- * @param {() => void} place the remote's own: the fold changes the column, so a tap runs it like a paint does
- * @returns {() => void}
+ * @param {() => void} came the notes are in: the remote paints again
+ * @returns {() => HTMLElement | null}
  */
-export function mount(c, at, place) {
+export function mount(c, at, came) {
   const api = createApi();
-  const list = /** @type {HTMLElement} */ (document.getElementById("file-list"));
-  const panel = /** @type {HTMLElement} */ (document.querySelector(".column > .actions"));
   const { box, show } = createBox();
-  /** Per session and item: a note read for one pairing is never shown for another. @type {Map<string, string[]>} */
+  /** Per session and item: a note read for one pairing is never shown for another. @type {Map<string, Notes>} */
   const held = new Map();
   /** Asked during this Present: a failed call is asked again at the next one, not at every paint. */
   const asked = new Set();
-  let on = false;
-  let folded = true;
-  let item = "";
 
-  function release() {
-    on = false;
-    folded = true;
-    item = "";
-    box.remove();
-    list.classList.remove("notes-folded");
-    for (const x of list.querySelectorAll(".notes-chevron, [aria-expanded]")) {
-      if (x.classList.contains("notes-chevron")) x.remove();
-      else x.removeAttribute("aria-expanded");
-    }
-  }
-
-  /** Where notes.css folds the list (a phone held upright), read from the page, not from a width written here too. */
-  const folding = () => getComputedStyle(list).getPropertyValue("--folds") === "1";
-
-  function update() {
+  return () => {
     const now = at() || null;
     const view = c.view;
     if (!now?.present) asked.clear();
@@ -111,44 +130,12 @@ export function mount(c, at, place) {
       asked.add(key);
       loadNotes(api, c.pid, it.id).then((got) => {
         if (got) held.set(key, got);
-        place();
+        came();
       });
     }
-    if (!now || !it || !notes || !hasNotes(notes)) return release();
-    on = true;
-    if (it.id !== item) {
-      item = it.id;
-      folded = true;
-    }
-    const folds = folding();
-    const row = list.querySelector("[aria-current]");
-    list.classList.toggle("notes-folded", folds && folded);
-    for (const x of list.querySelectorAll(".notes-chevron")) if (!folds || !row?.contains(x)) x.remove();
-    for (const x of list.querySelectorAll("[aria-expanded]")) x.removeAttribute("aria-expanded");
-    if (row && folds) {
-      row.setAttribute("aria-expanded", String(!folded));
-      if (!row.querySelector(".notes-chevron")) {
-        const chevron = icon(ICONS["chevron-up"], true);
-        chevron.classList.add("notes-chevron");
-        row.append(chevron);
-      }
-    }
-    if (!folds || folded) {
-      show(noteFor(notes, now.page), `${it.id}:${now.page}`);
-      if (!box.isConnected) panel.before(box);
-    } else box.remove();
-  }
-
-  // The row on screen is the fold's handle: a tap opens or folds the list and is no command (not "page 1 again").
-  list.addEventListener(
-    "click",
-    (e) => {
-      if (!on || !folding() || !(e.target instanceof Element) || !e.target.closest("[aria-current]")) return;
-      e.stopPropagation();
-      folded = !folded;
-      place();
-    },
-    true,
-  );
-  return update;
+    const note = now && notes ? noteFor(notes, now.page) : null;
+    if (!now || !it || !note) return null;
+    show(note, `${it.id}:${now.page}`);
+    return box;
+  };
 }

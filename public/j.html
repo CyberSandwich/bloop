@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="light">
+    <title>Bloop: Join</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/card.css">
+    <link rel="stylesheet" href="/css/mark.css">
+    <link rel="stylesheet" href="/css/head.css">
+    <link rel="stylesheet" href="/css/code-step.css">
+    <link rel="stylesheet" href="/css/one-card.css">
+    <script type="module" src="/js/join.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#title">Skip to Content</a>
+    <header class="bar">
+      <a class="framed" id="help" href="/help" target="_blank" rel="noopener" data-feature="join-help"><span>Help</span></a>
+    </header>
+    <div id="mascot"></div>
+    <main id="main" class="column auth-card is-bare">
+      <div class="plate narrow" id="card">
+        <div class="head" id="head">
+          <span class="thumb" id="tile" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></svg></span>
+          <h1 id="title" tabindex="-1">Join the Session</h1>
+          <p id="line" aria-live="polite"></p>
+        </div>
+        <div id="step">
+          <div class="actions">
+            <button type="button" class="btn primary" id="go" hidden></button>
+            <a class="btn primary" id="scan" href="/code" hidden>Enter Code</a>
+          </div>
+        </div>
+      </div>
+      <form class="code-step plate" id="named">
+        <div class="ways">
+          <div class="code-box"><input class="field" id="nickname" name="nickname" type="text" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Nickname" aria-label="Nickname"></div>
+          <button type="submit" class="btn primary" id="join" disabled>Join</button>
+        </div>
+      </form>
+      <p class="ground" id="terms"><a href="/privacy">Privacy</a> · <a href="/report">Report</a></p>
+      <p class="small" id="no-script">Reload this page, and turn JavaScript on if it is off</p>
+    </main>
+  </body>
+</html>

@@ -2,16 +2,6 @@
 // revoked, `Clear-Site-Data: "storage"` on the screen's own end) does not depend on this running.
 import { SID_KEY } from "./core/store.js";
 
-/** What a web page cannot clean: surfaced on /it and measured per room (field check T20). */
-export const BEYOND_REACH = [
-  "downloads_folder",
-  "office_recent_list",
-  "office_cache",
-  "jump_lists",
-  "browser_download_history",
-  "temp_internet_files",
-];
-
 /**
  * @param {object} deps
  * @param {{remove(key: string): void}} deps.store the page's session store
@@ -32,7 +22,6 @@ export function createResidue({ store, launcher, storage, cleanUrl }) {
   }
 
   return {
-    beyondReach: BEYOND_REACH,
     forget,
 
     /** Runs on `ended` and `closed`. Idempotent. */

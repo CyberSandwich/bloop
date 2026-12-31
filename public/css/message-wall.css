@@ -1,0 +1,95 @@
+/* The message part (message.css) in a file's place on the room's wall (/s: viewer-card.js, an item with nothing to draw): the
+   same card and head at the size its seats read, by the head's own tokens. The room screen's own cards (.pane) are the size of
+   every other page's. Loaded with message.css (screen-paint.js), so after every sheet of the page. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+/* In the shape of the cards to scan (qr-card.css .way): the title to 5 percent of the wall's height, the line 0.85 of it. */
+.item-card.msg {
+  --t: clamp(24px, min(3.4vw, 5vh), 112px);
+  --fs-head: var(--t);
+  --fs-line: max(17px, var(--t) * 0.85);
+  --tile: max(60px, var(--t) * 2.8);
+  --mark: calc(var(--tile) * 0.56);
+  --btn-h: max(52px, var(--t) * 1.5);
+  --pad-in: max(var(--space-3), var(--t) * 0.6);
+  --head-gap: calc(var(--t) * 0.7);
+  width: fit-content;
+  max-width: 100%;
+}
+/* A phone as the screen is read from the hand: smaller words, so that each stays on its one row beside the tile. */
+@media (max-width: 479.98px) {
+  .item-card.msg {
+    --t: clamp(17px, 5.2vw, 24px);
+    --fs-line: max(15px, var(--t) * 0.82);
+    --tile: 56px;
+  }
+}
+/* The lowest windows: a button as small as a tap allows. */
+@media (max-height: 259.98px) {
+  .item-card.msg {
+    --btn-h: 44px;
+    --pad-in: var(--space-2);
+  }
+}
+/* A low window wide enough for it (a video's card under its page's top row): the button beside the words and a smaller
+   tile, so that nothing is cut off at the foot or touches the edge. */
+@media (max-height: 259.98px) and (min-width: 480px) {
+  .item-card.msg.msg:has(.btn:not([hidden])) {
+    --t: 18px;
+    --tile: 48px;
+    --mark: 28px;
+    flex-flow: row;
+    align-items: center;
+    gap: var(--space-4);
+    width: auto;
+    > :is(.actions, .actions-row, #step) {
+      flex: none;
+      margin: 0;
+    }
+    > .head {
+      flex: 0 1 auto;
+      padding-inline-end: 0;
+    }
+  }
+}
+/* A long address scrolls whatever stands beside it (viewer.css), so it keeps the card's whole width, under its tile. */
+.is-long.msg > .head {
+  grid-template-columns: minmax(0, 1fr);
+  > .thumb {
+    grid-area: auto;
+    margin-bottom: calc(var(--t) * 0.5);
+  }
+  > :is(.title, p) {
+    grid-area: auto;
+  }
+}
+/* The wall's own title and line (screen.css) are larger and pale. */
+:is(.pane, .item-card).msg > .head {
+  > :is(h1, .title) {
+    font-size: var(--fs-head, var(--fs-17));
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+  > .line {
+    max-width: 28em;
+  }
+}
+/* A file's name gives way before its extension and what is said of it (core/net-states.js). */
+.line > .named {
+  display: flex;
+  > span {
+    white-space: pre;
+  }
+}
+.named > .stem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A button keeps its own width, at the right: the card is as wide as its words. */
+.item-card.msg.msg :is(.buttons, .actions, .actions-row) {
+  justify-content: flex-end;
+  > .btn {
+    flex: 0 1 auto;
+    padding-inline: 1.2em;
+    font-size: max(16px, var(--t) * 0.7);
+  }
+}

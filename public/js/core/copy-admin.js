@@ -1,0 +1,238 @@
+// Every user-facing string of the /admin tabs after Invites (rules: internal/design-copy.md): headings and buttons in Title Case
+// with no period, lines as sentences.
+
+import { SECTION_NAMES } from "./copy-invites.js";
+
+/** @typedef {[string, string]} Words a toast's title and line */
+
+export const ADMIN = {
+  /** The answers that have words of their own, by code. @type {Record<string, Words>} */
+  fails: {
+    gate_incomplete: ["Launch Not Ready", "Tick every launch check and publish final pages first"],
+  },
+  reasonLabel: "Reason",
+  email: "Email Address",
+  title: "Admin",
+  ...SECTION_NAMES,
+  done: "Done",
+  set: "Set",
+  deleting: "Deleting",
+  suspended: "Suspended",
+  storageOf: (/** @type {string} */ used, /** @type {string} */ limit) => `${used} of ${limit}`,
+  // A member's part of what everyone shares, in percent: the limit they take most of.
+  todayOf: (/** @type {{conversion: number, uploads: number, library: number}} */ p) => {
+    const most = Math.max(p.conversion, p.uploads, p.library);
+    const what = most === p.conversion ? "conversion" : most === p.uploads ? "uploads" : "Library changes";
+    return most ? `${most}% of today's ${what}` : "Nothing today";
+  },
+  emailMove: "Change Email",
+  emailMoveAsk: "Change Their Email?",
+  emailMoveLine: (/** @type {string} */ from) =>
+    `${from} stops working, every device is logged out, passkeys are removed and both addresses are mailed`,
+  /** @type {Record<string, Words>} */
+  emailFails: {
+    already_member: ["Address Already in Use", ""],
+    invite_refused: ["That Address Is Blocked", ""],
+  },
+  unmailed: "Done, but Mail Didn't Go Out",
+  unmailedLine: "Tell them yourself",
+  withheld: "Done, Not Told",
+  withheldLine: "A child safety report is about them, so they get no email",
+  storageRaise: "Set Storage",
+  storageAsk: "Set Their Storage Limit?",
+  storageLine: (/** @type {string} */ limit) => `It is ${limit} now, trash included`,
+  storageForm: "A number with at most one decimal, such as 10 or 5.5",
+  /** @type {Words} */
+  storageLow: ["Couldn't Change the Limit", "It can't be under the standard limit"],
+  storageNew: "Limit in GB",
+  close: "Close Account",
+  closeAsk: "Close This Account?",
+  closeLine: "Their files are deleted after the grace period, unless they log in and cancel",
+  closeSuspended: "Their files are deleted after the grace period, their address is blocked so they cannot cancel",
+  checksDone: (/** @type {number} */ done, /** @type {number} */ all) => `${done} of ${all} done`,
+  view: "View as Open",
+  viewLine: "In this browser only",
+  viewGo: "View",
+  viewStop: "Stop Viewing",
+  viewOn: "View Open Site",
+  viewOnLine: "The open pages show in this browser until you stop",
+  viewOff: "Stop Viewing",
+  viewOffLine: "This browser sees what visitors see now",
+
+  launch: "Launch",
+  mode: "Launch Mode",
+  modePreview: "Preview",
+  modeOpen: "Open",
+  lockout: "Preview Lockout",
+  restoreHeld: "Held After a Restore",
+  restoreHeldLine: "No file is deleted until the database is checked",
+  on: "On",
+  off: "Off",
+  gates: "Launch Checks",
+  gateNames: {
+    "gate.ico": "ICO Self-Assessment",
+    "gate.osa": "Online Safety Act Duties",
+    "gate.legal": "Legal Pages Reviewed",
+  },
+  markDone: "Mark Done",
+  undo: "Undo",
+  openUp: "Open to Everyone",
+  openAsk: "Open to Everyone?",
+  openLine: "Accounts, the library and the open pages go live for every visitor",
+  backToPreview: "Back to Preview",
+  backAsk: "Go Back to Preview?",
+  backLine: "The open pages and sign-ups stop at once",
+  lockoutOn: "Turn On Lockout",
+  lockoutOff: "Turn Off Lockout",
+  lockoutLine: "Only admins and test addresses can log in",
+
+  switches: "Switches",
+  switchLine: (/** @type {string} */ name) => `Set ${name}`,
+  stopAll: "Stop All",
+  stopAsk: "Stop Everything?",
+  stopLine:
+    "Uploads, guest files, public pages, joining, demos, conversion, previews, exports and sign-up stop at once, log-in and mail stay on",
+  stopped: "Before Stop All",
+  breakers: "Breakers",
+  breakersReset: "Reset Breakers",
+  breakersDone: "Breakers Reset",
+  breakersAsk: "Reset Every Breaker?",
+  breakersLine: "Switches a breaker changed go back to what they were",
+  breakersUnknown: "The spend guard can't be reached",
+
+  since: (/** @type {string} */ day) => `Since ${day}`,
+
+  month: "This Month",
+  monthUsed: (/** @type {string} */ used, /** @type {string} */ budget) => `${used} of ${budget} used`,
+  save: "Save",
+  meters: "By Meter",
+  spendNone: "No report yet, the breaker writes one every 5 minutes",
+  spent: (/** @type {string} */ used, /** @type {string} */ budget) => `${used} of ${budget}`,
+  onTrack: (/** @type {string} */ usd, /** @type {string} */ day) => `On track for ${usd} · Resets ${day}`,
+  meterLine: (/** @type {string} */ today, /** @type {string} */ unit, /** @type {string} */ month) =>
+    `${today} ${unit} today · ${month} this month`,
+  unmeasured: "Not Counted",
+  storage: "Storage",
+  storageNone: "Not read, so uploads do not stop for space: check CF_ANALYTICS_TOKEN",
+  storedLine: (/** @type {string} */ used, /** @type {string} */ stop) => `${used} stored, uploads stop at ${stop}`,
+
+  more: "More",
+  seen: (/** @type {string} */ ago) => `Active ${ago}`,
+  /** @type {Words} */
+  adminOnly: ["Not for Admin Accounts", ""],
+  block: "Block Address",
+  blockAsk: "Block or Unblock an Address",
+  blockLine: "A blocked address gets neither an invite nor a log-in code",
+  blockGo: "Block",
+  unblockGo: "Unblock",
+  blocked: "Address Blocked",
+  unblocked: "Address Unblocked",
+  blockSame: "Already Blocked",
+  unblockSame: "Wasn't Blocked",
+  /** @type {Words} */
+  blockAdmin: ["Admins Can't Be Blocked", ""],
+
+  hold: "Hold Files",
+  holdAsk: "Hold This Person's Files?",
+  holdLine: "What they added in the last 2 weeks is copied as evidence",
+  holdReportLine: "The reported file and what they added in the 2 weeks before are copied as evidence",
+  holdGuestAsk: "Hold This Guest's File?",
+  holdGuestLine: "A copy is kept as evidence after the session ends",
+  holdDone: (/** @type {number} */ held, /** @type {number} */ gone) =>
+    `${held} ${held === 1 ? "File" : "Files"} Held${gone ? `, ${gone} Already Gone` : ""}`,
+  /** @type {Words} */
+  holdNone: ["No Files Held", "There are none, or no room for copies"],
+  held: (/** @type {string} */ day) => `Held Until ${day}`,
+  noCopy: "No Copy Kept",
+  copyMissing: "Evidence Copy Missing",
+  copyGone: "File Gone, No Copy",
+  release: "End Hold",
+  releaseAsk: "End This Hold?",
+  releaseLine: "The copies are deleted at the next clean-up",
+  releaseDone: "Hold Ended",
+  releaseSome: "Hold Ended, Some Copies Kept",
+  /** @type {Words} */
+  releaseLaw: ["Kept by Law", ""],
+  /** @type {Words} */
+  releaseReport: ["Held for a Report", ""],
+
+  membersNone: "No members yet",
+  showMore: "Show More",
+  suspend: "Suspend",
+  suspendAsk: "Suspend This Member?",
+  suspendLine: "They are logged out of every screen and cannot log in, their clocks pause, an email tells them",
+  unsuspend: "Unsuspend",
+  unsuspendAsk: "Unsuspend This Member?",
+  unsuspendLine: "They can log in again, the time paused is given back",
+
+  reportsOpen: "Room Reports",
+  reportsDone: "Resolved",
+  reportsNoOpen: "No open reports",
+  copiesFull: "Copies are full, only a child-safety report still gets one",
+  /** @type {Record<string, string>} */
+  from: { screen: "From the screen", site: "From the website", email: "By mail" },
+  received: (/** @type {string} */ ago) => `Received ${ago}`,
+  enter: "Enter Report",
+  enterAsk: "Enter a Mailed Report",
+  enterLine: "The email is the reporter's, leave it empty where there is none",
+  category: "What is wrong",
+  detail: "What, where and when",
+  entered: "Report Entered",
+  fileDisabled: "File Disabled",
+  enable: "Enable File",
+  enableAsk: "Enable This File?",
+  enableLine: "It can be shown, opened and exported again",
+  enableHeld: "It can be shown, opened and exported again, a public page stays closed until you approve it there",
+  enabledAgain: "Enabled Again",
+  /** @type {Words} */
+  enableLaw: ["In an NCA Filing", ""],
+  disable: "Disable File",
+  disableAsk: "Disable This File?",
+  disableLine: "It stops serving at once, a copy is kept as evidence, an email tells its owner",
+  disableQuiet: "It stops serving at once, a copy is kept as evidence, its owner isn't told",
+  dismiss: "Leave It Up",
+  dismissed: "Left Up",
+  dismissAsk: "Leave It Up?",
+  dismissLine: "The report is closed, no file is changed",
+  reportClose: "Close Report",
+  reportCloseAsk: "Close This Report?",
+  reportClosed: "Closed",
+  ncaFile: "Record NCA Filing",
+  ncaAsk: "Record This NCA Filing?",
+  ncaLine: "Enter the reference the National Crime Agency gave, it starts the retention clocks and cannot be changed",
+  ncaLabel: "NCA Reference",
+  ncaFiled: "NCA Filed",
+};
+
+/** The Usage tab. */
+export const USAGE = {
+  usage: SECTION_NAMES.usage,
+  use: "Do People Use It",
+  about: "The last 7 days, then the 7 before. The demo is left out, except from limits",
+  member: "Sessions by Members",
+  guest: "Sessions by Guests",
+  active: "Active Members",
+  activeLine: (/** @type {string[]} */ [now, from, before, then]) =>
+    `${now} in the calendar week from ${from}, ${before} in the week from ${then}`,
+  through: "Do They Get Through",
+  codes: "Codes Shown",
+  connected: "Phones Connected",
+  presented: "Presented",
+  opened: "Opened on the Screen",
+  notOpened: (/** @type {string} */ why) => `Didn't Open: ${why}`,
+  scan: "Scan to Open",
+  bring: "What They Bring",
+  kinds: { pdf: "PDF", picture: "Picture", powerpoint: "PowerPoint", video: "Video", other: "Other" },
+  way: "What Gets in Their Way",
+  limit: (/** @type {string} */ name) => `Limit: ${name}`,
+  // Counted once a minute at most, whatever the number of answers.
+  minutes: "Minutes With Too Many Requests",
+  failed: (/** @type {string} */ why) => `Didn't Convert: ${why}`,
+  none: "No limit reached and no conversion failed",
+  convert: "Time to Convert",
+  unknown: "Unknown",
+  both: (/** @type {string} */ now, /** @type {string} */ before) => `${now} · before: ${before}`,
+  times: (/** @type {string} */ middle, /** @type {string} */ slow, /** @type {string} */ n) =>
+    `half in ${middle}, 9 in 10 in ${slow}, of ${n}`,
+  untimed: "none timed",
+};

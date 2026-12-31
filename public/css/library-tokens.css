@@ -8,9 +8,11 @@
   --r-thumb: 6px;
   /* size */
   --head-h: 40px;
-  /* the top bar's buttons (library.css drops them to 48 px on a phone); the columns start --inset under them, the
-     same space the bar keeps from the window's edge (library.css --top-room) */
-  --top-h: var(--frame-h);
+  /* the top bar's buttons, their ends fully round (a corner just short of half the height leaves a flat piece that reads
+     as a mistake, twice over in the switch); the columns start --inset under them, the same space the bar keeps from the
+     window's edge (library.css --top-room) */
+  --top-h: var(--btn-h);
+  --r-top: calc(var(--top-h) / 2);
   --act-w: 44px;
   --field-h: 48px;
   --badge: 18px;
@@ -44,4 +46,10 @@
   /* motion */
   --dur-float: 200ms;
   --dur-pulse: 1600ms;
+}
+/* A finger's size for the list's heads and panel toggles: for a finger, and in any window narrower than a desk's. */
+@media (pointer: coarse), (max-width: 1023.98px) {
+  :root {
+    --head-h: 44px;
+  }
 }

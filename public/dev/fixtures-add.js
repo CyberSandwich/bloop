@@ -15,10 +15,12 @@ function routes(ids) {
       const n = ++made;
       return ok({
         uploadId: `up${n}`,
-        fileId: ids[n - 1],
+        fileId: ids[n - 1] ?? `up${n}`,
         partBytes: body.bytes,
         parts: 1,
+        done: [],
         mode: "proxy",
+        expiresAt: Date.now() + 24 * 60 * 60_000,
         urls: [{ n: 1, url: `/api/stage/up${n}/parts/1` }],
       });
     },
@@ -58,24 +60,29 @@ export function addStates(b) {
       "p-add-uploading",
       "Add a File: two files sending",
       {
-        staged: [staged("st1", "Site Photo.jpg", "jpg", false), staged("st2", "Quarterly Review.pptx", "pptx", false)],
+        ...b.demo,
+        staged: [staged("st1", "Handout.pdf", "pdf", false)],
       },
       {
         pick: [
-          ["Site Photo.jpg", SIZE],
+          ["Handout.pdf", SIZE],
           ["Quarterly Review.pptx", SIZE],
         ],
         ids: ["st1", "st2"],
-        parts: "hang",
+        parts: "part",
       },
     ),
     state("p-add-ready", "Add a File: two files ready, ticked with the list", {
       ...b.demo,
       staged: [staged("st1", "Site Photo.jpg", "jpg", true), staged("st2", "Handout.pdf", "pdf", true)],
     }),
+    state("p-guest-ready", "Guest: one file sent", {
+      kind: "guest",
+      staged: [staged("st1", "Site Photo.jpg", "jpg", true)],
+    }),
     state(
       "p-add-refused",
-      "Add a File: picks shown disabled with their reasons",
+      "Add a File: three picks not taken, one toast",
       { ...b.demo, dropMaxBytes: 100_000 },
       {
         pick: [
@@ -96,13 +103,13 @@ export function addStates(b) {
       // stand-in bytes never decode, so it would never send).
       { pick: [["Quarterly Review.pptx", SIZE]], ids: ["st2"], parts: "part" },
     ),
-    // The hardest frame: the list's own files ticked, two added files ready and ticked, one refused with its reason,
-    // one still sending (its ring part way, ticked, so Approve waits for it).
+    // The hardest frame: the list's deck ticked, two added files ready and ticked, one not taken (a toast), one still
+    // sending (its ring part way, ticked, so Present waits for it).
     state(
       "p-add-mixed",
-      "Add a File: files ready and ticked, one refused, one sending, Approve waiting",
+      "Add a File: files ready and ticked, one not taken, one sending, Present waiting",
       {
-        ...b.demo,
+        kind: "guest",
         dropMaxBytes: 100_000,
         staged: [
           staged("st1", "Site Photo.jpg", "jpg", true),
@@ -119,11 +126,11 @@ export function addStates(b) {
         parts: "part",
       },
     ),
-    // The chooser's frame: the demo list with its folder, everything ticked, one added file sending (its ring stalled
-    // part way) and one refused for its type, with its reason.
+    // The chooser's frame: the demo list with its folder, the deck ticked, one added file sending (its ring stalled
+    // part way) and one not taken for its type, in a toast.
     state(
       "p-choose-folder",
-      "Choose from your files: a folder, all ticked, one sending, one refused",
+      "Choose from your files: a folder, the deck ticked, one sending, one not taken",
       {
         ...b.demo,
         dropMaxBytes: 100_000,
@@ -142,7 +149,8 @@ export function addStates(b) {
       ...b.demo,
       state: "open",
       ...b.ends(),
-      items: [photo("Site Photo.jpg"), b.file("demo-deck", "Deck.pptx", "pptx", "deck")],
+      // A name the demo has a picture for (core/demo.js).
+      items: [photo("Horizontal.jpg"), b.file("demo-deck", "Deck.pptx", "pptx", "deck")],
     }),
   ];
 }

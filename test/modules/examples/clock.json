@@ -1,0 +1,63 @@
+{
+  "files": [
+    {
+      "bloop": 1,
+      "module": "clock",
+      "version": 1,
+      "setup": {
+        "face": "chess",
+        "time": [180, 180],
+        "add": [2, 2]
+      },
+      "saved": {
+        "face": "chess",
+        "clock": {
+          "left": [150000, 171000],
+          "on": null,
+          "since": 0
+        },
+        "turn": 1,
+        "add": [2000, 2000]
+      }
+    },
+    {
+      "bloop": 1,
+      "module": "clock",
+      "version": 1,
+      "setup": {
+        "face": "timer",
+        "time": [300]
+      },
+      "saved": null
+    },
+    {
+      "bloop": 1,
+      "module": "clock",
+      "version": 1,
+      "setup": {
+        "face": "stopwatch"
+      },
+      "saved": null
+    }
+  ],
+  "states": [
+    {
+      "version": 1,
+      "setup": {
+        "face": "chess",
+        "time": [600, 300],
+        "add": [0, 5]
+      },
+      "state": {
+        "face": "chess",
+        "clock": {
+          "left": [590000, 305000],
+          "on": 1,
+          "since": 1000000
+        },
+        "turn": 1,
+        "add": [0, 5000]
+      }
+    }
+  ]
+}

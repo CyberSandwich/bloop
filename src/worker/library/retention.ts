@@ -5,14 +5,16 @@
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import { dbOf, type Statement } from "../auth/db.ts";
 import { type AccountPurgeDeps, dueUsers, purgeUser, resweepTombstones, sweepOrphans } from "./account-purge.ts";
-import { releaseHolds, settleHolds } from "./hold.ts";
+import { type FailedCopy, releaseHolds, settleHolds } from "./hold.ts";
 import { purgeDueFiles } from "./purge.ts";
+import { mayDelete } from "./restore-guard.ts";
 import { type LibDb, marks } from "./store.ts";
 
 const ROUNDS_PER_JOB = 20;
 const USERS_PER_RUN = 5;
 const WARNINGS_PER_RUN = 50;
 const EMAILS_PER_QUERY = 90;
+const LEFTOVERS_NAMED = 20;
 /** A failed warning waits a day, doubling, a month at most: an address that starts taking mail is still warned. */
 const MAX_WARN_BACKOFF_MS = 30 * DAY_MS;
 
@@ -22,6 +24,8 @@ export interface RetentionDeps extends AccountPurgeDeps {
    * inactivity without a sent warning, so a failed send changes nothing and the next run tries again.
    */
   warn(user: { id: string; emailNorm: string; deleteAfter: number }): Promise<boolean>;
+  /** Tells the admins of a copy that failed; never throws. */
+  copyFailing(copy: FailedCopy): Promise<void>;
   /** While the preview lockout is set, the only members who could have signed in; null when there is no lockout. */
   lockoutMembers: readonly string[] | null;
 }
@@ -33,6 +37,9 @@ export interface RetentionReport {
   resweeps: number;
   warned: number;
   orphans: number;
+  /** Folders with no owner and no tombstone, which nothing deletes: their number, and the ids of the first few. */
+  leftovers: number;
+  leftoverIds: string[];
   holdsReleased: number;
   holdsSettled: number;
   more: boolean;
@@ -48,8 +55,11 @@ export async function runLibraryRetention(
   const now = deps.now();
   const budget = () => ({ rounds: ROUNDS_PER_JOB });
   // Pending holds settle first: a file's purge and an owner's deletion wait on them.
-  const settledHolds = await settleHolds(env, now);
+  const settledHolds = await settleHolds(env, now, deps.copyFailing);
   const files = await purgeDueFiles(env, { budget: budget() }, deps);
+
+  // Before the accounts: it hands an account a restore brought back to them.
+  const swept = await resweepTombstones(env, budget(), now);
 
   let accountsPurged = 0;
   let accountsPending = 0;
@@ -60,15 +70,17 @@ export async function runLibraryRetention(
     if (outcome === "more") accountsPending++;
   }
 
-  const swept = await resweepTombstones(env, budget(), now);
   const holds = await releaseHolds(env, now);
   let warned = 0;
   let orphans = 0;
+  let leftovers: string[] = [];
   let orphansMore = false;
   if (options.daily) {
-    warned = await warnInactive(env, config, deps, now);
+    // Rows from before a restore do not know who came back since.
+    if (await mayDelete(env)) warned = await warnInactive(env, config, deps, now);
     const found = await sweepOrphans(env, budget(), now);
     orphans = found.orphans;
+    leftovers = found.leftovers;
     orphansMore = found.more;
   }
   return {
@@ -78,6 +90,8 @@ export async function runLibraryRetention(
     resweeps: swept.swept,
     warned,
     orphans,
+    leftovers: leftovers.length,
+    leftoverIds: leftovers.slice(0, LEFTOVERS_NAMED),
     holdsReleased: holds.released,
     holdsSettled: settledHolds.settled,
     more:
@@ -93,8 +107,10 @@ export async function runLibraryRetention(
 
 /**
  * Email members unused for `inactiveDays` get the warning, and only after it was sent does one guarded update set the
- * mark and the deletion time, so a sign-in in between wins. In the preview lockout only the members who could have
- * signed in are considered, chosen in the query so the rest can never fill the page.
+ * mark and the deletion time, so a sign-in in between wins. Each try is claimed for a day before the mail goes, so runs
+ * that overlap, or a mark that cannot be written, never mail a member twice in a day; without the mark no deletion time
+ * is set, and the next warning names a later one. In the preview lockout only the members who could have signed in are
+ * considered, chosen in the query so the rest can never fill the page.
  */
 async function warnInactive(
   env: { DB: unknown },
@@ -128,6 +144,14 @@ async function warnInactive(
   let warned = 0;
   let unsent = 0;
   for (const user of results) {
+    const claimed = await db
+      .prepare(
+        `UPDATE app_user SET warn_next_at = ?2
+         WHERE id = ?1 AND status = 'active' AND inactive_warned_at IS NULL AND last_seen_at < ?3 AND warn_next_at <= ?4`,
+      )
+      .bind(user.id, now + DAY_MS, cutoff, now)
+      .run();
+    if (claimed.meta.changes === 0) continue;
     const deleteAfter = now + config.inactiveGraceDays * DAY_MS;
     if (!(await deps.warn({ id: user.id, emailNorm: user.email_norm, deleteAfter }))) {
       unsent++;

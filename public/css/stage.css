@@ -1,0 +1,221 @@
+/* The room screen's stage (viewer.js; viewer-lazy.js loads both): the item as large as fits, a file, a picture, a film or a module (module-box.css), and
+   the same presenting. Where it stands on the page is viewer.css's. After viewer.css: presenting, the stage has the whole window. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.view {
+  position: relative;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+/* At its own ratio, as large as fits: never cut. */
+.frame {
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+/* While a swipe moves the page, its neighbor waits outside the stage (core/swipe.js). */
+.frame.swiping {
+  overflow: clip;
+}
+.frame picture {
+  display: contents;
+}
+/* A slide, a photo or video and its loader: one box, as large as fits at --ratio (viewer.js), past its natural size
+   too, so nothing jumps. */
+.frame:has(> :is(.stand-in, picture, canvas, video, .stage-player)) {
+  container-type: size;
+}
+.frame :is(.stand-in, picture > img, canvas, video, iframe, .stage-player) {
+  width: min(100cqw, 100cqh * var(--ratio, 1.5));
+  aspect-ratio: var(--ratio, 1.5);
+}
+.frame > :is(.stand-in, .stage-player),
+.frame :is(picture img, canvas, video, iframe) {
+  grid-area: 1 / 1;
+  border-radius: var(--r-list);
+  box-shadow: var(--sh-lift);
+}
+.frame :is(picture img, canvas, video, iframe) {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  background: var(--surface);
+}
+/* The animated player (viewer-animated.js) sits over the page image in its box; it needs layout, so it is clear until it takes the stage. */
+.frame > iframe {
+  z-index: var(--z-lift);
+  border: 0;
+}
+/* Also clear while a drag moves the page image under it. */
+.frame > iframe:not(.is-live),
+.frame.swiping > iframe {
+  opacity: 0;
+}
+/* A video site's player (viewer-link.js), its loader under it until its page is there. */
+.stage-player {
+  position: relative;
+  overflow: clip;
+}
+.frame.frame .stage-player > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* A text (viewer-text.js): a white page over the whole stage, its lines in a column in the middle. As large as lets a room
+   read it, times the phone's --zoom: BIG.lines of them to the stage's height, BIG.wide letters' heights across (core/text-place.js), never under 16 px. */
+.frame:has(> .stage-text) {
+  container-type: size;
+}
+.frame > .stage-text {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  width: 100%;
+  height: 100cqh;
+  margin: 0;
+  padding: 1.4em max(1.2em, (100% - 34em) / 2);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-list);
+  box-shadow: var(--sh-lift);
+  text-align: start;
+  font-size: calc(max(16px, min(100cqh / (18 * 1.55), 100cqw / 38)) * var(--zoom, 1));
+  &:focus-visible {
+    outline: none;
+  }
+}
+.is-presenting .frame > .stage-text {
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Invisible halves of the slide's box (viewer-place.js places them) that page the slides; a fine pointer sees which way. */
+.zone {
+  position: absolute;
+  border: 0;
+  background: none;
+  cursor: w-resize;
+}
+#next {
+  cursor: e-resize;
+}
+/* The outer 20% of the slide's width (40% of a half): the only part that shows the arrow. The rest of the half still pages. */
+.zone .edge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  padding: 0 var(--space-4);
+}
+#next .edge {
+  inset: 0 0 0 auto;
+  justify-items: end;
+}
+/* The disc's fill is the one glass recipe (.glass in the markup), so reduced transparency reaches it. */
+.zone .icon {
+  box-sizing: content-box;
+  padding: var(--space-2);
+  border-radius: 50%;
+  box-shadow: var(--sh-lift);
+  opacity: 0;
+  transition: opacity var(--dur-quick) var(--ease-ui);
+}
+.zone:disabled {
+  visibility: hidden;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .zone .edge:hover .icon {
+    opacity: 1;
+  }
+}
+/* ---- Presenting (viewer-present.js): the item on pure black (the body too, for the strip a phone tints) in the safe area ---- */
+.is-presenting :is(.bar, #b-end, #controls) {
+  display: none;
+}
+:is(.is-presenting, .is-presenting .view) {
+  background: var(--black);
+}
+.is-presenting .view {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-present);
+  aspect-ratio: auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: pan-y;
+}
+/* The phone's Black Screen, or a clicker's blank key: the way out stays. */
+.view.is-black > :not(#stops) {
+  visibility: hidden;
+}
+/* Contained in the whole window, so a small picture grows to two opposite edges. */
+.is-presenting .view .frame :is(picture img, canvas, video, iframe, .stage-player) {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.is-presenting .view.is-idle {
+  cursor: none;
+}
+/* End and Stop Presenting in one .top-pill (top-pill.css), shown as the Large View's own (library-large.css .fm-stop). */
+#stops {
+  z-index: calc(var(--z-bar) + 1);
+  display: flex;
+  width: max-content;
+  &[hidden] {
+    display: none;
+  }
+  /* --stop-o: viewer-present.js sets it from the pointer's distance to the top. */
+  opacity: var(--stop-o, 0);
+  pointer-events: none;
+  transition: opacity var(--dur-fade) var(--ease-ui);
+}
+.is-reach #stops {
+  pointer-events: auto;
+  transition-duration: var(--dur-out);
+}
+.is-awake #stops,
+#stops:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  #stops {
+    transition: none;
+  }
+}
+/* Absolute: a placed grid item would push the frame to an empty row. */
+#b-sound {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-over);
+  translate: -50% -50%;
+}
+/* viewer-place.js swaps the label for the glyph when the label is wider than the clip. */
+#b-sound.is-icon {
+  width: var(--btn-h);
+  padding: 0;
+}
+#b-sound:not(.is-icon) .icon,
+#b-sound.is-icon .label {
+  display: none;
+}
+.parked {
+  place-self: center;
+  font-size: var(--fs-22);
+  font-weight: 600;
+  color: var(--surface);
+}

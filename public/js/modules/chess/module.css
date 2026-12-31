@@ -1,0 +1,297 @@
+/* Chess. --side is the board's edge, measured by table.js; on the big screen everything scales with it. No container
+   units: the oldest browser bloop serves has none. */
+.chess-table {
+  /* The board's own colors: blue-grey squares set both kinds of pieces apart from the back of a room. */
+  --square-light: rgb(238 241 236);
+  --square-dark: rgb(134 165 181);
+  --square-last: rgb(240 214 92);
+  --square-mark: rgb(31 95 208);
+  /* What words grow with, on a phone beside the board alone: under it they take from its room, and it would never settle. */
+  --by: 0px;
+  position: absolute;
+  display: grid;
+  grid-template-areas: "black" "board" "white" "words";
+  align-content: center;
+  justify-items: center;
+}
+.chess-table[data-turned] {
+  grid-template-areas: "white" "board" "black" "words";
+}
+.chess-table[data-wide] {
+  --by: var(--side);
+}
+/* The big screen, and any box with its room (table.js). */
+.chess-table[data-stage] {
+  inset: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--side) * 0.02);
+  overflow: hidden;
+}
+.chess-table[data-stage][data-wide] {
+  grid-template: "board black" auto "board words" 1fr "board white" auto / var(--side) minmax(
+      0,
+      calc(var(--side) * 0.8)
+    );
+  justify-content: center;
+  /* as high as the board, so both clocks stand by it also in a box that is higher */
+  height: var(--side);
+  margin-block: auto;
+}
+.chess-table[data-stage][data-wide][data-turned] {
+  grid-template-areas: "board white" "board words" "board black";
+}
+.chess-place {
+  grid-area: board;
+}
+/* The shared side (css/module-box.css) as a row: its name at the start, its clock at the end. */
+.chess-side.chess-side {
+  grid-area: white;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--side);
+  min-height: var(--btn-h);
+  padding: 0 var(--space-4);
+}
+.chess-side.chess-side + .chess-side {
+  grid-area: black;
+}
+.chess-side > .mod-name,
+.chess-last {
+  font-size: max(var(--fs-17), var(--by) * 0.03);
+}
+.chess-side > .mod-figure {
+  margin-inline-start: auto;
+  font-size: max(var(--fs-28), var(--by) * 0.05);
+}
+[data-stage] > .chess-side.chess-side {
+  min-height: calc(var(--side) * 0.12);
+  padding: 0 calc(var(--side) * 0.03);
+}
+[data-stage] > .chess-side > :is(.mod-name, .mod-note) {
+  font-size: calc(var(--side) * 0.045);
+}
+[data-stage] > .chess-side > .mod-figure {
+  font-size: calc(var(--side) * 0.09);
+}
+[data-stage] > [data-over] > .mod-figure {
+  font-size: calc(var(--side) * 0.07);
+}
+[data-stage] > .chess-side > .mod-figure[data-long] {
+  font-size: calc(var(--side) * 0.055);
+}
+/* Whose move it is and the last one, on a card as the sides' (css/module-box.css). */
+.chess-words {
+  grid-area: words;
+  width: 100%;
+  max-width: var(--side);
+  padding: var(--space-2) var(--space-3);
+}
+.chess-head {
+  font-size: max(var(--fs-20), var(--by) * 0.035);
+  line-height: 1.2;
+}
+.chess-last {
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.3;
+}
+[data-stage] .chess-head {
+  font-size: calc(var(--side) * 0.05);
+}
+[data-stage] .chess-last:empty {
+  display: none;
+}
+[data-stage] .chess-last {
+  color: var(--ink);
+  font-size: calc(var(--side) * 0.06);
+}
+[data-stage][data-wide] .chess-head {
+  font-size: calc(var(--side) * 0.06);
+}
+[data-stage][data-wide] .chess-last {
+  margin-top: calc(var(--side) * 0.03);
+  font-size: calc(var(--side) * 0.08);
+}
+/* Its buttons are the page's to place: in its row, or behind More. */
+.chess-keys {
+  display: contents;
+}
+.chess-keys > textarea.chess-paper {
+  grid-column: 1 / -1;
+  font-family: var(--mono);
+}
+
+/* On a phone the box is filled and never scrolls: both clocks in one row, the board takes what the rows leave. On its side,
+   the clocks stand in a column beside the board. */
+.chess-table:not([data-stage]) {
+  inset: 1px;
+  grid-template: "white black" auto "board board" minmax(0, var(--most, 1fr)) "words words" auto / 1fr 1fr;
+  gap: var(--space-2);
+}
+.chess-table[data-wide]:not([data-stage]) {
+  grid-template: "board black" auto "board white" auto "board words" 1fr / var(--side) minmax(0, 1fr);
+}
+.chess-table[data-wide][data-turned]:not([data-stage]) {
+  grid-template-areas: "board white" "board black" "board words";
+}
+:not([data-stage]) > .chess-place {
+  display: grid;
+  place-self: stretch;
+  place-content: center;
+  min-height: 0;
+}
+:not([data-stage]) > :is(.chess-side.chess-side, .chess-words) {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  max-width: none;
+  padding-inline: var(--space-3);
+}
+/* The column is narrow: name and clock stay on one line. */
+[data-wide]:not([data-stage]) > .chess-side > .mod-figure {
+  font-size: var(--fs-24);
+}
+:not([data-wide], [data-stage]) > .chess-words {
+  flex-direction: row;
+  align-items: baseline;
+}
+/* Before the first move its line is as high as after it, so the board keeps its size. */
+.chess-last:empty::before {
+  content: "\200b";
+}
+
+.chess-board {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: var(--side);
+  height: var(--side);
+  /* The corner squares take it too; nothing is clipped, so a piece in the hand may leave the board. */
+  --corner: calc(var(--side) * 0.02);
+  border-radius: var(--corner);
+  /* A finger that starts on the board moves a piece, never the page. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.chess-board.looks {
+  touch-action: auto;
+  pointer-events: none;
+}
+.chess-board .sq {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--square-light);
+  color: var(--ink);
+  font: 600 calc(var(--side) * 0.026) / 1 var(--font);
+  cursor: pointer;
+}
+.chess-board .dark {
+  background-color: var(--square-dark);
+}
+.chess-board > .sq:nth-child(1) {
+  border-top-left-radius: var(--corner);
+}
+.chess-board > .sq:nth-child(8) {
+  border-top-right-radius: var(--corner);
+}
+.chess-board > .sq:nth-child(57) {
+  border-bottom-left-radius: var(--corner);
+}
+.chess-board > .sq:nth-child(64) {
+  border-bottom-right-radius: var(--corner);
+}
+/* The last move: a tint and a frame, for eyes that do not see the tint. */
+.chess-board .last,
+.chess-board .sent {
+  background-color: var(--square-last);
+  box-shadow: inset 0 0 0 calc(var(--side) * 0.005) var(--ink-2);
+}
+.chess-board .check {
+  background-color: var(--rose);
+  box-shadow: inset 0 0 0 calc(var(--side) * 0.01) var(--rose-ink);
+}
+.chess-board .to {
+  background-image: radial-gradient(circle, var(--square-mark) 17%, transparent 18%);
+}
+.chess-board .from,
+.chess-board .to.full {
+  background-image: none;
+  box-shadow: inset 0 0 0 calc(var(--side) * 0.009) var(--square-mark);
+}
+.chess-board .sq:focus-visible {
+  outline: calc(var(--side) * 0.007) solid var(--ink);
+  outline-offset: calc(var(--side) * -0.007);
+}
+/* Row and column names, on the squares at the left and bottom edge as they lie now. */
+.chess-board > .sq:nth-child(8n + 1)::before,
+.chess-board > .sq:nth-child(n + 57)::after {
+  position: absolute;
+  z-index: var(--z-lift);
+}
+.chess-board > .sq:nth-child(8n + 1)::before {
+  /* far enough in that a rounded corner does not cut it */
+  top: 8%;
+  left: 8%;
+  content: attr(data-row);
+}
+.chess-board > .sq:nth-child(n + 57)::after {
+  right: 8%;
+  bottom: 8%;
+  content: attr(data-col);
+}
+.chess-board i {
+  position: absolute;
+  inset: 3%;
+  background-size: 600% 200%;
+}
+.chess-board i:not([class=""]) {
+  background-image: url("/js/vendor/chess-pieces-81b0dfa7/pieces.svg");
+}
+.chess-board :is(.wq, .bq) {
+  background-position-x: 20%;
+}
+.chess-board :is(.wr, .br) {
+  background-position-x: 40%;
+}
+.chess-board :is(.wb, .bb) {
+  background-position-x: 60%;
+}
+.chess-board :is(.wn, .bn) {
+  background-position-x: 80%;
+}
+.chess-board :is(.wp, .bp) {
+  background-position-x: 100%;
+}
+.chess-board :is(.bk, .bq, .br, .bb, .bn, .bp) {
+  background-position-y: 100%;
+}
+/* The piece that just moved glides over the others, and one in the hand over all. */
+.chess-board .last i {
+  z-index: var(--z-panel);
+}
+.chess-board i.held {
+  z-index: var(--z-over);
+  pointer-events: none;
+}
+.chess-board .ask {
+  position: absolute;
+  z-index: var(--z-bar);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2%;
+  background: var(--scrim);
+}
+.chess-board .ask .sq {
+  width: 20%;
+  height: 20%;
+  box-shadow: var(--sh-lift);
+}

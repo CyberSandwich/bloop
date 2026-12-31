@@ -16,7 +16,7 @@ declare const crypto: Crypto & {
 };
 
 export type Checked =
-  | { ok: true; type: FormatType; sha256: string; crc32: number }
+  | { ok: true; type: FormatType; sha256: string; crc32: number; module?: string; face?: string }
   | { ok: false; error: Refusal }
   /** Not decided: the deadline passed or the R2 operation cap refused the reads. The file stays `checking`. */
   | { ok: "later" };
@@ -71,14 +71,14 @@ export async function checkStored(
     const verdict = await validate(over(bytes), declared);
     if (!verdict.ok) return verdict;
     const sha256 = await sha256Hex(bytes);
-    return { ok: true, type: verdict.type, sha256, crc32: crc32(bytes) };
+    return { ...verdict, sha256, crc32: crc32(bytes) };
   }
   const digests = await streamDigests(m, key, options);
   if (digests === null) return { ok: "later" };
   const capped = capReads(ranged(m, key, size), readBudget(size) - 1);
   const verdict = await validate(capped.reader, declared);
   if (capped.over()) return { ok: false, error: "bad_structure" };
-  return verdict.ok ? { ok: true, type: verdict.type, ...digests } : verdict;
+  return verdict.ok ? { ...verdict, ...digests } : verdict;
 }
 
 const over = (bytes: Uint8Array): RangeReader => ({

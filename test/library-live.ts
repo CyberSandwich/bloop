@@ -3,20 +3,7 @@
 // Object does not read it.
 import { env } from "cloudflare:workers";
 import { expect } from "vitest";
-import {
-  type ApiOptions,
-  api,
-  call,
-  claim,
-  cookie,
-  d1,
-  links,
-  member,
-  pick,
-  type Reply,
-  screen,
-  urlOf,
-} from "./harness.ts";
+import { type ApiOptions, api, call, claim, cookie, d1, links, member, type Reply, screen, urlOf } from "./harness.ts";
 
 export const LIBRARY = { FILE_SOURCE: "library" };
 
@@ -99,13 +86,12 @@ export const as = (sid: string, o: ApiOptions = {}): ApiOptions => ({
   vars: LIBRARY,
 });
 
-/** A member, a live screen and the phone paired as that member (claim with the cookie, then the right pick). */
+/** A member, a live screen and the phone paired as that member (claim with the cookie). */
 export async function pairedMember(who?: { id: string; sid: string }) {
   const m = who ?? (await member());
   const scr = await screen("live");
   const claimed = await claim(scr.code, "owner", as(m.sid));
   expect(claimed.status, JSON.stringify(claimed.body)).toBe(200);
-  expect((await pick(claimed.body.pid)).status).toBe(200);
   return { m, scr, pid: claimed.body.pid };
 }
 
@@ -137,6 +123,7 @@ export const PAGE_BYTES = 10;
 export const bundleBodies = (pages: number): Record<string, string> => ({
   "slides.json": JSON.stringify({
     v: 2,
+    pages: Array.from({ length: pages }, () => ({ w: 16, h: 9 })),
     offsets: {
       "480": Array.from({ length: pages }, (_, i): [number, number] =>
         i < pages - 1 ? [i * PAGE_BYTES, PAGE_BYTES] : [i * PAGE_BYTES, HOSTILE.length - i * PAGE_BYTES],

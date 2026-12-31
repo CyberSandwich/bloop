@@ -1,5 +1,6 @@
 // Row wires for the library routes (seam: library): a file row as the page reads it, with its thumbnail token and live
 // conversion progress. Shared by the read routes (library.ts) and the write routes (library-write.ts).
+import { dbOf } from "../auth/db.ts";
 import { mintPreview } from "../library/preview.ts";
 import { wireRow } from "../library/response.ts";
 import type { FileRow } from "../library/store.ts";
@@ -8,10 +9,26 @@ import { type Ctx, fileBase, type LibraryDeps, type Switches, TOKEN_STEP_MS } fr
 
 /** A thumbnail link once slides exist: a bundle token, so the browser may load it in an img. */
 async function thumbFor(ctx: Ctx, row: FileRow, previewsOn: boolean): Promise<string | null> {
+  if (row.derived.state !== "ready" || row.trashedAt !== null || row.disabled) return null;
+  return thumbLink(ctx, row, previewsOn);
+}
+
+/** The same for a file no list has a row of: the public page's own picture. */
+export async function thumbAt(ctx: Ctx, id: string, previewsOn: boolean): Promise<string | null> {
+  const row = await dbOf(ctx.env.DB)
+    .prepare(
+      `SELECT f.id, f.version FROM library_file f JOIN derived d ON d.file_id = f.id AND d.version = f.version
+       WHERE f.id = ?1 AND f.user_id = ?2 AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND d.status = 'done'`,
+    )
+    .bind(id, ctx.member.userId)
+    .first<{ id: string; version: number }>();
+  return row && thumbLink(ctx, row, previewsOn);
+}
+
+async function thumbLink(ctx: Ctx, row: Pick<FileRow, "id" | "version">, previewsOn: boolean): Promise<string | null> {
   const key = ctx.config.secrets.fileTokenKey;
   const base = fileBase(ctx.config);
   if (!previewsOn || !key || !base) return null;
-  if (row.derived.state !== "ready" || row.trashedAt !== null || row.disabled) return null;
   const exp = (Math.floor(ctx.now / TOKEN_STEP_MS) + 2) * TOKEN_STEP_MS;
   const claims = { f: row.id, v: row.version, a: "bundle", s: ctx.member.sessionPublicId } as const;
   const { token } = await mintPreview(key, claims, ctx.now, exp - ctx.now);

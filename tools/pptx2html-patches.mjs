@@ -127,4 +127,117 @@ export const PATCHES = [
     replace: String.raw`const across = tiled ? Math.ceil(W / tw) : 1;
   if (W * H > 33554432 || offsets.length > (tiled ? across * Math.ceil(H / th) : Math.ceil(H / th))) return null;`,
   },
+  {
+    // An effect's colour, weight, slant and underline go on top of a run's own, which are read once and come back
+    // wherever the effect sets none.
+    finding: "animated text keeps its own look",
+    file: "src/runtime/player.js",
+    find: `        sp.style.color = st.color ? css(st.color) : '';
+        sp.style.webkitTextFillColor = st.color ? css(st.color) : '';
+        sp.style.fontWeight = st.bold === undefined ? '' : (st.bold ? 'bold' : 'normal');
+        sp.style.fontStyle = st.italic === undefined ? '' : (st.italic ? 'italic' : 'normal');
+        sp.style.textDecorationLine = st.underline ? 'underline' : '';`,
+    replace: `        const { color, webkitTextFillColor, fontWeight, fontStyle, textDecorationLine } = sp.style;
+        const own = (sp.ppOwn ??= { color, webkitTextFillColor, fontWeight, fontStyle, textDecorationLine });
+        sp.style.color = st.color ? css(st.color) : own.color;
+        sp.style.webkitTextFillColor = st.color ? css(st.color) : own.webkitTextFillColor;
+        sp.style.fontWeight = st.bold === undefined ? own.fontWeight : (st.bold ? 'bold' : 'normal');
+        sp.style.fontStyle = st.italic === undefined ? own.fontStyle : (st.italic ? 'italic' : 'normal');
+        sp.style.textDecorationLine = st.underline ? 'underline' : own.textDecorationLine;`,
+  },
+  {
+    finding: "text out of its effects has its own look again",
+    file: "src/runtime/player.js",
+    find: `        if (sp.style.color || sp.style.fontWeight || sp.style.fontStyle || sp.style.textDecorationLine) {
+          sp.style.color = ''; sp.style.webkitTextFillColor = ''; sp.style.fontWeight = ''; sp.style.fontStyle = ''; sp.style.textDecorationLine = '';
+        }`,
+    replace: `        if (sp.ppOwn) Object.assign(sp.style, sp.ppOwn);`,
+  },
+  {
+    // A letter or word animated by itself is a box of its own, and a box inherits its line's indent.
+    finding: "letters and words animated apart keep their places",
+    file: "src/runtime/player.js",
+    find: ".pp-it{display:inline-block;white-space:pre}",
+    replace: ".pp-it{display:inline-block;text-indent:0;white-space:pre}",
+  },
+  {
+    // PowerPoint writes a newer effect's animation twice; the form the slide's shapes would take is the one that plays.
+    finding: "an animation written in two forms plays",
+    file: "src/pptx/timing.js",
+    find: `  const timing = sld.child('p:timing');
+  if (!timing) {
+    const ac = sld.child('mc:AlternateContent');
+    if (!ac) return null;
+  }
+  const t = timing || null;`,
+    replace: `  const t = sld.child('p:timing') ||
+    sld.all('mc:AlternateContent').flatMap((ac) => chooseAlternate(ac)).find((n) => n.name === 'p:timing');`,
+  },
+  {
+    finding: "an animation written in two forms plays (import)",
+    file: "src/pptx/timing.js",
+    find: `import { resolveColorNode, COLOR_NODES } from './color.js';`,
+    replace: `import { resolveColorNode, COLOR_NODES } from './color.js';
+import { chooseAlternate } from './slide.js';`,
+  },
+  {
+    // One parser reads one slide. Each read of a time node is charged for what it goes through: the node's own XML,
+    // the repeats around it, its target keys and the items an iteration spreads over. Past the budget it throws, the
+    // converter notes a diagnostic, and the deck stays on images, as for any animation it cannot read.
+    finding: "a slide's animation is read within a bound",
+    file: "src/pptx/timing.js",
+    find: `    this.effectSeq = 0;\n  }`,
+    replace: `    this.effectSeq = 0;
+    this.spent = 0;
+    this.sizes = new Map();
+  }
+
+  spend(units) {
+    this.spent += units;
+    if (this.spent > 4000000) throw new Error('time nodes are over the reading budget');
+  }
+
+  // The characters of a node and all under it, but for the child list given: its nodes are read one by one.
+  size(node, list) {
+    let n = this.sizes.get(node);
+    if (n === undefined) {
+      n = node.name.length + node.text.length;
+      for (const key in node.attrs) n += key.length + node.attrs[key].length;
+      for (const child of node.children) if (child !== list) n += this.size(child, list);
+      this.sizes.set(node, n);
+    }
+    return n;
+  }`,
+  },
+  {
+    finding: "a slide's animation is read within a bound (each node)",
+    file: "src/pptx/timing.js",
+    find: `  walk(node, t0, wrappers, effect, out) {
+    const local = node.local;`,
+    replace: `  walk(node, t0, wrappers, effect, out) {
+    const local = node.local;
+    const group = local === 'par' || local === 'seq' || local === 'excl';
+    this.spend(40 + this.size(node, group ? node.child('p:cTn')?.child('p:childTnLst') : null) + 100 * wrappers.length);`,
+  },
+  {
+    finding: "a slide's animation is read within a bound (target keys)",
+    file: "src/pptx/timing.js",
+    find: `    b.begin = t0 + this.delayOf(info);`,
+    replace: `    this.spend(10 * b.keys.length);
+    b.begin = t0 + this.delayOf(info);`,
+  },
+  {
+    finding: "a slide's animation is read within a bound (iteration)",
+    file: "src/pptx/timing.js",
+    find: `  applyIterate(it, items, eff) {`,
+    replace: `  applyIterate(it, items, eff) {
+    this.spend(items.length);`,
+  },
+  {
+    // No text box has this many paragraphs: a longer range names its first thousand.
+    finding: "a paragraph range is read within a bound",
+    file: "src/pptx/timing.js",
+    find: `const st = pRg.int('st', 0), end = pRg.int('end', st);`,
+    replace: `const st = Math.min(Math.max(pRg.int('st', 0), 0), 100000), end = Math.min(pRg.int('end', st), st + 999);`,
+  },
 ];

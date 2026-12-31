@@ -1,12 +1,27 @@
 // Shared helpers of the suite: HTTP into the Worker, WebSocket clients that keep
 // every frame, the pairing steps, and rows written through env.DB. Nothing here sleeps: a wait is a promise that
 // resolves when the frame it names arrives.
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import {
+  createExecutionContext,
+  evictDurableObject,
+  runInDurableObject,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { expect, vi } from "vitest";
+import { expect, TestRunner, vi } from "vitest";
+import { ERRORS } from "../public/js/shared/errors.js";
+import { APP_ERRORS } from "../public/js/shared/errors-app.js";
+import { DRAWS, SCREEN_STATE } from "../public/js/shared/session.js";
+import { MARKER, PROBLEM_TYPE, problem } from "../src/shared/contract/errors.ts";
+import { ENTRIES, LATER } from "../src/shared/contract/index.ts";
+import { seatFrameOut } from "../src/shared/contract/join.ts";
+import { phoneFrameOut, screenFrameOut } from "../src/shared/contract/pairing.ts";
+import { isRaw, type RouteEntry } from "../src/shared/contract/route.ts";
 import { DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
+import type { BatchDb, Statement } from "../src/worker/auth/db.ts";
 import worker from "../src/worker/index.ts";
 import { screenStub } from "../src/worker/stubs.ts";
+import "./query-plan.ts";
 
 /** The demo account's ids in list order. */
 export const DEMO_IDS = Object.values(DEMO_ITEMS).map((i) => i.id);
@@ -35,8 +50,86 @@ export interface ApiOptions {
   vars?: Record<string, string>;
 }
 
-/** The Worker as the platform calls it. A var override cannot reach a Durable Object, which reads its own env. */
+// ---- The contract (src/shared/contract/) --------------------------------------------------------------------------
+// Every answer of the Worker and every frame of its sockets is held to it, so a test of anything is also a test that
+// the backend has not left it.
+
+/** The routes the Worker itself answers; everything else is a page. */
+const DYNAMIC = /^\/(api|f|b|p|x|auth|yt|j)\/|^\/fo\/ping$/;
+const TABLE = ENTRIES.map((entry) => ({ entry, pattern: new URLPattern({ pathname: entry.path }) }));
+const statusOf = (code: string): number | undefined =>
+  ({ ...ERRORS, ...APP_ERRORS })[code as keyof typeof ERRORS]?.status;
+
+/** The entry for a request, or null where there is none to hold it to. */
+function entryFor(method: string, path: string): RouteEntry | null {
+  const found = TABLE.find(
+    (t) => (t.entry.methods as readonly string[]).includes(method) && t.pattern.test({ pathname: path }),
+  );
+  return found?.entry ?? null;
+}
+
+/** Noted on the running test, for the check that every `used` answer was seen (vitest.config.ts). */
+function seen(entry: RouteEntry, status: number): void {
+  const test = TestRunner.getCurrentTest();
+  if (!test) return;
+  const meta = test.meta as { contract?: string[] };
+  meta.contract ??= [];
+  meta.contract.push(`${entry.methods[0]} ${entry.path} ${status}`);
+}
+
+/** Why `answer` leaves the contract, or null when it keeps to it. */
+async function departure(request: Request, sent: string | null, answer: Response): Promise<string | null> {
+  const url = new URL(request.url);
+  const { method } = request;
+  // The only 301 is the move to PUBLIC_ORIGIN, made before any route.
+  if (!DYNAMIC.test(url.pathname) || answer.status === 301) return null;
+  const entry = entryFor(method, url.pathname);
+  if (!entry) {
+    const unknown = answer.status === 404 || answer.status === 405;
+    return unknown || LATER.some((later) => later.test(url.pathname)) ? null : "a route with no entry";
+  }
+  const type = answer.headers.get("Content-Type") ?? "";
+  const good = entry.answers[answer.status];
+  if (good && !type.startsWith(PROBLEM_TYPE)) {
+    seen(entry, answer.status);
+    if (sent !== null) {
+      const body = entry.body?.safeParse(JSON.parse(sent === "" ? "{}" : sent));
+      if (body && !body.success) return `the request body: ${body.error.message}`;
+    }
+    const query = entry.query?.safeParse(Object.fromEntries(url.searchParams));
+    if (query && !query.success) return `the query: ${query.error.message}`;
+    if (isRaw(good) || method === "HEAD") return null;
+    if (!type.startsWith("application/json")) return `status ${answer.status} is not JSON`;
+    if (answer.headers.get(MARKER.name) !== MARKER.value) return `no ${MARKER.name} header`;
+    const parsed = good.safeParse(await answer.clone().json());
+    return parsed.success ? null : `the answer: ${parsed.error.message}`;
+  }
+  if (method === "HEAD") {
+    const declared = entry.errors.some((code) => statusOf(code) === answer.status);
+    return declared ? null : `status ${answer.status} is not declared`;
+  }
+  if (!type.startsWith(PROBLEM_TYPE)) return `status ${answer.status} is not declared`;
+  const body = problem.safeParse(await answer.clone().json());
+  if (!body.success) return `the refusal: ${body.error.message}`;
+  const { code, status } = body.data;
+  if (!(entry.errors as readonly string[]).includes(code)) return `the code ${code} is not declared`;
+  return status === answer.status && statusOf(code) === status ? null : `${code} with status ${answer.status}`;
+}
+
+/** The one way into the Worker's fetch for the suite. */
 export async function call(request: Request, vars?: Record<string, string>): Promise<Response> {
+  // Read before the Worker does: a body is read once. Only a JSON body has a schema.
+  const json = request.headers.get("Content-Type")?.startsWith("application/json");
+  const sent = json && request.body ? await request.clone().text() : null;
+  const answer = await raw(request, vars);
+  // A body the Worker refused to read whole is no page's request.
+  const why = await departure(request, answer.ok ? sent : null, answer);
+  if (why) throw new Error(`contract: ${request.method} ${new URL(request.url).pathname}: ${why}`);
+  return answer;
+}
+
+/** The Worker as the platform calls it. A var override cannot reach a Durable Object, which reads its own env. */
+async function raw(request: Request, vars?: Record<string, string>): Promise<Response> {
   if (!vars) return exports.default.fetch(request);
   const ctx = createExecutionContext();
   const res = await worker.fetch(request as Request<unknown, IncomingRequestCfProperties>, { ...env, ...vars }, ctx);
@@ -67,7 +160,7 @@ export async function api<T = Record<string, unknown>>(path: string, o: ApiOptio
 
 /** A link fetch that reports a redirect instead of following it. */
 export const fetchLink = (url: string, init: RequestInit = {}): Promise<Response> =>
-  exports.default.fetch(new Request(url, { redirect: "manual", ...init }));
+  call(new Request(url, { redirect: "manual", ...init }));
 
 export const problemOf = async (res: Response) => (await res.json()) as { status: number; code: string };
 
@@ -86,11 +179,19 @@ export class Sock {
   readonly frames: Frame[] = [];
   closed: { code: number; reason: string } | null = null;
   private readonly wake = new Set<() => void>();
+  /** A frame outside the contract, which fails the next wait and the close. */
+  private broke: Error | null = null;
 
-  constructor(private readonly ws: WebSocket) {
+  constructor(
+    private readonly ws: WebSocket,
+    frames: typeof screenFrameOut | typeof phoneFrameOut | typeof seatFrameOut | null = null,
+  ) {
     ws.accept();
     ws.addEventListener("message", (e) => {
-      this.frames.push(JSON.parse(String(e.data)) as Frame);
+      const frame = JSON.parse(String(e.data)) as Frame;
+      const parsed = frames?.safeParse(frame);
+      if (parsed && !parsed.success) this.broke ??= new Error(`contract: frame ${frame.t}: ${parsed.error.message}`);
+      this.frames.push(frame);
       this.notify();
     });
     ws.addEventListener("close", (e) => {
@@ -111,6 +212,10 @@ export class Sock {
   private until<T>(read: () => T | null, what: string, ms: number): Promise<T> {
     return new Promise((resolve, reject) => {
       const check = () => {
+        if (this.broke) {
+          done();
+          return reject(this.broke);
+        }
         const got = read();
         if (got === null) return;
         done();
@@ -144,6 +249,7 @@ export class Sock {
 
   close(): void {
     this.ws.close();
+    if (this.broke) throw this.broke;
   }
 }
 
@@ -152,9 +258,16 @@ export async function openSocket(path: string, o: { origin?: string | null; head
   const headers: Record<string, string> = { Upgrade: "websocket", ...o.headers };
   const origin = o.origin === undefined ? ORIGIN : o.origin;
   if (origin !== null) headers.Origin = origin;
-  const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { headers }));
+  const res = await call(new Request(`${ORIGIN}${path}`, { headers }));
   if (res.status !== 101 || !res.webSocket) throw new Error(`upgrade refused: ${res.status} ${await res.text()}`);
-  return new Sock(res.webSocket);
+  const frames = path.startsWith("/api/screen/")
+    ? screenFrameOut
+    : path.startsWith("/api/pair/")
+      ? phoneFrameOut
+      : path.startsWith("/j/")
+        ? seatFrameOut
+        : null;
+  return new Sock(res.webSocket, frames);
 }
 
 export interface Screen {
@@ -163,8 +276,6 @@ export interface Screen {
   code: string;
 }
 
-/** Each screen's sid by its ref, so `pick` can read the number a live screen shows, as the person would. */
-const sids = new Map<string, string>();
 const refOf = (credential: string) => credential.split(".")[0] as string;
 
 /** A screen and its first code, read by polling (which issues one when none is fresh). */
@@ -172,14 +283,13 @@ export async function screen(mode: "demo" | "live" = "demo", ip?: string): Promi
   const created = await api<{ sid: string }>("/api/screens", { body: { mode }, ...(ip ? { ip } : {}) });
   if (created.status !== 201) throw new Error(`create failed: ${created.status} ${JSON.stringify(created.body)}`);
   const { sid } = created.body;
-  const state = await api<{ code: { code: string } }>("/api/screen/state", { auth: sid, ...(ip ? { ip } : {}) });
-  sids.set(refOf(sid), sid);
+  const state = await api<{ code: { code: string } }>(SCREEN_STATE, { auth: sid, ...(ip ? { ip } : {}) });
   return { sid, ref: refOf(sid), code: state.body.code.code };
 }
 
-/** The screen's authenticated socket, open once it has shown its first state. */
-export async function screenSocket(sid: string): Promise<Sock> {
-  const sock = await openSocket(`/api/screen/ws?ref=${refOf(sid)}`);
+/** The screen's authenticated socket, open once it has shown its first state; `can`: what its page says it can draw. */
+export async function screenSocket(sid: string, can = `&${DRAWS}`): Promise<Sock> {
+  const sock = await openSocket(`/api/screen/ws?ref=${refOf(sid)}${can}`);
   sock.send({ t: "hello", sid });
   await sock.stateWhere(() => true);
   return sock;
@@ -200,34 +310,36 @@ export interface Claimed {
   needsAuth: boolean;
 }
 
-/** The claim alone: a live pairing stays unconfirmed until `pick`. */
 export const claim = (code: string, kind: "owner" | "guest" = "owner", o: ApiOptions = {}) =>
   api<Claimed>("/api/claim", { body: { code, kind }, ...o });
 
-/** The live pick: the number the screen shows, read over its poll, chosen on the phone; or `choice`. */
-export async function pick(pid: string, choice?: string): Promise<Reply> {
-  if (choice !== undefined) return api("/api/match", { body: { choice }, auth: pid });
-  const sid = sids.get(refOf(pid));
-  if (!sid) throw new Error("pick: the screen was not made with screen()");
-  const view = await api<{ match: string | null }>("/api/screen/state", { auth: sid });
-  if (!view.body.match) throw new Error(`pick: the screen shows no match (${view.status})`);
-  return api("/api/match", { body: { choice: view.body.match }, auth: pid });
-}
-
-/** A claim, and on a live screen the right pick after it: the pairing every later step starts from. */
+/** A claim that must land: the pairing every later step starts from. */
 export async function pair(code: string, kind: "owner" | "guest" = "owner"): Promise<Claimed> {
   const claimed = await claim(code, kind);
   if (claimed.status !== 200) throw new Error(`claim failed: ${claimed.status} ${JSON.stringify(claimed.body)}`);
-  if (claimed.body.choices) {
-    const picked = await pick(claimed.body.pid);
-    if (picked.status !== 200) throw new Error(`pick failed: ${picked.status} ${JSON.stringify(picked.body)}`);
-  }
   return claimed.body;
 }
 
+/** The number and the choices of an open pick (`openPick`). */
+export const PICK = { match: "42", wrong: "17", choices: ["17", "42", "85"] };
+/** Makes a claim what the build before this one stored: its phone has yet to pick the number. The object wakes to it. */
+export async function openPick(ref: string): Promise<void> {
+  await runInDurableObject(screenObject(ref), (_, { storage }) => {
+    const m = storage.kv.get<{ pairing: object | null }>("machine");
+    if (!m?.pairing) throw new Error("openPick: nothing is claimed");
+    storage.kv.put("machine", {
+      ...m,
+      pairing: { ...m.pairing, match: PICK.match, choices: PICK.choices, confirmed: false },
+    });
+  });
+  await evictDurableObject(screenObject(ref));
+}
+export const pick = (pid: string, choice: string): Promise<Reply> => api("/api/match", { body: { choice }, auth: pid });
+
 export const files = (pid: string) => api<{ items: { id: string; kind: string }[] }>("/api/files", { auth: pid });
 
-export const approve = (pid: string, ids: string[]) => api("/api/approve", { body: { ids }, auth: pid });
+export const approve = (pid: string, ids: string[], staged: string[] = []) =>
+  api("/api/approve", { body: { ids, staged }, auth: pid });
 
 export interface Links {
   protocol: string | null;
@@ -243,7 +355,7 @@ export const urlOf = (links: Partial<Links>): string =>
 
 /** The poll path's mint, `POST /api/screen/link`, for the session the screen's view shows (none: 0, no session's). */
 export async function links(sid: string, purpose: string, item?: number) {
-  const { approvedAt } = (await api<{ approvedAt: number | null }>("/api/screen/state", { auth: sid })).body;
+  const { approvedAt } = (await api<{ approvedAt: number | null }>(SCREEN_STATE, { auth: sid })).body;
   return api<{ links: Links }>("/api/screen/link", {
     body: { purpose, ...(item === undefined ? {} : { item }), approvedAt: approvedAt ?? 0 },
     auth: sid,
@@ -260,16 +372,19 @@ export async function approvePolled(ids = [DEMO_ITEMS.deck.id]) {
   return { scr, pid, approved };
 }
 
-/** A screen with `bytes` staged by a guest phone and opened: the upload, the screen's Open click and the first `open` frame. */
+/** A screen with `bytes` added and presented by a guest phone, and its first link (a live deck stands in the page and asks for none). */
 export async function opened(bytes: Uint8Array, name: string, o: { mode?: "demo" | "live" } = {}) {
   const scr = await screen(o.mode ?? "live");
   const sock = await screenSocket(scr.sid);
   const { pid } = await pair(scr.code, "guest");
   const res = await stagePut(pid, bytes, { name });
   expect([res.status, res.body.state], JSON.stringify(res.body)).toEqual([200, "ready"]);
-  sock.send({ t: "open.click" });
-  const open = await sock.waitFor((f) => f.t === "open");
-  const got = open.links as Links;
+  const presented = await approve(pid, [], [res.fileId as string]);
+  expect(presented.status, JSON.stringify(presented.body)).toBe(200);
+  const inPage = o.mode !== "demo" && (presented.body as View).items[0].show === "deck";
+  const got = inPage
+    ? (await links(scr.sid, "protocol", 0)).body.links
+    : ((await sock.waitFor((f) => f.t === "open")).links as Links);
   return { scr, sock, pid, links: got, url: got.view ?? urlOf(got) };
 }
 
@@ -290,7 +405,7 @@ export async function upgrade(path: string, o: { origin?: string | null; ip?: st
   if (!o.plain) headers.Upgrade = "websocket";
   if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
   if (o.ip) headers["CF-Connecting-IP"] = o.ip;
-  const res = await exports.default.fetch(new Request(`${ORIGIN}${path}`, { headers }));
+  const res = await call(new Request(`${ORIGIN}${path}`, { headers }));
   if (res.webSocket) {
     res.webSocket.accept();
     res.webSocket.close();
@@ -337,12 +452,12 @@ export interface Staged {
 export async function stagePut(
   pid: string,
   bytes: Uint8Array,
-  o: { name?: string; vars?: Record<string, string> } = {},
+  o: { name?: string; vars?: Record<string, string>; ip?: string; fingerprint?: string } = {},
 ): Promise<Staged> {
   const body = JSON.stringify({
     name: o.name ?? "Talk.pdf",
     bytes: bytes.length,
-    fingerprint: await hex(`${await hex(bytes)}${token(8)}`),
+    fingerprint: o.fingerprint ?? (await hex(`${await hex(bytes)}${token(8)}`)),
   });
   // A request handed straight to the Worker under changed vars carries no Content-Length of its own.
   const made = await api<{ uploadId: string; fileId: string; code?: string }>("/api/stage", {
@@ -350,9 +465,10 @@ export async function stagePut(
     auth: pid,
     ...(o.vars ? { vars: o.vars, headers: { "Content-Length": String(new TextEncoder().encode(body).length) } } : {}),
   });
-  if (made.status !== 201) return { status: made.status, body: made.body };
+  // 200: a create already open under this fingerprint.
+  if (made.status !== 201 && made.status !== 200) return { status: made.status, body: made.body };
   const { uploadId, fileId } = made.body;
-  const part = await exports.default.fetch(
+  const part = await call(
     new Request(`${ORIGIN}/api/stage/${uploadId}/parts/1`, {
       method: "PUT",
       headers: { Origin: ORIGIN, Authorization: `Bearer ${pid}`, "Content-Type": "application/octet-stream" },
@@ -361,7 +477,11 @@ export async function stagePut(
   );
   if (part.status !== 200) return { status: part.status, body: await part.json(), fileId, uploadId };
   await part.text();
-  const done = await api<Staged["body"]>(`/api/stage/${uploadId}/complete`, { body: {}, auth: pid });
+  const done = await api<Staged["body"]>(`/api/stage/${uploadId}/complete`, {
+    body: {},
+    auth: pid,
+    ...(o.ip ? { ip: o.ip } : {}),
+  });
   return { status: done.status, body: done.body, fileId, uploadId };
 }
 
@@ -377,6 +497,54 @@ export async function withConvertOn<T>(fn: () => Promise<T>): Promise<T> {
 
 /** The Screen object behind a ref, for `runInDurableObject` and `runDurableObjectAlarm`. */
 export const screenObject = (ref: string) => screenStub(env, ref);
+
+/**
+ * This Screen's own D1 from here on, until the object restarts: `slow` answers nothing while it stays so, `down` fails
+ * every call, `deaf` does the work and then fails, as when the answer is lost on its way.
+ */
+export async function screenDb(ref: string, first: "slow" | "down" | "deaf") {
+  const db: { mode: "up" | "slow" | "down" | "deaf"; calls: number } = { mode: first, calls: 0 };
+  const through = async <T>(run: () => Promise<T>): Promise<T> => {
+    db.calls++;
+    while (db.mode === "slow") await new Promise((r) => setTimeout(r, 5));
+    if (db.mode === "down") throw new Error("D1 is down");
+    const got = await run();
+    if (db.mode === "deaf") throw new Error("the answer was lost");
+    return got;
+  };
+  await runInDurableObject(screenObject(ref), (instance) => {
+    const held = instance as unknown as { env: { DB: BatchDb } };
+    const real = held.env.DB;
+    const inner = new WeakMap<Statement, Statement>();
+    const wrap = (s: Statement): Statement => {
+      const w: Statement = {
+        bind: (...values) => wrap(s.bind(...values)),
+        first: <T>() => through(() => s.first<T>()),
+        run: () => through(() => s.run()),
+        all: <T>() => through(() => s.all<T>()),
+      };
+      inner.set(w, s);
+      return w;
+    };
+    const DB: BatchDb = {
+      prepare: (sql) => wrap(real.prepare(sql)),
+      batch: (list) => through(() => real.batch(list.map((s) => inner.get(s) as Statement))),
+    };
+    Object.assign(instance, { env: { ...held.env, DB } });
+  });
+  return db;
+}
+
+/** How many audit and metric records this Screen still keeps for D1. */
+export const recordsKept = (ref: string): Promise<number> =>
+  runInDurableObject(
+    screenObject(ref),
+    (_, state) => [...state.storage.kv.list()].filter(([key]) => key.startsWith("record:")).length,
+  );
+
+/** Waits until D1 has every record of this Screen: they are on their way when a call answers, not in it yet. */
+export const recorded = (ref: string): Promise<void> =>
+  vi.waitFor(async () => expect(await recordsKept(ref)).toBe(0), { timeout: 5000, interval: 5 });
 
 // Rows written through env.DB.
 

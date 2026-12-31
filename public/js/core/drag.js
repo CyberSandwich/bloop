@@ -12,11 +12,9 @@ let depth = 0;
  * The hint shows while a file is over a page that can take one.
  * @param {string} type the drag event's type
  * @param {boolean} canAdd
- * @param {boolean} [upNext] the drop adds to Up Next too (/library)
  */
-export function hint(type, canAdd, upNext = false) {
-  const label = upNext ? "Drop Files to Add Them to Up Next" : words;
-  if (hintEl.textContent !== label) hintEl.textContent = label;
+export function hint(type, canAdd) {
+  if (hintEl.textContent !== words) hintEl.textContent = words;
   if (type === "dragover") return;
   depth = type === "dragenter" ? depth + 1 : type === "dragleave" ? Math.max(0, depth - 1) : 0;
   show(hintEl, depth > 0 && canAdd);

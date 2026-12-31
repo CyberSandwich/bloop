@@ -17,9 +17,13 @@
     "public/js/**/*.js",
     "src/shared/*.ts",
     "test/viewer-client.test.ts",
+    "test/viewer-film.test.ts",
+    "test/site-player.test.ts",
+    "test/module-client.test.ts",
     "test/remote-command.test.ts",
     "test/client-data.test.ts",
-    "test/library-client.test.ts"
+    "test/library-client.test.ts",
+    "test/session-library-client.test.ts"
   ],
   "exclude": ["public/js/vendor"]
 }

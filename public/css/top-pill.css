@@ -1,0 +1,12 @@
+/* A pill at the top center over what is shown: Stop Presenting on the room's screen (stage.css) and in the Large View
+   (library-large.css), a link to open (link-pill.css): each loads this before its own. Neutral over any slide: a saturating blur would tint it. */
+.top-pill {
+  position: absolute;
+  top: calc(var(--space-4) + env(safe-area-inset-top));
+  left: 50%;
+  translate: -50%;
+  background: var(--glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--sh-lift);
+}

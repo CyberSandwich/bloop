@@ -1,35 +1,53 @@
 /* The phone's file chooser (/a, loaded by phone/choose.js after library-tokens.css, library.css, library-chrome.css,
    library-motion.css and library-pane.css): the Library's shell, list, pane and dock as those draw them, and only what
-   the chooser adds: the top row's ticked-files pill and its adds, the dock under the pane off the phone, and the
-   ⋯ of the rows the phone added. */
+   the chooser adds: the top row's ticked files, switch and act, and the ⋯ of the rows the phone added. */
 #app {
   --pick-tile: 32px;
 }
 
-/* Back keeps its arrow at every width, as on the rest of the page; its label goes at its last step (library-chrome.css
-   .fm-s4), leaving the arrow alone. */
+/* Back keeps its arrow at every width, as on the rest of the page; its label goes (library-chrome.css .fm-s3)
+   before the switch's words do, leaving the arrow alone. */
 .fm-top > #back > .icon {
   display: block;
 }
 
-/* A file on its way shows its ring whole: its row's tint says it is ticked, so the tick box keeps off its figure. */
-.fm-pic:has(> .fm-conv) > .fm-box {
+/* A file that cannot be ticked (failed, or not yet prepared) has no box, and its line says why at every width. */
+.no-tick > .fm-pic > .fm-box {
   display: none;
 }
-
-/* Add Link and Add File end the row, each the Library's top-row pill; with the ticked files gone (a fit step), the first
-   of them still keeps to the row's end. */
-.fm-picked + .framed {
-  margin-left: auto;
+.is-making .fm-line2 {
+  display: block;
 }
-.fm-top > .logo {
-  cursor: default;
+/* Before the first of a file is sent: an empty ring round its kind's glyph, whose place the figure then takes. */
+.fm-ring.is-out {
+  &:has(~ .icon) rect {
+    visibility: visible;
+    stroke: var(--hairline);
+    stroke-dasharray: none;
+  }
+  & ~ .icon {
+    display: block;
+  }
+  & ~ .fm-ring-pct {
+    display: none;
+  }
+}
+/* The phone's second line: a fact that does not fit goes whole, the last first; only the first is ever cut. */
+.fm-main[data-layout="phone"] .fm-line2:has(> .fm-fact + .fm-fact) {
+  display: flex;
+  flex-wrap: wrap;
+  height: 1lh;
+}
+.fm-fact {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
-/* The ticked files, in the storage meter's place (library.css .fm-store), filling the row between the logo and the adds:
+/* The ticked files, in the storage meter's place (library.css .fm-store), filling the row between Back and what ends it:
    their pictures in one row, smaller than a row's, clipped, then the count past them; the words centered when none is
-   ticked. Under room for three pictures it is not worth its place: the row steps it away (fitSteps, fm-g2). The selector
-   stays light so the fit step's display wins. */
+   ticked. Under room for three pictures (the row's second fit step) their count alone stays, and the words go. */
 .fm-picked {
   display: flex;
   align-items: center;
@@ -42,16 +60,73 @@
   font-size: var(--fs-15);
   white-space: nowrap;
 }
-.fm-picked:not(:has(> .fm-pic)) {
+/* While the usage stands beside them they are as wide as what they hold, one file a circle, and it takes the rest; where
+   that leaves it too little it goes (the first fit step), and they take it all. */
+.fm-top:not(.fm-fit1) > .fm-picked:has(+ .fm-store:not([hidden])) {
+  flex: none;
+  &:not(.is-none) {
+    min-width: 0;
+    /* half a pixel over, so that rounding never costs the last picture its place */
+    width: calc(var(--picks) * (var(--pick-tile) + 6px) - 5.5px + var(--corners) + var(--frame-h) - var(--pick-tile));
+  }
+}
+.fm-top > #store {
+  min-width: 120px;
+}
+.fm-top > .fm-picked.is-none {
   justify-content: center;
+  padding: 0 var(--r-top);
+  /* whole, or not at all */
+  min-width: max-content;
+  font-size: var(--fs-14);
+}
+/* The pictures lie as deep in the pill's end as over and under them, in a narrow window too (library.css gives a pill more). */
+.fm-top > .fm-picked:not(.is-none) {
+  padding: 0 calc((var(--frame-h) - var(--pick-tile)) / 2);
+}
+.fm-sum,
+.fm-fit2 > .fm-picked.is-none {
+  display: none;
+}
+.fm-fit2 > .fm-picked:not(.is-none) {
+  flex: none;
+  min-width: 0;
+  padding: 0 14px;
+  color: var(--ink-2);
+  > * {
+    display: none;
+  }
+  > .fm-sum {
+    display: block;
+  }
 }
 .fm-picked > .fm-pic {
   --tile: var(--pick-tile);
   cursor: default;
 }
+/* A folder's corners clear the pill's round end (picked.js `CORNER`). */
+.fm-picked > .is-folder {
+  &:first-child {
+    margin-inline-start: 6px;
+  }
+  &:nth-last-child(2) {
+    margin-inline-end: 6px;
+  }
+}
+/* With more than it holds the count stands at the pill's end, and what is left over lies between all of them. */
+.fm-picked:has(> .fm-over) {
+  justify-content: space-between;
+}
 .fm-picked .thumb {
   width: var(--pick-tile);
   height: var(--pick-tile);
+  /* concentric with the pill's round end */
+  border-radius: 50%;
+}
+/* The ring runs round the circle, from its top. */
+.fm-picked .fm-ring rect {
+  rx: 47px;
+  stroke-dashoffset: 0;
 }
 .fm-over {
   flex: none;
@@ -61,74 +136,197 @@
   text-align: center;
 }
 
-/* The page's words over the list (a guest's line, the unregistered warning). */
-.fm-files > .flow:has(> :is(.body:not(:empty), .warn:not([hidden]))) {
-  margin-bottom: var(--space-4);
+/* The page's act ends the row. */
+.fm-go {
+  position: relative;
+  border-radius: var(--r-top);
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
 }
 
-/* A chooser's ticks change only by a tap: none of the Library's resizes (library/gesture.js), so no divider. */
-#fm-main > .fm-divide {
+/* The bar in the row says how far the uploads are, so the act waits as any button that is off; where the bar has no room
+   (the first fit step, a phone) the act's own fill says it (loader.css .is-held). */
+.fm-top:not(.fm-fit1) > .fm-store.is-upload:not([hidden]) ~ .fm-go > .is-held {
+  opacity: 0.38;
+  > .loader {
+    display: none;
+  }
+}
+
+/* Beside three icons in the session's sheet, on the narrowest phone. */
+@container app (max-width: 311.98px) {
+  .fm-bar > .fm-go > .framed {
+    padding: 0 var(--space-2);
+    font-size: var(--fs-14);
+  }
+}
+
+/* What a click does, at the row's end where no files stand beside it (the phone); closer words, then two icons, where they
+   do not fit. */
+.fm-top > .fm-mode {
+  margin-inline-start: auto;
+}
+.fm-mode .tab > .icon {
   display: none;
 }
+.fm-fit4 > .fm-mode .tab {
+  padding: 0 10px;
+}
+.fm-fit5 > .fm-mode .tab {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  > .fm-lbl {
+    display: none;
+  }
+  > .icon {
+    display: block;
+  }
+}
 
-/* The rows the phone added keep their ⋯ on the phone too (Cancel, Try Again, the reason): the Library's phone has none,
-   its long press being the menu, and a chooser's long press is the large view. */
+/* Where a link is named by its host alone, the whole of it, however long (LINK-01): its end says whose site it is. */
+.is-host .fm-line2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The rows the phone added show their ⋯ on it too (Cancel, Try Again, the reason): the Library's phone has none, its long
+   press being the menu. */
 .fm-main[data-layout="phone"] .fm-act:has(> .fm-more) {
   display: flex;
 }
 .fm-main[data-layout="phone"] .fm-more {
   visibility: visible;
 }
-
-/* Off the phone the chooser is the window, as the page around it is: the top row and the right column hold still and
-   only the list scrolls, inside its card, its header stuck to the card's top (on the card's paper, library.css). The
-   Library scrolls its page instead, with its own sticky header cover (stuck.js), which the chooser does not load. */
-.fm-app:has(> .fm-main:not([data-layout="phone"])) {
-  height: 100dvh;
-  min-height: 0;
+/* such a row is as tall as its ⋯, also before it is drawn: a folder opening would jump at its end else */
+.fm-main[data-layout="phone"] #list .row:has(> .fm-act > .fm-more) {
+  contain-intrinsic-height: auto var(--act-w);
 }
-#fm-main:not([data-layout="phone"]) {
-  height: calc(100% - var(--top-room));
-  align-items: stretch;
+/* With Select off a ticked folder keeps its tick: its count and arrow give way to it, as while picking (library.css). */
+.fm-pic[aria-checked="true"] {
+  > .fm-fc:not(.icon),
+  > .fm-mark {
+    visibility: hidden;
+  }
 }
-#fm-main:not([data-layout="phone"]) > .fm-files {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  margin-bottom: 0;
-}
-#fm-main:not([data-layout="phone"]) #list {
-  flex: 1 1 0;
-  min-height: 0;
-}
-#fm-main:not([data-layout="phone"]) #list > .list {
-  height: 100%;
-  min-height: 0;
-  align-content: start;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-#fm-main:not([data-layout="phone"]) .fm-head {
-  top: 0;
+/* A row without a ⋯ is as tall as its tile, so that is what it keeps off screen (library.css content-visibility). */
+.fm-row:has(> .fm-act:empty) {
+  contain-intrinsic-height: auto var(--tile);
 }
 
-/* Off the phone the dock stands under the pane at the bottom right, as wide as the pane (library-pane.css .fm-right, of
-   the app's width inside its inset), Approve over Cancel; the pane's column leaves it its room and one inset. */
-.fm-app:has(> .fm-main:not([data-layout="phone"])) > .fm-dock {
-  left: auto;
-  width: clamp(
-    var(--pane-min),
-    var(--pane-w),
-    min((100% - 2 * var(--inset)) / 2, 100% - 2 * var(--inset) - var(--phone-below) + var(--pane-min))
-  );
-  justify-items: stretch;
+/* A session's items (phone/session-list.js): the same list, in a card that scrolls inside. Under the name it hangs by
+   presenting.css, on the page it stands by live.css. */
+.column > .fm-main.is-session {
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-edge);
+  > :not(.fm-files),
+  > .fm-files > :not(#pull, #list, .adds) {
+    display: none;
+  }
+  > .fm-files {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+  }
+  #pull,
+  .adds {
+    flex: none;
+  }
+  #pull.is-open {
+    height: auto;
+    padding: var(--list-pad) var(--list-pad) 0;
+  }
+  #pull > .fm-search {
+    margin: 0;
+    background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+    box-shadow: none;
+    &:focus-within {
+      box-shadow: inset 0 0 0 2px var(--robin-deep);
+    }
+  }
+  #list {
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    /* rows go on past an edge: they fade there, as the notes do (core/edges.js) */
+    --past: 0px;
+    --more: 0px;
+    &:is(.is-more, .is-past) {
+      mask-image: linear-gradient(transparent, black var(--past), black calc(100% - var(--more)), transparent);
+    }
+    &.is-more {
+      --more: 40px;
+    }
+    &.is-past {
+      --past: 40px;
+    }
+    > .list {
+      box-shadow: none;
+    }
+  }
+  .adds {
+    padding: 0 var(--list-pad) var(--list-pad);
+  }
+  .fm-row {
+    cursor: pointer;
+  }
+  .fm-row[aria-current] {
+    background: var(--paper);
+  }
+  /* what is ticked is taken out by the menu, there being no dock; a folder has its arrow there meanwhile */
+  .fm-picking .fm-more:first-child {
+    visibility: visible;
+  }
 }
-.fm-app:has(> .fm-main:not([data-layout="phone"])) > .fm-dock .fm-bar {
-  flex: 1;
-  flex-direction: column-reverse;
-  align-items: stretch;
-}
-#fm-main > .fm-right {
-  --right-foot: max(var(--inset), var(--dock-h) - var(--dock-pad) + 2 * var(--inset));
-  align-self: flex-start;
+
+/* Adding to a session that runs (phone/add.js): the chooser stands over it in a box of its own, a little ground left all
+   round, and what is presented stays behind, dim and out of focus. The box's corner is concentric with the pills in it. */
+.is-adding {
+  --over: clamp(8px, 7vmin - 20px, 48px);
+  --over-top: max(var(--over), env(safe-area-inset-top));
+  --view-h: calc(100dvh - var(--over) - var(--over-top));
+  overflow: hidden;
+  > #main {
+    filter: blur(6px);
+  }
+  > #over {
+    display: block;
+    position: fixed;
+    z-index: var(--z-nav);
+    inset: var(--over-top) var(--over) var(--over);
+    overflow: hidden;
+    border-radius: calc(var(--btn-h) / 2 + var(--inset));
+    background: var(--paper);
+    box-shadow: 0 0 0 100vmax var(--scrim);
+    /* what is fixed in it (the dock, a floating sidebar) is fixed to it */
+    transform: translate(0);
+    animation: fm-fade var(--dur-enter) var(--ease-out);
+  }
+  /* a notice clears the bar in the box, not one at the window's foot */
+  > .toast-stack {
+    margin-bottom: var(--over);
+  }
+  .fm-app {
+    /* the top row stands in what scrolls, so it leaves with it as the Library's does */
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    /* what sticks counts from inside a scroller's padding: the room over the columns is their own here */
+    padding-top: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  .fm-app > .fm-main {
+    margin-top: calc(var(--top-room) + var(--inset));
+  }
+  .fm-main > :is(.fm-side, .fm-right) {
+    animation-timeline: scroll(nearest);
+  }
 }

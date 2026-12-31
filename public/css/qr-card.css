@@ -1,0 +1,248 @@
+/* The code to scan (core/qr-card.js) and the card it stands on, the room screen's and a module's; after head.css. All of it
+   follows the code's width, --qr, whole device pixels for each module. The code's quiet zone is in
+   the drawing, 4 of its 41 modules white on every side, so it stands edge to edge on a white card. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+.qr {
+  flex: none;
+  display: block;
+  width: var(--qr);
+  height: var(--qr);
+  border-radius: inherit;
+  background: var(--surface);
+  fill: var(--ink);
+}
+/* A camera wants dark on light, whatever the contrast theme or its tokens say. */
+@media (forced-colors: active) {
+  .qr {
+    forced-color-adjust: none;
+    background: white;
+    fill: black;
+  }
+}
+/* The two ways in: a card to scan and one to type it. How they stand is [data-fit]'s words, on the box round `.ways`, and
+   every size that follows the code's is written with it (core/ways.js; the words: core/ways-fit.js). */
+.ways {
+  --qr: 205px;
+  --apart: 12px;
+  /* never so round that a corner comes near the code's own */
+  --r-code: max(min(36px, var(--qr) * 0.15), var(--qr) * 0.1);
+}
+/* The code to scan stands first, at the left, where reading starts. Each head is a card of its own over what it names. */
+.ways > .way {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--apart);
+  --tile: 3.2em;
+  --mark: 1.85em;
+  --fs-head: 1em;
+  font-size: var(--fs, clamp(17px, var(--qr) * 0.046, 30px));
+  text-align: start;
+  white-space: nowrap;
+}
+.ways > .way > .head {
+  --pad-in: 0.6em;
+  --head-gap: 1.05em;
+  /* as wide as its words, at the middle of its card */
+  justify-self: center;
+  grid-template-columns: max-content max-content;
+  padding-inline-end: 1.8em;
+  border-radius: calc(1.4em + var(--pad-in));
+}
+/* As round as the card less its rim. */
+.ways > .way > .head > .thumb {
+  border-radius: 1.4em;
+}
+/* Square, whatever stands over or under it. */
+.qr-card {
+  position: relative;
+  place-self: start center;
+  width: var(--qr);
+  padding: 0;
+  border-radius: var(--r-code);
+}
+/* The steps: two equal buttons that fill the card, each what is typed, which a tap copies. */
+.steps {
+  --pad-in: 0.6em;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--pad-in);
+  margin: 0;
+  padding: var(--pad-in);
+  border-radius: var(--r-code);
+  list-style: none;
+}
+.step {
+  display: grid;
+}
+.copies {
+  display: grid;
+  place-content: center;
+  place-items: center;
+  gap: 0.65em 0.8em;
+  min-height: var(--btn-h);
+  padding: 0.85em 1.8em;
+  border: 0;
+  border-radius: calc(var(--r-code) - var(--pad-in));
+  background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--dur-quick) linear;
+}
+.copies:hover {
+  background: var(--paper);
+}
+.copies > .icon {
+  grid-row: 1;
+  width: 2em;
+  height: 2em;
+  color: var(--ink-2);
+}
+.way-value {
+  grid-row: 2;
+  font-size: 1.75em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.copies .done,
+.copies.is-copied .icon:not(.done) {
+  display: none;
+}
+.copies.is-copied .done {
+  display: block;
+}
+/* Copied: the green of all that went well. */
+.copies.is-copied {
+  background: var(--mint);
+  color: var(--mint-ink);
+  > .icon {
+    color: inherit;
+  }
+}
+/* A button in one row, its glyph at the left. */
+[data-fit~="flat"] {
+  /* One number for both corners: a button's round end, and the card's round it, as much wider as the card's rim. */
+  & .steps {
+    --row: 4.2em;
+    border-radius: calc(var(--row) / 2 + var(--pad-in));
+  }
+  & .copies {
+    min-height: var(--row);
+    border-radius: calc(var(--row) / 2);
+    grid-template-columns: auto 1fr;
+    place-content: center stretch;
+    justify-items: start;
+    padding: 0 1.8em 0 1.4em;
+    > .icon {
+      grid-area: 1 / 1;
+      width: 1.5em;
+      height: 1.5em;
+    }
+    > .way-value {
+      grid-area: 1 / 2;
+    }
+  }
+}
+/* The lowest room under the bar: rows as low as a phone's. */
+[data-fit~="close"] .steps {
+  --row: 3.8em;
+}
+/* Low and wide: a head stands at the left of its card, at its middle. */
+[data-fit~="left"] .ways > .way {
+  grid-template: auto / auto auto;
+  > .head {
+    place-self: center;
+  }
+}
+/* Upright: the two ways one over the other, their heads in a column at the left, so that the height is the cards'. */
+[data-fit~="column"] {
+  .ways {
+    grid-template-columns: auto auto;
+    column-gap: var(--apart);
+  }
+  .ways > .way {
+    display: contents;
+    > .head {
+      place-self: center stretch;
+    }
+  }
+  .or {
+    grid-column: 1 / -1;
+  }
+}
+/* Lower still, with the width for it: the address and the code side by side. */
+[data-fit~="row"] .steps {
+  grid-template-columns: 1fr 1fr;
+}
+[data-fit~="none"] .way {
+  grid-template-rows: 1fr;
+  > .head {
+    display: none;
+  }
+}
+/* At the right of the bar's button the card to type may be the taller one: the code stands at its middle. */
+[data-fit~="past"] .qr-card {
+  place-self: center;
+}
+/* The smallest: all of it still, smaller and closer. */
+[data-fit~="small"] .ways {
+  .steps {
+    border-radius: var(--r-code);
+  }
+  .copies {
+    border-radius: calc(var(--r-code) - var(--pad-in));
+    padding: 0.85em 1em;
+    gap: 0.6em;
+  }
+  .way-value {
+    font-size: 1.3em;
+  }
+}
+[data-fit] .ways {
+  display: grid;
+  justify-content: center;
+  /* the two ways farther from each other than a head from its own card */
+  gap: var(--gap);
+  max-width: none;
+}
+/* Measured (core/ways.js): each part as large as its words make it. */
+.is-probing .ways > .way > * {
+  place-self: start;
+}
+[data-fit~="beside"] .ways {
+  grid-auto-flow: column;
+  align-items: stretch;
+}
+/* Between the two ways: a thin line with "or" at its middle, upright where they stand side by side. */
+.or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--or);
+  line-height: 1;
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border: 0 solid color-mix(in srgb, var(--ink) 20%, transparent);
+    border-width: 1px 0 0 1px;
+  }
+}
+[data-fit~="bare"] .or,
+[data-fit~="small"] .or {
+  display: none;
+}
+[data-fit~="beside"] .or {
+  flex-direction: column;
+}
+@media (max-width: 599.98px) {
+  /* Held in the hand: the address no wider than the code. */
+  .way-value {
+    font-size: 1.4em;
+  }
+  [data-fit~="flat"] .steps {
+    --row: 3.8em;
+  }
+}

@@ -2,7 +2,7 @@
 kind: article
 order: 1
 title: How Bloop Works
-description: How a phone pairs with a shared screen, what the screen is given, and how a session ends. Written for IT teams and lecturers.
+description: How a phone pairs with a shared screen, what the screen is given, and how a session ends.
 published: 2026-11-25
 :::preview
 ---
@@ -25,8 +25,8 @@ Bloop moves the choosing to the presenter's phone. The PC shows a web page, and 
 :::preview
 ## Four Steps {#steps}
 
-1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once and lasts {{code.ttl}}. The phone scans it, or the presenter types it, and the phone shows a two-digit number to match against the Screen.
-2. **Approve.** The presenter chooses the files to show and taps Approve. Nothing is typed on the PC.
+1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once: it is shown for {{code.ttl}} and stays good a little longer. The phone scans it, or the presenter types it, and the Screen says Connected.
+2. **Present.** The presenter chooses the files to show and taps Present. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. The Screen opens it; on a PC with PowerPoint installed, a deck opens in PowerPoint, read-only.
 4. **End.** The presenter ends the session from the phone, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
 
@@ -34,71 +34,76 @@ Bloop moves the choosing to the presenter's phone. The PC shows a web page, and 
 
 The Screen gets the files you approve, each as a link, and nothing else. It never gets your account, your other files, or any way to list them. It cannot approve anything: only the phone that first claimed the code can.
 
-A link is made for one file in one session. It dies {{link.firstFetch}} after it is made if nobody uses it, and {{link.window}} after its first use, and it allows at most {{link.maxFetches}} fetches. A link that shows a picture or plays a video inside the page lasts as long as the session, under its own rate limit. Bloop stores only a hash of each link, so a copy of its records cannot be turned back into a working link.
+A link is made for one file in one session. It dies {{link.firstFetch}} after it is made if nobody uses it, and {{link.window}} after its first use, and it allows at most {{link.maxFetches}} fetches. A link that shows a picture or a text, or plays a video, inside the page lasts as long as the session at most, under its own rate limit. Bloop stores only a hash of each link, so a copy of its records cannot be turned back into a working link.
 
-## Matching the Right Screen {#match}
+## The Right Screen {#match}
 
-The first phone to claim a code locks the pairing, so a code photographed from the back of the room is already used by the time anyone tries it. The match number is a check for a person: it catches a QR sticker placed over a real screen, or a phone pointed at the wrong room. It is one in a hundred and it is not a secret. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
+The first phone to claim a code locks the pairing, so a code photographed from the back of the room is already used by the time anyone tries it. The Screen says Connected as soon as a phone connects, before anything is shown. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
 
 ## Guest Files {#guest}
 
-A presenter who is not logged in to a file service can send a file straight from the phone as a Guest File: a PowerPoint deck, a PDF, a photo (JPEG or PNG) or a video (MP4 or MOV).
+A presenter who is not logged in can send a file straight from the phone as a Guest File, such as a PDF, a photo or a video (MP4 or MOV). A PowerPoint deck or a document can be sent too, when Bloop can convert it. The phone can also send web links and sort what it sends into folders.
 
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A photo is re-encoded on the phone before it leaves, which removes its location and other metadata. A video has its location fields cleared on the phone.
-- A Guest File never opens by itself. Someone at the Screen must click Open, which proves a person is standing there.
-- Bloop deletes the file when the session ends.
+- A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, End stands near the top, beside Stop Presenting, which leads to Report.
+- The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
+- Bloop deletes the file when the session ends, or when its phone is disconnected without presenting. If it was reported, a copy can be kept as evidence ([how long](/privacy#retention)).
 
 ## How a Session Ends {#ending}
 
-Every session starts at {{session.default}}. The presenter can change that on the phone, up to {{session.max}} ({{session.demoMax}} in the public Demo). The end is an absolute time kept on the server, so a forgotten session still ends, and a burst of changes cannot stretch it past the limit. When it ends, Bloop drops the links, the pairing secrets and any guest file. [What Stays on the PC](/articles/what-stays-on-the-pc) covers what a web page cannot reach.
+A session stays open while it is used and ends by itself when it is not: [the Security page](/security#how) gives the times. The end is kept on the server, so a forgotten session still ends, and a screen left connected does not keep it open. When it ends, Bloop drops the links, the pairing secrets and any guest file; a copy saved on the phone stays on the phone. [What Stays on the PC](/articles/what-stays-on-the-pc) covers what a web page cannot reach.
 
 ## What Works Today {#today}
 
-The Demo, pairing by QR or typed code, choosing the session length, and Guest Files (PowerPoint, PDF, photos and videos) are live. Logging in to Microsoft OneDrive and other file services is planned and is not live yet. The [Security page](/security#status) keeps the one current list.
+The Demo, pairing by QR or typed code, controlling the Screen from the phone, and Guest Files (PDF, photos, videos, and PowerPoint when Bloop can convert it), web links and folders are live. The [Security page](/security#status) keeps the one current list.
 :::
 :::open
 ## Your Account and Library {#library}
 
-A presenter logs in to Bloop on their own phone or computer, never on the room PC. Accounts are by invite during early access, and log-in uses a code sent to email or a passkey.
+A presenter logs in to Bloop on their own phone or computer, never on the room PC. The number of accounts is limited during early access, and log-in uses a code sent to email or a passkey or, where Log In offers it, a connected Google or Microsoft account.
 
 Files go into the presenter's Library ahead of time, from the phone or a computer, within the limits in [the Terms](/terms#library). Bloop stores them in the EU until the presenter deletes them. A deleted file waits in the Trash, where it can be restored, and an Account left unused gets a warning email before it is deleted. [Data and Retention](/articles/data-and-retention) explains each step.
 
-After an upload, Bloop prepares the file once to show in a browser, so a deck still shows on a PC without PowerPoint. That work runs in the EU, in an isolated machine with no internet access, as [the Security page](/security#files) describes. A deck's speaker notes are kept for the phone and never go to the Screen.
+After an upload, Bloop prepares the file once to show in a browser, so a deck still shows on a PC without PowerPoint. That work runs in the EU, in an isolated machine with no internet access, as [the Security page](/security#files) describes. Bloop shows a deck's speaker notes only on the phone.
 
 ## Five Steps {#steps}
 
-1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once and lasts {{code.ttl}}. The phone scans it, or the presenter types it. A phone that is not logged in can log in and carry on, try the Demo, or send one file as a Guest File.
-2. **Match.** The Screen shows a two-digit number, and the phone shows three. The presenter taps the one on the Screen. A wrong tap cancels the pairing, and the Screen shows a new code.
-3. **Approve.** The presenter chooses files from the Library and taps Approve. Files already marked Up Next are approved by the match tap itself. Nothing is typed on the PC.
-4. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. A deck opens in PowerPoint, read-only, when the PC has it; otherwise, and for other files, the Screen shows the prepared copy in the browser.
-5. **End.** The presenter ends the session from the phone or from Account on any device, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
+1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once: it is shown for {{code.ttl}} and stays good a little longer. The phone scans it, or the presenter types it. A phone that is not logged in can log in and carry on, try the Demo, or send files.
+2. **Connect.** The Screen says Connected as soon as a phone connects, before anything is shown.
+3. **Present.** The presenter chooses files from the Library and taps Present. Nothing is typed on the PC.
+4. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. A deck opens in PowerPoint, read-only, when the PC has it; otherwise, and for other files, the Screen shows the prepared copy in the browser. A PDF that is not the first file can open in a window of its own: click Open on the Screen, as the phone says.
+5. **End.** The presenter ends the session from the phone or from Settings on any device, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
 
 ## What the Screen Gets {#gets}
 
-The Screen gets the files you approve, each as a link, and nothing else. It never gets your account, your other files, your speaker notes, or any way to list them. It cannot approve anything: only the logged-in phone that made the match can.
+The Screen gets the files you approve, each as a link, and nothing else. It never gets your account, your other files, or any way to list them. Bloop sends speaker notes only to your phone, though a .pptx opened on the Screen is your original file and still contains its own notes. The Screen cannot approve anything: only the phone that connected can.
 
-Each link is made for one file in one session, stops working when the session ends, and is stored only as a hash. Every fetch checks the file again, so a file you delete stops at once, even on a Screen. [The Security page](/security#encryption) gives the exact limits.
+Each link is made for one file in one session, stops working when the session ends, and is stored only as a hash. Every fetch checks the file again, so each new fetch of a file you delete is refused at once. What a Screen has already read can stay on it until the session ends: the open slide, the ones shown before it and up to ten after it, which it reads ahead. End on the Screen takes them off at once. A Screen that has lost its connection can still show these for a few minutes, even after the session has ended. [The Security page](/security#encryption) gives the exact limits.
 
-## Matching the Right Screen {#match}
+## The Right Screen {#match}
 
 The first phone to claim a code locks the pairing, so a code photographed from the back of the room is already used by the time anyone tries it. Bloop checks that a phone is logged in before it spends the code.
 
-The three-number pick is a check for a person, and the number is not a secret. It catches a QR sticker placed over a real screen, or a code relayed from another room, because the presenter must match the screen in front of them. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
+The Screen says Connected as soon as a phone connects, before anything is shown. [The Threat Model for IT Teams](/articles/threat-model-for-it-teams) says exactly what it does and does not defend.
 
 ## Guest Files {#guest}
 
-A phone that is not logged in can still send one file straight to the Screen as a Guest File.
+A phone that is not logged in can still send a file straight to the Screen as a Guest File. It can also send web links and sort what it sends into folders.
 
+- A video must be MP4 or MOV. A PowerPoint deck or a document can be sent when Bloop can convert it.
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
-- A Guest File never opens by itself. Someone at the Screen must click Open, which proves a person is standing there.
-- Bloop deletes the file when the session ends, and two backstops catch any it misses. [The Privacy Notice](/privacy#retention) says how long one can last.
+- A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, End stands near the top, beside Stop Presenting, which leads to Report.
+- The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
+- Bloop deletes the file when the session ends, or when its phone is disconnected without presenting, and two backstops catch any it misses. If it was reported, a copy can be kept as evidence. [The Privacy Notice](/privacy#retention) says how long each can last.
 
 ## How a Session Ends {#ending}
 
-Every session has an end time kept on the server. The presenter can change it on the phone, within the limits on [the Security page](/security#how). A forgotten session still ends, and a burst of changes cannot stretch it past the limit. When it ends, Bloop drops the links, the pairing secrets and any Guest File; Library files stay in the Library. [What Stays on the PC](/articles/what-stays-on-the-pc) covers what a web page cannot reach.
+A session stays open while it is used and ends by itself when it is not: [the Security page](/security#how) gives the times. The end is kept on the server, so a forgotten session still ends, and a screen left connected does not keep it open. When it ends, Bloop drops the links, the pairing secrets and any Guest File; Library files stay in the Library, and a copy saved on the phone stays on the phone. [What Stays on the PC](/articles/what-stays-on-the-pc) covers what a web page cannot reach.
 
 ## What Works Today {#today}
 
-The [Security page](/security#status) keeps the one current list of what is live and what is planned.
+The [Security page](/security#status) keeps the one current list of what is live.
 :::

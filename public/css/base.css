@@ -25,14 +25,16 @@
   --font: "Inter", "Inter Fallback", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --paper: #f3f3f0;
+  /* A box stands out from the page by this step, not by a shadow. Any darker and --robin-ink on it falls under 4.5:1. */
+  --paper: #eaeae5;
   --surface: #ffffff;
   --ink: #1e1e1c;
   --ink-2: #3a3a36;
+  /* the dark fill: an area's main button, what is switched on, Your Page's card; words stay --ink */
+  --dark: #4a4a46;
   --muted: #66665f;
-  --g2: #a3a39c;
+  --g2: #858580;
   --g1: #dcdcd7;
-  --g-select: #e6e6e2;
   --hairline: rgba(0, 0, 0, 0.08);
   --mint: #cce8df;
   --mint-ink: #1e3d35;
@@ -46,16 +48,21 @@
   --lead: #50504b;
 
   --r-chip: 8px;
+  --r-tick: 7px;
   --r-field: 14px;
   --r-card: 20px;
   --r-bar: calc(var(--r-card) + 6px);
+  /* a button is fully round, and so is the bar holding a row of them: 26 px (half the tallest button) and 6 px of padding */
+  --r-btn: var(--r-pill);
+  --r-btn-bar: calc(var(--btn-h) / 2 + 6px);
+  /* a button's height in a bar or a dialog, everywhere */
+  --btn-h: 48px;
   --r-stage: 28px;
   --r-content: 24px;
   --r-pill: 9999px;
   --r-tile: 16px;
   --r-xs: 4px;
   --r-2xs: 2px;
-  --choice-h: 64px;
 
   --fs-13: 13px;
   --fs-14: 14px;
@@ -74,7 +81,6 @@
   --fs-38: 38px;
   --fs-40: 40px;
   --fs-44: 44px;
-  --fs-48: 48px;
   --fs-54: 54px;
 
   --black: #000000;
@@ -86,46 +92,53 @@
   --rim-fade: rgba(255, 255, 255, 0.2);
   --edge-shade: rgba(0, 0, 0, 0.06);
 
-  /* A lifted surface has no ring: the soft shade on every side draws its top edge. */
-  --sh-soft: 0 0 16px var(--hairline);
-  --sh-frame: var(--sh-soft), 0 30px 60px -30px rgba(0, 0, 0, 0.35);
-  --sh-nav: var(--sh-soft), 0 4px 16px var(--hairline);
-  --sh-pill: var(--sh-soft), 0 10px 30px rgba(0, 0, 0, 0.12);
-
   --glass: rgba(255, 255, 255, 0.62);
   --glass-solid: rgba(255, 255, 255, 0.92);
   --glass-firm: rgba(255, 255, 255, 0.8);
+  /* the top bar's buttons: white first, glass second */
+  --glass-frost: rgba(255, 255, 255, 0.9);
   --glass-filter: blur(24px) saturate(2);
   --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  /* the bar and the dialogs: the softer blur and the pastel orange glass, and the shadow they share */
+  /* the bar and the dialogs: the softer blur and the pastel orange glass */
   --glass-soft-filter: blur(8px) saturate(1.8);
   --bar-glass: rgba(249, 222, 199, 0.4);
   --bar-glass-solid: rgba(249, 222, 199, 0.92);
-  --sh-glass: var(--glass-edge), var(--sh-pill);
+  /* The shadows, by what a thing is: it lies on the page (edge), or it floats or is the slide (lift). On a phone both
+     are the edge: iOS Safari cuts a shadow off at its bars and tints them from that strip. */
+  --sh-edge: var(--glass-edge), 0 0 0 1px var(--hairline);
+  --sh-lift: var(--sh-edge);
+  /* one light shadow under an item's tile; the outline of what is solid, a button or a box (--sh-edge is glass's) */
+  --tile-shade: color-mix(in srgb, var(--ink) 20%, transparent);
+  --sh-tile: 0 1px 3px var(--tile-shade);
+  --sh-line: 0 0 0 1px var(--hairline);
+  /* the outline of what is filled in: --g2 halfway to --surface */
+  --field-line: #c2c2c0;
   --r-card-lg: calc(var(--r-card) + 8px);
   --warn-wash: color-mix(in srgb, var(--robin) 16%, var(--surface));
   /* selected: a tint, never an ink fill */
   --sel: color-mix(in srgb, var(--robin) 24%, var(--surface));
   --glass-clear: rgba(255, 255, 255, 0.42);
   --glass-clear-filter: blur(20px) saturate(1.8) brightness(1.05);
-  --nav-h: 56px;
+  --nav-h: var(--btn-h);
   --mark: 32px;
   --glyph: 0.8;
   --glyph-dir: 0.88;
   --wash: rgba(120, 120, 128, 0.1);
   --r-sheet: 24px;
-  --side: 280px;
   --row: 56px;
-  --r-list: 24px;
-  --r-panel: calc(var(--r-card) + var(--space-2));
+  --r-list: 30px;
+  --r-panel: calc(var(--r-btn-bar) - 6px + var(--space-2));
   --r-surface: calc(var(--r-bar) + var(--list-pad));
   --list-pad: 8px;
   /* Steps down with a short window too (a phone on its side), never below the page title's 34. */
   --display: min(clamp(44px, 5.5vw, 96px), max(34px, 11vh));
   --inset: 10px;
-  --frame-h: 56px;
+  --frame-h: var(--btn-h);
   /* a pop in or out (core/motion.js, the tick box) */
   --dur-pop: 220ms;
+  /* a switch's fill on its way to the other side (core/switch.js), and the log-in card that grows with it */
+  --dur-morph: 440ms;
+  --ease-morph: cubic-bezier(0.32, 0.72, 0, 1);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-ui: cubic-bezier(0.4, 0, 0.2, 1);
@@ -133,7 +146,6 @@
   --dur-out: 200ms;
   --dur-in: 250ms;
   --dur-fade: 300ms;
-  --dur-slide: 350ms;
   --dur-enter: 380ms;
 
   /* Stacking, lowest first. A new layer takes a name here; a raw z-index is never written. */
@@ -141,7 +153,6 @@
   --z-lift: 1;
   --z-panel: 5;
   --z-over: 6;
-  --z-rail: 10;
   --z-bar: 20;
   --z-nav: 40;
   --z-present: 50;
@@ -168,11 +179,13 @@
    The band, written once in components.css: (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px),
    the phone upright or on its side, where the action panel floats.
    Heights: 600 short against tall (the band's side); 500 toasts side by side; 360 a sheet scrolls; 431 the
-   phone on its side (/a). Sign-in alone gives way in more steps (660, 540, 470 high; 680, 380, 320, 300, 260, 216 wide). */
+   phone on its side (/a). Sign-in alone gives way in more steps (660, 540, 470 high; 660, 380, 320, 300, 260, 216 wide). */
 @media (min-width: 640px) {
   :root {
     --inset: 12px;
     --pad: 40px;
+    /* reaches 8 px, the least room a menu leaves (menu-keys.js): the window's edge never cuts it */
+    --sh-lift: var(--sh-edge), 0 1px 7px rgba(0, 0, 0, 0.16);
   }
 }
 @media (min-width: 768px) {
@@ -227,6 +240,11 @@ a {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* A browser rings what was pressed last once any key goes down, a screenshot's Cmd too: after a press only a real key rings
+   (core/dom.js). A field keeps its own. */
+:root.pressed :focus-visible:not(input, textarea, select, [contenteditable]) {
+  outline: none;
+}
 h1[tabindex="-1"]:focus {
   outline: none;
 }
@@ -260,7 +278,7 @@ h1[tabindex="-1"]:focus {
   padding: var(--space-3) 20px;
   border-radius: var(--r-card);
   background: var(--surface);
-  box-shadow: var(--sh-pill);
+  box-shadow: var(--sh-lift);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);
@@ -269,16 +287,16 @@ h1[tabindex="-1"]:focus {
   transform: none;
 }
 
-/* Buttons: every one is a rounded rectangle (--r-card, concentric in a --r-bar); ink is the action, white its alternative. */
+/* Buttons: every one is fully round (--r-btn, concentric in a --r-btn-bar); ink is the action, white its alternative. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: 52px;
+  min-height: var(--btn-h);
   padding: 0 var(--space-5);
   border: 0;
-  border-radius: var(--r-card);
+  border-radius: var(--r-btn);
   background: none;
   color: var(--ink);
   font-size: 16px;
@@ -291,17 +309,39 @@ h1[tabindex="-1"]:focus {
   transition: transform var(--dur-quick) var(--ease-ui);
 }
 .btn.primary {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--dark);
+  color: var(--surface);
 }
 .btn.secondary {
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--hairline);
+  box-shadow: var(--sh-line);
+}
+/* A row's own button: small, gray, darker under the pointer (`rose` and `primary` keep their color). A finger has its 44 px. */
+.btn.slim {
+  position: relative;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: var(--fs-14);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+  & > .icon {
+    width: 15px;
+    height: 15px;
+  }
+}
+.btn.soft {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 .btn.text {
   padding: 0 var(--space-3);
 }
-.btn:active {
+.btn:active,
+.framed:active,
+:is(a, button).logo:active {
   transform: scale(0.97);
 }
 .btn:disabled,
@@ -321,7 +361,7 @@ h1[tabindex="-1"]:focus {
   height: var(--frame-h);
   padding: 0 20px;
   border: 0;
-  border-radius: var(--r-card);
+  border-radius: var(--r-btn);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--fs-17);
@@ -343,9 +383,6 @@ h1[tabindex="-1"]:focus {
   background: var(--rose);
   color: var(--rose-ink);
 }
-.framed:active {
-  transform: scale(0.97);
-}
 .framed:disabled {
   opacity: 0.38;
   cursor: default;
@@ -357,28 +394,36 @@ h1[tabindex="-1"]:focus {
   a.framed:hover {
     box-shadow: 0 0 0 1px var(--g2);
   }
+  .btn.soft:not(:disabled):hover {
+    background: color-mix(in srgb, var(--ink) 14%, transparent);
+  }
+  .btn.slim.rose:not(:disabled):hover {
+    background: color-mix(in srgb, var(--rose-ink) 14%, var(--rose));
+  }
   .btn.text:hover {
     text-decoration: underline;
   }
 }
-/* The logo: .framed.logo in a corner bar and .logo.glass in the landing nav hold the mark alone; the footer's .brand
-   adds the name. */
-.logo,
-.brand {
+/* The logo in a top bar: the mark as high as the bar, with no frame, being round itself. The footer's is site.css's. */
+.logo {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
   min-height: 44px;
-  text-decoration: none;
+  height: var(--frame-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
 }
-.logo img,
-.brand img {
-  height: var(--mark);
+:is(a, button).logo {
+  cursor: pointer;
+  transition: transform var(--dur-quick) var(--ease-ui);
+}
+.logo > img {
+  width: auto;
+  height: 100%;
   pointer-events: none;
-}
-.framed.logo,
-.fm-logo {
-  padding: 0 calc((var(--frame-h) - var(--mark)) / 2);
 }
 /* The chip: a pastel with its own ink. */
 .chip,
@@ -410,28 +455,6 @@ h1[tabindex="-1"]:focus {
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
   }
-}
-
-/* A page count floating over the bottom right of a paged slide (with `.glass`): the phone remote's and the library
-   preview's. */
-.count-pill {
-  position: absolute;
-  z-index: var(--z-lift);
-  right: 8px;
-  bottom: 8px;
-  margin: 0;
-  padding: var(--space-1) 10px;
-  border-radius: var(--r-pill);
-  box-shadow: var(--sh-pill);
-  color: var(--ink);
-  font-size: var(--fs-13);
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-.count-pill:empty {
-  display: none;
 }
 
 @media (prefers-reduced-transparency: reduce) {

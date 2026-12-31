@@ -4,6 +4,9 @@ import { TURNSTILE_SCRIPT, turnstileUrl } from "./tt.js";
 
 /** @typedef {{render(host: HTMLElement, o: object): string, execute(id: string): void, reset(id: string): void}} Widget */
 
+/** A script with no answer by now counts as blocked. */
+const LOAD_MS = 20_000;
+
 /** @type {Promise<Widget> | undefined} */
 let script;
 
@@ -13,12 +16,19 @@ function load() {
     const tag = document.createElement("script");
     tag.async = true;
     tag.src = turnstileUrl(TURNSTILE_SCRIPT);
-    tag.onload = () => done(/** @type {any} */ (globalThis).turnstile);
-    tag.onerror = () => {
+    const lost = () => {
+      clearTimeout(slow);
       script = undefined;
       tag.remove();
       fail(new Error("turnstile_script"));
     };
+    // The load alone: the check itself may wait for a person's tap.
+    const slow = setTimeout(lost, LOAD_MS);
+    tag.onload = () => {
+      clearTimeout(slow);
+      done(/** @type {any} */ (globalThis).turnstile);
+    };
+    tag.onerror = lost;
     document.head.append(tag);
   });
   return script;
@@ -56,9 +66,13 @@ export function turnstile(host, action, siteKey) {
             action,
             execution: "execute",
             appearance: "interaction-only",
+            // Room for it only while it shows (auth.css `.captcha`).
+            "before-interactive-callback": () => host.classList.add("is-asking"),
+            "after-interactive-callback": () => host.classList.remove("is-asking"),
             callback: (/** @type {string} */ t) => waiting?.ok(t),
             "error-callback": () => waiting?.fail(),
             "timeout-callback": () => waiting?.fail(),
+            "unsupported-callback": () => waiting?.fail(),
           });
         } else widget.reset(id);
         widget.execute(id);

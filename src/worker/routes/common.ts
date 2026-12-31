@@ -1,24 +1,17 @@
 // Helpers every route module shares: configuration, the write checks, the platform rate limit, one
 // call into a Screen object. Each handler: config, CSRF checks and Zod for writes (`write`, PAIR-06), rate limit, work.
-import { z } from "zod";
-import { PUBLIC_ID } from "../auth/sessions.ts";
+import type { z } from "zod";
 import { type Config, configFor } from "../config.ts";
 import type { Env, RateLimitName } from "../env.ts";
 import { bearer, checkWrite, fail, json, readJson } from "../http.ts";
-import { hmacHex, parseCredential } from "../ids.ts";
-import { network } from "../net.ts";
-import { clientIpOrLocal, ipHash, spendLimit } from "../rate-limit.ts";
+import { parseCredential } from "../ids.ts";
+import { ipHash, netHash, spendLimit } from "../rate-limit.ts";
 import type { Handler } from "../router.ts";
-import type { Pinned } from "../seams/open-path/lookups.ts";
+import type { Pinned } from "../seams/pairing/lookups.ts";
 import type { Result } from "../seams/pairing.ts";
 import { screenStub } from "../stubs.ts";
 
-/** A sign-in or reauth challenge's public id, and the six digits mailed for it. */
-export const challengeId = z.string().regex(PUBLIC_ID);
-export const code = z.string().regex(/^\d{6}$/);
-
-/** The body of a write that takes no input: `{}` or nothing, and no other key. */
-export const emptyBody = z.object({}).strict();
+export { emptyBody } from "../../shared/contract/requests.ts";
 
 export type WithConfig = (
   request: Request,
@@ -42,11 +35,7 @@ export const withConfig =
 export const respond = <T>(result: Result<T>, status = 200): Response =>
   result.ok ? json(result.value, status) : fail(result.error);
 
-export { ipHash };
-
-/** The same, of the client's network (an IPv6 /64), for caps one host could dodge by rotating addresses. */
-export const netHash = (request: Request, config: Config): Promise<string> =>
-  hmacHex(config.hashPepper, network(clientIpOrLocal(request)));
+export { ipHash, netHash };
 
 /** The platform limit `name` for this request (`spendLimit`): null to go on, else the answer. */
 export const limited = (

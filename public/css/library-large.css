@@ -1,20 +1,36 @@
-/* The file manager's large view (/library only), loaded after first paint: the room screen's viewer without its side list
-   (logo left, name centered, Close right; the item as large as fits at its own ratio, rounded as the screen's frame;
-   paging zones inside it; Present, the count and Download in one glass pill under it). It enters from @starting-style and leaves by the same transition.
-   Expects library-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the controls' button shape. */
+/* The large view (the Library, a public page, the phone's chooser), loaded after first paint. One frame for every kind of item,
+   so the item is as large as the window allows, whatever its shape or the window's:
+     bar    one row on top of glass pieces: the name left, the actions centered, Close right (large-bar.js)
+     rail   only for an item of several pages (large-rail.js), its place in data-rail, whichever leaves the page larger
+            (core/placement.js placeThumbs):
+              left    a card from the top left corner
+              row     a card under the page, one line of thumbnails from left to right
+              grid    the same in lines, where there is height for two
+              scroll  a phone's: the stage's place, the pages full width, one under the other
+     stage  all the rest: by a rail the page starts at its left and top, right by the thumbnails and under its name; alone, a
+            picture, film, text or module is centered
+     foot   the phone's second bar, floating: pages scroll on under it, a single item keeps clear of it
+   Else each has its own row or column, so nothing lies over the item. It enters from @starting-style and leaves by the same
+   transition. Expects library-pane.css loaded first: its tokens, .fm-text, .fm-zone, .fm-flip and the foot's button shape. */
 :root {
-  /* the floating controls (.fm-controls): a 44 px button and 8 px padding above and below */
-  --controls-h: 60px;
-  /* the room beside the item the stacked controls (156 px wide) need */
-  --stack-room: 172px;
-  /* the text page: wide enough to use a laptop's room, short of lines too long to follow (~100 chars) */
-  --w-read: 960px;
+  /* the foot (.fm-controls): a button and 6 px of padding above and below */
+  --controls-h: calc(var(--btn-h) + 12px);
+  /* the least a rail takes, its gap to the page included: a column's width, a line's height */
+  --rail-min: 180px;
+  --strip-min: 128px;
+  --thumb-min: 150px;
+  /* what the row's pieces need beside an item as high as the window; under --short a wider one shows pages side by side */
+  --sides: 240px;
+  --short: 480px;
 }
 
+/* --win-w and --win-h: the room the frame has, the window's; a page that gives it a part of itself names that part's */
 .fm-large {
-  width: 100vw;
+  --win-w: 100vw;
+  --win-h: 100dvh;
+  width: var(--win-w);
   max-width: none;
-  height: 100dvh;
+  height: var(--win-h);
   max-height: none;
   margin: 0;
   padding: 0;
@@ -30,7 +46,7 @@
 }
 .fm-large[open] {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   opacity: 1;
   scale: 1;
 }
@@ -40,51 +56,670 @@
     scale: 0.98;
   }
 }
-/* the title is centered on the window and takes only the room the logo and Close leave it (never shrinking them), then
-   ends in an ellipsis */
+/* --page-w is the page's own width at its largest beside each kind of rail */
+.fm-large[data-rail]:not([data-rail="scroll"], [data-rail="across"])[open] {
+  --page-r: var(--page-ar, 1.7778);
+  --page-h: calc(var(--win-h) - 3 * var(--inset) - var(--controls-h));
+}
+body:not(.is-presenting) .fm-large[data-rail] > .fm-stage {
+  place-items: start;
+}
+/* with its thumbnails under it the page stands in the middle, and so does its bar */
+body:not(.is-presenting) .fm-large:is([data-rail="row"], [data-rail="grid"]) > .fm-stage {
+  justify-items: center;
+}
+.fm-rail {
+  position: relative;
+  min-height: 0;
+}
+/* at the left, as the Library's sidebar stands; the bar and the page share the column beside it. Left alone it takes only what
+   the page, at its full height, leaves free; dragged, as wide as that, never over a third of the window. --rail is the card
+   and the inset before it. Card and page stand at the left; what is free right of the page (--spare) is the bar's, and the
+   page's once it is dragged out (page-edge.js). */
+.fm-large[data-rail="left"][open] {
+  --fifth: calc(var(--win-w) * 0.2);
+  --rail-free: calc(var(--win-w) - 2 * var(--inset) - var(--page-h) * var(--page-r));
+  --rail: clamp(
+    min(var(--rail-free) / 2, var(--rail-min)),
+    var(--rail-w, clamp(var(--rail-min), var(--rail-free), var(--fifth))),
+    calc(var(--win-w) * 0.34)
+  );
+  --side: var(--rail);
+  --spare: max(0px, var(--rail-free) - var(--side));
+  grid-template-columns: var(--side) minmax(0, 1fr);
+}
+/* the thumbnails dragged shut: at the window's edge the grip that brings them back */
+.fm-rail-opener {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--controls-h) + 2 * var(--inset));
+  bottom: var(--inset);
+  left: 0;
+  width: var(--inset);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 -6px 0 0;
+  }
+}
+.fm-large:not([data-shut]) > .fm-rail-opener,
+.is-presenting .fm-rail-opener {
+  display: none;
+}
+/* the page dragged wider than it is whole: it scrolls down under the row's glass, to the window's foot */
+.fm-page-edge {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--controls-h) + 2 * var(--inset));
+  bottom: var(--inset);
+  left: calc(var(--inset) + var(--page-wide));
+  width: var(--inset);
+}
+.is-presenting .fm-page-edge {
+  display: none;
+}
+body:not(.is-presenting) .fm-large[data-rail="left"][data-wide] {
+  --spare: max(0px, var(--win-w) - var(--side) - 2 * var(--inset) - var(--page-wide));
+  > .fm-large-top {
+    grid-area: 1 / 2;
+    z-index: 2;
+    pointer-events: none;
+    > * {
+      pointer-events: auto;
+    }
+  }
+  > .fm-stage {
+    grid-area: 1 / 2 / -1 / 3;
+    padding-top: calc(var(--controls-h) + 2 * var(--inset));
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    touch-action: pan-y pinch-zoom;
+    > .fm-slide {
+      width: var(--page-wide);
+    }
+  }
+}
+/* the name in the window's corner, where the card and its count leave that free */
+.fm-large[data-rail="left"].has-name-left .fm-large-name {
+  position: relative;
+  z-index: 1;
+  max-width: calc(100% + var(--side));
+  margin-left: calc(-1 * var(--side));
+}
+/* an item that leaves its sides free is as high as the window, the row's pieces beside it */
+.fm-large[data-full] > .fm-stage {
+  grid-area: 1 / 1 / -1 / 2;
+  padding-top: var(--inset);
+}
+.fm-large[data-full] > .fm-large-top {
+  /* over a text that has grown under it, until its bar has moved (large-view.js stay) */
+  z-index: calc(var(--z-lift) + 1);
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+.fm-large[data-full] > .fm-large-top > * {
+  pointer-events: auto;
+}
+/* its column is narrow, with room under it: a long name takes lines */
+.fm-large[data-full] .fm-large-name {
+  align-self: start;
+  max-width: calc(var(--box-right) - 2 * var(--inset));
+  height: auto;
+  min-height: var(--controls-h);
+  padding-block: var(--in);
+}
+.fm-large[data-full] .fm-large-name > h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* its ending goes to the next line whole */
+.fm-large[data-full] .fm-large-name .name-ext {
+  display: inline-block;
+}
+.fm-large[data-full] .fm-large-end {
+  align-self: start;
+}
+/* the same by a card at the left: both full height, the name in the corner left of the card */
+.fm-large[data-rail="left"][data-full][open] {
+  --page-h: calc(var(--win-h) - 2 * var(--inset));
+  --rail: max(var(--rail-min), min(var(--rail-w, var(--fifth)), var(--rail-free) / 2 - var(--sides)));
+  --spare: 0px;
+}
+body:not(.is-presenting) .fm-large[data-rail="left"][data-full] > .fm-stage {
+  grid-area: 1 / 2 / -1 / 3;
+}
+.fm-large[data-rail="left"][data-full] > .fm-large-top {
+  grid-area: 1 / 1 / 2 / 3;
+}
+.fm-large[data-rail="left"][data-full] .fm-large-name {
+  max-width: calc(var(--side) - var(--rail) - var(--inset));
+}
+/* in a low, wide window (large-frame.js isStrip): the item at the left as high as that, all else right of it */
+.fm-large[data-strip][open] {
+  grid-template:
+    auto minmax(0, 1fr) /
+    calc(var(--inset) + (var(--win-h) - 2 * var(--inset)) * var(--item-ar, 1.7778)) minmax(0, 1fr);
+  > .fm-stage {
+    grid-area: 1 / 1 / -1 / 2;
+    padding: var(--inset) 0 var(--inset) var(--inset);
+  }
+  > .fm-large-top {
+    grid-area: 1 / 2;
+  }
+}
+/* a small window (large-frame.js columnBetween): an item alone has all its height, between the name, the bar under that, and Close */
+.fm-large[data-between] {
+  > .fm-stage {
+    grid-area: 1 / 1 / -1 / 2;
+    padding: var(--inset) calc(var(--close-w) + 2 * var(--inset)) var(--inset) calc(var(--column) + 2 * var(--inset));
+  }
+  > .fm-large-top {
+    grid-area: 1 / 1;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .fm-large-name {
+    max-width: var(--column);
+  }
+  .fm-large-mid {
+    bottom: var(--inset);
+    left: var(--inset);
+  }
+}
+/* two bars where the item has controls of its own (a film's sound and pause): what works it, then what is done with it */
+.fm-large-mid {
+  display: flex;
+  gap: var(--space-2);
+}
+/* the bar by the item (large-view.js placeBar, which measures the item's box): at its side, its buttons one over the other,
+   both feet level; or right under it, in its middle */
+.fm-large[data-bar] .fm-large-mid {
+  position: absolute;
+  animation: fm-fade var(--dur-move) var(--ease-out);
+}
+.fm-large[data-bar="side"] .fm-large-mid {
+  left: calc(var(--win-w) - var(--box-right) + var(--inset));
+  bottom: var(--box-foot);
+}
+.fm-large:is([data-bar="side"], [data-bar="left"], [data-over="stacked"]) .fm-large-mid {
+  flex-direction: column;
+}
+.fm-large:is([data-bar="side"], [data-bar="left"], [data-over="stacked"]) .fm-large-mid > .fm-controls {
+  flex-direction: column;
+  align-items: stretch;
+}
+/* what works the item is a pair of signs: side by side in its bar here too */
+.fm-large:is([data-bar="side"], [data-bar="left"], [data-over="stacked"])
+  .fm-large-mid
+  > .fm-controls:not(:last-child) {
+  flex-direction: row;
+  > .btn {
+    flex: 1;
+    min-width: 44px;
+    padding: 0;
+  }
+}
+/* stacked, the main button is the first, under the count */
+.fm-large:is([data-bar="side"], [data-bar="left"], [data-over="stacked"]) .fm-large-mid .btn.secondary {
+  order: 1;
+}
+.fm-large:is([data-bar="side"], [data-bar="left"], [data-over="stacked"]) .fm-large-mid .dots {
+  padding: 8px 0;
+}
+/* no height for that: its two signs one over the other as well, beside the rest */
+.fm-large[data-pair]:is([data-bar="side"], [data-bar="left"]) .fm-large-mid {
+  flex-direction: row;
+  align-items: end;
+  > .fm-controls:not(:last-child) {
+    flex-direction: column;
+    > .btn {
+      flex: none;
+      width: var(--btn-h);
+    }
+    /* a text's sizes: larger is up */
+    &:has(> :nth-child(3)) {
+      flex-direction: column-reverse;
+    }
+  }
+}
+/* its room, so that an item alone stands with it in the middle as one */
+.fm-large[data-beside] > .fm-stage {
+  padding-right: calc(var(--bar-side) + 2 * var(--inset));
+}
+.fm-large[data-bar="under"]:not([data-rail]) > .fm-stage {
+  padding-bottom: calc(var(--controls-h) + 2 * var(--inset));
+}
+.fm-large[data-bar="under"] .fm-large-mid {
+  top: calc(var(--win-h) - var(--box-foot) + var(--inset));
+  left: var(--box-mid);
+  translate: -50%;
+}
+/* else over the page's middle, Close in the window's corner */
+.fm-large > .fm-large-top {
+  margin-right: var(--spare, 0px);
+}
+.fm-large .fm-large-end {
+  margin-right: calc(-1 * var(--spare, 0px));
+}
+/* what of the name the row has no room for goes: its words, then its arrow (large-view.js data-name) */
+.fm-large.fm-large:is([data-name="arrow"], [data-name="picture"]) .fm-large-name.fm-large-name {
+  gap: 6px;
+  padding-inline: var(--in) 14px;
+  /* still its name to a screen reader */
+  > h2 {
+    position: absolute;
+    width: 1px;
+    clip-path: inset(50%);
+  }
+}
+.fm-large.fm-large[data-name="picture"] .fm-large-name.fm-large-name {
+  gap: 0;
+  padding-inline: var(--in);
+  > .icon {
+    display: none;
+  }
+}
+.fm-large .btn[data-save] > .icon {
+  display: none;
+}
+/* and Download its word */
+.fm-large.fm-large[data-tight] .fm-large-mid .btn[data-save] {
+  width: var(--btn-h);
+  padding: 0;
+  > .icon {
+    display: block;
+  }
+  > span {
+    display: none;
+  }
+}
+.fm-large.fm-large[data-tight] > .fm-large-top.fm-large-top {
+  grid-template-columns: minmax(60px, 1fr) auto auto;
+}
+/* a name that opens nothing has no arrow: its picture alone, round */
+.fm-large.fm-large:is([data-name="arrow"], [data-name="picture"]) div.fm-large-name.fm-large-name {
+  gap: 0;
+  padding-inline: var(--in);
+}
+/* in a small window a text's three sizes are narrower, and the main button beside them */
+@media (max-width: 599.98px) and (max-height: 480px) {
+  .fm-large .fm-large-mid > .fm-controls:not(:last-child):has(> :nth-child(3)) > .btn {
+    width: 44px;
+    padding: 0;
+  }
+  .fm-large .fm-large-mid > .fm-controls:has(> :nth-child(3)) + .fm-controls > .btn.primary {
+    padding-inline: 5px;
+  }
+}
+/* a name too long for that: whole, as far as the row goes, the bar in the middle of what it leaves before Close (large-view.js placeBar) */
+.fm-large.has-long-name > .fm-large-top {
+  grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr) auto;
+  margin-right: 0;
+  > .fm-large-mid {
+    justify-self: center;
+  }
+}
+.fm-large.has-long-name .fm-large-end {
+  margin-right: 0;
+}
+.fm-large[data-rail="left"] > :not(.fm-rail) {
+  grid-column: 2;
+}
+.fm-large[data-rail="left"] > .fm-rail {
+  grid-area: 1 / 1 / -1 / 2;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--inset);
+  width: calc(var(--rail) - var(--inset));
+  margin: var(--inset) 0;
+}
+.fm-large[data-rail="left"] > .fm-rail > .list {
+  flex: none;
+}
+/* the page count over a card that leaves it room, as high as the bar, so the card is centered beside the page; else the bar's */
+.fm-rail > .fm-controls,
+.fm-large[data-rail="left"].has-count > .fm-large-top .dots {
+  display: none;
+}
+.fm-large[data-rail="left"].has-count > .fm-rail > .fm-controls {
+  display: flex;
+  --h: 40px;
+  align-self: center;
+  height: var(--h);
+  /* slimmer than the bar, as it holds no button; its place is as high */
+  margin-top: calc(var(--controls-h) - var(--h));
+}
+.fm-rail > .fm-controls > .dots:only-child {
+  padding: 0 10px;
+}
+/* under the page: the page's row is as high as the page, the card has the rest */
+.fm-large:is([data-rail="row"], [data-rail="grid"])[open] {
+  --page-w: min(var(--win-w) - 2 * var(--inset), (var(--page-h) - var(--strip-min)) * var(--page-r));
+  --card-h: calc(var(--page-h) - var(--page-w) / var(--page-r) - var(--inset));
+  grid-template-rows: auto calc(var(--page-w) / var(--page-r) + var(--inset)) minmax(0, 1fr);
+}
+.fm-large:is([data-rail="row"], [data-rail="grid"]) > .fm-rail {
+  grid-area: 3 / 1;
+  justify-self: center;
+  min-width: var(--page-w);
+  max-width: calc(100% - 2 * var(--inset));
+  margin: 0 var(--inset);
+}
+.fm-large:is([data-rail="row"], [data-rail="grid"]) > .fm-rail > .list {
+  width: fit-content;
+  max-width: 100%;
+  max-height: var(--card-h);
+  margin: 0 auto;
+}
+.fm-large:is([data-rail="row"], [data-rail="grid"]) .fm-rail-edge {
+  display: none;
+}
+.fm-large[data-rail="grid"] > .fm-rail > .list {
+  grid-template-columns: repeat(var(--columns), var(--thumb-w));
+}
+.fm-large[data-rail="row"] > .fm-rail > .list {
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: var(--thumb-w);
+  overflow: auto hidden;
+}
+/* the shared card (components.css .list), a little less round, as small pages need it */
+.fm-rail > .list {
+  --r-list: var(--r-content);
+  position: relative;
+  gap: var(--list-pad);
+  max-height: calc(var(--win-h) - 2 * var(--inset));
+  margin: 0;
+  /* the glass's color, so white pages stand out from it; no blur, as only the paper is behind it */
+  background: var(--glass);
+  box-shadow: var(--sh-edge);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding: var(--list-pad);
+  scrollbar-width: none;
+}
+/* its last line not full: the shape is drawn behind the pages (large-rail.js cut) */
+.fm-rail-cut {
+  position: absolute;
+  display: none;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  fill: var(--glass);
+  stroke: var(--hairline);
+  pointer-events: none;
+}
+.fm-rail.is-cut {
+  > .fm-rail-cut {
+    display: block;
+  }
+  > .list {
+    background: none;
+    box-shadow: none;
+  }
+}
+.fm-rail-item {
+  container-type: inline-size;
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+/* its number: the shared page count, at the other corner, as large as the thumbnail lets it be */
+.fm-rail-item > .count-pill {
+  --in: 6px;
+  inset: var(--in) auto auto var(--in);
+  /* square around one digit, wider for more */
+  min-width: 2em;
+  padding: 0.4em 0.55em;
+  text-align: center;
+  /* concentric: the thumbnail's corner less the gap to it; a small one stops short of a circle */
+  border-radius: min(var(--r-list) - var(--list-pad) - var(--in), 0.8em);
+  font-size: clamp(12px, 4cqi, 15px);
+  /* the buttons' digits: a counter's even ones give the 1 a foot, and this one never counts */
+  font-variant-numeric: normal;
+}
+/* room for the pages that are not in the list (large-rail.js): --n lines of them, each as high as the pages in it, with the gaps
+   between; from left to right that many of the columns */
+.fm-rail-room {
+  --line: calc((100% - (var(--columns, 1) - 1) * var(--list-pad)) / var(--columns, 1) / var(--page-ar, 1.7778));
+  grid-column: 1 / -1;
+  padding-top: calc(var(--n) * (var(--line) + var(--list-pad)) - var(--list-pad));
+}
+.fm-large:is([data-rail="row"], [data-rail="across"]) .fm-rail-room {
+  grid-column: span var(--n);
+  padding: 0;
+}
+.fm-rail-page {
+  display: block;
+  aspect-ratio: var(--page-ar, 16 / 9);
+  overflow: hidden;
+  border-radius: calc(var(--r-list) - var(--list-pad));
+  box-shadow: var(--sh-edge);
+}
+.fm-rail-page > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fm-rail-item:hover > .fm-rail-page {
+  box-shadow: 0 0 0 2px var(--hairline);
+}
+.fm-rail-item[aria-current] > .fm-rail-page {
+  box-shadow: 0 0 0 3px var(--robin-deep);
+}
+.fm-rail-item[aria-current] > .count-pill {
+  background: var(--robin-deep);
+  color: var(--surface);
+}
+:root.keyed .fm-rail-item:focus-visible > .fm-rail-page {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+/* in the middle of the gap to the page, level with the card's middle: under the page count, where that has its place over it */
+.fm-rail-edge {
+  position: absolute;
+  inset: 0 calc(-1 * var(--inset)) 0 auto;
+  z-index: 1;
+  width: var(--inset);
+}
+.fm-large[data-rail="left"].has-count .fm-rail-edge {
+  top: calc(var(--controls-h) + var(--inset));
+}
+/* the phone's: the pages are the item, one under the other; side by side in a short, wide window (across) */
+body:not(.is-presenting) .fm-large:is([data-rail="scroll"], [data-rail="across"]) > .fm-stage,
+.fm-large:is([data-rail="scroll"], [data-rail="across"]) :is(.fm-rail-edge, .count-pill) {
+  display: none;
+}
+.fm-large[data-rail="scroll"] > .fm-rail {
+  grid-area: 2 / 1;
+}
+.fm-large[data-rail="scroll"] > .fm-rail > .list {
+  align-content: start;
+  height: 100%;
+  max-height: none;
+  padding: 0 var(--inset) var(--foot-room);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  scroll-padding: 0;
+}
+.fm-large[data-rail="scroll"] .fm-rail-item[aria-current] > .fm-rail-page {
+  box-shadow: var(--sh-edge);
+}
+.fm-large[data-rail="across"] > .fm-rail {
+  grid-area: 1 / 1 / -1 / 2;
+  margin: var(--inset) 0;
+}
+.fm-large[data-rail="across"] > .fm-rail > .list {
+  /* the ring round the page on show */
+  --ring: 3px;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: calc(
+    (var(--across-h, var(--win-h) - 2 * var(--inset)) - 2 * var(--ring)) *
+    var(--page-ar, 1.7778)
+  );
+  justify-content: safe center;
+  gap: var(--inset);
+  /* from edge to edge, under the row's glass; the last page ends clear of the bar */
+  padding: var(--ring) calc(var(--bar-w, 0px) + 2 * var(--inset)) var(--ring) calc(var(--name-w, 0px) + var(--inset));
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-padding: var(--ring) var(--inset) var(--ring) calc(var(--name-w, 0px) + var(--inset));
+}
+.fm-large[data-over] > .fm-large-top {
+  /* the bar is at the foot: the name has the row up to Close */
+  grid-template-columns: minmax(0, 1fr) 0 auto;
+  z-index: 1;
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+.fm-large[data-over] > .fm-large-top > * {
+  pointer-events: auto;
+}
+/* tall pages: under the row, which would lie over their text */
+.fm-large[data-rail="across"]:not([data-over])[open] {
+  --across-h: calc(var(--win-h) - 3 * var(--inset) - var(--controls-h));
+  > .fm-rail {
+    grid-area: 2 / 1 / -1 / 2;
+    margin: 0 0 var(--inset);
+  }
+}
+/* the name lies over the first page, a little in from its corner */
+.fm-large[data-over] .fm-large-name {
+  max-width: calc(100% - var(--list-pad));
+  margin: var(--list-pad) 0 0 var(--list-pad);
+}
+.fm-large[data-over] .fm-large-end {
+  align-self: start;
+}
+.fm-large[data-over] .fm-large-mid {
+  position: absolute;
+  right: var(--inset);
+  bottom: var(--inset);
+}
+/* pieces, each as high as the shared bar; the name takes the room the others leave it, then ends in an ellipsis,
+   and the bar stands in the middle of the item */
 .fm-large-top {
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: var(--inset);
 }
-.fm-large-top h2 {
+/* round as the bar beside it: one shape along the row. Its picture stands as a button does in that bar: 6 in, concentric with the round end */
+.fm-large-name {
+  --in: 6px;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 100%;
+  height: var(--controls-h);
+  padding: 0 var(--r-card) 0 var(--in);
+  border-radius: var(--r-btn-bar);
+  box-shadow: var(--sh-lift);
+}
+.fm-large-pic {
+  flex: none;
+  display: grid;
+}
+.fm-large-pic > .thumb {
+  width: calc(var(--controls-h) - 2 * var(--in));
+  height: calc(var(--controls-h) - 2 * var(--in));
+  border-radius: calc(var(--r-btn-bar) - var(--in));
+}
+/* the share it has on the info pane's large tile */
+.fm-large-pic > .thumb > .icon {
+  width: 52%;
+  height: 52%;
+  scale: none;
+}
+.fm-large-name > h2 {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--fs-22);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  text-align: center;
+  font-size: var(--fs-19);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.fm-large-name > h2 > .small {
+  display: block;
+  overflow: hidden;
+  font-size: var(--fs-13);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+}
+.fm-large-name > h2:has(> .small) {
+  font-size: var(--fs-17);
+}
 .fm-large-end {
+  grid-column: 3;
   justify-self: end;
 }
-.fm-logo {
-  justify-self: start;
+/* too narrow for the middle (large-view.js place): the name takes the free room of both sides */
+:where(.fm-large[data-narrow]) > .fm-large-top {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.fm-large[data-narrow]:is([data-rail="row"], [data-rail="grid"])[open] {
+  --spare: 0px;
+}
+/* nothing in the middle (a phone): the name takes its room */
+.fm-large-top:has(> :empty) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0;
+}
+.fm-large-top:has(> :empty) > .fm-large-end:not(:empty) {
+  margin-left: var(--space-2);
+}
+.fm-large-end > .close {
+  width: var(--controls-h);
+  height: var(--controls-h);
+  box-shadow: var(--sh-lift);
+}
+.fm-large-end > .close > .icon {
+  width: 36px;
+  height: 36px;
 }
 .fm-stage {
   container-type: size;
   display: grid;
   place-items: center;
   padding: 0 var(--inset) var(--inset);
+  /* a finger's drag, across or down, is core/swipe.js's */
+  touch-action: pinch-zoom;
 }
-/* the item fits whole above the controls' row (large.js stackControls): centered in that room, the row clear below it,
-   an inset either side of the row */
-body:not(.is-presenting) .fm-large.is-clear .fm-stage {
-  padding-bottom: calc(3 * var(--inset) + var(--controls-h));
+/* a deck's own player (large-motion.js), under the slide and in its shape: the slide covers it until it is ready */
+.fm-stage > iframe {
+  grid-area: 1 / 1;
+  width: min(100cqw, 100cqh * var(--ar, 1.7778));
+  aspect-ratio: var(--ar, 1.7778);
+  border: 0;
 }
 .fm-slide {
   position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
   display: grid;
+  /* the item is held in the box where that has not its shape (presenting): a row by content would grow past the window */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: min(100cqw, 100cqh * var(--ar));
   aspect-ratio: var(--ar);
   overflow: hidden;
   border-radius: var(--r-list);
   background: var(--surface);
-  box-shadow: var(--sh-frame);
+  box-shadow: var(--sh-lift);
 }
 .fm-slide > :is(img, video, canvas) {
   width: 100%;
@@ -106,30 +741,83 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   animation: none;
 }
 .fm-slide .fm-zone {
+  /* the arrow and as much on both sides of it, on the smallest slide too */
+  min-width: 76px;
   padding: 0 16px;
 }
-/* text: the frame is the page, as wide as reading allows (--w-read) and as tall as its text, at body size, centered (as a
-   picture is) in the room above the floating controls: its bottom margin is their room (they sit 2 insets up, the stage
-   1 inset in), and its cap an inset less, so a long text stops clear of them and scrolls inside, its end never under
-   them; a column flex box, as a max-height alone gives the grid no height to shrink the text into. */
+/* beside a column of thumbnails the page's upper and lower tenth go up and down (media.js) */
+.fm-updown {
+  position: absolute;
+  z-index: calc(var(--z-lift) + 1);
+  inset: 0 0 auto;
+  display: none;
+  place-items: center;
+  width: 100%;
+  height: 10%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  &.down {
+    inset: auto 0 0;
+    > span > .icon {
+      rotate: 180deg;
+    }
+  }
+  /* at the first page a press at the top does nothing: it must not reach the half below and go on */
+  &:disabled {
+    cursor: default;
+    > span {
+      visibility: hidden;
+    }
+  }
+  > span {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--r-field);
+    box-shadow: var(--sh-lift);
+    opacity: 0;
+    transition: opacity var(--dur-quick) var(--ease-ui);
+  }
+  @media (hover: hover) {
+    &:hover > span {
+      opacity: 1;
+    }
+  }
+}
+body:not(.is-presenting) .fm-large[data-rail="left"] .fm-updown {
+  display: grid;
+}
+/* text: the frame is the page, at body size: as wide as its longest line, up to the whole room, and as tall as its text,
+   centered as a picture is, a long one scrolling inside; a column flex box, as a max-height alone gives the grid no height
+   to shrink the text into. */
 .fm-slide:has(> .fm-text) {
   display: flex;
   flex-direction: column;
-  width: min(100cqw, var(--w-read));
-  max-height: calc(100cqh - 2 * var(--inset) - var(--controls-h));
-  margin-bottom: calc(var(--inset) + var(--controls-h));
+  width: fit-content;
+  min-width: min(100cqw, 20em);
+  max-width: 100cqw;
+  max-height: 100cqh;
   aspect-ratio: auto;
+  font-size: calc(var(--fs-16) * var(--zoom, 1));
 }
 .fm-slide > .fm-text {
   flex: 0 1 auto;
+  /* presenting, the frame is the whole screen: the page keeps its width, in the middle */
+  align-self: center;
+  width: fit-content;
+  min-width: min(100%, 20em);
+  max-width: 100%;
   min-height: 0;
-  margin: 0;
+  margin: auto 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 32px 48px;
+  padding: 2em min(3em, 6cqw);
   border-radius: 0;
   box-shadow: none;
-  font-size: var(--fs-16);
+  font-size: inherit;
 }
 /* presenting (viewer-present.js sets body.is-presenting, then asks the stage for browser full screen, which iPhone and a
    denied request never grant): the layout itself fills the window and full screen only hides the browser's chrome. The
@@ -138,13 +826,23 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   background: var(--black);
 }
 .is-presenting .fm-large[open] {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .is-presenting :is(.fm-large-top, .fm-controls) {
   display: none;
 }
-.is-presenting .fm-stage {
+/* unseen but laid out: undrawn, its scroll would start again at the first page; over the whole window, as in a row of its own
+   it would stand under it, and following the page would scroll the stage away */
+.is-presenting .fm-large > .fm-rail {
+  position: absolute;
+  grid-area: auto;
+  inset: 0 auto 0 0;
+  width: var(--rail, 100%);
+  visibility: hidden;
+}
+.is-presenting .fm-large > .fm-stage {
   position: relative;
+  grid-column: 1;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--black);
 }
@@ -156,23 +854,23 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
   background: var(--black);
   box-shadow: none;
 }
+/* a deck's own player on show (large-motion.js): of the slide over it only the arrows are left */
+.is-presenting .fm-stage:has(> iframe.is-live) .fm-slide {
+  background: none;
+}
+.is-presenting .fm-stage:has(> iframe.is-live) .fm-slide > canvas {
+  visibility: hidden;
+}
 .is-presenting .fm-stage.is-idle {
   cursor: none;
 }
-/* Stop Presenting: a neutral glass pill at the top center; --stop-o follows the pointer's distance from the top; usable
+/* Stop Presenting, a .top-pill (top-pill.css); --stop-o follows the pointer's distance from the top; usable
    once half shown, on a tap, or by key */
 .fm-stop {
   display: none;
-  position: absolute;
-  top: calc(16px + env(safe-area-inset-top));
-  left: 50%;
   z-index: calc(var(--z-lift) + 1);
   min-height: 44px;
-  translate: -50%;
-  background: var(--glass-solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: var(--glass-edge), var(--sh-pill);
+  font-size: var(--fs-16);
   opacity: var(--stop-o, 0);
   pointer-events: none;
   transition: opacity var(--dur-fade) var(--ease-ui);
@@ -194,34 +892,61 @@ body:not(.is-presenting) .fm-large.is-clear .fm-stage {
     transition: none;
   }
 }
-/* the shared bar (components.css) floating over the item */
-.fm-controls {
-  position: fixed;
+/* the foot: the shared glass bar (components.css), floating */
+.fm-large {
+  --foot-room: calc(var(--controls-h) + 2 * var(--inset) + env(safe-area-inset-bottom));
+}
+.fm-large > .fm-controls {
+  position: absolute;
   z-index: calc(var(--z-lift) + 1);
   left: 50%;
-  bottom: calc(var(--inset) * 2);
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
   translate: -50% 0;
+}
+/* two bars at the foot: what works the item at the left, what is done with it at the right */
+.fm-large > .is-apart:not([hidden]) {
+  left: var(--inset);
+  translate: none;
+  > .btn {
+    width: 44px;
+    padding: 0;
+  }
+  + .fm-controls {
+    right: var(--inset);
+    left: auto;
+    translate: none;
+    > .btn {
+      padding-inline: var(--space-2);
+    }
+  }
+}
+/* a text's three have no room beside the other bar on a narrow phone: over it, both in the middle */
+@media (max-width: 379.98px) {
+  .fm-large:has(> .is-apart:not([hidden]) > :nth-child(3)) {
+    --foot-room: calc(2 * var(--controls-h) + 3 * var(--inset) + env(safe-area-inset-bottom));
+    > .is-apart {
+      left: 50%;
+      bottom: calc(var(--controls-h) + 2 * var(--inset) + env(safe-area-inset-bottom));
+      translate: -50% 0;
+      + .fm-controls {
+        right: auto;
+        left: 50%;
+        translate: -50% 0;
+      }
+    }
+  }
+}
+body:not(.is-presenting) .fm-large:has(> .fm-controls:not([hidden])) > .fm-stage {
+  padding-bottom: var(--foot-room);
 }
 .fm-controls .dots:first-child {
   padding: 0 8px 0 10px;
 }
-.fm-large.is-stacked .fm-controls {
-  left: auto;
-  right: var(--inset);
-  bottom: var(--inset);
-  translate: none;
-  flex-direction: column;
-  align-items: stretch;
-  width: 156px;
+/* the toasts over the large view stand at the window's foot, over the bar where it has one, not over the hidden dock. Set on
+   the stack: the dock writes body's own. Under the chooser (choose.css .is-adding) it is out of use, and the dock is not. */
+body:not(.is-adding):has(.fm-large[open]) .toast-stack {
+  --toast-lift: max(var(--bar-lift, 0px), var(--line-lift, 0px));
 }
-.fm-large.is-stacked .dots {
-  padding: 6px 0;
-}
-/* the toasts over the large view stand 8 px above its controls (their 44 px buttons in 8 px of bar), not the hidden dock;
-   stacked at the side, the controls leave the bottom center free. Set on the stack: the dock writes body's own. */
-body:has(.fm-large[open]) .toast-stack {
-  --toast-lift: calc(var(--inset) + 44px + 2 * 8px + 8px);
-}
-body:has(.fm-large[open].is-stacked) .toast-stack {
-  --toast-lift: 0px;
+body:not(.is-adding):has(.fm-large[open] > .fm-controls:not([hidden])) .toast-stack {
+  --toast-lift: calc(var(--controls-h) + 8px);
 }

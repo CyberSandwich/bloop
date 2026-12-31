@@ -2,7 +2,7 @@
 // 300 s. The /p/ handler verifies it, then runs the serving predicate with the owner from the row and the minting
 // session, so a token proves only that bloop minted it for this file lately, never that the file is still servable or
 // that the member is still signed in.
-import { base64url, fromBase64url, hmacHex, safeEqual, sha256Hex, utf8 } from "../ids.ts";
+import { base64url, fromBase64url, hmacHex, hmacKey, safeEqual, sha256Hex, utf8 } from "../ids.ts";
 
 const PREVIEW_TTL_MS = 300_000;
 
@@ -21,16 +21,31 @@ export interface Claims {
   exp: number;
 }
 
-/** A key's public name: the token says which key signed it, so a rotation needs no guessing. */
-const keyId = async (key: string): Promise<string> => (await sha256Hex(key)).slice(0, 8);
+interface SigningKey {
+  text: string;
+  /** Its public name: the token says which key signed it, so a rotation needs no guessing. */
+  id: Promise<string>;
+  hmac: Promise<CryptoKey>;
+}
+
+/**
+ * The last key used, kept because a list mints a token for each of its rows. Promises, since those rows ask at once; they
+ * settle without I/O, so a request may await what another one began.
+ */
+let last: SigningKey | null = null;
+const keyOf = (text: string): SigningKey => {
+  if (last?.text !== text) last = { text, id: sha256Hex(text).then((hex) => hex.slice(0, 8)), hmac: hmacKey(text) };
+  return last;
+};
 
 const fromBase64urlText = (text: string): string => new TextDecoder().decode(fromBase64url(text));
 
 /** `ttlMs` is clamped to the 300 s ceiling. */
 export async function mintPreview(key: string, claims: Omit<Claims, "exp">, now: number, ttlMs = PREVIEW_TTL_MS) {
   const exp = now + Math.min(ttlMs, PREVIEW_TTL_MS);
-  const head = `p1.${await keyId(key)}.${base64url(utf8(JSON.stringify({ ...claims, exp })))}`;
-  return { token: `${head}.${await hmacHex(key, head)}`, exp };
+  const { id, hmac } = keyOf(key);
+  const head = `p1.${await id}.${base64url(utf8(JSON.stringify({ ...claims, exp })))}`;
+  return { token: `${head}.${await hmacHex(await hmac, head)}`, exp };
 }
 
 const isClaims = (c: unknown): c is Claims => {
@@ -53,8 +68,9 @@ export async function verifyPreview(keys: readonly string[], token: string, now:
   if (parts.length !== 4 || parts[0] !== "p1") return null;
   const [, kid, body, mac] = parts as [string, string, string, string];
   for (const key of keys) {
-    if (kid !== (await keyId(key))) continue;
-    if (!safeEqual(mac, await hmacHex(key, `p1.${kid}.${body}`))) return null;
+    const { id, hmac } = keyOf(key);
+    if (kid !== (await id)) continue;
+    if (!safeEqual(mac, await hmacHex(await hmac, `p1.${kid}.${body}`))) return null;
     try {
       const claims: unknown = JSON.parse(fromBase64urlText(body));
       return isClaims(claims) && claims.exp > now && claims.exp <= now + PREVIEW_TTL_MS ? claims : null;

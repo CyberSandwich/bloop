@@ -5,10 +5,12 @@ import type { BatchDb } from "../auth/db.ts";
 import { newRef } from "../ids.ts";
 import { addFile } from "./add.ts";
 import { bucketOf } from "./bucket.ts";
-import { type Batch, type BatchCode, insertFolder, liveFolder, pathOf, subtreeOf } from "./folders.ts";
+import { type Batch, type BatchCode, insertFolder, liveFolder, pathOf } from "./folders.ts";
 import { insertLink } from "./link-add.ts";
-import { describedLink, linkPrefix, linkRow } from "./link-store.ts";
+import { describedLink, heldNames, linkPrefix, linkRow } from "./link-store.ts";
 import { copied, numbered } from "./names.ts";
+import { atPlace, listed, type Space, subtreeOf } from "./place.ts";
+import { NAME_HELD } from "./store.ts";
 
 /** Files, links and folders one call copies at most, those inside a copied folder counted. */
 const COPY_MAX = 50;
@@ -41,16 +43,23 @@ interface Source {
   sha256: string | null;
   crc32: number | null;
   r2_key: string;
+  module: string | null;
+  face: string | null;
 }
 
 type Outcome = { id: string } | { code: BatchCode };
+/** Where a copy lands: a folder, or the top of a space. */
+interface Place {
+  to: string | null;
+  space: Space;
+}
 
-/** One file into `to`, named as `copied` makes it free among `names` (lower-cased, which gains the new name). */
-async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<string>): Promise<Outcome> {
+/** One file into `at`, named as `copied` makes it free among `names` (lower-cased, which gains the new name). */
+async function copyFile(d: CopyDeps, id: string, at: Place, names: Set<string>): Promise<Outcome> {
   const src = await d.db
     .prepare(
-      `SELECT name, ext, bytes, status, disabled_at, sha256, crc32, r2_key FROM library_file
-       WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND status != 'purged'`,
+      `SELECT name, ext, bytes, status, disabled_at, sha256, crc32, r2_key, module, face FROM library_file
+       WHERE user_id = ?1 AND id = ?2 AND trashed_at IS NULL AND status != 'purged' AND ${listed()}`,
     )
     .bind(d.userId, id)
     .first<Source>();
@@ -62,7 +71,18 @@ async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<s
   if (refused) return { code: refused };
   const copy = newRef();
   const name = copied(src.name, names);
-  const file = { id: copy, name, ext: src.ext, bytes: src.bytes, sha256: src.sha256, crc32: src.crc32, folderId: to };
+  const file = {
+    id: copy,
+    name,
+    ext: src.ext,
+    bytes: src.bytes,
+    sha256: src.sha256,
+    crc32: src.crc32,
+    folderId: at.to,
+    space: at.space,
+    module: src.module,
+    face: src.face,
+  };
   try {
     const bytes = async () => {
       const original = await bucketOf(d.env.LIBRARY).get(src.r2_key);
@@ -80,11 +100,11 @@ async function copyFile(d: CopyDeps, id: string, to: string | null, names: Set<s
 }
 
 /**
- * One link into `to`: its address, title and site, and its stored icon and picture copied under the new link's own
+ * One link into `at`: its address, title and site, and its stored icon and picture copied under the new link's own
  * prefix (a purge empties a link's prefix, so they are never shared). An asset the spend guard refuses is left out, as
  * Add Link leaves it. `names` holds the folder's live link names, lower-cased.
  */
-async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<string>): Promise<Outcome> {
+async function copyLink(d: CopyDeps, id: string, at: Place, names: Set<string>): Promise<Outcome> {
   const src = await linkRow(d.db, d.userId, id);
   if (!src || src.trashedAt !== null) return { code: "not_found" };
   const copy = newRef();
@@ -92,7 +112,7 @@ async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<s
   const refused = await insertLink(
     d.db,
     d.userId,
-    { id: copy, url: src.url, name, folderId: to },
+    { id: copy, url: src.url, name, folderId: at.to, space: at.space },
     d.now,
     d.limits.maxFiles,
   );
@@ -130,35 +150,30 @@ async function copyLink(d: CopyDeps, id: string, to: string | null, names: Set<s
 }
 
 /**
- * A folder's live files, links and folders, copied under a new folder `parent` of its own. It stops at the first refusal:
+ * A folder's live files, links and folders, copied into a new folder of its own at `at`. It stops at the first refusal:
  * what was copied by then stays, an ordinary folder, and the refusal is the answer for the source folder.
  */
-async function copyFolder(
-  d: CopyDeps,
-  id: string,
-  parent: string | null,
-  names: Set<string>,
-  within: string[],
-): Promise<Outcome> {
+async function copyFolder(d: CopyDeps, id: string, at: Place, names: Set<string>, within: string[]): Promise<Outcome> {
   const src = await liveFolder(d.db, d.userId, id);
   if (!src) return { code: "not_found" };
   const name = copied(src.name, names, true);
-  const made = await insertFolder(d.db, d.userId, name, parent, d.now, {
+  const made = await insertFolder(d.db, d.userId, { name, parentId: at.to, space: at.space }, d.now, {
     depth: d.limits.folderDepth,
     max: d.limits.maxFolders,
   });
   if (made.change !== "ok" || made.id === undefined) return { code: made.change === "ok" ? "internal" : made.change };
   names.add(name.toLowerCase());
+  const inside: Place = { to: made.id, space: at.space };
   const [files, links, folders] = await Promise.all([
     d.db
       .prepare(
-        "SELECT id FROM library_file WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL AND status = 'ready'",
+        `SELECT id FROM library_file WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL AND status = 'ready' AND ${listed()}`,
       )
       .bind(d.userId, id)
       .all<{ id: string }>(),
     d.db
       .prepare(
-        "SELECT id FROM library_link WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL ORDER BY created_at, id",
+        `SELECT id FROM library_link WHERE user_id = ?1 AND folder_id = ?2 AND trashed_at IS NULL AND ${listed()} ORDER BY created_at, id`,
       )
       .bind(d.userId, id)
       .all<{ id: string }>(),
@@ -169,19 +184,19 @@ async function copyFolder(
   ]);
   const fileNames = new Set<string>();
   for (const f of files.results) {
-    const out = await copyFile(d, f.id, made.id, fileNames);
+    const out = await copyFile(d, f.id, inside, fileNames);
     if ("code" in out) return out;
     within.push(out.id);
   }
   const linkNames = new Set<string>();
   for (const l of links.results) {
-    const out = await copyLink(d, l.id, made.id, linkNames);
+    const out = await copyLink(d, l.id, inside, linkNames);
     if ("code" in out) return out;
     within.push(out.id);
   }
   const folderNames = new Set<string>();
   for (const f of folders.results) {
-    const out = await copyFolder(d, f.id, made.id, folderNames, within);
+    const out = await copyFolder(d, f.id, inside, folderNames, within);
     if ("code" in out) return out;
     within.push(out.id);
   }
@@ -189,27 +204,28 @@ async function copyFolder(
 }
 
 /**
- * The named files and folders copied into `to` (null: the root), one after another, each judged alone: a foreign or
+ * The named files, links and folders copied into `to` (null: the top of `space`, which is the folder's), one after another, each judged alone: a foreign or
  * trashed id is `not_found`, a file that is not ready `bad_request`, and when the quota or the file count gives out
  * the ones before it stay copied and the rest answer `quota_exceeded` or `library_full`. A name the destination holds
  * is copied as "name copy". A folder cannot be copied into itself.
  */
 export async function copyItems(
   d: CopyDeps,
-  items: { files: readonly string[]; folders: readonly string[]; to: string | null },
+  items: Place & { files: readonly string[]; folders: readonly string[]; links: readonly string[] },
 ): Promise<CopyAnswer> {
   const files = [...new Set(items.files)];
   const folders = [...new Set(items.folders)];
-  const { to } = items;
+  const links = [...new Set(items.links)];
+  const { to, space } = items;
   const answer: CopyAnswer = { done: [], refused: [], copies: [], within: [] };
   const target = to === null ? [] : await pathOf(d.db, d.userId, to);
   if (to !== null && target.length === 0) {
-    answer.refused = [...files, ...folders].map((id) => ({ id, code: "not_found" }));
+    answer.refused = [...files, ...folders, ...links].map((id) => ({ id, code: "not_found" }));
     return answer;
   }
   // One request is one Worker invocation: a call that would copy more than it can finish is refused whole, and the
   // client sends it in parts.
-  let weight = files.length;
+  let weight = files.length + links.length;
   for (const id of folders) {
     const row = await d.db
       .prepare(
@@ -223,13 +239,15 @@ export async function copyItems(
     weight += row?.n ?? 1;
   }
   if (weight > COPY_MAX) {
-    answer.refused = [...files, ...folders].map((id) => ({ id, code: "bad_request" }));
+    answer.refused = [...files, ...folders, ...links].map((id) => ({ id, code: "bad_request" }));
     return answer;
   }
   const held = async (table: "library_file" | "library_folder", col: "folder_id" | "parent_id") => {
     const { results } = await d.db
-      .prepare(`SELECT name FROM ${table} WHERE user_id = ?1 AND ${col} IS ?2 AND trashed_at IS NULL`)
-      .bind(d.userId, to)
+      .prepare(
+        `SELECT name FROM ${table} WHERE user_id = ?1 AND ${atPlace(col, 2, 3)} AND trashed_at IS NULL${table === "library_file" ? ` AND ${NAME_HELD}` : ""}`,
+      )
+      .bind(d.userId, to, space)
       .all<{ name: string }>();
     return new Set(results.map((r) => r.name.toLowerCase()));
   };
@@ -243,10 +261,13 @@ export async function copyItems(
       answer.copies.push({ id, copy: out.id });
     }
   };
-  for (const id of files) record(id, await copyFile(d, id, to, fileNames));
+  for (const id of files) record(id, await copyFile(d, id, { to, space }, fileNames));
+  const linkNames = links.length ? await heldNames(d.db, d.userId, to, space, "") : new Set<string>();
+  for (const id of links) record(id, await copyLink(d, id, { to, space }, linkNames));
   // A folder copied into itself or below would copy its own copy.
   for (const id of folders) {
-    record(id, path.has(id) ? { code: "bad_request" } : await copyFolder(d, id, to, folderNames, answer.within));
+    const inItself = path.has(id);
+    record(id, inItself ? { code: "bad_request" } : await copyFolder(d, id, { to, space }, folderNames, answer.within));
   }
   return answer;
 }

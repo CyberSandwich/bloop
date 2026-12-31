@@ -82,29 +82,27 @@ interface Placed {
   modified: Date;
 }
 
-const localHeader = (e: Placed): Uint8Array => {
+/** What a local header and a central record say alike: from the version needed to the length of the extra. */
+const shared = (e: Placed, version: number, extraLength: number): Field[] => {
   const [time, date] = dosTime(e.modified);
-  return pack(
-    [
-      [4, SIG_LOCAL],
-      [2, VERSION_PLAIN],
-      [2, FLAGS],
-      [2, STORE],
-      [2, time],
-      [2, date],
-      [4, e.crc],
-      [4, e.size],
-      [4, e.size],
-      [2, e.name.length],
-      [2, 0],
-    ],
-    e.name,
-  );
+  return [
+    [2, version],
+    [2, FLAGS],
+    [2, STORE],
+    [2, time],
+    [2, date],
+    [4, e.crc],
+    [4, e.size],
+    [4, e.size],
+    [2, e.name.length],
+    [2, extraLength],
+  ];
 };
+
+const localHeader = (e: Placed): Uint8Array => pack([[4, SIG_LOCAL], ...shared(e, VERSION_PLAIN, 0)], e.name);
 
 /** A 32-bit offset that overflows moves to a Zip64 extra; nothing else in a record can. */
 const centralRecord = (e: Placed): Uint8Array => {
-  const [time, date] = dosTime(e.modified);
   const big = e.offset >= U32_MAX;
   const extra = big
     ? pack([
@@ -117,16 +115,7 @@ const centralRecord = (e: Placed): Uint8Array => {
     [
       [4, SIG_CENTRAL],
       [2, VERSION_ZIP64],
-      [2, big ? VERSION_ZIP64 : VERSION_PLAIN],
-      [2, FLAGS],
-      [2, STORE],
-      [2, time],
-      [2, date],
-      [4, e.crc],
-      [4, e.size],
-      [4, e.size],
-      [2, e.name.length],
-      [2, extra.length],
+      ...shared(e, big ? VERSION_ZIP64 : VERSION_PLAIN, extra.length),
       [2, 0],
       [2, 0],
       [2, 0],

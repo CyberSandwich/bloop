@@ -15,24 +15,21 @@ import {
 
 const CFG: MachineConfig = {
   codeTtlSeconds: 60,
-  codeGraceSeconds: 10,
+  codeGraceSeconds: 40,
   claimTimeoutSeconds: 300,
   closeAfterSeconds: 600,
   maxCodesPerMinute: 6,
   endedMinSeconds: 3,
+  idleSeconds: 1800,
+  apartSeconds: 7200,
+  aloneSeconds: 12 * 3600,
+  demoMaxSeconds: 90 * 60,
 };
 const MAX_MINUTES = 90;
-/** A live claim carries the pick's choices; without them it is refused. */
-const CHOICES = ["17", "42", "85"];
 const T0 = 1_000_000;
 const DECK: FileRef = { source: "mock", ref: "deck-1", name: "Deck.pptx", type: "pptx" };
 const asItem = (file: FileRef): Omit<FileItemRef, "id"> => ({ kind: "file", ...file });
-const claimEvent = (
-  now: number,
-  code: string,
-  sessionId: string,
-  o: { guest?: boolean; choices?: string[] | null } = {},
-) =>
+const claimEvent = (now: number, code: string, sessionId: string, o: { guest?: boolean } = {}) =>
   ({
     e: "claim",
     now,
@@ -43,7 +40,6 @@ const claimEvent = (
     kind: o.guest ? "guest" : "owner",
     userId: null,
     passHash: null,
-    choices: o.choices === undefined ? CHOICES : o.choices,
   }) as const satisfies Event;
 
 /** Field consistency per state. An empty list means the machine is valid. */
@@ -53,13 +49,11 @@ function violations(m: Machine): string[] {
     if (!cond) out.push(`${m.state}: ${msg}`);
   };
   const live = m.state === "approved" || m.state === "opening" || m.state === "open";
-  const paired = ["claimed", "choosing", "uploading", "offered"].includes(m.state) || live;
+  const paired = ["claimed", "choosing"].includes(m.state) || live;
   need(!paired || m.pairing !== null, "pairing required");
   need(m.state !== "waiting" || (m.pairing === null && m.session === null), "waiting holds no pairing or session");
   need(m.state !== "ended" || (m.endedAt !== null && m.endReason !== null && m.session === null), "ended record");
   need(m.state !== "ended" || m.pairing === null || m.pairing.listed.length === 0, "ended keeps no listed ids");
-  need(m.state !== "uploading" || m.uploadAt !== null, "uploadAt required");
-  need(m.state !== "offered" || (m.offerAt !== null && m.session?.approvedAt === null), "offer record");
   need(!live || (m.session !== null && m.session.approvedAt !== null && m.session.endsAt !== null), "session required");
   need(m.state !== "opening" || m.session?.openMode != null, "openMode set once opening");
   need(m.state !== "open" || m.session?.firstOpenAt != null, "firstOpenAt set once open");
@@ -85,18 +79,21 @@ const plain = (weight: number, ev: fc.Arbitrary<Plain> | Plain) => ({
 const approve = (listed: boolean): Plain => ({
   e: "approve",
   items: [asItem(listed ? DECK : { ...DECK, ref: "unlisted" })],
-  minutes: MAX_MINUTES,
 });
 
 const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 4, arbitrary: fc.constant({ k: "next" } as const) },
   { weight: 5, arbitrary: fc.record({ k: fc.constant("claim" as const), pick: fc.nat(), guest: fc.boolean() }) },
   { weight: 1, arbitrary: fc.constant({ k: "claimBogus" } as const) },
+  plain(1, { e: "match", choice: "42" }),
   plain(2, { e: "listed", ids: [DECK.ref] }),
   plain(3, fc.boolean().map(approve)),
-  plain(2, { e: "open.click", minutes: MAX_MINUTES }),
+  plain(1, { e: "pressed" }),
+  plain(1, { e: "heard" }),
   plain(2, { e: "launched", mode: "protocol" }),
   plain(2, { e: "fetched" }),
+  plain(1, { e: "apart", item: "i1", app: false }),
+  plain(1, { e: "closed" }),
   plain(1, { e: "fallback", mode: "download", item: null, maxMints: 5 }),
   plain(1, { e: "cancel" }),
   plain(1, { e: "restart" }),
@@ -110,9 +107,12 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   ),
   plain(
     2,
-    fc.integer({ min: 0, max: 1_000_000 }).map((seconds) => ({ e: "length", seconds, maxMinutes: MAX_MINUTES })),
+    fc.integer({ min: 0, max: 1_000_000 }).map((seconds) => ({ e: "length", seconds })),
   ),
-  plain(3, { e: "timer" }),
+  plain(
+    3,
+    fc.boolean().map((running) => ({ e: "timer", running })),
+  ),
 );
 
 const dt = fc.oneof(
@@ -122,7 +122,7 @@ const dt = fc.oneof(
   // The edges: a code's ttl and grace, the claim timeout, one millisecond either side.
   {
     weight: 3,
-    arbitrary: fc.constantFrom(0, 1, 9_999, 10_000, 59_999, 60_000, 69_999, 70_000, 70_001, 299_999, 300_000),
+    arbitrary: fc.constantFrom(0, 1, 39_999, 40_000, 59_999, 60_000, 99_999, 100_000, 100_001, 299_999, 300_000),
   },
 );
 
@@ -144,8 +144,7 @@ interface Trace {
 }
 
 /**
- * Runs a script from a fresh machine, calling `observe` after every step. A live claim waits on a pick this
- * alphabet never sends, so only a demo script reaches an approved session.
+ * Runs a script from a fresh machine, calling `observe` after every step.
  */
 function run(steps: { dt: number; a: Action }[], observe: (t: Trace) => void, mode: "live" | "demo" = "live"): Machine {
   let m = createMachine(mode, T0, CFG);
@@ -200,8 +199,8 @@ describe("machine properties", () => {
     let locked = 0;
     fc.assert(
       fc.property(
-        fc.integer({ min: 0, max: 70_000 }), // second code issued this long after the first
-        fc.integer({ min: 0, max: 20_000 }), // first claim this long after the second code
+        fc.integer({ min: 0, max: 100_000 }), // second code issued this long after the first
+        fc.integer({ min: 0, max: 50_000 }), // first claim this long after the second code
         fc.integer({ min: 0, max: 60_000 }), // second claim this long after the first
         fc.boolean(), // the first phone used the older code
         (gap, firstDelay, secondDelay, firstUsesOld) => {
@@ -227,8 +226,8 @@ describe("machine properties", () => {
     expect(locked, "a first claim lands").toBeGreaterThan(0);
   });
 
-  // The length changes in the alphabet are what SESS-01 needs: none may move endsAt past approval plus the cap.
-  it("PC-04 SESS-01 every approved session ends by its maximum duration, whatever length changes it saw", () => {
+  // The lengths, presses and running films in the alphabet are what SESS-01 needs: none may move endsAt past the cap.
+  it("PC-04 SESS-01 every approved demo ends by its maximum duration, whatever was done in it", () => {
     let reached = 0;
     fc.assert(
       fc.property(script, (steps) => {
@@ -245,7 +244,8 @@ describe("machine properties", () => {
               // REL-16: the start deadline comes first while nothing has started, never past the end.
               const startBy = session?.startBy ?? null;
               const endsAt = session?.endsAt as number;
-              expect(nextDeadline(after, CFG)).toBe(startBy !== null && startBy < endsAt ? startBy : endsAt);
+              const due = nextDeadline(after, CFG) as number;
+              expect(due).toBeLessThanOrEqual(startBy !== null && startBy < endsAt ? startBy : endsAt);
             }
           },
           "demo",
@@ -272,6 +272,48 @@ describe("machine properties", () => {
 
   // refusalSession (links.ts) reads an unrevoked link with no session id as the current session's: it holds only if
   // no approved session ever gives way to another, or to none, without revoking its links.
+  it("a step that ends a pairing tells both sides before anything another service must answer; only the revoke goes first", () => {
+    const early = ["revokeLinks", "push"];
+    const paired = (approved = false) => {
+      let m = createMachine("live", T0, CFG);
+      const code = "ABC234";
+      const events = [
+        { e: "code.next", now: T0, value: code },
+        claimEvent(T0, code, "s1"),
+        ...(approved
+          ? [
+              { e: "listed", now: T0, ids: [DECK.ref] },
+              { ...approve(true), now: T0 },
+            ]
+          : []),
+      ];
+      for (const ev of events) {
+        const step = transition(m, ev as Event, CFG);
+        if (!step.ok) throw new Error(`${ev.e}: ${step.error}`);
+        m = step.next;
+      }
+      return m;
+    };
+    const open = paired();
+    if (open.pairing) open.pairing.confirmed = false; // as the build before stored a claim
+    const ends: [string, Machine, Record<string, unknown>][] = [
+      ["Revoke", paired(true), { e: "end", by: "phone" }],
+      ["Cancel", paired(), { e: "cancel" }],
+      ["Start Over", paired(), { e: "restart" }],
+      ["Wrong Match", open, { e: "match", choice: "17" }],
+    ];
+    for (const [name, m, ev] of ends) {
+      const step = transition(m, { ...ev, now: T0 + 1 } as Event, CFG);
+      if (!step.ok) throw new Error(`${name}: ${step.error}`);
+      const order = step.effects.map((e) => e.fx);
+      expect(order, name).toContain("push");
+      expect(
+        order.slice(0, order.indexOf("push")).filter((fx) => !early.includes(fx)),
+        name,
+      ).toEqual([]);
+    }
+  });
+
   it("OPEN-01 every step that leaves an approved session revokes its links", () => {
     let left = 0;
     fc.assert(

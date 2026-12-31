@@ -1,17 +1,22 @@
-// LINK-02, loaded with the remote: a tap on a link row asks the screen to open it, by id, instead of opening it on the
+// LINK-02, loaded once a session holds a link: a tap on a link row asks the screen to open it, by id, instead of opening it on the
 // phone. The screen's answer comes back in the view, and is toasted once.
 /** @import {PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {Toast} from "./toast.js" */
 import { createApi } from "./api.js";
-import { toast } from "./toast.js";
+import { solved, toast } from "./toast.js";
 
 const api = createApi();
 export const OPENED = /** @satisfies {Toast} */ ({
   title: "Opened on the Screen",
-  body: "This phone can't control that tab",
+  body: "Use the room PC for this link",
   tone: "success",
 });
-export const BLOCKED = /** @satisfies {Toast} */ ({ title: "Tap Open on the Screen", body: "", tone: "warning" });
+/** Another tab (a PDF's) may be in front of the one that shows the pill. */
+export const BLOCKED = /** @satisfies {Toast} */ ({
+  title: "Tap Open on the Screen",
+  body: "Look for it on the Bloop tab",
+  tone: "warning",
+});
 export const REFUSED = /** @satisfies {Toast} */ ({ title: "The Screen Can't Open It", body: "", tone: "error" });
 export const CLOSED = /** @satisfies {Toast} */ ({
   title: "The Screen Can't Open It",
@@ -33,22 +38,19 @@ export const FAILED = /** @satisfies {Toast} */ ({
 /**
  * @param {{view: PhoneView | null, pid: string | null}} c
  * @param {(view: PhoneView) => void} onView
- * @param {() => boolean} on whether the remote is showing
- * @returns {() => void} called on every repaint: toasts the screen's answer to this phone's last ask
+ * @returns `open` asks for the link of an item; `answer`, called on every repaint, toasts the screen's answer to this phone's last ask
  */
-export function mount(c, onView, on) {
+export function mount(c, onView) {
   let asked = 0;
   const answer = () => {
     const a = c.view?.linkOpen;
     if (!asked || a?.n !== asked || a.opened === null) return;
     asked = 0;
+    for (const t of [CLOSED, SILENT, FAILED]) solved(t.title);
     toast(a.refused ? REFUSED : a.opened ? OPENED : BLOCKED);
   };
-  document.getElementById("file-list")?.addEventListener("click", async (e) => {
-    const row = on() && e.target instanceof Element && e.target.closest("[data-link]");
-    if (!row) return;
-    e.preventDefault();
-    const res = await api.post("/api/control/link", { item: row.getAttribute("data-link") }, c.pid, true);
+  async function open(/** @type {string} */ item) {
+    const res = await api.post("/api/control/link", { item }, c.pid, true);
     if (!res.ok)
       return toast(
         res.error === "file_not_found"
@@ -68,6 +70,6 @@ export function mount(c, onView, on) {
       asked = 0;
       toast(SILENT);
     }, WAIT_MS);
-  });
-  return answer;
+  }
+  return { open, answer };
 }

@@ -1,16 +1,19 @@
 // The one command before pushing, also the pre-push hook, the Claude Code Stop hook and CI's check job:
 //   node tools/gate.mjs
 // Prints each step's time and the total. Exit 1 when a blocking step fails; WARN lines never fail.
+// When only content/ changed (short-gate.mjs): build, page checks, sizes, copy, page tests and the leak check.
 // Checks on gitignored or outside files (CLAUDE.md, tasks/, internal/, the repo's decisions) skip when the file is
-// absent, as it always is in CI. refs, internal docs and citations fail only in the main checkout and warn in a lane:
-// the docs are linked into every worktree, so one edit would fail them all. The leak-check script lives outside the
-// repo: `git config gate.leakCheck <path>` names it; unset skips the step, a path that does not exist warns.
+// absent, as it always is in CI; anywhere else a WARN line before the verdict names what is missing.
+// refs, internal docs and citations fail only in the main checkout and warn in a lane: the docs are
+// linked into every worktree, so one edit would fail them all. The leak-check script lives outside the repo:
+// `git config gate.leakCheck <path>` names it; unset skips the step, a path that does not exist warns.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { citedDocs } from "./citations.mjs";
 import { git as gitIn, MAIN, ROOT } from "./lib.mjs";
-import { checkRefs } from "./refs.mjs";
+import { checkModuleDocs, checkModules, checkRefs } from "./refs.mjs";
+import { contentOnly } from "./short-gate.mjs";
 
 const TARGET_S = 60;
 const BIOME_EXT = /\.(?:[cm]?[jt]s|json|jsonc|css|html)$/;
@@ -25,10 +28,10 @@ const INTERNAL_MAX_BYTES = 20 * 1024;
 const THREATS_MAX_BYTES = 76 * 1024;
 const CONTENTS_AFTER = 100;
 // Past this many files, toc.md included, internal/ is sprawl around its good files: merge before adding one.
-const INTERNAL_MAX_FILES = 6;
+const INTERNAL_MAX_FILES = 7;
 // No trailing slash required: a worktree's internal, tasks and .claude are symlinks, which git would track as files.
 const PRIVATE_PATH = /^(?:internal|tasks|\.claude)(?:\/|$)|(?:^|\/)CLAUDE\.md$|Mobile Documents|\/Users\//;
-// The threat table: one file today; a split across internal/threats*.md would still have every row checked.
+// The threat table, in two files: every row of internal/threats*.md is checked.
 const THREATS = /^threats.*\.md$/;
 // Shipped copy: the pages' sources, the hand pages, the client strings and the server-written mail and error pages.
 const COPY = [
@@ -53,16 +56,24 @@ const LITERAL_RULES = [
   // The pages keep their own base64 (they cannot import the Worker's).
   { re: /\b(?:atob|btoa)\(/, owner: "src/worker/ids.ts", use: "base64url or fromBase64url", only: /^src\// },
 ];
+// A copy is DUP_LINES or more equal lines in a row, in the code of LITERAL_SCOPE. DUP_MAX is 4 because four copies
+// existed when the step was added: lower it as they go, never raise it.
+const DUP_LINES = 8;
+const DUP_MAX = 4;
 /** @param {string} line @returns {string} the line without comment text */
 const code = (line) =>
   /^\s*(?:\/\*|\*)/.test(line) ? "" : line.replace(/\/\*.*?\*\//g, "").replace(/(?<!:)\/\/.*$/, "");
 
 /** @param {string[]} args @returns {string} */
 const git = (args) => gitIn(args).out;
-// The venture's context folder, which the docs cite as `context/...`; absent in CI.
+// The folder the docs cite as `context/...`; absent in CI.
 const VENTURE = `${MAIN}/../../../../../0-system/context/work/projects/primary/bloop`;
+// Set by git config where the main checkout does not sit beside it.
+const CONTEXT = git(["config", "gate.venture"]) || VENTURE;
 // The repo's decisions: a folder of .md files (nested), joined for the checks; null where the folder is absent.
-const DECISIONS = `${VENTURE}/product/repo-decisions`;
+const DECISIONS = `${CONTEXT}/product/repo-decisions`;
+// The guides beside them.
+const OPS = `${CONTEXT}/ops`;
 /** @returns {string | null} */
 const decisionsText = () =>
   existsSync(DECISIONS)
@@ -156,6 +167,34 @@ function budgets() {
   return Promise.resolve({ code: over.length ? 1 : 0, out: over.join("\n") });
 }
 
+/** The emergency guides name only admin routes that exist, any one segment standing for a `:name`; a line that says "not built" may name one that does not. */
+function guideRoutes() {
+  if (!existsSync(OPS)) return [];
+  const src = lines(git(["ls-files", "-co", "--exclude-standard", "--", "src/worker/routes"]))
+    .filter((f) => existsSync(`${ROOT}${f}`))
+    .map((f) => readFileSync(`${ROOT}${f}`, "utf8"))
+    .join("\n");
+  const built = [
+    ...new Set(
+      [...src.matchAll(/\[([^\]]+)\],\s*"(\/api\/admin\/[^"]+)"/g)].flatMap(([, methods = "", path]) =>
+        [...methods.matchAll(/[A-Z]+/g)].map(([method]) => `${method} ${path}`),
+      ),
+    ),
+  ].map((name) => new RegExp(`^${name.replace(/:\w+/g, "[^/]+")}$`));
+  return readdirSync(OPS, { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith(".md"))
+    .flatMap((f) =>
+      lines(readFileSync(`${OPS}/${f}`, "utf8")).flatMap((line, i) =>
+        /not built/i.test(line)
+          ? []
+          : [...line.matchAll(/\b(?:GET|PUT|POST|PATCH|DELETE) \/api\/admin\/[\w:/<>{}.-]*[\w>}]/g)]
+              .filter(([name]) => !built.some((re) => re.test(name)))
+              .map(([name]) => `ops/${f}:${i + 1}: names ${name}, which is no route`),
+      ),
+    );
+}
+
 /** Every backticked repo path in CLAUDE.md, internal/ and the repo's decisions file exists (a bare tail such as
  * `auth/email.ts` may stand for any tracked path ending in it); a seam the docs name but no src file cites is a WARN. */
 function refs() {
@@ -181,7 +220,7 @@ function refs() {
       top: new Set(listed("")),
       onDisk: (path) => existsSync(`${ROOT}${path}`),
       lineCount: (path) => lines(readFileSync(`${ROOT}${path}`, "utf8")).length,
-      venture: (path) => (existsSync(VENTURE) ? existsSync(`${VENTURE}/${path}`) : null),
+      venture: (path) => (existsSync(CONTEXT) ? existsSync(`${CONTEXT}/${path}`) : null),
     },
   );
   const src = known
@@ -196,7 +235,18 @@ function refs() {
     if (!new RegExp(`seam: ${words}|${words}[\\s-]+seam`, "i").test(src))
       bad.push(`WARN ${at}: no src file cites seam: ${seam}`);
   }
+  bad.push(...guideRoutes());
   return Promise.resolve({ code: bad.some((b) => !b.startsWith("WARN")) ? 1 : 0, out: bad.join("\n") });
+}
+
+/** The refs step: the docs' paths, blocking in the main checkout alone (`mainOnly`), and the modules' limits, blocking everywhere. */
+async function refsAndModules() {
+  const docs = await mainOnly(refs)();
+  const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", "public/js/modules"]))
+    .filter((f) => /\.(?:js|css|md)$/.test(f) && existsSync(`${ROOT}${f}`))
+    .map((f) => ({ path: f, text: readFileSync(`${ROOT}${f}`, "utf8") }));
+  const bad = [...checkModules(files.filter((f) => !f.path.endsWith(".md"))), ...checkModuleDocs(files)];
+  return { code: docs.code || (bad.length ? 1 : 0), out: [docs.out, ...bad].filter(Boolean).join("\n") };
 }
 
 /** Private docs stay few and small enough to open whole, say what they hold, and each have a row in internal/toc.md. */
@@ -262,7 +312,9 @@ function threatIds() {
       ([, id, file]) => ({ src, id, file }),
     ),
   );
-  const files = readdirSync(`${ROOT}test`).filter((f) => f.endsWith(".test.ts"));
+  const files = readdirSync(`${ROOT}test`, { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith(".test.ts"));
   const titles = files.flatMap((f) => itTitles(readFileSync(`${ROOT}test/${f}`, "utf8"))).join("\n");
   const missing = [];
   const unwritten = new Set();
@@ -313,11 +365,43 @@ function trackedPaths() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
-/** A repeated literal has one owner: a copy elsewhere names the owner to import. */
-function literals() {
-  const files = lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
+const codeFiles = () =>
+  lines(git(["ls-files", "-co", "--exclude-standard", "--", ...LITERAL_SCOPE])).filter(
     (f) => /\.(?:js|ts)$/.test(f) && existsSync(`${ROOT}${f}`),
   );
+
+/** Copied blocks, each counted once however long; comments, import statements and lone brackets are left out. */
+function duplication() {
+  /** @type {Map<string, { f: string, i: number, n: number }>} */
+  const seen = new Map();
+  /** @type {string[]} */
+  const pairs = [];
+  for (const f of codeFiles().sort()) {
+    const kept = readFileSync(`${ROOT}${f}`, "utf8")
+      .replace(/^import\s[^;]*;/gm, (statement) => statement.replace(/[^\n]/g, ""))
+      .split("\n")
+      .map((line, i) => ({ line: line.trim(), n: i + 1 }))
+      .filter(({ line }) => line.length > 3 && !/^(?:\/\/|\*|\/\*)/.test(line));
+    /** @type {{ f: string, i: number } | undefined} the first copy of the window before this one */
+    let last;
+    for (let i = 0; i + DUP_LINES <= kept.length; i++) {
+      const block = kept.slice(i, i + DUP_LINES);
+      const key = block.map((l) => l.line).join("\n");
+      const n = block[0]?.n ?? 0;
+      const first = seen.get(key);
+      if (!first) seen.set(key, { f, i, n });
+      else if (first.f !== last?.f || first.i !== last.i + 1) pairs.push(`${first.f}:${first.n} = ${f}:${n}`);
+      last = first;
+    }
+  }
+  const advice = `${pairs.length} copied blocks, DUP_MAX is ${DUP_MAX}: share one, or lower DUP_MAX when it falls`;
+  if (pairs.length > DUP_MAX) return Promise.resolve({ code: 1, out: [...pairs, advice].join("\n") });
+  return Promise.resolve({ code: 0, out: pairs.length < DUP_MAX ? `WARN ${advice}` : "" });
+}
+
+/** A repeated literal has one owner: a copy elsewhere names the owner to import. */
+function literals() {
+  const files = codeFiles();
   /** @type {string[]} */
   const bad = [];
   for (const f of files) {
@@ -330,7 +414,10 @@ function literals() {
   return Promise.resolve({ code: bad.length ? 1 : 0, out: bad.join("\n") });
 }
 
-/** Shipped copy holds no en or em dash and no phrase from tools/never-say.txt (`#` lines are comments). */
+/**
+ * Shipped copy holds no en or em dash, no phrase from tools/never-say.txt (`#` lines are comments) and no mark that waits
+ * for a day (EARLIER-RELEASE-DAY, or any other name): write the day over it.
+ */
 function copy() {
   const phrases = lines(readFileSync(`${ROOT}tools/never-say.txt`, "utf8"))
     .map((l) => l.trim().toLowerCase())
@@ -339,7 +426,9 @@ function copy() {
   /** @type {string[]} */
   const bad = [];
   for (const f of files) {
-    const text = readFileSync(`${ROOT}${f}`, "utf8").toLowerCase();
+    const raw = readFileSync(`${ROOT}${f}`, "utf8");
+    for (const [mark] of raw.matchAll(/\b[A-Z]+(?:-[A-Z]+)*-DAY\b/g)) bad.push(`${f}: ${mark} waits for its day`);
+    const text = raw.toLowerCase();
     if (/[\u2013\u2014]/.test(text)) bad.push(`${f}: an en or em dash`);
     for (const p of phrases)
       if (new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text)) bad.push(`${f}: never say "${p}"`);
@@ -408,19 +497,21 @@ const STAGES = [
   [{ name: "build", fn: build }],
   [
     { name: "typecheck", fn: npm("typecheck") },
-    // The build stage already did what pretest would.
-    { name: "test", fn: () => run("npm", ["run", "--silent", "--ignore-scripts", "test"]) },
+    // The two suites of package.json's `test`, side by side. The build stage already did what `pretest` would.
+    { name: "test", fn: () => run(bin("vitest"), ["run"]) },
+    { name: "test public", fn: () => run(bin("vitest"), ["run", "--config", "vitest.public.config.ts"]) },
     { name: "html-validate", fn: npm("html-validate") },
     { name: "knip", fn: () => run(bin("knip"), ["--no-progress"]) },
     { name: "size", fn: size },
     { name: "budgets", fn: budgets },
     { name: "internal docs", fn: mainOnly(internalDocs) },
-    { name: "refs", fn: mainOnly(refs) },
+    { name: "refs", fn: refsAndModules },
     { name: "threat ids", fn: threatIds },
     { name: "dependencies", fn: dependencies },
     { name: "tracked paths", fn: trackedPaths },
     { name: "copy", fn: copy },
     { name: "literals", fn: literals },
+    { name: "duplication", fn: duplication },
     { name: "features", fn: features },
     { name: "citations", fn: mainOnly(citations) },
     { name: "leak-check", fn: leak },
@@ -458,10 +549,25 @@ for (let waited = false; ; ) {
 process.on("exit", () => rmSync(LOCK, { recursive: true, force: true }));
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(130));
 
+const PAGE_TESTS = ["test/auth.test.ts", "test/release-day.test.ts"];
+const SHORT_STEPS = ["html-validate", "size", "copy", "refs", "leak-check"];
+const short = contentOnly(gitIn);
+if (short) console.log("only content/ changed since origin/main: the short run");
+const stages = short
+  ? STAGES.map((stage) =>
+      stage.some((step) => step.name === "test")
+        ? [
+            { name: "page tests", fn: () => run(bin("vitest"), ["run", ...PAGE_TESTS]) },
+            ...stage.filter((step) => SHORT_STEPS.includes(step.name)),
+          ]
+        : stage,
+    )
+  : STAGES;
+
 const started = Date.now();
 /** @type {string[]} */
 const failedSteps = [];
-for (const stage of STAGES) {
+for (const stage of stages) {
   if (failedSteps.length) break;
   const results = await Promise.all(
     stage.map(async ({ name, fn }) => {
@@ -485,12 +591,23 @@ for (const stage of STAGES) {
 }
 const total = (Date.now() - started) / 1000;
 // Wall time is the regrowth control: past twice the target the gate fails, so a slow suite is fixed, not tolerated.
+// Only a known machine can tell growth from a slow day, so CI's rented one prints the same number as a warning.
 if (!failedSteps.length && total > TARGET_S * 2) {
   console.log(
-    `FAIL gate took ${total.toFixed(1)}s, more than twice its ${TARGET_S}s target: make the slow step faster`,
+    `${process.env.CI ? "WARN" : "FAIL"} gate took ${total.toFixed(1)}s, more than twice its ${TARGET_S}s target: make the slow step faster`,
   );
-  failedSteps.push("time");
+  if (!process.env.CI) failedSteps.push("time");
 }
+// A step with nothing to read says ok, so a checkout without its private files says so here.
+const absent = process.env.CI ? [] : ["CLAUDE.md", "internal", "tasks"].filter((f) => !existsSync(`${ROOT}${f}`));
+if (absent.length)
+  console.log(
+    `WARN not in this checkout: ${absent.join(", ")}. The checks on them were skipped (tools/wt.mjs links them in a new worktree)`,
+  );
+if (!process.env.CI && ![DECISIONS, OPS].every((dir) => existsSync(dir)))
+  console.log(
+    "WARN the context folder is not there: the checks on the repo's decisions and guides were skipped (git config gate.venture names it)",
+  );
 console.log(
   failedSteps.length
     ? `gate FAILED (${failedSteps.join(", ")}) in ${total.toFixed(1)}s`

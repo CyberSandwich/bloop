@@ -5,12 +5,13 @@
 // public/: the CLI adds it, written from src/worker/headers.ts (tools/static-headers.mjs).
 // The CLI is tools/build-assets-cli.mjs; wrangler.jsonc `build` runs it before a local `wrangler dev` and `wrangler deploy`
 // (the CI deploy job sets PREBUILT_DIST and ships the check job's dist/).
+// The public Worker has a folder of its own, dist-public/ (`visitorFiles`), so no page of the app is ever served there.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { transformSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 import { buildFolder, prefixAssets } from "./build-prefix.mjs";
 import { immutableUnits } from "./immutable-units.mjs";
 
@@ -22,6 +23,8 @@ const IN_FLIGHT = /\.\d+\.tmp$/;
 const DEV_TREES = /^(dev|proto)\//;
 const PROTO_TREE = /^proto\//;
 const OLD_BUILD = /^v\//;
+// A module's page for whoever changes it (public/js/modules/<id>/README.md) is no part of the site.
+const MODULE_DOC = /^js\/modules\/.*\.md$/;
 
 /** @param {string} dir @returns {string[]} files under dir, relative and `/`-separated; none when dir is missing */
 function walk(dir) {
@@ -47,7 +50,7 @@ function walk(dir) {
  * @param {boolean} dev
  */
 function publicFiles(root, generated, dev) {
-  const all = walk(join(root, "public")).filter((rel) => dev || !DEV_TREES.test(rel));
+  const all = walk(join(root, "public")).filter((rel) => (dev || !DEV_TREES.test(rel)) && !MODULE_DOC.test(rel));
   const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "public"], {
     cwd: root,
     encoding: "utf8",
@@ -83,14 +86,16 @@ export function minify(source, rel) {
 }
 
 /**
- * A stylesheet with its comments and whitespace removed and nothing else. No minifySyntax: it merges rules with the
- * same body into one selector list, and a lone `:popover-open` rule must stay apart, since an engine that does not
- * know the selector drops the whole list (design.md). No target, so no syntax is lowered or rewritten.
+ * A stylesheet with its comments and whitespace removed and its nested rules written out, which a browser at the floor
+ * drops, and nothing else. No minifySyntax: it merges rules with the same body into one selector list, and a lone
+ * `:popover-open` rule must stay apart, since an engine that does not know the selector drops the whole list
+ * (design.md). No target, so no other syntax is lowered or rewritten.
  * @param {string} source
  * @param {string} rel path under public/
  */
 export function minifyCss(source, rel) {
-  return transformSync(source, { loader: "css", minifyWhitespace: true, sourcefile: basename(rel) }).code;
+  const how = { minifyWhitespace: true, supported: { nesting: false }, sourcefile: basename(rel) };
+  return transformSync(source, { loader: "css", ...how }).code;
 }
 
 // A start or end tag's name; a raw-text element's content is data, never markup.
@@ -268,6 +273,83 @@ export function staleBuilt(files) {
   );
 }
 
+// What a visitor's page is styled by before its script runs, in this order: the Library's own first sheets, then what
+// stands differently for a visitor.
+const VISITOR_SHEETS = [
+  ...["base", "components", "files", "head", "message", "library-tokens", "library", "library-chrome"],
+  ...["library-motion", "dock", "library-menus", "page-card", "visit"],
+];
+/** A sheet a module asks for when it needs it (core/sheet.js `styled`). */
+const SHEET_NAMED = /["'`](\/css\/[a-z0-9-]+\.css)["'`]/g;
+const URL_NAMED = /url\((["']?)\/([^"')]+)\1\)/g;
+
+/** @param {string} root @param {string} rel */
+const sheetOf = (root, rel) => minifyCss(readFileSync(join(root, "public", rel), "utf8"), basename(rel));
+
+/** The visitors' first sheet, whole: also what an admin's look at a page wears. @param {string} root */
+export const visitorSheet = (root = REPO) => VISITOR_SHEETS.map((name) => sheetOf(root, `css/${name}.css`)).join("");
+
+/**
+ * What the public Worker serves beside its answers, all under `assets/`, the one path the app forwards to it. The script
+ * is the Library's own modules, as written and minified each, those that `js/visit.js` can reach and no other: they lie
+ * with the sheets they ask for in a folder named by their bytes, so a browser keeps them for good. Two files keep their
+ * names and are asked for again at each visit: `visit.js`, which names the folder, and `visit.css`.
+ * @param {string} root
+ * @returns {Map<string, Buffer | string>} by path under dist-public/
+ */
+export function visitorFiles(root = REPO) {
+  const src = join(root, "public");
+  const { metafile } = buildSync({
+    entryPoints: ["js/visit.js"],
+    absWorkingDir: src,
+    ...{ bundle: true, format: "esm", target: TARGET, write: false, metafile: true, logLevel: "silent" },
+  });
+  /** Named by a sheet, so served beside them. @type {Set<string>} */
+  const named = new Set(["favicon.svg"]);
+  const moved = (/** @type {string} */ css) =>
+    css.replace(URL_NAMED, (_all, quote, rel) => {
+      named.add(rel);
+      return `url(${quote}/assets/${rel}${quote})`;
+    });
+  /** @type {Map<string, string>} */
+  const unit = new Map();
+  for (const rel of Object.keys(metafile.inputs).sort()) {
+    const { code } = minify(readFileSync(join(src, rel), "utf8"), rel);
+    unit.set(rel, code);
+    // Read from the minified code, where no comment names one.
+    for (const [, sheet = ""] of code.matchAll(SHEET_NAMED)) {
+      const at = sheet.slice(1);
+      if (!unit.has(at)) unit.set(at, moved(sheetOf(root, at)));
+    }
+  }
+  const hash = createHash("sha256");
+  for (const [rel, text] of unit) hash.update(`${rel}\0`).update(text).update("\0");
+  const folder = `assets/${hash.digest("hex").slice(0, 8)}`;
+  const css = moved(visitorSheet(root));
+  // All the entry imports before any tap, named at once, so they arrive together and not one level after another. The HTML
+  // cannot name them as the app's pages do (modulepreload, build-prefix.mjs): it is kept longer than a build. The entry
+  // stands first, so each still runs in its own order. A set read while it grows is read to the end.
+  const first = new Set(["js/visit.js"]);
+  for (const rel of first)
+    for (const { path, kind } of metafile.inputs[rel]?.imports ?? []) if (kind === "import-statement") first.add(path);
+  const at = folder.slice("assets/".length);
+  /** @type {Map<string, Buffer | string>} */
+  const files = new Map([
+    ["assets/visit.js", `${[...first].map((rel) => `import"./${at}/${rel}";`).join("")}\n`],
+    ["assets/visit.css", css],
+  ]);
+  for (const [rel, text] of unit) files.set(`${folder}/${rel}`, text);
+  for (const rel of named) files.set(`assets/${rel}`, readFileSync(join(src, rel)));
+  return files;
+}
+
+/** Brings `<root>/dist-public` to `visitorFiles`. @param {string} root @param {(rels: string[]) => string} headers */
+export function buildVisitor(root = REPO, headers = () => "") {
+  const files = visitorFiles(root);
+  files.set("_headers", headers([...files.keys()]));
+  return bring(join(root, "dist-public"), files);
+}
+
 /**
  * Brings `<root>/dist` to the build of `<root>/public`. Stale files go first, then any path of the wrong kind (a
  * file that became a folder, or the reverse). A changed file is written to a per-process temp name and renamed
@@ -303,8 +385,17 @@ export function build(root = REPO, generated = [], extra = new Map(), dev = fals
     );
   }
 
-  const kept = (/** @type {string} */ rel) => IN_FLIGHT.test(rel) || (keepOld && OLD_BUILD.test(rel));
-  const deleted = walk(out).filter((rel) => !files.has(rel) && !kept(rel));
+  return bring(out, files, (rel) => keepOld && OLD_BUILD.test(rel));
+}
+
+/**
+ * @param {string} out
+ * @param {Map<string, Buffer | string>} files all of what `out` shall hold
+ * @param {(rel: string) => boolean} [keep] an old file that stays
+ * @returns {{ written: string[], deleted: string[] }}
+ */
+function bring(out, files, keep = () => false) {
+  const deleted = walk(out).filter((rel) => !files.has(rel) && !IN_FLIGHT.test(rel) && !keep(rel));
   for (const rel of deleted) rmSync(join(out, rel), { force: true });
 
   /** @type {string[]} */

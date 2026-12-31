@@ -1,245 +1,148 @@
-/* /signin only, after auth.css: the Log In and Sign Up card as one upright box, the switch floating over it, and the room
-   the mark takes beside it. What arrives after first paint (the notice, the mark's place on a phone, the sliding tint) is
-   css/signin-motion.css, lazy. */
+/* /signin only, after card.css, whose card it is. `data-step` is the step (form, code, ask, offer), `data-side` the switch's (in, up). Lazy are
+   css/signin-low.css, a low window's, and css/signin-motion.css, what arrives after first paint. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-:root {
-  --dur-morph: 440ms;
-  --ease-morph: cubic-bezier(0.32, 0.72, 0, 1);
-}
 body {
-  display: grid;
-  place-items: center;
-  padding: calc(var(--inset) + var(--frame-h) + var(--space-4)) var(--space-4);
+  /* the card alone is in the middle: the switch stands in the row over it, small print and notice in the one under it */
+  grid-template-rows: minmax(0, 1fr) auto minmax(min-content, 1fr);
 }
-/* One column takes the window's width, however narrow, whatever the words in it would like. */
-@media (max-width: 899.98px) {
-  body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.signin,
-#email-form {
-  min-width: 0;
-}
-/* The name beside the corner mark, where Back leaves it room. */
-@media (max-width: 339.98px) {
-  .logo .name {
-    display: none;
-  }
+/* Out of the grid until signin-motion.css gives it its row. */
+.notice {
+  position: absolute;
 }
 .column.signin {
-  position: relative;
   isolation: isolate;
-  /* as high as the mark and after it, so over it */
-  z-index: 1;
-  width: 100%;
-  max-width: 400px;
-  /* over .column, which fills the window */
-  min-height: 0;
-  margin: 0;
-  /* concentric: the fields and buttons are --r-card, --space-4 in */
-  padding: var(--space-4);
-  border-radius: calc(var(--r-card) + var(--space-4));
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--hairline);
+  grid-row: 2;
 }
-.signin .title {
-  font-size: var(--fs-34);
-}
-.signin .field {
-  border-radius: var(--r-card);
-  text-overflow: ellipsis;
-}
-.signin #line:empty {
-  margin-top: 0;
-}
-.signin #email-form:not([hidden]) {
+
+/* ---- The form. The ways in stand on one card; with providers (auth/providers.js) in Log In on two. */
+.signin > #email-form {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  /* a gap, not margins, so whatever shows first sits flush: in Sign Up the waitlist button has no email above it */
   gap: var(--space-2);
+  min-width: 0;
   margin-top: 0;
 }
-.signin #line:not(:empty) + #email-form {
+.is-bare > #email-form {
+  gap: var(--gap-out, var(--space-3));
+}
+.head:has(> #line:not(:empty)) + #email-form {
   margin-top: var(--space-4);
 }
-#email-form > * {
-  flex-shrink: 0;
-}
-/* A button's face: its icon beside its words, the words in a grid so two can stand over each other as they change. */
-.face {
-  display: inline-grid;
-  place-items: center;
-  white-space: nowrap;
-}
-.btn.no-icon > .icon {
-  display: none;
-}
-/* What becomes of the address, where one is given. The links are tall enough to tap. */
-.signin .small {
-  margin: calc(var(--space-1) - var(--space-2)) 0 calc(-1 * var(--space-2));
-  font-size: var(--fs-13);
-  line-height: 32px;
-  text-align: center;
-}
-.signin .small a {
-  display: inline-block;
-  color: var(--robin-ink);
-  font-weight: 600;
-}
-.signin .small a:not(:hover, :focus-visible) {
-  text-decoration: none;
-}
-/* While its height runs, the card shows only what it has room for; the controls keep their own height. */
-.is-moving > #email-form {
-  min-height: 0;
-  clip-path: inset(-4px);
-}
-/* The switch is the view's name, so the heading is for screen readers while the form shows. */
-.signin:has(> form:not([hidden])) .title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-/* Log In and Sign Up as one bar of white glass floating over the card. */
-.signin .tabs {
-  --r-inner: var(--r-card);
-  position: absolute;
-  inset: auto 0 calc(100% + var(--space-3));
-  width: min(242px, 100%);
-  margin: 0 auto;
-  /* white glass, not the bar's peach: the mark passes under it; a hairline, as the card's */
-  background: var(--glass);
-  box-shadow:
-    var(--glass-edge),
-    0 0 0 1px var(--hairline);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .signin .tabs {
-    background: var(--surface);
+.ways {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  > * {
+    flex-shrink: 0;
   }
 }
-/* The chosen side is dark with white words; the words change as the tint slides under them. */
-.signin .tab {
-  flex: 1 1 0;
-  min-width: max-content;
-  padding: 0 clamp(8px, 4vw, 20px);
-  transition: color var(--dur-out) var(--ease-ui);
-}
-.signin .tab[aria-pressed="true"] {
-  background: var(--ink-2);
-  color: var(--surface);
-}
-.signin:has(> form[hidden]) .tabs {
+/* With a password on offer the emailed code is not; in Sign Up it is the only way. */
+[data-side="in"] form:has(#password-go) #go,
+[data-side="up"] :is(#password, #password-go) {
   display: none;
 }
-/* The mark's host: laid out by the page, drawn by mascot.css (lazy). Beside the card where there is room, the mark large on
-   the left and level with it; elsewhere it stays away until signin-motion.css lays it out. */
-#mascot {
+/* The switch is the view's name, so the heading is for screen readers while the form shows. */
+[data-step="form"] {
+  .signin > .head {
+    display: contents;
+  }
+  #mark {
+    display: none;
+  }
+  #title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* Small print stands under the card on the page's ground, as the switch over it does: no loose words on a card. It takes no part
+   in the card's height, so the card keeps room for it. */
+.signin > .print,
+.column.signin .terms-line {
+  position: absolute;
+  inset: calc(100% + var(--print-gap, var(--space-3))) 0 auto;
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--print-line, 20px);
+  text-align: center;
+}
+.print > .small {
+  margin: 0;
+  font: inherit;
+}
+body:not([data-step="form"]) .print {
   display: none;
-  /* how far it rises and sinks */
-  --bob: 42px;
+}
+[data-step="form"] .signin:has(#legal:not([hidden])),
+.signin:has(.terms-line) {
+  margin-bottom: var(--print, 56px);
+}
+/* With room to spare it needs none kept, so the card alone is in the middle on both sides of the switch. A notice stands there. */
+@media (min-width: 640px) and (min-height: 600px) {
+  body:not([data-step="form"]:has(> .notice > .head)) {
+    --print: 0px;
+  }
+}
+/* Log In and Sign Up as one bar of white glass floating over the card. */
+.signin > .tabs {
+  --r-inner: var(--r-btn);
+  position: absolute;
+  inset: auto 0 calc(100% + var(--gap-out, var(--space-3)));
+  width: min(242px, 100%);
+  margin: 0 auto;
+  > .tab {
+    flex: 1 1 0;
+    min-width: max-content;
+    padding: 0 clamp(8px, 4vw, 20px);
+  }
+}
+body:not([data-step="form"]) .tabs {
+  display: none;
+}
+
+/* ---- The frame, by the window alone. */
+@media (max-width: 639.98px) {
+  body {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
 }
 @media (min-width: 900px) {
   body {
-    grid-template-columns: auto 400px;
-    justify-content: center;
-    gap: clamp(64px, 10vw, 160px);
-  }
-  #mascot {
-    display: block;
-    position: relative;
-    width: min(320px, 50vh, 100vw - 560px);
-  }
-  .bar > .logo {
-    display: none;
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   }
 }
-/* A phone: everything to press stands at the foot, by the thumb. */
-@media (max-width: 639.98px) {
-  body {
-    padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom));
-  }
-  .column.signin {
-    align-self: end;
-  }
-}
-/* The squeeze, narrow: words shorten first (card.js dress), the legal line takes two lines, the corner mark makes way. */
-@media (max-width: 259.98px) {
-  .signin .small {
-    line-height: 16px;
-  }
-}
-@media (max-width: 215.98px) {
-  .bar > .logo {
-    display: none;
-  }
-}
-/* The squeeze, short: the switch, the card and the notice are centered as one, under the corner mark. */
+/* Short: the switch keeps its room over the card. */
 @media (max-height: 659.98px) and (max-width: 639.98px), (max-height: 599.98px) {
-  .column.signin {
-    margin-top: 76px;
+  [data-step="form"] .column.signin {
+    margin-top: calc(var(--btn-h) + 20px);
   }
 }
-/* Then the two buttons share a row. */
-@media (max-height: 599.98px) {
-  .signin #email-form:not([hidden]) {
-    flex-flow: row wrap;
-    column-gap: var(--space-2);
+/* Level: short and wide enough, the switch stands between Back and Help. */
+@media (max-height: 549.98px) and (min-width: 480px) {
+  body[data-step="form"] {
+    padding-block: var(--space-3);
   }
-  #email-form > :not(.btn) {
-    flex: 1 0 100%;
-  }
-  #email-form > .btn {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 44px;
-    padding: 0 var(--space-2);
-    gap: var(--space-1);
-    font-size: var(--fs-15);
+  [data-step="form"] .column.signin {
+    margin-top: calc(var(--btn-h) + var(--gap-out, var(--space-3)));
   }
 }
-@media (max-height: 539.98px) {
-  body {
-    padding-bottom: var(--space-3);
-  }
-}
-/* Last, the switch stands at the left of the email, in its row. */
-@media (max-height: 469.98px) and (min-width: 300px) {
-  .column.signin {
-    --switch: clamp(150px, 42vw, 188px);
-    margin-top: 0;
-  }
-  .signin .tabs {
-    --r-inner: calc(var(--r-card) - 6px);
-    inset: var(--space-4) auto auto var(--space-4);
-    width: var(--switch);
-    height: 56px;
-    border-radius: var(--r-card);
-  }
-  .signin .tab {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 0 4px;
-    border-radius: var(--r-inner);
-    font-size: var(--fs-15);
-  }
-  /* First in the row: the email, or the waitlist button where sign-ups are closed. */
-  #email-form > #email,
-  #email-form > #email[hidden] ~ #waitlist {
-    flex: 1 0 calc(100% - var(--switch) - var(--space-2));
-    margin-left: calc(var(--switch) + var(--space-2));
-  }
-  #email-form > #waitlist {
-    min-height: 56px; /* the switch's */
-  }
-}
-/* Wide enough for the card to pass between Back and the corner mark. */
-@media (max-height: 469.98px) and (min-width: 680px) {
+@media (max-height: 549.98px) and (min-width: 660px) {
   body {
     padding-top: var(--space-3);
+  }
+}
+/* Back and Help keep their icons alone where their words have no room. */
+@media (max-width: 259.98px) {
+  .bar.bar > .framed:not(.square):has(> .icon) {
+    width: var(--frame-h);
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    > .icon {
+      display: block;
+    }
   }
 }

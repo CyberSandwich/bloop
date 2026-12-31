@@ -1,5 +1,5 @@
-// The gallery's network boundary: what the pages call (fetch for /api/*, WebSocket) answers from a state's fixture, so the
-// real page modules run unchanged. Anything that is not /api/* (images, video, lazy modules) goes to the real network.
+// The gallery's network boundary: what the pages call (fetch for /api/* and /j/*, WebSocket) answers from a state's fixture,
+// so the real page modules run unchanged. Anything else (images, video, lazy modules) goes to the real network.
 
 /** A route answers with one of these. */
 export const ok = (/** @type {unknown} */ body, /** @type {Record<string, string>} */ headers = {}) => ({
@@ -21,7 +21,7 @@ export const HANG = Symbol("hang");
  * @typedef {ReturnType<typeof ok> | typeof OFFLINE | typeof HANG} Reply
  * @typedef {{api?: Record<string, (body: any, query: URLSearchParams) => Reply | Promise<Reply>>,
  *   frames?: (url: string) => object[], session?: Record<string, string>, local?: Record<string, string>,
- *   parts?: "ok" | "hang" | "part"}} Wiring
+ *   live?: (push: (frame: object) => void) => void, heard?: Record<string, () => object[]>, parts?: "ok" | "hang" | "part"}} Wiring `heard`: the frames that answer one the page sends, by its name; `live`: what is pushed later than the first frames
  */
 
 const HOLD_MS = 3000;
@@ -45,7 +45,7 @@ async function ranged(realFetch, input, init) {
 
 /**
  * @param {{fetch: typeof fetch, setTimeout: typeof setTimeout, location: Location, sessionStorage: Storage,
- *   localStorage: Storage, WebSocket: unknown}} win
+ *   localStorage: Storage, WebSocket: unknown, addEventListener?: typeof addEventListener}} win
  * @param {Wiring} wiring
  * @param {typeof fetch} [realFetch]
  */
@@ -63,11 +63,21 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
   }
 
   // A still stays still: a timer of this length or more (a code's rotation, an error's recovery, Session Ended's return,
-  // a poll, a toast's dismissal) never fires, so the state shown is the state asked for.
+  // a poll, a toast's dismissal) never fires, so the state shown is the state asked for. Once a person presses anything, what
+  // they start runs as it does for real: a toast goes by itself.
+  let used = false;
+  for (const press of ["pointerdown", "keydown"])
+    win.addEventListener?.(
+      press,
+      (e) => {
+        used ||= e.isTrusted;
+      },
+      true,
+    );
   const timer = win.setTimeout.bind(win);
   win.setTimeout = /** @type {typeof setTimeout} */ (
     (/** @type {TimerHandler} */ fn, /** @type {number | undefined} */ ms, /** @type {any[]} */ ...args) =>
-      (ms ?? 0) >= HOLD_MS ? 0 : timer(fn, ms, ...args)
+      !used && (ms ?? 0) >= HOLD_MS ? 0 : timer(fn, ms, ...args)
   );
 
   win.fetch = /** @type {typeof fetch} */ (
@@ -76,7 +86,7 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
         typeof input === "string" ? input : "url" in input ? input.url : String(input),
         win.location.href,
       );
-      if (!url.pathname.startsWith("/api/")) return ranged(realFetch, input, init);
+      if (!/^\/(api|j)\//.test(url.pathname)) return ranged(realFetch, input, init);
       const method = (init.method ?? "GET").toUpperCase();
       const body = typeof init.body === "string" && init.body ? JSON.parse(init.body) : null;
       const route = wiring.api?.[`${method} ${url.pathname}`];
@@ -137,12 +147,18 @@ export function installStubs(win, wiring, realFetch = win.fetch.bind(win)) {
       this.url = url;
       this.onopen = this.onmessage = this.onclose = this.onerror = null;
       setTimeout(() => this.onopen?.({}), 0);
+      wiring.live?.((frame) => this.onmessage?.({ data: JSON.stringify({ v: 1, ...frame }) }));
     }
 
     /** The first frame (hello) is answered with the state's frames; a ping with a pong. @param {string} data */
     send(data) {
       const t = JSON.parse(data).t;
-      const frames = t === "hello" ? (wiring.frames?.(this.url) ?? []) : t === "ping" ? [{ t: "pong" }] : [];
+      const frames =
+        t === "hello"
+          ? (wiring.frames?.(this.url) ?? [])
+          : t === "ping"
+            ? [{ t: "pong" }]
+            : (wiring.heard?.[t]?.() ?? []);
       for (const frame of frames) setTimeout(() => this.onmessage?.({ data: JSON.stringify({ v: 1, ...frame }) }), 0);
     }
 

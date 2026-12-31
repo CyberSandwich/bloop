@@ -8,13 +8,18 @@ import { toast } from "../core/toast.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
 import { intake } from "./adding.js";
-import { perform, select } from "./commands.js";
+import { chosen } from "./chosen.js";
+import { perform } from "./commands.js";
+import { rowOf } from "./drawn.js";
 import { dropsOn, edgeSpeed, reorder } from "./gesture.js";
 import { MENU_ICONS } from "./menu-icons.js";
+import { select } from "./picks.js";
+import { crosses } from "./places.js";
 import { walk } from "./preflight.js";
 import { savePrefs } from "./prefs.js";
 import { liveItem, typesHeld } from "./side.js";
 import { store } from "./state.js";
+import { onPage, placeOf } from "./tree.js";
 
 /** The sidebar's Trash row takes drops as a trash, not a move. */
 const TRASH = "trash";
@@ -29,8 +34,6 @@ const DESK_ZONES = "#files, #side, #dock";
 const LIST_CARD = "#list > .list";
 const EDGE_PX = 64;
 const EDGE_MAX_PX = 18;
-/** The commands a drag asks for take no host. */
-const host = { load() {}, ready: Promise.resolve() };
 
 /** The sidebar's two ordered blocks: Pinned (rows and pins land in it) and Types (only its own rows, reordered). */
 const BLOCKS = { pin: ".fm-pin-h", type: ".fm-type-h" };
@@ -56,8 +59,6 @@ const clearDrop = () => {
 };
 /** Files from the computer, not a row of the page. @param {DragEvent} e */
 const desk = (e) => !dragging && !!e.dataTransfer?.types.includes("Files");
-/** @param {string} id */
-const rowEl = (id) => byId("list").querySelector(`.fm-row[data-id="${CSS.escape(id)}"]`);
 /** The sidebar's list of places, where the pins and types are. */
 const sideList = () => byId("side").querySelector(".list");
 
@@ -173,7 +174,7 @@ function gather(e, ids, grabbed) {
   const [x, y] = [e.clientX, e.clientY];
   requestAnimationFrame(() => {
     for (const id of ids) {
-      const row = rowEl(id);
+      const row = rowOf(id);
       const pic = row?.querySelector(".fm-pic");
       if (!row || !pic || id === grabbed) continue;
       row.classList.add("is-carried");
@@ -200,13 +201,17 @@ function stackImage(e, row, n) {
   const r = row.getBoundingClientRect();
   const card = /** @type {HTMLElement} */ (row.cloneNode(true));
   card.className = `${row.className} fm-ghost-row`;
-  // A row just selected shows its tint on the glide layer, not itself, until it lands: the copy carries its own.
-  card.classList.remove("is-arriving");
+  // A row just selected shows its tint on the glide layer, not itself, until it lands: the copy carries its own. And it
+  // stands alone: no corner squared to a row selected beside it.
+  card.classList.remove("is-arriving", "is-join-up", "is-join-down");
   card.removeAttribute("data-id");
   // never wider than the row: the name truncates only where the list truncates it
   card.style.setProperty("max-width", `${r.width}px`);
-  // and the hover's empty tick box over a lone item's tile: a picked set keeps its ticks
-  for (const x of card.querySelectorAll(`.fm-cols, .fm-act, .fm-line2${n > 1 ? "" : ", .fm-box"}`)) x.remove();
+  // and the hover's empty tick box over a lone item's tile: a picked set keeps its ticks; nor its place in the list (the
+  // indent, the preselected mark)
+  for (const x of card.querySelectorAll(`.fm-cols, .fm-act, .fm-line2, .fm-indent, .fm-pre${n > 1 ? "" : ", .fm-box"}`))
+    x.remove();
+  card.style.setProperty("--depth", "0");
   // Off screen a lazy image never loads: the copy's loads now, from the row's cache.
   for (const m of card.querySelectorAll(".fm-pic img")) /** @type {HTMLImageElement} */ (m).loading = "eager";
   card.dataset.behind = String(Math.min(n - 1, 2));
@@ -238,13 +243,14 @@ function onDragStart(e) {
   const row = /** @type {HTMLElement | null} */ (target?.closest(".fm-row"));
   const id = row?.dataset.id;
   if (!row || !id) return;
-  if (!store.get().sel.has(id)) {
+  if (!chosen(store.get()).includes(id)) {
     select([id]);
     // The drag image is taken when this returns: the row must already look selected.
     store.flush();
   }
   const s = store.get();
-  dragging = [...s.sel];
+  // Selected, but for a chooser with other rows ticked: the row alone.
+  dragging = chosen(s).includes(id) ? chosen(s) : [id];
   geom = null;
   e.dataTransfer.setData("text/plain", dragging.map((i) => s.tree?.byId.get(i)?.name ?? "").join("\n"));
   e.dataTransfer.effectAllowed = "copyMove";
@@ -264,7 +270,7 @@ function markDrop(t) {
   const to = t.dataset.drop ?? "";
   const s = store.get();
   if (t.classList.contains("fm-row") && !s.open.has(to) && s.found === null && s.tree?.kids.get(to)?.length)
-    hoverOpen = window.setTimeout(() => perform("toggle-open", to, host), HOVER_OPEN_MS);
+    hoverOpen = window.setTimeout(() => perform("toggle-open", to), HOVER_OPEN_MS);
 }
 
 /** A drag near the list's top (under its frozen header) or the window's foot scrolls the page, faster the nearer the edge, as Finder's does; dragover alone fires too seldom, so a frame loop runs while the pointer stays in the band. */
@@ -309,7 +315,7 @@ function deskOver(e) {
   const target = e.target instanceof Element ? e.target : null;
   const kids = /** @type {HTMLElement | null} */ (target?.closest(".fm-kids"))?.dataset.kids;
   // a file's row in an open folder: that folder takes it (Finder), its row ringed
-  const t = /** @type {HTMLElement | null} */ (target?.closest("[data-drop]") ?? (kids ? rowEl(kids) : null));
+  const t = /** @type {HTMLElement | null} */ (target?.closest("[data-drop]") ?? (kids ? rowOf(kids) : null));
   const into = t?.dataset.drop === TRASH || !t?.closest(DESK_ZONES) ? null : t;
   const here = !t && !!target?.closest(LIST_CARD);
   e.preventDefault();
@@ -322,7 +328,9 @@ function deskOver(e) {
 function onDragOver(e) {
   edgeScroll(e);
   if (desk(e)) return deskOver(e);
-  const at = dragging ? pinSpot(e) : null;
+  // What is on Your Page is never pinned among the private places.
+  const pinnable = dragging && !dragging.some((id) => onPage(store.get().tree, id));
+  const at = pinnable ? pinSpot(e) : null;
   if (at !== null && e.dataTransfer) {
     e.preventDefault();
     // Within effectAllowed, or the browser never fires the drop.
@@ -338,7 +346,9 @@ function onDragOver(e) {
   const items = store.get().tree?.byId;
   if (!t || !dragging || (to !== TRASH && items && !dropsOn(items, dragging, to))) return clearDrop();
   e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+  // Between All Files and Your Page a drop is a copy.
+  const copies = e.altKey || (to !== TRASH && crosses(store.get().tree, dragging, to === "root" ? null : to));
+  if (e.dataTransfer) e.dataTransfer.dropEffect = copies ? "copy" : "move";
   markDrop(t);
 }
 
@@ -370,14 +380,17 @@ function onDrop(e) {
     const s = store.get();
     leave();
     if (!on && !here) return;
-    const to = on ? (on === "root" ? null : on) : s.view === "files" ? s.folder : null;
+    const to = on ? (on === "root" ? null : on) : s.view === "files" ? placeOf(s) : null;
     return void walk(sources).then((found) => found.length && intake.take(found, to));
   }
   const [ids, to, at, into, copy] = [dragging, dropEl?.dataset.drop, pinAt, block, e.altKey];
   onDragEnd();
   if (ids && at !== null) return into === "type" ? typeInto(ids, at) : pinInto(ids, at);
-  if (ids && to === TRASH) return perform("trash", undefined, host);
-  if (ids && to) perform(copy ? "copy-to" : "move-to", to, host);
+  const one = ids?.length === 1 ? ids[0] : undefined;
+  if (ids && to === TRASH) return perform("trash", one);
+  if (!ids || !to) return;
+  store.set({ dragged: ids });
+  perform(copy ? "copy-to" : "move-to", to);
 }
 
 /** Wires the page's drag events, once; returns what a press asks of the drag: a row ready to be dragged. */

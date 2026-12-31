@@ -7,8 +7,8 @@ import { OFFLINE_TOAST } from "../shared/errors.js";
 /** From here a line under the choices says the approve is still on its way; no stop, since it may have landed. */
 const SLOW_MS = 4000;
 /** a.html's legend holds the same words before this loads. */
-export const LEGEND = "Tap the Screen's Number";
-export const SENDING = "Approving...";
+export const LEGEND = "Match the Screen's Number";
+export const SENDING = "Approving…";
 export const SLOW = "Still approving, keep this page open";
 
 /**

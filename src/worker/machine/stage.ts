@@ -2,12 +2,13 @@
 // file is deleted, ready once the bytes are whole and checked. Rows live in `pairing.staged`, which only the phone's
 // view carries (DROP-17). Rows are added, readied and removed here; the approval that turns them into items is
 // machine/lists.ts.
+import { LIVE_CLAIM } from "../../../public/js/shared/session.js";
 import { MAX_ITEMS } from "../items.ts";
 import type { EventOf, Machine, Step } from "../machine.ts";
 import { fail, ok, unconfirmed } from "./step.ts";
 
 /** The pairing's pre-approval states: a file may join or leave only while nothing has been approved. */
-const staging = (m: Machine): boolean => m.state === "claimed" || m.state === "choosing";
+const staging = (m: Machine): boolean => LIVE_CLAIM.includes(m.state);
 
 export function stageAdd(m: Machine, ev: EventOf<"stage.add">): Step {
   const { pairing } = m;

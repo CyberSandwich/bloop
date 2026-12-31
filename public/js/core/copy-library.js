@@ -2,6 +2,8 @@
 
 export const F = {
   rootName: "All Files",
+  /** The member's own public page: the space's name. */
+  ownPage: "Your Page",
   trash: "Trash",
   recents: "Recents",
   folder: "Folder",
@@ -9,12 +11,12 @@ export const F = {
   file: "File",
   none: "--",
   never: "Never",
-  /** The clock in a list's date: "Today, 9:05 AM". */
+  /** The clock in a list's date, "Today, 09:05": it comes with its comma, or empty where only the day is known. */
   when: {
-    today: (/** @type {string} */ clock) => `Today, ${clock}`,
-    yesterday: (/** @type {string} */ clock) => `Yesterday, ${clock}`,
+    today: (/** @type {string} */ clock) => `Today${clock}`,
+    yesterday: (/** @type {string} */ clock) => `Yesterday${clock}`,
   },
-  days: (/** @type {number} */ n) => `${n} Days`,
+  days: (/** @type {number} */ n) => `${n} ${n === 1 ? "Day" : "Days"}`,
   resetCols: "Reset Columns",
   col: {
     name: "Name",
@@ -31,17 +33,23 @@ export const F = {
   searchOrder: "Search lists the best matches first",
   noMatches: "No Matches",
   hideSidebar: "Hide Sidebar",
+  search: "Search",
+  clearSearch: "Clear Search",
   showSidebar: "Show Sidebar",
   previewPane: "Preview Pane",
   previewPaneKey: "Preview Pane (Alt+P)",
+  add: "Add",
   addFiles: "Add Files",
+  openNamed: (/** @type {string} */ name) => `Open ${name}`,
+  closeNamed: (/** @type {string} */ name) => `Close ${name}`,
   selectItem: (/** @type {string} */ name) => `Select ${name}`,
   moreFor: (/** @type {string} */ name) => `More for ${name}`,
   more: "More",
-  converting: "Converting",
+  preselected: "Preselected for Approval",
+  converting: "Preparing",
   uploading: "Uploading",
-  failed: "Download Only",
-  notLoaded: "Your Library Didn't Load",
+  failed: "Couldn't Prepare",
+  notLoaded: "Library Didn't Load",
   tryAgain: "Try Again",
   /** What a command is called where it is shown (a menu, a tooltip, a bar). */
   cmd: {

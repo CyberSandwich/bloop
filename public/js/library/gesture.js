@@ -6,15 +6,17 @@
 export const SIDE_COLLAPSE = 140;
 export const SIDE_MAX = 280;
 const PANE_COLLAPSE = 140;
+const RAIL_MIN = 120;
+const RAIL_COLLAPSE = 70;
+const RAIL_MAX = 640;
 
 /**
- * The gesture a press on `target` starts, or null. `phone`: the layout is the phone's; `trash`: the view is Trash;
- * `chooser`: the list is a chooser, whose ticks only a tap changes and which keeps no sizes: a row's long press alone.
- * @param {Element} target @param {{phone: boolean, trash: boolean, chooser?: boolean}} on
- * @returns {"side" | "pane" | "head" | "press" | "band" | null}
+ * The gesture a press on `target` starts, or null. `phone`: the layout is the phone's; `trash`: the view is Trash.
+ * @param {Element} target @param {{phone: boolean, trash: boolean}} on
+ * @returns {"rail" | "side" | "pane" | "head" | "press" | "band" | null}
  */
-export function gestureOf(target, { phone, trash, chooser = false }) {
-  if (chooser && !target.closest(".fm-row")) return null;
+export function gestureOf(target, { phone, trash }) {
+  if (target.closest(".fm-rail-edge")) return "rail";
   if (target.closest(".fm-edge")) return "side";
   if (target.closest("#divide")) return "pane";
   if (target.closest(".fm-head .fm-cols > [data-c]")) return phone || trash ? null : "head";
@@ -25,6 +27,9 @@ export function gestureOf(target, { phone, trash, chooser = false }) {
 
 /** The sidebar a drag to `x` leaves: hidden under the collapse, else this wide. @param {number} x */
 export const sideSize = (x) => ({ hidden: x < SIDE_COLLAPSE, width: Math.min(x, SIDE_MAX) });
+
+/** The large view's rail a drag to `x` leaves: 0, shut, under the collapse. @param {number} x */
+export const railSize = (x) => (x < RAIL_COLLAPSE ? 0 : Math.max(RAIL_MIN, Math.min(x, RAIL_MAX)));
 
 /** The pane a drag to `x` leaves: closed under the collapse, else this wide, never under `min`. @param {number} x @param {number} min */
 export const paneSize = (x, min) => ({ off: x < PANE_COLLAPSE, width: Math.max(min, x) });
@@ -77,4 +82,17 @@ export function reorder(shown, ids, at) {
 export function edgeSpeed(y, top, bottom, band, max) {
   const [up, down] = [top + band - y, y - (bottom - band)];
   return up > 0 ? -max * Math.min(1, up / band) : down > 0 ? max * Math.min(1, down / band) : 0;
+}
+
+/**
+ * The argument of `row-press`, a long press on a row (pointer.js runs it, the page's region registers what it does): where
+ * it was held, then the row's id, last since an id may hold any character.
+ * @param {string} id @param {{x: number, y: number}} at
+ */
+export const pressArg = (id, at) => `${at.x},${at.y},${id}`;
+
+/** The row and the point a `row-press` argument names. @param {string} arg */
+export function pressOf(arg) {
+  const [x = "", y = ""] = arg.split(",", 2);
+  return { id: arg.slice(x.length + y.length + 2), at: { x: Number(x), y: Number(y) } };
 }

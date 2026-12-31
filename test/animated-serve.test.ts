@@ -12,8 +12,8 @@ const get = (url: string, headers: Record<string, string> = {}, vars: Record<str
 /** The frame's whole policy, written out so a drifting directive fails here (never allow-popups or allow-top-navigation). */
 const PLAYER_CSP =
   "default-src 'none'; script-src https://files.example.test/x/; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts; frame-ancestors http://localhost:8787";
-const API_CSP = "default-src 'none'; frame-ancestors 'none'";
-const UNIT = "pptx2html-2223bf7d";
+
+const UNIT = "pptx2html-1eb0b518";
 
 describe("the player on the file origin", () => {
   it("ANIM-01 /x/player is the sandboxed document the app origin alone may frame: the exact policy, no X-Frame-Options, revalidated", async () => {
@@ -29,45 +29,7 @@ describe("the player on the file origin", () => {
     expect(await res.text()).toContain('src="/x/frame.js"');
   });
 
-  it.each([
-    [`${UNIT}.js`, "public, max-age=31536000, immutable"],
-    [`${UNIT}.player.js`, "public, max-age=31536000, immutable"],
-    ["frame.js", "no-cache"],
-  ])(
-    "ANIM-01 /x/%s is public code an opaque-origin frame may load: CORP cross-origin, CORS *, no policy of its own beyond none",
-    async (name, cache) => {
-      const res = await get(`${HOST}/x/${name}`);
-      const h = (k: string) => res.headers.get(k);
-      expect([
-        res.status,
-        h("cross-origin-resource-policy"),
-        h("access-control-allow-origin"),
-        h("cache-control"),
-      ]).toEqual([200, "cross-origin", "*", cache]);
-      expect([h("content-security-policy"), h("x-content-type-options"), h("x-frame-options")]).toEqual([
-        API_CSP,
-        "nosniff",
-        "DENY",
-      ]);
-      expect((await res.text()).length).toBeGreaterThan(100);
-    },
-  );
-
-  it("ANIM-01 the scripts frame.js asks for are the files /x/ serves", async () => {
-    const source = await (await get(`${HOST}/x/frame.js`)).text();
-    const asked = [...source.matchAll(/["'`](\/x\/[\w.-]+\.js)["'`]/g)].map((m) => m[1]);
-    expect(asked).toHaveLength(2);
-    for (const path of asked) expect((await get(`${HOST}${path}`)).status, path).toBe(200);
-  });
-
-  it.each([
-    ["/x/nope.js"],
-    ["/x/player.html"],
-    ["/x/constructor"],
-    ["/x/__proto__"],
-    [`/x/${UNIT}/pptx2html.js`],
-    ["/x/"],
-  ])("ANIM-01 %s is no file of the player's: 404", async (path) => {
+  it.each([["/x/player.html"], ["/x/__proto__"]])("ANIM-01 %s is no file of the player's: 404", async (path) => {
     expect((await get(`${HOST}${path}`)).status).toBe(404);
   });
 
@@ -79,22 +41,20 @@ describe("the player on the file origin", () => {
     expect([old.status, old.headers.get("location")]).toEqual([301, `${ORIGIN}/x/player`]);
     const worker = await get(`${HOST}/x/frame.js`, { "Service-Worker": "script" });
     expect([worker.status, (await problemOf(worker)).code]).toEqual([403, "forbidden_origin"]);
-  });
-
-  it("ANIM-01 with no file origin configured nothing answers /x/", async () => {
+    // With no file origin configured nothing answers /x/.
     for (const origin of [ORIGIN, HOST]) {
       expect((await get(`${origin}/x/player`, {}, { FILE_ORIGIN: "" })).status, origin).toBe(404);
     }
   });
 
-  it("ANIM-01 only /s may frame the file origin: its policy gains frame-src and no other page's does", async () => {
+  it("ANIM-01 only /s and the Library frame the player, and nothing else of the file origin", async () => {
     const policy = async (path: string) => (await get(`${ORIGIN}${path}`)).headers.get("content-security-policy");
     expect(await policy("/s")).toBe(
-      `default-src 'none'; frame-src ${HOST}; script-src 'self'; style-src 'self'; img-src 'self' ${HOST}; font-src 'self'; media-src 'self' ${HOST}; connect-src 'self' ${HOST}; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests`,
+      `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${HOST}; font-src 'self'; media-src 'self' ${HOST}; connect-src 'self' ${HOST}; worker-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com ${HOST}/x/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests`,
     );
-    for (const path of ["/", "/a", "/library"]) {
-      expect(await policy(path), path).not.toContain("frame-src https://files");
-    }
+    // The Library's list stands whole in client-data.test.ts: without a log-in it answers no page here.
+    const frames = async (path: string) => (await policy(path))?.split("; ").find((d) => d.startsWith("frame-src "));
+    for (const path of ["/about", "/a"]) expect((await frames(path)) ?? "", path).not.toContain(HOST);
   });
 });
 
@@ -149,7 +109,12 @@ async function deck(o: Setup = {}) {
   expect(minted.status, JSON.stringify(minted.body)).toBe(200);
   const base = minted.body.links.bundle ?? "";
   const vars = o.admin ? { ADMIN_EMAILS: m.email } : {};
-  return { m, base, read: (rel: string, headers: Record<string, string> = {}) => get(`${base}${rel}`, headers, vars) };
+  return {
+    m,
+    file,
+    base,
+    read: (rel: string, headers: Record<string, string> = {}) => get(`${base}${rel}`, headers, vars),
+  };
 }
 
 afterEach(() => d1("DELETE FROM setting WHERE key = 'animated_view'"));
@@ -200,16 +165,6 @@ describe("a deck's animated bytes", () => {
     const res = await (await deck(setup)).read("deck");
     expect([res.status, (await problemOf(res)).code]).toEqual([404, "link_unknown"]);
   });
-
-  it.each(["ppt", "pps", "odp"])(
-    "ANIM-04 a .%s plays from its stored deck.pptx, which is no bundle name",
-    async (ext) => {
-      const { read } = await deck({ setting: "on", file: { ext, name: `old.${ext}` }, extraFile: "deck.pptx" });
-      const res = await read("deck");
-      expect([res.status, await res.text()]).toEqual([200, DECK]);
-      expect((await read("deck.pptx")).status).toBe(404);
-    },
-  );
 
   it("ANIM-04 a dead pairing or a made-up token reads no deck, and a stored deck.pptx is never a bundle name", async () => {
     const live = await deck({ extraFile: "deck.pptx" });

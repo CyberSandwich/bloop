@@ -1,8 +1,6 @@
-// The Session Expiry sheet's time rules and words, loaded with the sheet (Set stays off until they are in); the sheet's
-// parts that a preset needs are in shared/length.js.
+// The Change End Time question's time rules and words (core/length.js).
 import { MIN_LENGTH_SECONDS } from "../shared/length.js";
-import { HOUR_MS, MINUTE_MS } from "../shared/units.js";
-import { toast } from "./toast.js";
+import { HOUR_MS } from "../shared/units.js";
 
 /**
  * Whole seconds from `now` to the next `HH:MM:00` on this phone's clock: today while it is still ahead, otherwise
@@ -36,39 +34,21 @@ export function canSet(value, roomSeconds, now = new Date()) {
 }
 
 /**
- * Set is usable only for a time at least a minute ahead and within the room the server leaves; says why when it is not.
- * @param {{set: {disabled: boolean}, hint: {hidden: boolean | "until-found", textContent: string}, at: {value: string}}} el
- * @param {number} room seconds the end may still move @param {string} latest the latest end, on the phone's clock
- * @returns {boolean} whether Set is usable
+ * Why a typed time cannot be set, empty where it can.
+ * @param {string} value @param {number} room seconds the end may still move @param {string} latest the latest end, on the phone's clock
  */
-export function refresh(el, room, latest) {
-  const ok = canSet(el.at.value, room);
-  el.set.disabled = !ok;
-  el.hint.hidden = ok;
-  if (!ok) {
-    el.hint.textContent = !el.at.value
-      ? "Pick a time"
-      : secondsUntil(el.at.value) < MIN_LENGTH_SECONDS
-        ? "Pick a time at least 1 minute ahead"
-        : `Pick a time before ${latest}`;
-  }
-  return ok;
+export function whyNot(value, room, latest) {
+  if (canSet(value, room)) return "";
+  if (!value) return "Pick a time";
+  return secondsUntil(value) < MIN_LENGTH_SECONDS
+    ? "Pick a time at least 1 minute ahead"
+    : `Pick a time before ${latest}`;
 }
 
-/**
- * Whether the server stopped the end more than a minute short of what was asked (approval plus the cap): the phone says
- * so rather than let a long ask look accepted. @param {number} endsAt @param {number} now @param {number} seconds
- */
-export const cutShort = (endsAt, now, seconds) => endsAt < now + seconds * 1000 - MINUTE_MS;
-
-/** @param {string} at the end's time @returns {import("./toast.js").Toast} */
-export const cappedToast = (at) => ({
-  title: `Capped at ${at}`,
-  body: "",
-  tone: "warning",
-});
-
-/** @param {{endsAt: number | null, now: number}} next the answer @param {number} seconds what was asked @param {string} at the end's time */
-export function capped(next, seconds, at) {
-  if (next.endsAt != null && cutShort(next.endsAt, next.now, seconds)) toast(cappedToast(at));
+/** "45 minutes", "1 hour", "1 hour 20 minutes". @param {number} seconds */
+export function inWords(seconds) {
+  const all = Math.max(1, Math.ceil(seconds / 60));
+  const said = (/** @type {number} */ n, /** @type {string} */ unit) =>
+    n ? [`${n} ${unit}${n === 1 ? "" : "s"}`] : [];
+  return [...said(Math.floor(all / 60), "hour"), ...said(all % 60, "minute")].join(" ");
 }

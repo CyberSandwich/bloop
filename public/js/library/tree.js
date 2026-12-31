@@ -5,33 +5,49 @@
 /** @import {WireLink} from "../shared/links.js" */
 import { F } from "../core/copy-library.js";
 import { group, palette } from "../core/kinds.js";
-import { FORMATS, isFormat } from "../shared/formats.js";
+import { moduleLook } from "../core/module-look.js";
+import { PAGE } from "../core/place.js";
+import { FORMATS, isFormat, isNative } from "../shared/formats.js";
 import { DAY_MS } from "../shared/units.js";
 
 /** Recents lists this many files, the ones used last first. */
 const RECENTS_MAX = 14;
 
 /**
+ * @typedef {(onChange: () => void, keep?: number) => {shot: (n: number) => {node: any, ready: boolean, failed: boolean},
+ *   keep: (from: number, to: number) => void, stop: () => void, retry: (n: number) => void, lost?: (n: number) => any}} Reader an item's pages as canvases (core/live-pages.js); `lost`: the node
+ *   that stands for one that did not load
  * @typedef {{id: string, name: string, parent: string | null, isFolder: boolean, ext: string, glyph: string | null,
  *   group: string, palette: string, label: string, bytes: number, status: "ready" | "uploading" | "converting" | "failed",
  *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, info: Info | null,
  *   thumb: string | null, count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean,
- *   url?: string, pic?: string | null}} Item
- *   `parent`: the folder it sits in, null for the top. `count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
+ *   module?: string | undefined, url?: string, pic?: string | null, fonts?: string[] | undefined, space?: "page",
+ *   link?: Record<string, string>, from?: Reader, text?: () => Promise<any[] | null>, film?: () => Promise<string | null>}} Item
+ *   `from`: what reads its pages, where they come by no link of the Library's (phone/session-item.js); `text`: the same of a
+ *   text file's page; `film`: the link a film of it plays from.
+ *   `parent`: the folder it sits in, null for the top of All Files, PAGE for the top of Your Page.`count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
  *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.
+ *   `fonts`: the fonts its conversion had to stand in for.
  *   `paused`: an upload this page holds no file for, which choosing the file again resumes.
+ *   `link`: on a visitor's page, what makes its row a link (page/published.js `linkOf`).
  *   A link (glyph "link") has no bytes: `url` is its address ("" when it is no http(s) address, which is never opened),
  *   `thumb` is its site's icon (a row's picture) and `pic` its picture (the pane's), tokened urls on the file origin.
  * @typedef {{item: Item, kids: Node[] | null}} Node an item and, when it is an open folder, its rows
- * @typedef {{all: Item[], kids: Map<string | null, Item[]>, trash: Item[], byId: Map<string, Item>}} Tree
+ * @typedef {{all: Item[], kids: Map<string | null, Item[]>, trash: Item[], byId: Map<string, Item>,
+ *   page?: {all: Item[]}}} Tree
+ *   `all`: what is private, as Recents, the types and a search of All Files read it. `page`: what is on the member's public
+ *   page, a space of files of its own.
  * @typedef {{key: string, dir: 1 | -1}} Sort
  * @typedef {{name: "files" | "trash" | "recents" | "kind", folder: string | null, group: string | null}} View
  */
 
+export { PAGE };
+
 const names = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
 
-/** @param {number} purgeAfter @param {number} now */
-const daysLeft = (purgeAfter, now) => Math.max(1, Math.ceil((purgeAfter - now) / DAY_MS));
+/** The days a row has left in Trash, 0 elsewhere. @param {{purgeAfter?: number | undefined}} row @param {number} now */
+const daysLeft = ({ purgeAfter }, now) =>
+  purgeAfter === undefined ? 0 : Math.max(1, Math.ceil((purgeAfter - now) / DAY_MS));
 
 /** @param {WireRow} f @returns {Item["status"]} */
 function statusOf(f) {
@@ -45,15 +61,14 @@ export function fileItem(f, now) {
   const ext = f.ext.toLowerCase();
   const { done = 0, total = 0 } = f.derived;
   return {
-    id: f.id,
-    name: f.name,
-    parent: f.folderId ?? null,
+    ...folderItem(f, f.folderId ?? null),
     isFolder: false,
     ext,
     glyph: f.kind,
     group: group(ext),
     palette: palette(ext),
-    label: isFormat(ext) ? FORMATS[ext].label : F.file,
+    module: f.module,
+    label: f.module ? moduleLook.words(f.module, f.name) : isFormat(ext) ? FORMATS[ext].label : F.file,
     bytes: f.bytes,
     status: statusOf(f),
     progress: total ? done / total : 0,
@@ -64,10 +79,10 @@ export function fileItem(f, now) {
     pages: f.derived.pages ?? 0,
     info: f.derived.info ?? null,
     thumb: f.thumb ?? null,
-    count: 0,
-    days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
+    days: daysLeft(f, now),
     code: f.refusal ?? f.derived.code,
     rendition: f.derived.state === "ready",
+    fonts: f.derived.fontsMissing,
   };
 }
 
@@ -75,7 +90,7 @@ export function fileItem(f, now) {
 export const isLink = (item) => item.glyph === "link";
 
 /** @param {{id: string, name: string}} f @param {string | null} parent @returns {Item} */
-const folderItem = (f, parent) => ({
+export const folderItem = (f, parent) => ({
   id: f.id,
   name: f.name,
   parent,
@@ -109,7 +124,7 @@ const linkItem = (l, now) => ({
   label: F.link,
   mod: l.updatedAt,
   created: l.createdAt,
-  days: l.purgeAfter === undefined ? 0 : daysLeft(l.purgeAfter, now),
+  days: daysLeft(l, now),
   // The row's picture is the site's icon, the pane's `pic` its picture.
   thumb: l.icon ?? null,
   pic: l.pic ?? null,
@@ -117,79 +132,96 @@ const linkItem = (l, now) => ({
   url: /^https?:\/\//i.test(l.url) ? l.url : "",
 });
 
+/** What stands with the library's own in every tree built: the `rows` a chooser's page adds (phone/choose.js), and what the uploads lay over it (upload.js). @type {{rows: WireRow[], over: (tree: Tree) => Tree}} */
+export const beside = { rows: [], over: (tree) => tree };
+
 /**
- * @param {{folders: {id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number}[],
- *   files: WireRow[], links?: WireLink[], trash: {files: WireRow[], links?: WireLink[],
- *   folders: {id: string, name: string, items: number, purgeAfter?: number}[]}}} wire
+ * @param {{folders: {id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number, space?: "page" | null}[],
+ *   files: (WireRow & {space?: "page" | null})[], links?: (WireLink & {space?: "page" | null})[], trash: {files: WireRow[],
+ *   links?: WireLink[], folders: {id: string, name: string, items: number, purgeAfter?: number}[]}}} wire
  * @param {number} now
  * @returns {Tree}
  */
 export function build(wire, now) {
-  const folders = wire.folders.map((f) => ({
-    ...folderItem(f, f.parentId),
-    created: f.createdAt,
-    mod: f.updatedAt,
-  }));
+  const here = new Set(wire.files.map((f) => f.id));
+  const rows = [...wire.files, ...beside.rows.filter((f) => !here.has(f.id))];
+  /** A row at the page's top sits in PAGE, as one at the top of All Files sits in null. @param {Item} item @param {{space?: "page" | null}} row */
+  const placed = (item, { space }) => (item.parent === null && space === PAGE ? { ...item, parent: PAGE } : item);
+  const folders = wire.folders.map((f) =>
+    placed({ ...folderItem(f, f.parentId), created: f.createdAt, mod: f.updatedAt }, f),
+  );
   const files = [
-    ...wire.files.filter((f) => f.status !== "refused").map((f) => fileItem(f, now)),
-    ...(wire.links ?? []).map((l) => linkItem(l, now)),
+    ...rows.filter((f) => f.status !== "refused").map((f) => placed(fileItem(f, now), f)),
+    ...(wire.links ?? []).map((l) => placed(linkItem(l, now), l)),
   ];
+  // A trashed folder is its row alone: what it held is not listed, only how many.
+  const trash = [
+    ...wire.trash.folders.map((f) => ({
+      ...folderItem(f, null),
+      count: f.items,
+      days: daysLeft(f, now),
+    })),
+    ...wire.trash.files.map((f) => fileItem(f, now)),
+    ...(wire.trash.links ?? []).map((l) => linkItem(l, now)),
+  ];
+  return beside.over(plant(folders, files, trash));
+}
+
+/**
+ * The items as a tree, each in its `parent`, a folder with how much it holds.
+ * @param {Item[]} folders @param {Item[]} files @param {Item[]} [trash] @returns {Tree}
+ */
+export function plant(folders, files, trash = []) {
+  const every = [...folders, ...files];
   /** @type {Map<string | null, Item[]>} */
   const kids = new Map();
-  for (const item of [...folders, ...files]) kids.set(item.parent, [...(kids.get(item.parent) ?? []), item]);
+  for (const item of every) if (!kids.get(item.parent)?.push(item)) kids.set(item.parent, [item]);
   /** @param {Item} folder @returns {number} */
   const bytesIn = (folder) => (kids.get(folder.id) ?? []).reduce((n, k) => n + (k.isFolder ? bytesIn(k) : k.bytes), 0);
   for (const folder of folders) {
     folder.count = kids.get(folder.id)?.length ?? 0;
     folder.bytes = bytesIn(folder);
   }
-  // A trashed folder is its row alone: what it held is not listed, only how many.
-  const trash = [
-    ...wire.trash.folders.map((f) => ({
-      ...folderItem(f, null),
-      count: f.items,
-      days: f.purgeAfter === undefined ? 0 : daysLeft(f.purgeAfter, now),
-    })),
-    ...wire.trash.files.map((f) => fileItem(f, now)),
-    ...(wire.trash.links ?? []).map((l) => linkItem(l, now)),
-  ];
-  const all = [...folders, ...files];
-  return { all, kids, trash, byId: new Map([...all, ...trash].map((i) => [i.id, i])) };
+  // What is inside a folder of the page is on the page, whatever its own row last said (a folder moved a moment ago).
+  const onIt = new Set(kids.get(PAGE) ?? []);
+  for (const item of onIt) {
+    item.space = PAGE;
+    for (const kid of kids.get(item.id) ?? []) onIt.add(kid);
+  }
+  return {
+    all: every.filter((i) => !onIt.has(i)),
+    kids,
+    trash,
+    byId: new Map([...every, ...trash].map((i) => [i.id, i])),
+    page: { all: [...onIt] },
+  };
 }
 
-/** An item and everything inside it, at any depth: what a folder's tick covers. @param {Tree} tree @param {string} id @returns {string[]} */
-export function closure(tree, id) {
-  const ids = [id];
-  for (let i = 0; i < ids.length; i++) for (const kid of tree.kids.get(ids[i] ?? null) ?? []) ids.push(kid.id);
-  return ids;
-}
+/** What is private and what is on the public page, together: for what counts or measures them all. @param {Tree} tree */
+export const everyItem = (tree) => [...tree.all, ...(tree.page?.all ?? [])];
 
-/** The folders from the top down to `id`. @param {Tree | null} tree @param {string} id @returns {string[]} */
-export function pathOf(tree, id) {
-  /** @type {string[]} */
-  const path = [];
-  for (let at = tree?.byId.get(id); at; at = at.parent ? tree?.byId.get(at.parent) : undefined) path.unshift(at.id);
-  return path;
-}
+/** Whether a place or an item is on the public page. @param {Tree | null} tree @param {string | null} id */
+export const onPage = (tree, id) => id === PAGE || (id !== null && tree?.byId.get(id)?.space === PAGE);
 
-/** The files among the ticks, in the library's order: what a chooser sends (a ticked folder stands for its files). @param {Tree} tree @param {ReadonlySet<string>} sel @returns {string[]} */
-export const leaves = (tree, sel) => tree.all.filter((i) => !i.isFolder && sel.has(i.id)).map((i) => i.id);
+/** The place in front: a folder's id, or the top it is under (null: All Files, PAGE: Your Page). @param {{folder: string | null, space?: "page" | null | undefined}} s */
+export const placeOf = (s) => s.folder ?? s.space ?? null;
+
+/** What a place is called. @param {{tree: Tree | null, rootName?: string}} s @param {string | null} place */
+export const placeName = (s, place) => {
+  if (place === null) return s.rootName ?? F.rootName;
+  return place === PAGE ? F.ownPage : (s.tree?.byId.get(place)?.name ?? "");
+};
 
 /**
- * The ticks after one row's tick is flipped: a folder takes everything inside it along, and taking a tick away takes it
- * from every folder above too, so a ticked folder always means all of it.
- * @param {Tree} tree @param {ReadonlySet<string>} sel @param {string} id @returns {Set<string>}
+ * Whether a file's tick counts in a chooser: not a failed one's, nor one's no screen can show until it is converted (a
+ * PowerPoint deck can be, before its slides are made), nor one of a kind no screen shows, which a library may keep.
+ * @param {Item | undefined} item
  */
-export function ticked(tree, sel, id) {
-  const next = new Set(sel);
-  const on = !sel.has(id);
-  for (const k of closure(tree, id)) {
-    if (on) next.add(k);
-    else next.delete(k);
-  }
-  if (!on) for (let up = tree.byId.get(id)?.parent; up; up = tree.byId.get(up)?.parent) next.delete(up);
-  return next;
-}
+export const tickable = (item) =>
+  !!item &&
+  (item.isFolder || isLink(item) || isFormat(item.ext)) &&
+  item.status !== "failed" &&
+  (item.status !== "converting" || (isFormat(item.ext) && isNative(item.ext)));
 
 /** When the user last did anything with a file: what Recents orders by. @param {Item} item */
 export const usedAt = (item) => Math.max(item.mod, item.openedAt, item.shownAt);
@@ -197,7 +229,7 @@ export const usedAt = (item) => Math.max(item.mod, item.openedAt, item.shownAt);
 /** @type {Record<string, (item: Item) => string | number>} */
 const SORT_VALUE = {
   name: (i) => i.name,
-  size: (i) => i.bytes,
+  size: (i) => i.bytes || 0,
   kind: (i) => i.label,
   slides: (i) => i.pages,
   days: (i) => i.days,
@@ -269,8 +301,8 @@ export function listing(tree, view, { sort, trashSort, open, found }) {
 /** Every id in the rows, an open folder's own after it: the order the keys and a range walk. @param {Node[]} nodes @returns {string[]} */
 const idsOf = (nodes) => nodes.flatMap((n) => [n.item.id, ...(n.kids ? idsOf(n.kids) : [])]);
 
-/** @typedef {Pick<import("./state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open"> & {found?: readonly string[] | null | undefined}} Reading */
-const READ = /** @type {const} */ (["tree", "view", "folder", "group", "sort", "trashSort", "open", "found"]);
+/** @typedef {Pick<import("./state.js").State, "tree" | "view" | "folder" | "group" | "sort" | "trashSort" | "open"> & {space?: "page" | null | undefined, found?: readonly string[] | null | undefined}} Reading */
+const READ = /** @type {const} */ (["tree", "view", "folder", "space", "group", "sort", "trashSort", "open", "found"]);
 /** @type {{reading: Reading, ids: string[]} | null} */
 let last = null;
 
@@ -283,19 +315,7 @@ export function orderOf(s) {
   if (!s.tree) return [];
   const seen = last?.reading;
   if (last && seen && READ.every((k) => Object.is(seen[k], s[k]))) return last.ids;
-  const ids = idsOf(listing(s.tree, { name: s.view, folder: s.folder, group: s.group }, s));
-  last = {
-    reading: {
-      tree: s.tree,
-      view: s.view,
-      folder: s.folder,
-      group: s.group,
-      sort: s.sort,
-      trashSort: s.trashSort,
-      open: s.open,
-      found: s.found,
-    },
-    ids,
-  };
+  const ids = idsOf(listing(s.tree, { name: s.view, folder: placeOf(s), group: s.group }, s));
+  last = { reading: s, ids };
   return ids;
 }

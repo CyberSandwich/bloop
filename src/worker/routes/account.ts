@@ -1,7 +1,9 @@
 // The account routes, /api/me*, for email members and Entra users alike. The Entra sign-in and the
 // grant's disconnect stay in auth.ts, behind the Graph configuration.
-import { type ZodType, z } from "zod";
+
+import type { ZodType } from "zod";
 import { DAY_MS } from "../../../public/js/shared/units.js";
+import { auditPageQuery, renamePasskeyBody } from "../../shared/contract/requests-account.ts";
 import { accountEvent } from "../audit.ts";
 import { readCookie, SESSION_COOKIE, signedOutCookies, withCookies } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
@@ -16,7 +18,6 @@ import {
   requireStepUp,
   resolveMember,
 } from "../auth/member.ts";
-import { displayName } from "../auth/names.ts";
 import { deletePasskey, listPasskeys, renamePasskey } from "../auth/passkeys.ts";
 import { endSessions, type ScreenDeps, screenDeps } from "../auth/screens.ts";
 import { servicesFor } from "../auth/services.ts";
@@ -29,19 +30,16 @@ import { checkWrite, fail, json, noContent, readJson } from "../http.ts";
 import { base64url } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
+import { judgePublic } from "../public/keep.ts";
 import { type Route, route } from "../router.ts";
+import { readSettings } from "../settings.ts";
+import { capOverridesOf, resolveCaps } from "../spend/caps.ts";
+import { conversionsToday } from "../spend/guard.ts";
 import { auditFor } from "../stores.ts";
 import { recordBestEffort } from "./auth.ts";
 import { emptyBody, limited, withConfig, write } from "./common.ts";
 
 const CREDENTIAL_ID = /^[A-Za-z0-9_-]{1,1366}$/;
-const renameBody = z.object({ name: displayName }).strict();
-
-/** Cursor paging for /api/me/audit: `beforeId` is the `id` of the last row of the previous page. */
-const pageQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  beforeId: z.coerce.number().int().positive().optional(),
-});
 
 /**
  * With FILE_SOURCE=mock, no session cookie and a local origin and request, the demo account is the user, as before
@@ -176,11 +174,12 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       const tooMany = await limited(env, "RL_MEMBER", request, config, view.userId);
       if (tooMany) return tooMany;
       if (everywhere) {
-        await endSessions(deps, env, view.userId, await sessions.destroyAll(view.userId));
+        await sessions.destroyAll(view.userId);
+        await endSessions(deps, env, view.userId);
       } else {
         await sessions.destroy(cookie);
         if (view.publicId) {
-          await endSessions(deps, env, view.userId, [view.publicId], { bySession: view.publicId });
+          await endSessions(deps, env, view.userId, { bySession: view.publicId });
         }
       }
       return withCookies(json({ signedIn: false }), cleared);
@@ -212,7 +211,14 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
         // clear the new one. Only a write or an explicit sign-out clears.
         if (!who?.ok) return json({ source: config.fileSource, signedIn: false, launchMode });
         const { member } = who;
-        const summary = await sessions.summary(member.userId);
+        // `?today`: Settings alone asks for the day's count, so no other page load wakes the guard.
+        const today = new URL(request.url).searchParams.has("today");
+        const [summary, decksUsed] = await Promise.all([
+          sessions.summary(member.userId),
+          today ? conversionsToday(env, member.userId) : undefined,
+        ]);
+        const vars = env as unknown as Record<string, unknown>;
+        const caps = resolveCaps(vars, capOverridesOf(await readSettings(env)));
         return json({
           source: config.fileSource,
           signedIn: true,
@@ -224,6 +230,11 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
           deleteGraceDays: config.account.deleteGraceDays,
           passkeys: summary.passkeys,
           quota: { used: summary.usedBytes, total: summary.quotaBytes ?? config.library.quotaBytes },
+          limits: {
+            fileBytes: config.library.maxFileBytes,
+            decksDay: member.admin ? caps.convert_admin_day : caps.convert_user_day,
+            decksUsed,
+          },
           userHandle: userHandle(member.userId),
         });
       }),
@@ -242,7 +253,7 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       // This device signs out through /api/me/signout, which also clears its cookies.
       if (!id || id === member.session.publicId) return fail("bad_request");
       if (!(await servicesFor(env, config).sessions.destroyPublic(member.userId, id))) return fail("not_found");
-      await endSessions(deps, env, member.userId, [id], { bySession: id });
+      await endSessions(deps, env, member.userId, { bySession: id });
       return noContent();
     }),
 
@@ -250,13 +261,18 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       json(await listPasskeys(dbOf(env.DB), member.userId)),
     ),
 
-    memberRoute(["PATCH"], "/api/me/passkeys/:id", { body: renameBody }, async ({ env, member, body, match }) => {
-      const id = param(match, CREDENTIAL_ID);
-      if (!id) return fail("bad_request");
-      return (await renamePasskey(dbOf(env.DB), member.userId, id, body.name))
-        ? json({ id, name: body.name })
-        : fail("not_found");
-    }),
+    memberRoute(
+      ["PATCH"],
+      "/api/me/passkeys/:id",
+      { body: renamePasskeyBody },
+      async ({ env, member, body, match }) => {
+        const id = param(match, CREDENTIAL_ID);
+        if (!id) return fail("bad_request");
+        return (await renamePasskey(dbOf(env.DB), member.userId, id, body.name))
+          ? json({ id, name: body.name })
+          : fail("not_found");
+      },
+    ),
 
     // C+R: a stolen session alone cannot remove the member's passkeys.
     memberRoute(["DELETE"], "/api/me/passkeys/:id", { body: emptyBody }, async ({ env, config, member, match }) => {
@@ -272,9 +288,10 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       ["POST"],
       "/api/me/restore",
       { body: emptyBody, allowDeleting: true },
-      async ({ env, config, member }) => {
+      async ({ env, config, ctx, member }) => {
         if (await deps.isBlocked(env, member.emailNorm)) return fail("restore_too_late");
         const restored = member.status === "active" || (await servicesFor(env, config).sessions.restore(member.userId));
+        if (restored) await judgePublic(env, member.userId, ctx);
         return restored ? json({ signedIn: true, deleting: false }) : fail("restore_too_late");
       },
     ),
@@ -286,7 +303,7 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
       "/api/me/audit",
       "api",
       withConfig(async (request, env, config) => {
-        const query = pageQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+        const query = auditPageQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
         if (!query.success) return fail("bad_request");
         const flood = await limited(env, "RL_MEMBER_IP", request, config);
         if (flood) return flood;
@@ -327,13 +344,15 @@ function accountRoutesWith(deps: AccountDeps): readonly Route[] {
           const stale = requireFresh(who.member, config);
           if (stale) return stale;
           const deleteAfter = Date.now() + config.account.deleteGraceDays * DAY_MS;
-          const ended = await sessions.requestDeletion(userId, deleteAfter, view.hash);
-          await endSessions(deps, env, userId, ended);
+          await sessions.requestDeletion(userId, deleteAfter, view.hash);
+          // Before anything that can fail: the member has to learn of it while it can be stopped.
           const mailer = await mailerFor(env, config, ctx);
           void mailer({
             to: who.member.emailNorm,
             ...deletionScheduled({ deleteAfter }, templateConfig(config)),
           });
+          await judgePublic(env, userId);
+          await endSessions(deps, env, userId);
           return json({ signedIn: true, deleting: true });
         }
         if (!config.graph) return fail("source_unavailable");

@@ -4,21 +4,22 @@
 /** @import {State} from "./state.js" */
 /** @import {Button} from "./bar-button.js" */
 
-import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { settleDock } from "../core/dock.js";
 import { fade, glide, timing } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { byId, el } from "../core/ui.js";
 import { buttonEl, faceOf, fitSteps } from "./bar-button.js";
+import { shownOf } from "./chosen.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
-import { commandById, go, register, select } from "./commands.js";
+import { commandById, go, mayRun, register } from "./commands.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
-import { picking, searching, sideShown, store } from "./state.js";
-import "./pending.js";
+import { select } from "./picks.js";
+import { isTop, pathOf } from "./places.js";
 import { insetPx, room, tokenPx } from "./room.js";
-import { orderOf } from "./tree.js";
+import { choosing, picking, searching, sideShown, store } from "./state.js";
+import { onPage, orderOf, PAGE, placeName, placeOf } from "./tree.js";
 
 const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
 
@@ -30,6 +31,7 @@ const BARS = {
     { id: "select", icon: "square-check", step: 4, only: "phone" },
     { id: "new-folder", icon: "folder-plus", step: 3, only: "desktop" },
     { id: "add-link", icon: "link", step: 2, only: "desktop" },
+    { id: "new-module", icon: "plus", step: 2, only: "desktop", offered: true },
     { id: "upload", icon: "upload", step: 4, tone: "ink" },
   ],
   selection: [
@@ -39,12 +41,39 @@ const BARS = {
     { id: "move", icon: "folder-input", step: 2, only: "desktop" },
     { id: "done", tone: "ink" },
   ],
+  // Where files are chosen to be shown, wider than a phone: the same, with all or none in Done's place, as the page's own act
+  // is what ends it.
+  picked: [
+    { id: "trash", icon: "trash-2", step: 1, apart: true, tone: "rose" },
+    { id: "move", icon: "folder-input", step: 2 },
+    { id: "clear-selection", icon: "x", step: 4 },
+    { id: "select-all", icon: "square-check", step: 4, tone: "ink" },
+  ],
+  // A phone's where files are chosen to be shown: what adds, and the page's own act (`act`), which else stands in its top
+  // row; what is done with the ticked is More's. Wider, the bars are the Library's.
+  chooser: [
+    { id: "side", icon: "panel-left", step: 0, apart: true },
+    { id: "bar-more", icon: "ellipsis", step: 0 },
+    { id: "add", icon: "plus", step: 4, offered: true },
+    { id: "act" },
+  ],
+  // A public page's: nothing to add, so what picks and what is done with the picked.
+  guest: [
+    { id: "sort-menu", icon: "arrow-up-down", step: 3, only: "phone" },
+    { id: "select", icon: "square-check", step: 4, only: "phone" },
+  ],
+  "guest-selection": [
+    { id: "select-all", icon: "square-check", step: 4 },
+    { id: "download", icon: "download", step: 3 },
+    { id: "save", icon: "folder-input", step: 2, offered: true },
+    { id: "done", tone: "ink" },
+  ],
   // What is moving leads (`n`, the count), then Cancel, a folder to move into, and Move Here where it may land.
   move: [
     { id: "n" },
-    { id: "move-cancel" },
+    { id: "move-cancel", icon: "x", step: 4 },
     { id: "new-folder", icon: "folder-plus", step: 3 },
-    { id: "move-here", tone: "ink" },
+    { id: "move-here", tone: "ink", offered: true },
   ],
   trash: [
     { id: "side", icon: "panel-left", step: 0, apart: true, only: "phone" },
@@ -78,23 +107,22 @@ register([
 
 /** The item whose home the strip shows, away from a folder's own list: the one selected item of Recents or a type (Finder); a trashed item has none. @param {State} s */
 const locating = (s) =>
-  (s.view === "files" && !searching(s)) || s.view === "trash" || s.sel.size !== 1
+  (s.view === "files" && !searching(s)) || s.view === "trash" || shownOf(s).length !== 1
     ? null
-    : (s.tree?.byId.get([...s.sel][0] ?? "") ?? null);
+    : (s.tree?.byId.get(shownOf(s)[0] ?? "") ?? null);
 
-/** The folders from the top to `folder`, the top as null. @param {State} s @param {string | null} folder @returns {(string | null)[]} */
+/** The folders from the top to `folder`: All Files as null, or Your Page where it starts there. @param {State} s @param {string | null} folder @returns {(string | null)[]} */
 function folderIds(s, folder) {
-  /** @type {(string | null)[]} */
-  const ids = [];
-  for (let id = folder; id; id = s.tree?.byId.get(id)?.parent ?? null) ids.unshift(id);
-  return [null, ...ids];
+  const ids = folder === null ? [] : pathOf(s.tree, folder);
+  return [onPage(s.tree, folder) ? PAGE : null, ...ids];
 }
 
-const pathIds = (/** @type {State} */ s) => folderIds(s, locating(s)?.parent ?? s.folder);
-const nameOf = (/** @type {State} */ s, /** @type {string | null} */ id) =>
-  id === null ? F.rootName : (s.tree?.byId.get(id)?.name ?? "");
+const pathIds = (/** @type {State} */ s) => {
+  const item = locating(s);
+  return folderIds(s, item ? item.parent : placeOf(s));
+};
 /** Whether there is a place to show: a folder below the top, or an item away from its folder. @param {State} s */
-const showsPath = (s) => locating(s) !== null || (s.view === "files" && s.folder !== null && !searching(s));
+const showsPath = (s) => locating(s) !== null || (s.view === "files" && !isTop(placeOf(s)) && !searching(s));
 
 /** The strip, `fold` of the folders after All Files behind "…", the oldest first. @param {State} s @param {number} fold */
 function pathNav(s, fold) {
@@ -127,7 +155,7 @@ function pathNav(s, fold) {
               "data-drop": id ?? "root",
               ...(!it && last ? { "aria-current": "location" } : {}),
             },
-            [nameOf(s, id ?? null)],
+            [placeName(s, id ?? null)],
           );
     return i ? [glyph("chevron-right"), part] : [part];
   });
@@ -162,12 +190,13 @@ function roomOf(s, dock, nav) {
   const [gap, margin, min] = [tokenPx(dock, "--path-gap"), tokenPx(dock, "--path-margin"), tokenPx(dock, "--path-min")];
   const [width, top] = [room().clientWidth, nav.getBoundingClientRect().top];
   const reaches = (/** @type {Element} */ box) => box.getBoundingClientRect().bottom > top;
-  const side = byId("side");
   const pane = /** @type {HTMLElement | null} */ (document.querySelector(".fm-right"));
   const from =
-    sideShown(s) && s.layout === "wide" && reaches(side) ? side.getBoundingClientRect().right + gap : margin / 2;
+    sideShown(s) && s.layout === "wide" && reaches(byId("side"))
+      ? byId("side").getBoundingClientRect().right + gap
+      : margin / 2;
   const clear =
-    pane && !pane.hidden && s.paneOn && s.sel.size > 0 && s.layout !== "phone" && reaches(pane)
+    pane && !pane.hidden && s.paneOn && shownOf(s).length > 0 && s.layout !== "phone" && reaches(pane)
       ? 2 * (width / 2 - insetPx() - pane.offsetWidth - gap)
       : Number.POSITIVE_INFINITY;
   return Math.min(2 * (width / 2 - from), width - margin, clear >= min ? clear : Number.POSITIVE_INFINITY);
@@ -175,8 +204,12 @@ function roomOf(s, dock, nav) {
 
 /** Which bar the state is in front of. @param {State} s */
 function barOf(s) {
+  if (s.guest) return picking(s) ? "guest-selection" : "guest";
   if (s.moving) return "move";
+  if (choosing(s) && s.layout === "phone") return "chooser";
   if (s.view === "trash") return s.sel.size || s.selmode ? "trash-selection" : "trash";
+  // Where files are chosen Select is on from the start: the bar of the selection comes with the first tick.
+  if (choosing(s)) return picking(s) && s.sel.size ? "picked" : "files";
   return picking(s) ? "selection" : "files";
 }
 
@@ -187,8 +220,14 @@ function buttonsOf(s) {
     (b) =>
       (b.only === undefined || (b.only === "phone") === phone) &&
       !s.docked.has(b.id) &&
-      !(b.id === "select" && !s.loading && orderOf(s).length === 0) &&
-      !(b.id === "move-here" && !commandById(b.id)?.when(s, undefined)),
+      (b.id === "act" || b.id === "n" || mayRun(s, b.id)) &&
+      // An empty list: nothing to select, and where files are chosen its one row is already Add Files (list.js).
+      !(
+        (/^select/.test(b.id) || (b.id === "upload" && choosing(s) && s.view === "files" && !searching(s))) &&
+        !s.loading &&
+        orderOf(s).length === 0
+      ) &&
+      !((b.offered || s.bare) && b.id !== "act" && !commandById(b.id)?.when(s, undefined)),
   );
 }
 
@@ -288,6 +327,8 @@ export function mountDock(state) {
   const [dock, app] = [byId("dock"), byId("app")];
   const parts = createKeyed();
   const bars = el("div", { class: "fm-bars" });
+  /** What a view puts over the bars itself (page-confirm.js); empty it takes no room. */
+  const slot = byId("dock-slot");
   const bubbles = createKeyed();
   const buttons = createKeyed();
   /** How many folders the strip last folded, for which place: a repaint of the same place starts from there. */
@@ -311,6 +352,8 @@ export function mountDock(state) {
       const key = b.apart ? b.id : "main";
       groups.set(key, [...(groups.get(key) ?? []), buttons.get(`${kind}:${b.id}`, face, () => buttonEl(face))]);
     }
+    // Read before a bubble that stays takes its new buttons.
+    const held = bars.contains(document.activeElement);
     const nodes = [...groups].map(([key, kids]) => {
       const bubble = bubbles.get(key, 0, () =>
         el("div", { class: "fm-bar glass", role: "toolbar", "data-bubble": key }),
@@ -321,6 +364,13 @@ export function mountDock(state) {
     bubbles.apply(bars, nodes);
     buttons.done();
     bubbles.done();
+    // The button that had the focus went with its bar (Move Here, Cancel): the list has it next, at its Tab stop.
+    if (held && !bars.contains(document.activeElement))
+      /** @type {HTMLElement | null} */ (
+        document.querySelector('#list .fm-row[tabindex="0"], #list button.fm-add')
+      )?.focus({
+        preventScroll: true,
+      });
     // The buttons' steps for the room there is, before a move reads where they end.
     fitSteps(bars);
     if (was) morphBar(dock, was);
@@ -329,7 +379,7 @@ export function mountDock(state) {
   /** The strip folds only for room: while a name would truncate, the oldest folder after All Files joins "…"; All Files and the current folder never fold. @param {State} s @param {boolean} fresh the room changed, so the fold is worked out again from none */
   function paintPath(s, fresh) {
     if (!showsPath(s)) {
-      parts.apply(dock, [bars]);
+      parts.apply(dock, [slot, bars]);
       parts.done();
       return;
     }
@@ -339,7 +389,7 @@ export function mountDock(state) {
     let fold = fresh || place !== folded.place ? 0 : folded.count;
     for (;;) {
       const nav = /** @type {HTMLElement} */ (parts.get("path", [place, fold], () => pathNav(s, fold)));
-      parts.apply(dock, [nav, bars]);
+      parts.apply(dock, [nav, slot, bars]);
       nav.style.setProperty("max-width", `${roomOf(s, dock, nav)}px`);
       if (fold >= most || !cut(nav)) break;
       fold++;
@@ -387,9 +437,11 @@ export function mountDock(state) {
       "tree",
       "view",
       "folder",
+      "space",
       "group",
       "found",
       "sel",
+      "peek",
       "selmode",
       "multi",
       "loading",
@@ -405,7 +457,11 @@ export function mountDock(state) {
   paint(state.get());
   // The strip's room and the dock's own height follow the window and the dock's size.
   fit.add(room(), () => paint(state.get(), true));
-  fit.add(dock, settle);
+  // Drawn while it was hidden its buttons had no width to fit in: they step anew once it shows.
+  fit.add(dock, () => {
+    fitSteps(bars);
+    settle();
+  });
   // Dragging the pane wider moves its foot under a bar: the list gives up that width.
   fit.add(byId("files"), settle);
 }

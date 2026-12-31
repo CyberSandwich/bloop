@@ -3,7 +3,8 @@
 
 /**
  * @typedef {{id: string, name: string, url: string, title?: string, site?: string, folderId?: string | undefined,
- *   icon?: string, pic?: string, createdAt: number, updatedAt: number, trashedAt?: number, purgeAfter?: number}} WireLink
+ *   icon?: string, pic?: string, createdAt: number, updatedAt: number, trashedAt?: number, purgeAfter?: number,
+ *   public?: true}} WireLink
  *   a link as the tree answers it (routes/library-links.ts LinkWire): `icon` and `pic` are tokened urls
  */
 
@@ -54,7 +55,7 @@ function unwrap(start) {
 }
 
 /**
- * The link to store for what a person typed or pasted: https or http only, no credentials, a dotted host; unwrapped,
+ * The link to store for what a person typed or pasted: https or http only, no credentials, a dotted host where no scheme was typed; unwrapped,
  * its tracking parameters removed (the fragment stays), an Amazon product trimmed to /dp/ASIN. A bare address
  * ("saputra.co.uk") is read as https.
  * @param {string} text
@@ -62,14 +63,17 @@ function unwrap(start) {
  */
 export function cleanLink(text) {
   const typed = text.trim();
+  const whole = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed);
   /** @type {URL} */
   let u;
   try {
-    u = unwrap(new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`));
+    u = unwrap(new URL(whole ? typed : `https://${typed}`));
   } catch {
     return null;
   }
-  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.hostname.includes(".")) return null;
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  // A bare word is no address; written out whole, a name without a dot is one (localhost, a school's own http://moodle).
+  if (!whole && !u.hostname.includes(".")) return null;
   const site = SITE_TRACKING.filter(([host]) => host.test(u.hostname)).map(([, name]) => name);
   for (const name of [...u.searchParams.keys()]) {
     if (TRACKING.test(name) || site.some((re) => re.test(name))) u.searchParams.delete(name);
@@ -120,3 +124,12 @@ export function playerOf(link) {
   const id = hit?.[1].exec(u.pathname)?.[1];
   return hit && id ? hit[2](id) : null;
 }
+
+/**
+ * Whether an item of a session is a link the big screen shows in its site's player (LINK-01), at the address `playerOf` builds.
+ * @param {{kind: string, url?: string | undefined} | null | undefined} item
+ */
+export const inPlayer = (item) => item?.kind === "link" && playerOf(item.url ?? "") !== null;
+
+/** Whether a link's player takes play, sound and a place from the page around it: all but TED's, which has its own buttons alone. @param {string} link */
+export const steeredLink = (link) => !(playerOf(link) ?? "https://embed.ted.com/").startsWith("https://embed.ted.com/");

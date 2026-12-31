@@ -13,12 +13,13 @@ import {
   type Priced,
   type PricedMeter,
   p95,
-  R2_STORAGE_USD_PER_GB,
+  r2StorageUsdPerGb,
   resolveLines,
   resolveTrips,
   tripLine,
 } from "./caps.ts";
 import type { History, Snapshot, TripRow } from "./meters.ts";
+import type { Brake } from "./public.ts";
 
 const SERIES_OF: Partial<Record<PricedMeter, SeriesName>> = {
   r2_class_a: "r2ClassA",
@@ -61,9 +62,11 @@ export interface SpendReport {
   projectedUsd: number;
   percentOfBudget: number;
   meters: MeterRow[];
-  gauges: { name: string; value: number; warnAt: number; usd: number }[];
+  gauges: { name: string; value: number; warnAt: number; stopAt: number; usd: number }[];
   /** Workers and Durable Objects: priced only to size their platform spend limits; absent without analytics. */
   platform?: { monthToDateUsd: number; projectedUsd: number; suggestedLimitUsd: number };
+  /** Visitors of public pages, on a budget of their own and in no figure above; absent while there are no such pages. */
+  visitors?: Brake & { dayLineUsd: number; monthLineUsd: number };
   trips: TripRow[];
   /** What no meter reads yet. */
   unmeasured: string[];
@@ -78,6 +81,9 @@ export interface ReportInput {
   history: History;
   snapshot: Snapshot;
   analytics?: AnalyticsResult;
+  visitors?: Brake;
+  /** Whether public pages are on: what they may cost is in the suggested limit, also while they are unread. */
+  publicPages?: boolean;
   adminUrl: string;
   sources: string;
 }
@@ -116,7 +122,7 @@ export function buildReport(input: ReportInput): SpendReport {
     const p: Priced = PRICED[meter];
     const seriesName = SERIES_OF[meter];
     const theirs = seriesName ? analytics?.daily[seriesName] : undefined;
-    // Counted by bloop or read from Cloudflare, whichever saw more that day: presigned PUTs never pass a meter.
+    // Counted by bloop or read from Cloudflare, whichever saw more that day.
     const days = Array.from({ length: REPORT_DAYS }, (_, i) =>
       Math.max(history.series[meter][i] ?? 0, theirs ? (theirs[dateKey(now - i * DAY_MS)] ?? 0) : 0),
     );
@@ -151,9 +157,19 @@ export function buildReport(input: ReportInput): SpendReport {
   });
 
   const storageBytes = analytics?.r2StorageBytes;
-  const storageWarn = Math.round(
-    ((t.gauge_share_storage_pct / 100) * t.budget_month_usd * 1e9) / R2_STORAGE_USD_PER_GB,
-  );
+  const usdPerGb = r2StorageUsdPerGb(now);
+  // The line is money, so it holds fewer bytes when the price rises. The stop allows the whole guest budget on
+  // top, so that guest files do not bring it on for members. What is stored comes off the month's budget before the
+  // monthly stop, up to that reserve (all of it while there is no reading): together they never pass the budget.
+  const guestBytes = Number(vars.GUEST_STORAGE_BUDGET_BYTES) || 0;
+  const guestUsd = (guestBytes / 1e9) * usdPerGb;
+  const lineUsd = Math.min(t.storage_month_usd, Math.max(0, t.budget_month_usd - guestUsd - 1));
+  const reservedUsd = lineUsd + guestUsd;
+  const storedUsd = storageBytes === undefined ? reservedUsd : Math.min((storageBytes / 1e9) * usdPerGb, reservedUsd);
+  const stopUsd = Math.floor((t.budget_month_usd - storedUsd) * 100) / 100;
+  const lineBytes = (lineUsd / usdPerGb) * 1e9;
+  const storageWarn = Math.round((lineBytes * t.month_warn_pct) / 100);
+  const storageStop = Math.floor(lineBytes + guestBytes);
   const gauges =
     storageBytes === undefined
       ? []
@@ -162,38 +178,61 @@ export function buildReport(input: ReportInput): SpendReport {
             name: "r2_storage_bytes",
             value: storageBytes,
             warnAt: storageWarn,
-            usd: round2((storageBytes / 1e9) * R2_STORAGE_USD_PER_GB),
+            stopAt: storageStop,
+            usd: round2((storageBytes / 1e9) * usdPerGb),
           },
         ];
 
   // Summed unrounded, so the total does not drift from the rows by their rounding.
   const metered = sum(meters.map((m) => m.monthToDate * PRICED[m.meter].unitUsd));
-  const storageUsd = gauges[0]?.usd ?? 0;
-  const monthToDateUsd = round2(metered + storageUsd);
-  const projectedUsd = round2((metered / dayOfMonth) * daysInMonth(now) + storageUsd);
+  // Stored files are not in the total: the monthly stop is cleared by no new month while they stay (`stopAt`).
+  const monthToDateUsd = round2(metered);
+  const projectedUsd = round2((metered / dayOfMonth) * daysInMonth(now));
 
   const report: SpendReport = {
     at: now,
     month,
-    budgetUsd: t.budget_month_usd,
+    budgetUsd: stopUsd,
     monthToDateUsd,
     projectedUsd,
-    percentOfBudget: Math.round((monthToDateUsd / t.budget_month_usd) * 100),
+    percentOfBudget: Math.round((monthToDateUsd / stopUsd) * 100),
     meters,
     gauges,
     trips: input.snapshot.trips,
-    unmeasured: ["log ingest (no dataset read yet)"],
+    unmeasured: [
+      "Logs (no meter yet)",
+      ...(analytics?.unknown ?? []).map((action) => `${action} calls to file storage (price not known)`),
+    ],
     sources: input.sources,
     nextReview: nextReviewDate(now),
     adminUrl: input.adminUrl,
   };
-  const platform = platformCost(analytics, now);
+  const { visitors } = input;
+  if (visitors) {
+    report.visitors = {
+      state: visitors.state,
+      todayUsd: round2(visitors.todayUsd),
+      monthUsd: round2(visitors.monthUsd),
+      dayLineUsd: t.public_budget_day_usd,
+      monthLineUsd: t.public_budget_month_usd,
+    };
+  }
+  // Switched off, what visitors spent this month still counts on the account's one limit.
+  const visitorsUsd = input.publicPages ? t.public_budget_month_usd : (visitors?.monthUsd ?? 0);
+  const platform = platformCost(analytics, now, visitorsUsd);
   if (platform) report.platform = platform;
   return report;
 }
 
-/** Month-to-date, projected and a suggested platform spend limit for Workers plus Durable Objects together. */
-function platformCost(a: AnalyticsResult | undefined, now: number): SpendReport["platform"] | undefined {
+/**
+ * Month-to-date, projected and a suggested platform spend limit for Workers plus Durable Objects together. The limit is
+ * one for the account and stops the rooms too, so it leaves room for all that visitors may cost (`visitorsUsd`).
+ */
+function platformCost(
+  a: AnalyticsResult | undefined,
+  now: number,
+  visitorsUsd: number,
+): SpendReport["platform"] | undefined {
   if (!a?.daily.workersRequests && !a?.daily.doRequests) return undefined;
   const day = new Date(now).getUTCDate();
   const monthSum = (name: SeriesName) => {
@@ -211,7 +250,7 @@ function platformCost(a: AnalyticsResult | undefined, now: number): SpendReport[
     monthToDateUsd: round2(usd),
     projectedUsd: round2(projected),
     // About twice the month's expected cost, never under the $10 the dashboard limits start at.
-    suggestedLimitUsd: Math.max(10, roundUp(2 * projected, 5)),
+    suggestedLimitUsd: Math.max(10, roundUp(2 * (projected + visitorsUsd), 5)),
   };
 }
 
@@ -232,7 +271,9 @@ export function digestText(r: SpendReport): { subject: string; text: string } {
     );
   }
   for (const g of r.gauges)
-    lines.push(`R2 storage: ${n(g.value / 1e9)} GB, warns at ${n(g.warnAt / 1e9)} GB; $${g.usd.toFixed(2)} a month.`);
+    lines.push(
+      `R2 storage: ${n(g.value / 1e9)} GB, warns at ${n(g.warnAt / 1e9)} GB, new uploads stop at ${n(g.stopAt / 1e9)} GB; $${g.usd.toFixed(2)} a month, counted apart from the total above.`,
+    );
   for (const u of r.unmeasured) lines.push(`Not measured: ${u}.`);
   const near = r.meters.filter((m) => m.nearCeiling);
   if (near.length > 0) {
@@ -246,6 +287,11 @@ export function digestText(r: SpendReport): { subject: string; text: string } {
       );
     lines.push("  Raise the matching Workers and Durable Objects platform spend limits and the budget alerts in step.");
   }
+  if (r.visitors)
+    lines.push(
+      "",
+      `Public pages (${r.visitors.state}): month $${r.visitors.monthUsd.toFixed(2)} of $${r.visitors.monthLineUsd.toFixed(2)}, their own budget and in no figure above; past it visitors get "back soon".`,
+    );
   if (r.platform)
     lines.push(
       "",

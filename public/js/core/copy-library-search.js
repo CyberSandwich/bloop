@@ -61,6 +61,7 @@ export const SEARCH = {
     spreadsheets: "sheet spreadsheet table",
     images: "photo picture pic pix img image screenshot snap selfie",
     videos: "video vid movie clip film recording footage",
+    modules: "module game activity bloop",
     folders: "folder directory dir",
   }),
 };

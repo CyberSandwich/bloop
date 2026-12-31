@@ -4,6 +4,7 @@
 // declares one optional var per entry, generated from these registries.
 
 import { GIB } from "../../../public/js/shared/units.js";
+import { GUEST_LIMITS } from "./guest-limits.ts";
 import type { SettingsSnapshot, SwitchName } from "./switches.ts";
 
 export type Period = "hour" | "day" | "month";
@@ -23,13 +24,23 @@ export interface NumberSpec {
  * expire under a job that is still inside its own limits. */
 const CONVERT_LEASE_FLOOR_SECONDS = 1770;
 
-/** Hard ceilings the guard refuses past. A row `cap.<name>` in /admin can only lower one (the var is the maximum). */
+/** What one crashed conversion adds to `convert_user_fault`. The meter's only read is a take of 1 handed straight back
+ * (convert/start.ts), so a crash must dwarf the takes of starts that ask at the same moment. */
+export const CRASH_UNITS = 1000;
+
+/** Hard ceilings the guard refuses past. A row `cap.<name>` in D1 can only lower one (the var is the maximum). */
 export const CAPS = {
-  pool_convert: { var: "CAP_POOL_CONVERT", default: 3, reason: "account conversions at once; a lecture-hour peak" },
+  pool_convert: {
+    var: "CAP_POOL_CONVERT",
+    default: 6,
+    reason:
+      "account conversions at once, for a lecture-hour peak: 30 decks take 10 minutes at 2 minutes a deck, which is an estimate the release checks against the measured average",
+  },
   pool_convert_public: {
     var: "CAP_POOL_CONVERT_PUBLIC",
-    default: 1,
-    reason: "guest and demo conversions at once, so the public cannot starve accounts",
+    default: GUEST_LIMITS.atOnce,
+    reason:
+      "guest and demo conversions at once, few enough that the public cannot starve accounts, enough that a room's decks do not wait behind one",
   },
   pool_export: {
     var: "CAP_POOL_EXPORT",
@@ -60,11 +71,29 @@ export const CAPS = {
     default: 21600,
     reason: "6 instance-hours a day: at most about $0.77 a day on standard-2",
   },
+  container_seconds_month: {
+    var: "CAP_CONTAINER_SECONDS_MONTH",
+    default: GUEST_LIMITS.containerSecondsMonth,
+    reason:
+      "container seconds in a UTC month for everyone, priced under what the budget leaves after stored files, so conversion waits before the budget stops uploads and joining too. Some 2,500 decks of 2 minutes. Raise it with the month's budget",
+  },
+  container_seconds_user_day: {
+    var: "CAP_CONTAINER_SECONDS_USER_DAY",
+    default: 7200,
+    reason:
+      "container seconds a day for one account's conversions, a third of container_seconds_day: its 40 decks at 2 minutes are 4,800, and a video of 12 minutes on the larger instance is 2,250. A run is admitted while the time used is under this, so a day passes it by at most one run",
+  },
   convert_user_day: {
     var: "CAP_CONVERT_USER_DAY",
     default: 40,
     reason:
       "conversions per account per day; a heavy day is 5 to 10 decks, and a deck added on the phone counts twice (the session's copy and the Library's)",
+  },
+  convert_user_fault_day: {
+    var: "CAP_CONVERT_USER_FAULT_DAY",
+    default: 2 * CRASH_UNITS - 1,
+    reason:
+      "crashed conversions of one account a day before its next ones wait, in CRASH_UNITS each: two, so one account alone stays at the breaker's 20 percent of 10, not past it",
   },
   convert_admin_day: {
     var: "CAP_CONVERT_ADMIN_DAY",
@@ -72,13 +101,132 @@ export const CAPS = {
     reason:
       "an admin's conversions per day, on the convert_user meter in place of convert_user_day: testing runs about 6 a smoke pass",
   },
-  convert_guest_ip_day: {
-    var: "CAP_CONVERT_GUEST_IP_DAY",
-    default: 10,
-    reason: "guest conversions per IP hash per day",
+  convert_guest_day: {
+    var: "CAP_CONVERT_GUEST_DAY",
+    default: 100,
+    reason: "conversions of guests' own files per day, all guests",
+  },
+  convert_guest_net_day: {
+    var: "CAP_CONVERT_GUEST_NET_DAY",
+    default: GUEST_LIMITS.netDecksDay,
+    reason:
+      "guests' conversions per client network per day (an IPv4 address, an IPv6 /48): a building of 30 rooms, one deck each",
+  },
+  guest_container_seconds_day: {
+    var: "CAP_GUEST_CONTAINER_SECONDS_DAY",
+    default: GUEST_LIMITS.secondsDay,
+    reason:
+      "container seconds a day for guests' and demo conversions, out of container_seconds_day, so members keep the rest: some 60 decks of 2 minutes, and a month of such days fits in the strangers' month share. A run is admitted while the time used is under this, so a day passes it by at most one run's hold",
+  },
+  pool_hash: {
+    var: "CAP_POOL_HASH",
+    default: 1,
+    reason: "hash jobs of publicly shown files at once; hash_container_seconds admits by what is used, which needs one",
+  },
+  hash_container_seconds_day: {
+    var: "CAP_HASH_CONTAINER_SECONDS_DAY",
+    default: 1800,
+    reason:
+      "container seconds a day for hashing publicly shown files, out of container_seconds_day, so conversions keep the rest; about $2 a month if used every day. A day passes it by at most one job's hold",
+  },
+  hash_user_day: {
+    var: "CAP_HASH_USER_DAY",
+    default: 20,
+    reason:
+      "hash jobs per account per day, so one account cannot use everyone's; a guess until real decks are measured",
+  },
+  strangers_month_cents: {
+    var: "CAP_STRANGERS_MONTH_CENTS",
+    default: GUEST_LIMITS.monthCents,
+    reason:
+      "what guests, demo visitors and people with no account may cost together in a month, out of the month's budget, so members keep the rest; above a month of guest_container_seconds_day, so the days end before the month does. Raise it with the month's budget",
+  },
+  // Campus in a month of 20 teaching days: claims 1,500 a day = $0.60, uploads of 3,000 operations a day $0.27,
+  // conversions of 3,600 s a day = $2.58, together $3.45.
+  strangers_net_month_cents: {
+    var: "CAP_STRANGERS_NET_MONTH_CENTS",
+    default: GUEST_LIMITS.netMonthCents,
+    reason: "what one network's guests and demo visitors may cost in a month, out of strangers_month_cents",
+  },
+  account_r2_a_day: {
+    var: "CAP_ACCOUNT_R2_A_DAY",
+    default: 1500,
+    reason: "R2 class A operations one account may cause in a day; an honest day of 10 GiB takes about 750",
+  },
+  accounts_r2_a_day: {
+    var: "CAP_ACCOUNTS_R2_A_DAY",
+    default: 4500,
+    reason:
+      "the same for all accounts together: 60 GiB of uploads. With guest_r2_a_day it stays under the day's line that turns uploads off, so past it uploads wait until 00:00 UTC and nothing stays off",
+  },
+  guest_r2_a_day: {
+    var: "CAP_GUEST_R2_A_DAY",
+    default: 5500,
+    reason: "R2 class A operations a day for guests' uploads, at most half the day's line that stops members' uploads",
+  },
+  guest_r2_b_day: {
+    var: "CAP_GUEST_R2_B_DAY",
+    default: 10_000,
+    reason: "R2 class B operations a day for all guests' files together past which the admin is told",
+  },
+  // The limits of one client network. A campus is one network: each comment has its sum and the bill.
+  // Guests' reads. Campus: 30 rooms x 10 lectures x 10 guest files x 5 reads = 15,000. Bill: 20,000 a day for 31 days
+  // at $0.36 a million = $0.22.
+  guest_r2_b_net_day: {
+    var: "CAP_GUEST_R2_B_NET_DAY",
+    default: 20_000,
+    reason: "R2 class B operations a day for one network's guests",
+  },
+  // Guests' uploads. Campus: 30 rooms x 5 lessons x 3 guest files x 5 operations = 2,250, and guest_drop_net_day's
+  // 400 files are 2,000. Bill: 3,000 a day for 31 days at $4.50 a million = $0.42.
+  guest_r2_a_net_day: {
+    var: "CAP_GUEST_R2_A_NET_DAY",
+    default: GUEST_LIMITS.netWritesDay,
+    reason: "R2 class A operations a day for one network's guests' uploads",
+  },
+  // Guests' conversions. Campus: 30 runs of 120 s. The shares bound the money.
+  guest_container_seconds_net_day: {
+    var: "CAP_GUEST_CONTAINER_SECONDS_NET_DAY",
+    default: GUEST_LIMITS.netSecondsDay,
+    reason:
+      "container seconds a day for one network's guests' and demo conversions: the decks of convert_guest_net_day",
+  },
+  // Guest and demo claims. Campus: 30 rooms x 10 lectures x 5 guest claims = 1,500 a day, 150 an hour. The hour is
+  // four times that. The day has a number of its own: 3,000 x 31 x $0.00002 = $1.86.
+  guest_claim_net_hour: {
+    var: "CAP_GUEST_CLAIM_NET_HOUR",
+    default: 600,
+    reason: "guest and demo claims one client network may make in an hour",
+  },
+  guest_claim_net_day: {
+    var: "CAP_GUEST_CLAIM_NET_DAY",
+    default: 3000,
+    reason: "guest and demo claims one client network may make in a day",
+  },
+  // Demo screens. Campus: 30 lecturers x 5 tries = 150.
+  demo_net_day: {
+    var: "CAP_DEMO_NET_DAY",
+    default: 500,
+    reason: "demo sessions one client network may open in a day",
+  },
+  // Passkey sign-ins begun, open to anyone, three D1 rows each. Campus: 30 lecturers x 10 = 300. Bill: 3,000 a day
+  // for 31 days at three rows and a dollar a million = $0.28.
+  passkey_options_net_day: {
+    var: "CAP_PASSKEY_OPTIONS_NET_DAY",
+    default: 3000,
+    reason: "passkey sign-ins one client network may begin in a day",
+  },
+  screen_net_hour: {
+    var: "CAP_SCREEN_NET_HOUR",
+    default: 1800,
+    reason: "screens one client network may open in an hour, beside the platform's count a minute",
   },
   convert_demo_day: { var: "CAP_CONVERT_DEMO_DAY", default: 200, reason: "demo conversions per day, all visitors" },
-  convert_demo_ip_day: { var: "CAP_CONVERT_DEMO_IP_DAY", default: 10, reason: "demo conversions per IP hash per day" },
+  convert_demo_net_day: {
+    var: "CAP_CONVERT_DEMO_NET_DAY",
+    default: 10,
+    reason: "demo conversions per client network per day",
+  },
   r2_class_a_month: {
     var: "CAP_R2_CLASS_A_MONTH",
     default: 1_500_000,
@@ -95,10 +243,17 @@ export const CAPS = {
     default: 10 * GIB,
     reason: "bytes uploaded per account per day; a purge does not give them back, so upload, purge, repeat is bounded",
   },
-  guest_drop_ip_day: {
-    var: "CAP_GUEST_DROP_IP_DAY",
-    default: 20,
-    reason: "guest drops per IP hash per day; a busy seminar behind one NAT",
+  guest_drop_net_day: {
+    var: "CAP_GUEST_DROP_NET_DAY",
+    default: GUEST_LIMITS.netFilesDay,
+    reason:
+      "new guest files per client network per day, sized for a whole building behind one address: 30 rooms, 5 lessons, 2 to 3 files each",
+  },
+  guest_drop_bytes_net_day: {
+    var: "CAP_GUEST_DROP_BYTES_NET_DAY",
+    default: GUEST_LIMITS.netBytesDay,
+    reason:
+      "bytes of new guest files per client network per day, so one network's large files leave most of the guest space to others",
   },
   email_hour: { var: "CAP_EMAIL_HOUR", default: 60, reason: "sends per hour account-wide" },
   email_day: {
@@ -107,7 +262,102 @@ export const CAPS = {
     reason:
       "sends per day account-wide; platform quota 200/day until raised; raise this cap only after Cloudflare raises the quota",
   },
-  email_code_ip_day: { var: "CAP_EMAIL_CODE_IP_DAY", default: 20, reason: "sign-in code requests per IP hash per day" },
+  email_code_ip_day: {
+    var: "CAP_EMAIL_CODE_IP_DAY",
+    default: 40,
+    reason:
+      "sign-in code mails per IP hash per day: a building of 30 lecturers behind one address, and ten second tries",
+  },
+  email_stranger_hour: {
+    var: "CAP_EMAIL_STRANGER_HOUR",
+    default: 20,
+    reason: "sign-up codes per hour to addresses with no account and no invite, out of email_hour",
+  },
+  email_stranger_day: {
+    var: "CAP_EMAIL_STRANGER_DAY",
+    default: 60,
+    reason: "sign-up codes per day to addresses with no account and no invite, out of email_day",
+  },
+  email_address_day: {
+    var: "CAP_EMAIL_ADDRESS_DAY",
+    default: 20,
+    reason: "mails to one address a day, whatever they say, admins' addresses apart: ten codes and as much again",
+  },
+  email_way_back_day: {
+    var: "CAP_EMAIL_WAY_BACK_DAY",
+    default: 1,
+    reason: "notices a day to one address that its account's email was changed, outside the two numbers for members",
+  },
+  email_member_hour: {
+    var: "CAP_EMAIL_MEMBER_HOUR",
+    default: 45,
+    reason:
+      "mails an hour to everyone but admins, out of email_hour, so an admin's code and report mails keep 15: a workshop of 30 logging in, and 15 second tries",
+  },
+  email_member_day: {
+    var: "CAP_EMAIL_MEMBER_DAY",
+    default: 140,
+    reason: "the same by the day, out of email_day: admins keep 40",
+  },
+  email_report_hour: {
+    var: "CAP_EMAIL_REPORT_HOUR",
+    default: 10,
+    reason: "mails about reports per admin per hour, out of email_hour; every report waits in /admin",
+  },
+  email_report_day: {
+    var: "CAP_EMAIL_REPORT_DAY",
+    default: 20,
+    reason: "mails about reports per admin per day, out of email_day",
+  },
+  email_report_more_hour: {
+    var: "CAP_EMAIL_REPORT_MORE_HOUR",
+    default: 1,
+    reason: "mails per admin per hour that say report mails are being held back, child safety counted apart",
+  },
+  email_report_thanks_day: {
+    var: "CAP_EMAIL_REPORT_THANKS_DAY",
+    default: 3,
+    reason: "mails per address per day that say a report has arrived; the address is what somebody typed",
+  },
+  email_report_thanks_all_hour: {
+    var: "CAP_EMAIL_REPORT_THANKS_ALL_HOUR",
+    default: 5,
+    reason: "mails per hour to all addresses together that say a report has arrived, out of the members' share",
+  },
+  email_report_thanks_all_day: {
+    var: "CAP_EMAIL_REPORT_THANKS_ALL_DAY",
+    default: 20,
+    reason: "the same by the day",
+  },
+  email_report_held_day: {
+    var: "CAP_EMAIL_REPORT_HELD_DAY",
+    default: 1,
+    reason: "times a day one held report mail is announced, however often it is tried again",
+  },
+  link_check_user_day: {
+    var: "CAP_LINK_CHECK_USER_DAY",
+    default: 200,
+    reason:
+      "new links of one account asked about at the list of unsafe addresses in a day, out of the month's free calls: as many as a page has room for. Past it they wait",
+  },
+  page_write_user_day: {
+    var: "CAP_PAGE_WRITE_USER_DAY",
+    default: 5000,
+    reason:
+      "writes to the public pages' bucket that one account's changes may cause in a day: a full page shown, copied and turned over several times. What takes something off a page is never refused",
+  },
+  library_rows_user_day: {
+    var: "CAP_LIBRARY_ROWS_USER_DAY",
+    default: 50_000,
+    reason:
+      "database rows one account's library changes may write in a day, each index counted: a library of 2,000 files moved, trashed or brought back some 6 times over, one of 300 some 40 times. Past it changes wait and reads go on",
+  },
+  library_rows_day: {
+    var: "CAP_LIBRARY_ROWS_DAY",
+    default: 500_000,
+    reason:
+      "the same for all accounts: ten full accounts, and $0.50 a day as the month's budget counts it, so a day of it does not bring the budget's stop",
+  },
   export_user_day: { var: "CAP_EXPORT_USER_DAY", default: 3, reason: "exports per account per day" },
   demo_session_day: { var: "CAP_DEMO_SESSION_DAY", default: 2000, reason: "demo sessions per day, all visitors" },
   r2_block_ops: {
@@ -115,6 +365,35 @@ export const CAPS = {
     default: 100,
     reason:
       "R2 operations of one class an isolate reserves from the guard at a time and spends locally; leftovers are never returned, so the count errs high",
+  },
+  // Phones that join by code: each opening counts, a reload too. They are no strangers of `strangers_month_cents`: a
+  // flood at one never stops the other.
+  join_owner_day: {
+    var: "CAP_JOIN_OWNER_DAY",
+    default: 6000,
+    reason: "phones one account's sessions may let in a day: five lectures of 300, four openings each",
+  },
+  join_owner_month: {
+    var: "CAP_JOIN_OWNER_MONTH",
+    default: 12_000,
+    reason: "the same in a UTC month, a fifth of join_month: ten lectures of 300, four openings each",
+  },
+  join_net_day: {
+    var: "CAP_JOIN_NET_DAY",
+    default: 24_000,
+    reason: "phones that may join from one network in a day: a campus with 20 halls of 300, four openings each",
+  },
+  join_month: {
+    var: "CAP_JOIN_MONTH",
+    default: 50 * 300 * 4,
+    reason:
+      "phones that may join in a UTC month, all accounts: 50 lectures of 300, four openings each. Raise it with use",
+  },
+  join_block: {
+    var: "CAP_JOIN_BLOCK",
+    default: 100,
+    reason:
+      "phones a room takes from the counts above at a time, at most, and ten the first time (do/crowd-rules.ts lotOf); what is left of a lot is never given back",
   },
   isolate_open_email_day: {
     var: "CAP_ISOLATE_OPEN_EMAIL_DAY",
@@ -136,11 +415,6 @@ export const CAPS = {
 
 /** Breaker lines. Raising one needs a deploy; there is no row for them. */
 export const TRIPS = {
-  trip_pct: {
-    var: "BREAKER_TRIP_PCT",
-    default: 100,
-    reason: "a capped daily meter at this percent of its cap trips its switch",
-  },
   warn_pct: {
     var: "BREAKER_WARN_PCT",
     default: 50,
@@ -154,7 +428,7 @@ export const TRIPS = {
   month_warn_pct: {
     var: "BREAKER_MONTH_WARN_PCT",
     default: 80,
-    reason: "a monthly meter at this percent of its cap sends a warning",
+    reason: "a monthly meter, or stored files, at this percent of its cap or line sends a warning",
   },
   convert_failed_pct: {
     var: "BREAKER_CONVERT_FAILED_PCT",
@@ -167,29 +441,31 @@ export const TRIPS = {
     default: 10,
     reason: "conversions needed in a day before the failure percent counts",
   },
-  guest_drop_cost_usd: {
-    var: "BREAKER_GUEST_DROP_COST_USD",
-    default: 0.00002,
-    positive: true,
-    reason:
-      "cost of one guest drop that is not converted: 3 R2 class A, 3 class B and 5 D1 rows, $0.0000194, rounded up",
-  },
-  guest_drops_demo_off_pct: {
-    var: "BREAKER_GUEST_DROPS_DEMO_OFF_PCT",
-    default: 5,
-    reason: "percent of the monthly budget, spent in one day by guest drops, that turns demo drop off",
-  },
-  guest_drops_files_stopped_pct: {
-    var: "BREAKER_GUEST_DROPS_FILES_STOPPED_PCT",
-    default: 15,
-    reason: "percent of the monthly budget, spent in one day by guest drops, that stops guest files",
-  },
   budget_month_usd: {
     var: "BREAKER_BUDGET_MONTH_USD",
-    default: 10,
+    default: GUEST_LIMITS.budgetMonthUsd,
     positive: true,
     reason:
-      "estimated month-to-date cost of everything without a platform cap: at this the breaker flips every costly switch",
+      "what a month without a platform cap may cost, stored files included: what is stored comes out of it (at most the storage line and the guest space), and at the rest the breaker flips every costly switch",
+  },
+  storage_month_usd: {
+    var: "BREAKER_STORAGE_MONTH_USD",
+    default: 4,
+    positive: true,
+    reason:
+      "R2 storage a month at the day's price, out of the month budget: past it new uploads stop until space is freed. $4 holds 266 GB, 216 GB from 15 March 2027, and the guest space on top",
+  },
+  public_budget_month_usd: {
+    var: "PUBLIC_BUDGET_MONTH_USD",
+    default: 5,
+    positive: true,
+    reason: "what public pages may cost in a UTC month, stored copies included; apart from the members' budget",
+  },
+  public_budget_day_usd: {
+    var: "PUBLIC_BUDGET_DAY_USD",
+    default: 1,
+    positive: true,
+    reason: "what visits may cost in a UTC day, out of the month's budget",
   },
   k: {
     var: "BREAKER_K",
@@ -217,11 +493,6 @@ export const TRIPS = {
     var: "BREAKER_CEILING_WATCH_PCT",
     default: 70,
     reason: "a meter whose p95 reaches this percent of its ceiling is flagged in the weekly digest",
-  },
-  gauge_share_storage_pct: {
-    var: "BREAKER_SHARE_R2_STORAGE",
-    default: 5,
-    reason: "share of the monthly budget for R2 storage (a gauge, not a daily meter): warn only",
   },
   share_logs_pct: {
     var: "BREAKER_SHARE_LOGS",
@@ -324,12 +595,28 @@ export interface Limit {
   readonly cap: CapName;
   /** The cap an admin's scope is held to in place of `cap`; the meter's counters are the same. */
   readonly adminCap?: CapName;
+  /** `MeterDef.underCap` for this limit alone. */
+  readonly underCap?: boolean;
 }
 export interface MeterDef {
+  /**
+   * What one unit costs people with no account, in hundredths of a millionth of a dollar: counted on `stranger_spend`
+   * with every take, record and refund. `refuses`: past the month's share the take is refused.
+   */
+  readonly strangers?: { readonly each: number; readonly refuses: boolean };
+  /**
+   * Admit while the count is under the cap, whatever is asked for, so it passes the cap by at most one take. For a
+   * take that holds far more than is used and gives the rest back; with several holders at once it also needs `holds`.
+   */
+  readonly underCap?: boolean;
+  /** A take reserves far more than is used: a limit reached only with what running work may give back is refused as `held`. */
+  readonly holds?: boolean;
   /** Checked against the all-scopes counter. */
   readonly global?: readonly Limit[];
   /** Checked against the counter of the scope the caller names (user id, IP hash). */
   readonly perScope?: readonly Limit[];
+  /** A caller that names no scope is held to `global` alone; without this it is a bug, and throws. */
+  readonly scopeOptional?: boolean;
 }
 
 const day = (cap: CapName, adminCap?: CapName): Limit => ({ period: "day", cap, ...(adminCap && { adminCap }) });
@@ -339,23 +626,95 @@ const day = (cap: CapName, adminCap?: CapName): Limit => ({ period: "day", cap, 
  * A meter with no limits only counts.
  */
 export const METERS = {
-  container_seconds: { global: [day("container_seconds_day")] },
+  // The scope is the account of a member's run. Guests and hashing name none: each has a share of its own below.
+  container_seconds: {
+    global: [day("container_seconds_day"), { period: "month", cap: "container_seconds_month" }],
+    perScope: [{ ...day("container_seconds_user_day"), underCap: true }],
+    scopeOptional: true,
+    holds: true,
+  },
   convert_user: { perScope: [day("convert_user_day", "convert_admin_day")] },
-  convert_guest: { perScope: [day("convert_guest_ip_day")] },
-  convert_demo: { global: [day("convert_demo_day")], perScope: [day("convert_demo_ip_day")] },
+  convert_guest: { global: [day("convert_guest_day")], perScope: [day("convert_guest_net_day")] },
+  convert_demo: { global: [day("convert_demo_day")], perScope: [day("convert_demo_net_day")] },
   conversion_done: {},
   conversion_failed: {},
   // The failed ones that are not the file's own doing (convert/codes.ts): what the breaker trips on.
   conversion_fault: {},
+  // The same per account, in CRASH_UNITS: past its cap that account's next conversions wait for the next day.
+  convert_user_fault: { perScope: [day("convert_user_fault_day")] },
   r2_class_a: { global: [{ period: "month", cap: "r2_class_a_month" }] },
   r2_class_b: { global: [{ period: "month", cap: "r2_class_b_month" }] },
   upload_user: { perScope: [day("upload_user_day")] },
   upload_user_bytes: { perScope: [day("upload_user_bytes_day")] },
-  guest_drop: { perScope: [day("guest_drop_ip_day")] },
+  guest_drop: { perScope: [day("guest_drop_net_day")] },
+  guest_drop_bytes: { perScope: [day("guest_drop_bytes_net_day")] },
   email: { global: [{ period: "hour", cap: "email_hour" }, day("email_day")] },
   email_code: { perScope: [day("email_code_ip_day")] },
+  link_check_user: { perScope: [day("link_check_user_day")] },
+  // Taken before the change by what it is expected to write (routes/public.ts).
+  page_write_user: { perScope: [day("page_write_user_day")] },
+  // What a change really wrote, recorded after it (spend/rows.ts); asked before the next one.
+  library_rows: { global: [day("library_rows_day")], perScope: [day("library_rows_user_day")], underCap: true },
   export_user: { perScope: [day("export_user_day")] },
   demo_session: { global: [day("demo_session_day")] },
+  // Guests' and demo visitors' own share of what members also use: spent, it refuses them alone until 00:00 UTC.
+  guest_container_seconds: {
+    global: [day("guest_container_seconds_day")],
+    perScope: [day("guest_container_seconds_net_day")],
+    underCap: true,
+    // Several runs at once (pool_convert_public): a day only their holds fill makes the next one wait.
+    holds: true,
+    strangers: { each: 3580, refuses: true },
+  },
+  // Hashing the files members show publicly: a share of its own beside conversions', and a count for each account.
+  hash_container_seconds: { global: [day("hash_container_seconds_day")], underCap: true },
+  hash_user: { perScope: [day("hash_user_day")] },
+  guest_r2_a: {
+    global: [day("guest_r2_a_day")],
+    perScope: [day("guest_r2_a_net_day")],
+    strangers: { each: 450, refuses: true },
+  },
+  account_r2_a: { global: [day("accounts_r2_a_day")], perScope: [day("account_r2_a_day")] },
+  // Reads are counted and never refused by the month: a file already in a room keeps showing.
+  guest_r2_b: { perScope: [day("guest_r2_b_net_day")], strangers: { each: 36, refuses: false } },
+  // A sign-up code to an address with no account. The send itself counts on `email` too, as every mail here does.
+  stranger_mail: {
+    global: [{ period: "hour", cap: "email_stranger_hour" }, day("email_stranger_day")],
+    strangers: { each: 35_000, refuses: true },
+  },
+  // Every mail to an address that is no admin's: by the address (a hash), and all of them together.
+  mail_address: { perScope: [day("email_address_day")] },
+  mail_way_back: { perScope: [day("email_way_back_day")] },
+  mail_members: { global: [{ period: "hour", cap: "email_member_hour" }, day("email_member_day")] },
+  // Mails to one admin about reports, and the one that stands for those past it.
+  report_mail: { perScope: [{ period: "hour", cap: "email_report_hour" }, day("email_report_day")] },
+  report_mail_more: { perScope: [{ period: "hour", cap: "email_report_more_hour" }] },
+  report_mail_more_child: { perScope: [{ period: "hour", cap: "email_report_more_hour" }] },
+  // Scoped by the admin and the mail's words: one already held, tried again, brings nothing new.
+  report_mail_held: { perScope: [day("email_report_held_day")] },
+  // Taken before `mail_members` (auth/email.ts), so a stranger's reports take little of what members' codes need.
+  report_thanks: {
+    global: [{ period: "hour", cap: "email_report_thanks_all_hour" }, day("email_report_thanks_all_day")],
+    perScope: [day("email_report_thanks_day")],
+  },
+  stranger_spend: {
+    global: [{ period: "month", cap: "strangers_month_cents" }],
+    perScope: [{ period: "month", cap: "strangers_net_month_cents" }],
+  },
+  screen_create: { perScope: [{ period: "hour", cap: "screen_net_hour" }] },
+  // A guest's or demo claim, and its cancel, write about 20 D1 rows.
+  guest_claim: {
+    perScope: [{ period: "hour", cap: "guest_claim_net_hour" }, day("guest_claim_net_day")],
+    strangers: { each: 2000, refuses: true },
+  },
+  demo_network: { perScope: [day("demo_net_day")] },
+  // Scoped by the room's owner, and by the phones' network once a room has a crowd from there (do/crowd.ts).
+  joined: {
+    global: [{ period: "month", cap: "join_month" }],
+    perScope: [day("join_owner_day"), { period: "month", cap: "join_owner_month" }],
+  },
+  joined_net: { perScope: [day("join_net_day")] },
+  passkey_options: { perScope: [day("passkey_options_net_day")] },
   // Read from analytics only: no caller records it, so without CF_ANALYTICS_TOKEN its line cannot trip.
   d1_writes: {},
 } as const satisfies Record<string, MeterDef>;
@@ -365,17 +724,24 @@ export const isMeter = (name: string): name is MeterName => Object.hasOwn(METERS
 /** The meters whose take hands back a refund ticket: the work a caller can start and then not do. */
 const REFUNDABLE_METERS = [
   "container_seconds",
+  "guest_drop",
+  "guest_drop_bytes",
   "upload_user",
   "upload_user_bytes",
   "convert_user",
   "convert_guest",
   "convert_demo",
+  "convert_user_fault",
+  "guest_container_seconds",
+  "hash_container_seconds",
+  "hash_user",
 ] as const;
 export type RefundableMeter = (typeof REFUNDABLE_METERS)[number];
 export const isRefundable = (name: MeterName): name is RefundableMeter =>
   (REFUNDABLE_METERS as readonly string[]).includes(name);
-/** A meter with a per-scope limit: its calls must name a scope. */
+/** A meter with a per-scope limit: its calls name a scope, and must unless `scopeOptional`. */
 export const isScoped = (name: MeterName): boolean => ((METERS[name] as MeterDef).perScope?.length ?? 0) > 0;
+export const needsScope = (name: MeterName): boolean => isScoped(name) && !(METERS[name] as MeterDef).scopeOptional;
 
 export interface PoolDef {
   readonly cap: CapName;
@@ -386,6 +752,7 @@ export interface PoolDef {
 export const POOLS = {
   convert: { cap: "pool_convert", maxSeconds: "lease_max_convert_seconds" },
   convert_public: { cap: "pool_convert_public", maxSeconds: "lease_max_convert_seconds" },
+  hash: { cap: "pool_hash", maxSeconds: "lease_max_convert_seconds" },
   export: { cap: "pool_export", perScopeCap: "pool_export_per_scope", maxSeconds: "lease_max_export_seconds" },
 } as const satisfies Record<string, PoolDef>;
 
@@ -419,13 +786,15 @@ export interface Priced {
   readonly unit: string;
   /** Overage price of one unit, USD. container_seconds is standard-2 at full CPU, the upper bound. */
   readonly unitUsd: number;
-  /** Percent of the monthly budget; the shares of all rows plus storage and logs add to 100. */
+  /** Percent of the monthly budget; with logs the shares add to 95. Stored files have their own line. */
   readonly share: { readonly var: string; readonly default: number };
   /** Optional absolute replacements for the derived floor and the default ceiling (units per day). */
   readonly floorVar: string;
   readonly ceilingVar: string;
   /** A daily hard cap on the same unit: the default ceiling never exceeds it, so the line and the cap agree. */
   readonly capDay?: CapName;
+  /** A line with no flip and no cap behind it: past it the admin is told. */
+  readonly nothingStops?: boolean;
   /**
    * Tripped when the day's usage reaches the line. Absent: the line is `capDay` itself and only warns, since the cap
    * already refuses past it and reopens at 00:00 UTC, while a trip would stay latched for everyone.
@@ -469,7 +838,7 @@ export const PRICED = {
     share: { var: "BREAKER_SHARE_D1", default: 10 },
     floorVar: "BREAKER_FLOOR_D1",
     ceilingVar: "BREAKER_CEILING_D1",
-    flip: { switch: "demo", value: "off" },
+    nothingStops: true,
   },
   email: {
     label: "Email",
@@ -478,28 +847,34 @@ export const PRICED = {
     share: { var: "BREAKER_SHARE_EMAIL", default: 10 },
     floorVar: "BREAKER_FLOOR_EMAIL",
     ceilingVar: "BREAKER_CEILING_EMAIL",
+    // No flip: the cap refuses past it and reopens at 00:00 UTC. The month's budget stop leaves mail on (COSTLY_FLIPS).
     capDay: "email_day",
-    flip: { switch: "email", value: "admin_only" },
   },
 } as const satisfies Record<string, Priced>;
 
 export type PricedMeter = keyof typeof PRICED;
 export const PRICED_METERS = Object.keys(PRICED) as PricedMeter[];
 
-/** R2 storage is billed per GB-month; it is a gauge with a warning line, not a daily meter. */
-export const R2_STORAGE_USD_PER_GB = 0.015;
+/** R2 storage, USD per GB-month, by the UTC day a price starts. Subscriptions older than 2027 change on 15 March. */
+const R2_STORAGE_PRICES = [
+  [0, 0.015],
+  [Date.UTC(2027, 2, 15), 0.0185],
+] as const;
+export const r2StorageUsdPerGb = (at: number): number =>
+  R2_STORAGE_PRICES.reduce<number>((price, [from, usd]) => (at >= from ? usd : price), 0);
 /** Workers and Durable Objects have platform spend limits; their usage is priced only to suggest those limits. */
 export const PLATFORM_USD = { workersPerMillion: 0.3, doRequestsPerMillion: 0.15, doGbSecondsPerMillion: 12.5 };
 
-/** What the month-to-date total stop flips: every switch whose feature costs money. */
+/** What the month-to-date total stop flips: every switch whose feature costs money, but not `email`: its daily cap
+ * bounds what it costs, and sign-in needs it. */
 export const COSTLY_FLIPS: readonly { readonly switch: SwitchName; readonly value: string }[] = [
   { switch: "convert", value: "off" },
   { switch: "uploads", value: "readonly" },
   { switch: "demo_drop", value: "off" },
   { switch: "guest_drop", value: "off" },
-  { switch: "email", value: "admin_only" },
   { switch: "export", value: "off" },
   { switch: "previews", value: "off" },
+  { switch: "crowd", value: "off" },
 ];
 
 export interface Line {
@@ -525,15 +900,6 @@ export function resolveLines(vars: Vars, trips: Trips, caps: Caps = resolveCaps(
     out[m] = { floor, ceiling: Math.max(floor, ceiling) };
   }
   return out;
-}
-
-/**
- * Guest drops a day at which demo drop turns off, and at which guest files stop: the day's spend by drops alone
- * (`guest_drop_cost_usd` each) as a share of the budget over 30 days. They overlap the R2 and D1 lines above.
- */
-export function guestDropLines(t: Trips): { demoOff: number; filesStopped: number } {
-  const perDay = (pct: number) => Math.round(((pct / 100) * t.budget_month_usd) / 30 / t.guest_drop_cost_usd);
-  return { demoOff: perDay(t.guest_drops_demo_off_pct), filesStopped: perDay(t.guest_drops_files_stopped_pct) };
 }
 
 /** Nearest-rank 95th percentile; 0 for no values. */

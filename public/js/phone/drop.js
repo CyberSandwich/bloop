@@ -65,6 +65,8 @@ export function createDrop({ render }) {
   // Its hint: core/drag.js, lazy.
   const onDrag = (/** @type {DragEvent} */ e) => {
     if (!e.dataTransfer?.types.includes("Files")) return;
+    // A member's own library takes files as the Library does (library/dnd.js).
+    if (c.reload) return;
     e.preventDefault();
     if (e.type === "drop" && canAdd) choose(e.dataTransfer.files);
     import("../core/drag.js").then(
@@ -78,8 +80,12 @@ export function createDrop({ render }) {
   return {
     pickFile,
     rowAction,
-    /** Ends the adds in flight (an approve or a cancel is final for them). */
-    stop: () => void adder?.then((add) => add.stop()),
+    /** Ends the adds in flight (an approve, a cancel or another code is final for them); the uploader is one pairing's, and goes too. */
+    stop() {
+      const was = adder;
+      adder = null;
+      void was?.then((add) => add.stop());
+    },
     /** Whether the state shown takes a file. */
     allow: (/** @type {boolean} */ on) => (canAdd = on),
   };

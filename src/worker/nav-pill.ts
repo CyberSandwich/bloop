@@ -1,4 +1,4 @@
-// The site's account pill, in both launch modes: "Log In" for a visitor, "Account" for one who holds the `__Host-bloop_in` hint cookie.
+// The site's account pill, in both launch modes: "Log In" for a visitor, "Settings" for one who holds the `__Host-bloop_in` hint cookie.
 // The Worker swaps the label while serving the page, not a script, so a signed-in visitor never sees Log In flash.
 // The markup is src/shared/account-pill.ts, which the build writes too; a page that
 // does not hold it is served as written: the Log In state, never broken.
@@ -34,7 +34,7 @@ export function pillRequest(request: Request): Request {
   return new Request(request, { headers });
 }
 
-/** A site page's HTML answer, varied by the cookie; a signed-in visitor's gets Account and its own ETag. */
+/** A site page's HTML answer, varied by the cookie; a signed-in visitor's gets Settings and its own ETag. */
 export async function withAccountPill(request: Request, response: Response): Promise<Response> {
   if (!(response.headers.get("Content-Type") ?? "").includes("text/html")) return response;
   const headers = new Headers(response.headers);

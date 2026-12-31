@@ -51,7 +51,8 @@ export const accountVars = {
   OIDC_MICROSOFT_CLIENT_SECRET: optional(z.string().min(1)).describe("Secret. The Entra sign-in app's client secret."),
 };
 
-/** Each provider's client id and secret variables. */
+/** Each provider's client id and secret variables. Set a provider's pair only once the privacy notice, the terms, the
+ * Security page and the account export cover that log-in. */
 export const OIDC_VARS = {
   google: ["OIDC_GOOGLE_CLIENT_ID", "OIDC_GOOGLE_CLIENT_SECRET"],
   microsoft: ["OIDC_MICROSOFT_CLIENT_ID", "OIDC_MICROSOFT_CLIENT_SECRET"],

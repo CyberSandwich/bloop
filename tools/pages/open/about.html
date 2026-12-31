@@ -1,0 +1,33 @@
+<!-- The open variant of public/about.html (tools/build-pages.mjs): each region replaces the page's region of the same name. -->
+<!-- mode:hero-actions -->
+<div class="hero-actions">
+  <a class="btn primary" href="/demo">Try the Demo<svg class="icon arrow dir" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+  <a class="btn secondary" href="/s">Present Live</a>
+</div>
+<a class="hint" href="#waitlist">Join the waitlist <span aria-hidden="true">↓</span></a>
+<!-- /mode:hero-actions -->
+
+<!-- mode:share -->
+<p>Slides, documents, PDFs, spreadsheets, photos, videos and links.</p>
+<!-- /mode:share -->
+
+<!-- mode:public -->
+<!-- /mode:public -->
+
+<!-- mode:close -->
+<section class="close" id="waitlist" aria-labelledby="waitlist-h">
+  <div class="close-panel">
+    <div class="close-card glass">
+      <img src="/favicon.svg" width="64" height="64" alt="">
+      <div class="close-text">
+        <h2 id="waitlist-h">Join the Waitlist</h2>
+        <p class="lead"><b class="name">Bloop</b> has a limited number of accounts during early access, join the waitlist if none are left</p>
+      </div>
+      <div class="hero-actions">
+        <a class="btn primary" href="{{waitlist}}?source=landing-end" data-waitlist>Join the Waitlist</a>
+        <a class="btn secondary" href="/demo">Try the Demo<svg class="icon arrow dir" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- /mode:close -->

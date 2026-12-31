@@ -5,6 +5,8 @@
   --robin-hover: color-mix(in srgb, var(--robin) 12%, var(--surface));
   /* a hover's fade, a picture's fade-in and a tint's glide from row to row, a bar's fade-out, a morph and a glide */
   --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
+  /* rows folding open or shut: even from the first frame, or they snap most of the way and then creep */
+  --ease-fold: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --dur-hover: 120ms;
   --dur-move: 180ms;
   --dur-large: 240ms;
@@ -26,7 +28,9 @@
 :is(.fm-dialog, .sheet),
 :is(.fm-dialog, .sheet)::backdrop {
   opacity: 0;
+  /* the color is a dialog's that says what was typed (page-sheets.css) */
   transition:
+    background-color var(--dur-in) var(--ease-out),
     opacity var(--dur-out) var(--ease-out),
     overlay var(--dur-out) allow-discrete,
     display var(--dur-out) allow-discrete;
@@ -39,6 +43,30 @@
   :is(.fm-dialog, .sheet)[open],
   :is(.fm-dialog, .sheet)[open]::backdrop {
     opacity: 0;
+  }
+}
+
+/* The handle of every edge that is dragged (the Library's sidebar, preview and thumbnails, a session's notes): the edge's own
+   sheet places it, here is its look. In an edge taller than the window it stays in the window's middle. */
+.grip {
+  display: grid;
+  place-content: center;
+  outline: 0;
+  cursor: col-resize;
+  touch-action: none;
+  &::after {
+    content: "";
+    position: sticky;
+    top: calc(50dvh - 20px);
+    width: 4px;
+    height: 40px;
+    border-radius: var(--r-pill);
+    background: var(--ink);
+    opacity: 0.2;
+    transition: opacity var(--dur-quick) var(--ease-ui);
+  }
+  &:is(:hover, :active, :focus-visible)::after {
+    opacity: 0.6;
   }
 }
 
@@ -93,6 +121,14 @@
 :is(.fm-nav[aria-current], .fm-row.is-sel).is-arriving {
   background: none;
   box-shadow: none;
+}
+/* a picked row's bar travels with its tint (components.css --pick-bar) */
+#list .fm-cur-glide::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pick-bar);
 }
 .fm-row.is-sel.is-arriving .fm-more {
   visibility: hidden;

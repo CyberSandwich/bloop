@@ -6,6 +6,7 @@ import { DAY_MS, dayStart, retrySeconds, secToMs } from "../../../public/js/shar
 import type { SqlLike } from "../do/demo-slots.ts";
 import { base64url, randomBytes } from "../ids.ts";
 import {
+  type CapName,
   type Caps,
   isMeter,
   isPool,
@@ -16,6 +17,7 @@ import {
   type MeterDef,
   type MeterName,
   msToPeriodEnd,
+  needsScope,
   type Period,
   POOLS,
   type PoolName,
@@ -48,6 +50,8 @@ export type TakeRefusal = {
   /** Whether the all-scopes counter or the caller's own scope hit it. */
   scope: "all" | "own";
   retryAfterSeconds: number;
+  /** Every limit in the way is reached only with what running work holds and may give back (`MeterDef.holds`): ask again soon. */
+  held?: true;
 };
 /** `id` is set for a refundable meter: the only handle a refund accepts. */
 export type TakeResult = { ok: true; id?: string } | TakeRefusal;
@@ -61,6 +65,15 @@ const refundWindowMs = (caps: Caps): number =>
 export type AcquireResult =
   | { ok: true; leaseId: string; deadline: number }
   | { ok: false; reason: "busy"; retryAfterSeconds: number };
+
+/** An account's part of today's limits for everyone, in whole percent. */
+export type DayShare = Record<keyof typeof SHARED, number>;
+/** The day's limits that a few accounts together can fill, by the name /admin gives them. */
+const SHARED = {
+  conversion: ["container_seconds", "container_seconds_day"],
+  uploads: ["account_r2_a", "accounts_r2_a_day"],
+  library: ["library_rows", "library_rows_day"],
+} as const;
 
 interface PeriodCounts {
   hour: number;
@@ -105,7 +118,7 @@ export const positiveInt = (n: number, what: string): number => {
 export function checkCounted(meter: MeterName, n: number, scope: string | undefined): void {
   positiveInt(n, "n");
   if (!isMeter(meter)) throw new RangeError(`unknown meter ${meter}`);
-  if (isScoped(meter) && !scope) throw new RangeError(`meter ${meter} needs a scope`);
+  if (needsScope(meter) && !scope) throw new RangeError(`meter ${meter} needs a scope`);
 }
 
 /** The argument checks of acquire: a pool with a per-scope cap needs a scope, or that cap would be skipped. */
@@ -160,26 +173,40 @@ export class Ledger {
     for (const p of this.periods(meter)) {
       const key = periodKey(p, at);
       out.push([ALL, key]);
-      if (own) out.push([own, key]);
+      if (own && this.keepsOwn(meter, p)) out.push([own, key]);
     }
     return out;
   }
 
-  /**
-   * Adds `n` to a meter if no cap would be passed; otherwise adds nothing and says which cap and when to retry.
-   * A scoped meter needs a scope (throws without one: a missing scope would skip the per-user cap). `admin` holds the
-   * scope to the limit's `adminCap`, where it has one.
-   */
-  take(meter: MeterName, n: number, scope: string | undefined, caps: Caps, now: number, admin?: boolean): TakeResult {
+  /** A scope's own count is kept only for the periods it is held to: whose it is says something, a total does not. */
+  private keepsOwn(meter: MeterName, p: Period): boolean {
+    return p === "day" || !!(METERS[meter] as MeterDef).perScope?.some((l) => l.period === p);
+  }
+
+  /** What a take would be refused with now, or undefined; nothing is counted. */
+  private refusal(
+    meter: MeterName,
+    n: number,
+    scope: string | undefined,
+    caps: Caps,
+    now: number,
+    admin?: boolean,
+  ): TakeRefusal | undefined {
     checkCounted(meter, n, scope);
     const def: MeterDef = METERS[meter];
     let worst: TakeRefusal | undefined;
     const check = (limits: readonly Limit[] | undefined, which: "all" | "own") => {
+      if (which === "own" && !scope) return;
       for (const l of limits ?? []) {
         const used = this.get(meter, which === "all" ? ALL : (scope as string), periodKey(l.period, now));
-        if (used + n <= caps[which === "own" && admin && l.adminCap ? l.adminCap : l.cap]) continue;
+        const cap = caps[which === "own" && admin && l.adminCap ? l.adminCap : l.cap];
+        const fits = (count: number) => (def.underCap || l.underCap ? count < cap : count + n <= cap);
+        if (fits(used)) continue;
         const wait = msToPeriodEnd(l.period, now);
-        if (!worst || wait > secToMs(worst.retryAfterSeconds))
+        const own = which === "own" ? scope : undefined;
+        const held = !!def.holds && fits(used - this.outstanding(meter, own, l.period, caps, now));
+        // A limit that is spent decides before one that is held; of the same kind, the longest wait.
+        if (!worst || (!!worst.held === held ? wait > secToMs(worst.retryAfterSeconds) : !held))
           worst = {
             ok: false,
             reason: "cap_hit",
@@ -187,15 +214,63 @@ export class Ledger {
             period: l.period,
             scope: which,
             retryAfterSeconds: retrySeconds(wait),
+            ...(held ? { held } : {}),
           };
       }
     };
     check(def.global, "all");
     check(def.perScope, "own");
-    if (worst) return worst;
+    const month = periodKey("month", now);
+    // The cap is in cents; the counter in hundredths of a millionth of a dollar.
+    if (
+      def.strangers?.refuses &&
+      this.get("stranger_spend", ALL, month) + n * def.strangers.each > caps.strangers_month_cents * 1e6
+    )
+      worst = {
+        ok: false,
+        reason: "cap_hit",
+        meter: "stranger_spend",
+        period: "month",
+        scope: "all",
+        retryAfterSeconds: retrySeconds(msToPeriodEnd("month", now)),
+      };
+    // One network's part of the share, on the meters that are counted per network.
+    if (
+      def.strangers?.refuses &&
+      isScoped(meter) &&
+      this.get("stranger_spend", scope as string, month) + n * def.strangers.each > caps.strangers_net_month_cents * 1e6
+    )
+      worst ??= {
+        ok: false,
+        reason: "cap_hit",
+        meter: "stranger_spend",
+        period: "month",
+        scope: "own",
+        retryAfterSeconds: retrySeconds(msToPeriodEnd("month", now)),
+      };
+    return worst;
+  }
+
+  /**
+   * Adds `n` to a meter if no cap would be passed; otherwise adds nothing and says which cap and when to retry.
+   * A scoped meter needs a scope (throws without one: a missing scope would skip the per-user cap). `admin` holds the
+   * scope to the limit's `adminCap`, where it has one. `id`: the refund's handle where the caller must find it again
+   * without keeping it; unique for good, and never a request's to choose.
+   */
+  take(
+    meter: MeterName,
+    n: number,
+    scope: string | undefined,
+    caps: Caps,
+    now: number,
+    admin?: boolean,
+    id = mintId(),
+  ): TakeResult {
+    const refused = this.refusal(meter, n, scope, caps, now, admin);
+    if (refused) return refused;
     for (const [s, p] of this.rows(meter, scope, now)) this.add(meter, s, p, n);
+    this.cost(meter, n, scope, now);
     if (!isRefundable(meter)) return { ok: true };
-    const id = mintId();
     this.sql.exec(
       "INSERT INTO taken (id, meter, scope, n, at) VALUES (?, ?, ?, ?, ?)",
       id,
@@ -207,19 +282,42 @@ export class Ledger {
     return { ok: true, id };
   }
 
+  /** What this day's or month's takes (a scope's, or everyone's) hold and may still give back. */
+  private outstanding(meter: MeterName, scope: string | undefined, period: Period, caps: Caps, now: number): number {
+    const row = this.sql
+      .exec(
+        "SELECT sum(n) AS n FROM taken WHERE meter = ?1 AND ?2 IN ('', scope) AND used = 0 AND at >= ?3",
+        meter,
+        scope ?? ALL,
+        // A period's key without its letter is the date it starts on.
+        Math.max(now - refundWindowMs(caps), Date.parse(periodKey(period, now).slice(1))),
+      )
+      .toArray()[0];
+    return Number(row?.n ?? 0);
+  }
+
   /** Counts without checking any cap: events that already happened (a failure, a finished job). */
   record(meter: MeterName, n: number, scope: string | undefined, now: number): void {
     positiveInt(n, "n");
     if (!isMeter(meter)) throw new RangeError(`unknown meter ${meter}`);
     for (const [s, p] of this.rows(meter, scope, now)) this.add(meter, s, p, n);
+    this.cost(meter, n, scope, now);
+  }
+
+  /** `n` units of `meter` on the month's share of people with no account; negative gives back. */
+  private cost(meter: MeterName, n: number, scope: string | undefined, at: number): void {
+    const each = (METERS[meter] as MeterDef).strangers?.each;
+    if (!each) return;
+    const own = isScoped(meter) ? scope : undefined;
+    for (const [s, p] of this.rows("stranger_spend", own, at)) this.add("stranger_spend", s, p, n * each);
   }
 
   /**
    * Gives back part of a take the guard recorded (its `id`, from `take`): the meter, scope, amount and time come from
    * that row, never from the caller, so a refund cannot name another scope, exceed the take or pick a day. A refund
    * is for work that never started: one older than the refund window, an unknown id or a second refund of an id
-   * does nothing (false). A counter never goes below zero, and each period gives back at most what the scope's own
-   * row holds, so one caller cannot erase another's counts.
+   * does nothing (false). A counter never goes below zero, and each period the scope has a row for gives back at most
+   * what that row holds, so one caller cannot erase another's counts.
    */
   refund(id: string, n: number, now: number, caps: Caps): boolean {
     positiveInt(n, "n");
@@ -231,10 +329,12 @@ export class Ledger {
     for (const p of this.periods(meter)) {
       const key = periodKey(p, Number(row.at));
       const wanted = Math.min(n, Number(row.n));
-      const back = own ? Math.min(wanted, this.get(meter, own, key)) : wanted;
+      const kept = own && this.keepsOwn(meter, p) ? own : undefined;
+      const back = kept ? Math.min(wanted, this.get(meter, kept, key)) : wanted;
       this.add(meter, ALL, key, -back);
-      if (own) this.add(meter, own, key, -back);
+      if (kept) this.add(meter, kept, key, -back);
     }
+    this.cost(meter, -Math.min(n, Number(row.n)), own, Number(row.at));
     return true;
   }
 
@@ -255,7 +355,8 @@ export class Ledger {
       const soonest = Number(
         this.sql.exec("SELECT min(deadline) AS d FROM lease WHERE pool = ?", pool).toArray()[0]?.d ?? now + 30_000,
       );
-      return { ok: false, reason: "busy", retryAfterSeconds: Math.min(60, retrySeconds(soonest - now)) };
+      // A place is free long before its lease runs out, so whoever waits asks again soon.
+      return { ok: false, reason: "busy", retryAfterSeconds: Math.min(15, retrySeconds(soonest - now)) };
     }
     const deadline = now + secToMs(Math.min(ttlSeconds, caps[def.maxSeconds]));
     const leaseId = mintId();
@@ -286,6 +387,29 @@ export class Ledger {
     if (lapsed === 0) return;
     this.sql.exec("DELETE FROM lease WHERE deadline <= ?", cutoff);
     this.add(OVERDUE_METER, ALL, periodKey("day", now), lapsed);
+  }
+
+  usedToday(meter: MeterName, scope: string, now: number): number {
+    return this.get(meter, scope, periodKey("day", now));
+  }
+
+  /** The part of each account that used any of them today, by its id. */
+  dayShares(now: number, caps: Caps): Record<string, DayShare> {
+    const out: Record<string, DayShare> = {};
+    for (const [name, [meter, cap]] of Object.entries(SHARED) as [keyof DayShare, readonly [MeterName, CapName]][])
+      for (const row of this.sql
+        .exec(
+          "SELECT scope, n FROM counter WHERE meter = ? AND scope != ? AND period = ?",
+          meter,
+          ALL,
+          periodKey("day", now),
+        )
+        .toArray()) {
+        const id = String(row.scope);
+        const share = Math.round((100 * Number(row.n)) / Math.max(1, caps[cap]));
+        out[id] = { conversion: 0, uploads: 0, library: 0, ...out[id], [name]: share };
+      }
+    return out;
   }
 
   snapshot(now: number, caps: Caps): Snapshot {
@@ -323,8 +447,9 @@ export class Ledger {
   }
 
   /**
-   * Drops counters nobody reads: hours after 2 days, days after 40, months after 14; and take records once no refund
-   * can use them, the longest refund window (from the lease vars) plus a day.
+   * Drops counters nobody reads: hours after 2 days, days after 40, months after 14; and once no refund can use them
+   * (the longest refund window, from the lease vars), take records and every scope's own finished days. The privacy
+   * notice gives those until the end of the following day (5.1). Totals stay: the breaker and the report read them.
    */
   prune(now: number, caps: Caps): void {
     const keep: [Period, number][] = [
@@ -338,8 +463,16 @@ export class Ledger {
         p[0] as string,
         periodKey(p, now - age),
       );
+    const refundable = now - refundWindowMs(caps);
+    this.sql.exec(
+      "DELETE FROM counter WHERE scope != ? AND (period < ? AND substr(period, 1, 1) = 'd' OR period < ? AND substr(period, 1, 1) = 'h' OR period < ? AND substr(period, 1, 1) = 'm')",
+      ALL,
+      periodKey("day", refundable),
+      periodKey("hour", refundable),
+      periodKey("month", refundable),
+    );
     this.sql.exec("DELETE FROM alert WHERE day < ?", periodKey("day", now - 2 * DAY_MS));
-    this.sql.exec("DELETE FROM taken WHERE at < ?", now - refundWindowMs(caps) - DAY_MS);
+    this.sql.exec("DELETE FROM taken WHERE at < ?", refundable);
   }
 
   // Breaker state: latched until reset, one alert per trip.

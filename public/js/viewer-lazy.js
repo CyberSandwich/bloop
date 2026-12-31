@@ -1,12 +1,23 @@
 // The viewer's stand-in on the first load (design.md rule 6): the waiting screen needs no viewer, so viewer.js and its
-// parts load when a view first holds an item or the launcher hands over a link to show. Until it is in, nothing is on
-// stage; a link taken meanwhile waits and is replayed. A failed load is asked for again by the next view.
+// parts load once a phone pairs (`warm`), so they are in before its person has picked a file. Until then nothing is on
+// stage; a link taken meanwhile waits and is replayed. A failed load is asked for again by the next view. The fetch
+// PowerPoint would make is here too: the page needs it before the viewer is in.
+import { createApi } from "./core/api.js";
 import { openTarget } from "./core/demo.js";
-import { fetchOpen } from "./viewer-media.js";
 
-/** @typedef {ReturnType<typeof import("./viewer.js").createViewer>} Viewer */
+/** @typedef {Omit<ReturnType<typeof import("./viewer.js").createViewer>, "presentable" | "arriving">} Viewer what the page asks of it */
 
-/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer} */
+const api = createApi();
+
+/** The fetch PowerPoint would make: a HEAD, on this origin only. @returns {boolean} */
+export function fetchOpen(/** @type {string} */ link) {
+  const url = openTarget(link, location.origin);
+  if (!url) return false;
+  void api.call("HEAD", url, { file: true });
+  return true;
+}
+
+/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer & {warm: () => void}} */
 export function createLazyViewer(deps) {
   /** @type {Viewer | null} */
   let real = null;
@@ -17,8 +28,14 @@ export function createLazyViewer(deps) {
   function load() {
     if (real || loading) return;
     loading = true;
-    import("./viewer.js").then(
-      (m) => {
+    // Its sheet comes beside it: nothing stands on a stage without one.
+    Promise.all([
+      import("./viewer.js"),
+      import("./core/sheet.js").then((m) =>
+        Promise.all(["top-pill", "stage"].map((name) => m.styled(`/css/${name}.css`))),
+      ),
+    ]).then(
+      ([m]) => {
         real = m.createViewer(deps);
         for (const call of waiting.splice(0)) call(real);
         deps.onChange();
@@ -31,10 +48,12 @@ export function createLazyViewer(deps) {
   }
 
   return {
+    warm: load,
     render(view) {
       if (real) real.render(view);
       else if (view?.items.length) load();
     },
+    base: () => real?.base() ?? 0,
     shown: () => real?.shown() ?? null,
     park: (line) => real?.park(line),
     take(url, item, mode) {
@@ -47,8 +66,7 @@ export function createLazyViewer(deps) {
     },
     item: () => real?.item() ?? null,
     at: () => real?.at() ?? 0,
-    presentable: () => real?.presentable() ?? false,
-    arriving: () => real?.arriving() ?? false,
-    present: (on) => real?.present(on),
+    // Until it is in, nothing fills the screen.
+    rests: () => real?.rests() ?? true,
   };
 }

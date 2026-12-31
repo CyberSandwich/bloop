@@ -1,15 +1,10 @@
-// The phone's strings.
+// The phone's strings, the working states' alone: a dead end's are copy-ends.js, lazy.
 /** @import {PhoneStateKey} from "../../../src/shared/protocol.ts" */
 /** @import {PhoneAction, PhoneCopy, PhoneFacts} from "../types.js" */
 
-import { BLOCKED, DOWN, OFFLINE_LINE, OFFLINE_TITLE, SESSION_ENDED, SUPPORT, TYPED_WRONG } from "../shared/errors.js";
-import { VERIFIED } from "./verified.js";
+import { SESSION_ENDED } from "../shared/errors.js";
+import { pageCount } from "./page-count.js";
 
-/** The waitlist form, as content/site.json names it; each link adds its ?source=. */
-export const WAITLIST_FORM = "https://tally.so/r/Yj4KAN";
-export const MAIL_SUBJECT = "Bloop isn't responding";
-
-const ENTER_CODE = { id: "code", label: "Enter Code", kind: /** @type {const} */ ("primary"), href: "/code" };
 /** Revokes the stored OneDrive access (/api/me/disconnect). */
 const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @type {const} */ ("text") };
 
@@ -19,77 +14,79 @@ const DISCONNECT = { id: "disconnect", label: "Disconnect OneDrive", kind: /** @
  * @param {{noun: string, page: number, total: number, step: number, steps: number}} n `step` of `steps` builds shown
  */
 export function countLabel({ noun, page, total, step, steps }) {
-  if (!steps) return { pill: `${page} / ${total}`, name: `${noun} ${page} of ${total}` };
+  const pill = pageCount(page - 1, total);
+  if (!steps) return { pill, name: `${noun} ${page} of ${total}` };
   return {
-    pill: `${page} / ${total} · Build ${step} of ${steps}`,
+    pill: `${pill} · Build ${step} of ${steps}`,
     name: `${noun} ${page} of ${total}, build ${step} of ${steps}`,
   };
 }
 
-/** The list's own closing row. */
-const SEND_FILE = { id: "send-file", label: "Add a File", kind: /** @type {const} */ ("text") };
-const CANCEL = { id: "cancel", label: "Cancel", kind: /** @type {const} */ ("secondary") };
-const DONE = { id: "done", label: "Done", kind: /** @type {const} */ ("primary") };
-/** A demo's end leads to the waitlist, in the same tab; Done steps back to secondary. */
-const WAITLIST = {
-  id: "waitlist",
-  label: "Join the Waitlist",
-  kind: /** @type {const} */ ("primary"),
-  href: `${WAITLIST_FORM}?source=phone`,
-  waitlist: true,
-};
-const resultActions = (/** @type {PhoneFacts} */ f) =>
-  /** @type {PhoneAction[]} */ (f.demo ? [{ ...DONE, kind: "secondary" }, WAITLIST] : [DONE]);
-const TRY_AGAIN = { id: "retry", label: "Try Again", kind: /** @type {const} */ ("primary") };
-/** Ends the session, as End did: every link stops working. */
-const REVOKE = { id: "end", label: "Revoke", kind: /** @type {const} */ ("rose") };
+/** The way on without an account, beside the log-in. */
+const SEND_FILE = { id: "send-file", label: "Send Files", kind: /** @type {const} */ ("secondary") };
+/** Ends the session: every link stops working. */
+export const END = { id: "end", label: "End", kind: /** @type {const} */ ("rose") };
+export const TRY_AGAIN = { id: "retry", label: "Try Again", kind: /** @type {const} */ ("primary") };
 const BACK = {
   id: "back",
-  label: "See It on the Screen",
+  label: "See the Screen",
   kind: /** @type {const} */ ("primary"),
   href: "/s?mode=demo",
 };
-/** In an approved session a failure keeps Revoke. */
-const retryActions = (/** @type {PhoneFacts} */ f) =>
-  /** @type {PhoneAction[]} */ (f.revoking ? [REVOKE] : f.live ? [REVOKE, TRY_AGAIN] : [TRY_AGAIN]);
-/** Revoke, or with the way back to the demo screen after it, which then takes the primary (app.css wraps it above). */
-const revokeActions = (/** @type {PhoneFacts} */ f) =>
-  /** @type {PhoneAction[]} */ (f.back ? [REVOKE, BACK] : [REVOKE]);
+/** End, or with the way back to the demo screen after it. */
+const endActions = (/** @type {PhoneFacts} */ f) => /** @type {PhoneAction[]} */ (f.back ? [END, BACK] : [END]);
 
-/** What the room PC still holds, from what this session handed it; nothing for a file only the screen's page showed. */
-const leftLine = (/** @type {PhoneFacts["left"]} */ left) =>
-  left?.ppt && left.download
-    ? "Close the file on the room PC and delete any download there"
-    : left?.ppt
-      ? "Close the file on the room PC"
-      : left?.download
-        ? "Delete the download on the room PC"
-        : "";
-
-/** A live room screen that is not registered, said from the list on (the choose and approve steps). */
-const UNREGISTERED = "Only approve if you can see this screen in front of you";
+/** A state with nothing to say or do yet: each spreads it. @type {PhoneCopy} */
+export const BLANK = {
+  title: "",
+  quiet: false,
+  name: "",
+  body: "",
+  files: "none",
+  add: false,
+  ends: false,
+  actions: [],
+  loading: false,
+};
 
 /**
- * Actions run in reading order side by side, the primary last (Cancel then Approve); stacked, app.css puts the
- * primary on top.
+ * Nobody is logged in: said here alone, for a code just scanned (core/early.js) and for a claim whose list was refused.
+ * The demo stands beside Help (phone/ends.js). @param {string} send @param {string} logIn the two actions' ids @returns {PhoneCopy}
+ */
+export const notLoggedIn = (send, logIn) => ({
+  ...BLANK,
+  title: "Not Logged In",
+  body: "You can still send files",
+  actions: [
+    { ...SEND_FILE, id: send },
+    { id: logIn, label: "Log In", kind: "primary" },
+  ],
+  demo: true,
+  face: ["log-in", "plain"],
+});
+
+/** A dead end whose own words never came (phone/ends.js did not load). @param {PhoneStateKey} key @param {PhoneFacts} f @returns {PhoneCopy} */
+export const plainEnd = (key, f) =>
+  key === "ended" || key === "canceled"
+    ? { ...BLANK, plain: true, title: key === "ended" ? SESSION_ENDED : "Approval Canceled" }
+    : {
+        ...BLANK,
+        plain: true,
+        title: "Something Went Wrong",
+        // A claim that failed is only in this page: a reload would lose its code.
+        body: f.again ? "Check your connection, then try again" : "Reload this page",
+        actions: [...(f.live ? [END] : []), ...(f.again ? [TRY_AGAIN] : [])],
+      };
+
+/**
+ * Actions run in reading order side by side, the primary last; stacked, components.css puts the primary on top. Back, in
+ * the top row, is the one way out before a session, so no state has a Cancel. Null for a dead end.
  * @param {PhoneStateKey} key
  * @param {PhoneFacts} f
- * @returns {PhoneCopy}
+ * @returns {PhoneCopy | null}
  */
 export function phoneCopy(key, f) {
-  const base = {
-    title: "",
-    quiet: false,
-    name: "",
-    body: "",
-    files: /** @type {PhoneCopy["files"]} */ ("none"),
-    add: false,
-    ends: false,
-    scope: "",
-    warn: "",
-    actions: /** @type {PhoneAction[]} */ ([]),
-    loading: false,
-  };
+  const base = BLANK;
   const file = f.file ?? "your file";
   const disconnect = f.account ? [DISCONNECT] : [];
   // Held while a ticked file still uploads: the button fills as they send (phone/actions.js) and never half-approves (D10).
@@ -103,14 +100,10 @@ export function phoneCopy(key, f) {
       }
     : {
         id: "approve",
-        label: "Approve",
+        label: "Present",
         kind: /** @type {const} */ ("primary"),
       };
-  // A live phone's line: it approves one file.
-  const accountLine = VERIFIED.accountNeverReaches
-    ? "Only the file you select goes to the screen, the screen never gets your account"
-    : "Only the file you select goes to the screen";
-  /** The list (pick to approving), with no title: the screen's number tile takes the heading's place. */
+  /** The list, from a code just scanned to Present; no title stands over it. */
   const room = {
     ...base,
     files: /** @type {const} */ ("list"),
@@ -120,192 +113,79 @@ export function phoneCopy(key, f) {
     case "checking":
       return { ...base, body: "Checking the code" };
     case "pick":
-      return {
-        ...room,
-        files: "none",
-        add: false,
-        // The tiles alone: their legend (core/pick.js LEGEND) says what to do, for a screen reader.
-        actions: [CANCEL],
-      };
-    case "match_wrong":
-      return {
-        ...base,
-        title: "That Wasn't the Screen's Number",
-        body: "Scan the screen again, or type its code",
-        actions: [ENTER_CODE],
-      };
+      return { ...room, files: "none", add: false };
     case "match":
       return { ...room, files: "skeleton", add: false };
+    // With nothing to pick yet the list's one row is the Library's Add Files.
     case "empty":
     case "choose":
-      // Approve shows from the first list, disabled until a row is ticked, so the panel never changes shape. An empty
-      // library is the same chooser: its list's one row is the Library's Add Files.
+      // Present is always there, disabled until a row is ticked, so the panel never changes shape.
       return {
         ...room,
-        ...(f.unregistered ? { warn: UNREGISTERED } : {}),
-        actions: [...disconnect, CANCEL, { ...APPROVE, disabled: true }],
+        actions: [...disconnect, { ...APPROVE, disabled: true }],
       };
     case "approve":
-      return { ...room, scope: accountLine, actions: [...disconnect, CANCEL, APPROVE] };
-    case "approve_demo":
-      return { ...room, actions: [CANCEL, APPROVE] };
-    case "unregistered":
-      return {
-        ...room,
-        warn: UNREGISTERED,
-        scope: accountLine,
-        actions: [...disconnect, CANCEL, APPROVE],
-      };
+      return { ...room, actions: [...disconnect, APPROVE] };
     case "approving":
       return {
         ...room,
         add: false,
-        scope: f.demo ? "" : accountLine,
-        actions: [CANCEL, { ...APPROVE, label: "Approving..." }],
+        actions: [{ ...APPROVE, label: "Presenting…" }],
         loading: true,
       };
     case "first_use":
+      if (!f.graph) return notLoggedIn(SEND_FILE.id, "connect");
       return {
         ...base,
         title: "Connect Your OneDrive",
-        body: VERIFIED.oneDriveOnce
-          ? "Bloop reads your files from OneDrive, you do this once, on this phone"
-          : "Bloop reads your files from OneDrive",
-        actions: [SEND_FILE, CANCEL, { id: "connect", label: "Connect OneDrive", kind: "primary" }],
-      };
-    case "needs_admin":
-      return {
-        ...base,
-        title: "Your IT Must Approve Bloop",
-        body: "Ask your IT team to approve it, then scan again",
-        actions: [DONE],
-      };
-    case "guest_add":
-      // A guest has no list and no Approve: its files wait for the screen's tap.
-      return {
-        ...room,
-        body: f.added
-          ? "Waiting for approval on the screen"
-          : `Add files from this ${f.back ? "device" : "phone"}, only these files go to the screen`,
-        actions: f.added ? (f.back ? [CANCEL, BACK] : [CANCEL]) : [],
-      };
-    case "guest_pass_needed":
-      return {
-        ...base,
-        title: "Get a Guest Link First",
-        body: "Open it on this phone, then scan the code again",
-        actions: [DONE],
-      };
-    case "guest_off":
-      return {
-        ...base,
-        title: "This Room Can't Take Files",
-        body: "Files from phones are off here, ask your IT team to turn them on",
-        actions: [DONE],
+        body: "Your files come from there",
+        actions: [SEND_FILE, { id: "connect", label: "Connect OneDrive", kind: "primary" }],
+        face: ["log-in", "plain"],
       };
     case "opening":
     case "open":
       return {
         ...base,
-        // The title is for a screen reader alone: the list is what the eye wants.
-        title: "This Screen",
-        quiet: true,
+        // Over a remote the title is for a screen reader alone: the slide is what the eye wants.
+        ...(f.apart
+          ? {
+              title: key === "open" ? "Open on the Screen" : "Opening on the Screen",
+              body: key === "open" ? "Control it from the computer" : "If it waits, click Open there",
+              face: ["monitor", "plain"],
+            }
+          : { title: "This Screen", quiet: true }),
         files: "items",
-        ends: VERIFIED.autoEnd,
-        actions: revokeActions(f),
+        ends: true,
+        actions: endActions(f),
       };
     case "open_fallback":
       return {
         ...base,
-        title: "PowerPoint Didn't Open",
-        body: "Tap Download on the screen to open it there",
-        actions: [REVOKE],
+        title: "The File Didn't Open",
+        body: "Tap Download on the screen",
+        ends: true,
+        actions: [END],
+        face: ["file-x", "error"],
       };
     case "pdf_fallback":
       return {
         ...base,
-        title: "Showing a PDF on the Screen",
-        body: "PowerPoint can't open it there, animations and videos won't play",
-        actions: [REVOKE],
+        title: "Showing as a PDF",
+        body: "Animations and videos won't play",
+        ends: true,
+        actions: [END],
+        face: ["monitor", "warning"],
       };
     case "pdf_file":
-      return { ...base, title: "PDF Opened on the Screen", body: file, actions: [REVOKE] };
-    case "ended":
       return {
         ...base,
-        title: SESSION_ENDED,
-        body: VERIFIED.endedLink
-          ? "The screen's link to your file has stopped working"
-          : f.demo
-            ? ""
-            : leftLine(f.left),
-        actions: resultActions(f),
+        title: "PDF Opened on the Screen",
+        name: file,
+        ends: true,
+        actions: [END],
+        face: ["file-text", "plain"],
       };
-    case "canceled":
-      return { ...base, title: "Approval Canceled", body: "Nothing was shared", actions: resultActions(f) };
-    case "expired":
-      return {
-        ...base,
-        title: f.nocode ? "Scan the Code" : "This Code Has Expired",
-        body: f.nocode ? "Point your phone camera at the code" : "Scan the new code on the screen",
-        actions: [ENTER_CODE],
-      };
-    case "taken":
-      return {
-        ...base,
-        title: "This Code Was Already Used",
-        body: "Scan the new code on the screen",
-        actions: [ENTER_CODE],
-      };
-    case "typed_wrong":
-      return { ...base, title: "Check the Code", body: TYPED_WRONG, actions: [ENTER_CODE] };
-    case "offline":
-      return {
-        ...base,
-        title: OFFLINE_TITLE,
-        body: OFFLINE_LINE,
-        actions: retryActions(f),
-      };
-    case "rate_limited":
-      return {
-        ...base,
-        title: "Too Many Scans Right Now",
-        body: "Wait a minute, then scan the code again",
-        actions: [DONE],
-      };
-    case "busy":
-      return {
-        ...base,
-        title: "Bloop Can't Take Files Now",
-        body: "Try again in a few minutes",
-        actions: [DONE],
-      };
-    case "network_blocked":
-      return { ...base, title: BLOCKED, body: "Switch to mobile data, then try again", actions: retryActions(f) };
-    case "service_down":
-      return {
-        ...base,
-        title: "Bloop Isn't Responding",
-        body: DOWN,
-        // Plain, so it works with bloop down; phone.js adds the facts on the way to it.
-        actions: [
-          {
-            id: "mail",
-            label: "Email Bloop",
-            kind: "text",
-            href: `mailto:${SUPPORT}?subject=${encodeURIComponent(MAIL_SUBJECT)}`,
-          },
-          ...retryActions(f),
-        ],
-      };
-    case "framed":
-      return { ...base, title: "Open This Page Directly" };
     default:
-      return {
-        ...base,
-        title: "Unable to Open Your File",
-        body: "Check the file opens on your phone, then try again",
-        actions: retryActions(f),
-      };
+      return null;
   }
 }

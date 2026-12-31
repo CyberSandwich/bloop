@@ -33,8 +33,16 @@ export function randomInt(max: number): number {
   }
 }
 
-export const drawCode = (length: number): string =>
-  Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
+const pick = (from: string): string => from.charAt(randomInt(from.length));
+
+export const drawCode = (length: number, first: string = ALPHABET): string =>
+  Array.from({ length }, (_, i) => pick(i === 0 ? first : ALPHABET)).join("");
+
+const LETTERS_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/** The key of a join link: 10 base64url characters. The last is a letter or digit, so no mail app cuts it off. */
+export const drawLinkKey = (): string =>
+  Array.from({ length: 10 }, (_, i) => pick(i < 9 ? `${LETTERS_DIGITS}-_` : LETTERS_DIGITS)).join("");
 
 /** Two digits, "00" to "99", fresh per claim. */
 export const drawMatch = (): string => String(randomInt(100)).padStart(2, "0");
@@ -52,15 +60,15 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
   return toHex(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
 }
 
+export const hmacKey = (key: string): Promise<CryptoKey> =>
+  crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+
 /** HMAC-SHA-256 hex, used to pseudonymize an IP with HASH_PEPPER. IPs are never stored raw. */
-export async function hmacHex(key: string, text: string | Uint8Array): Promise<string> {
-  const k = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
+export async function hmacHex(key: string | CryptoKey, text: string | Uint8Array): Promise<string> {
   return toHex(
     await crypto.subtle.sign(
       "HMAC",
-      k,
+      typeof key === "string" ? await hmacKey(key) : key,
       typeof text === "string" ? encoder.encode(text) : (text as Uint8Array<ArrayBuffer>),
     ),
   );

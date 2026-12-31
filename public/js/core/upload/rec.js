@@ -19,9 +19,8 @@ import { etaLeft } from "./eta.js";
  * @typedef {{files: FileSnap[], active: boolean, total: number, loaded: number, fraction: number,
  *   etaMs: number | null}} Batch
  * @typedef {{limit: number, fast: number}} Pace
- * @typedef {{url: string, direct: boolean, expires: number}} PartUrl
  * @typedef {{status: number, body?: any, retryAfter?: number}} Answer
- * @typedef {{status: number, aborted?: boolean, etag?: string | null, ours?: boolean, body?: any,
+ * @typedef {{status: number, aborted?: boolean, ours?: boolean, body?: any,
  *   retryAfter?: number}} Put
  */
 
@@ -44,11 +43,9 @@ import { etaLeft } from "./eta.js";
  * @property {string} [twinFolder] the folder the saved twin of a duplicate sits in ("" is the top level)
  * @property {string} [fileStatus]
  * @property {Kept} [library] what the guest complete said of keeping the file in the Library
- * @property {"direct" | "proxy"} mode
  * @property {[number, number][]} plan
- * @property {Set<number>} done parts the server confirmed
- * @property {{n: number, etag: string, bytes: number} | null} rider the last direct part, confirmed by complete
- * @property {Map<number, PartUrl>} urls
+ * @property {Set<number>} done parts the server holds
+ * @property {Map<number, string>} urls
  * @property {Map<number, number>} inflight bytes the XHRs of the parts on the wire have sent
  * @property {Set<number>} sending the parts a task has taken
  * @property {Set<Xhr>} xhrs
@@ -63,7 +60,6 @@ import { etaLeft } from "./eta.js";
  * @property {Set<() => void>} nudges wake a waiting task
  * @property {Set<() => void>} ends cut a pause short when the file ends
  * @property {State} before the state a wait returns to
- * @property {number} rejected 4xx answers to direct PUTs since one succeeded
  * @property {Promise<void> | null} minting
  * @property {number} lost ms spent waiting for the connection
  * @property {Eta} eta this file's own time left, the same rules as the batch's
@@ -76,6 +72,7 @@ const OVER = new Set(["refused", "canceled", "duplicate", "skipped"]);
  * and Retry asks again. */
 export const NOT_AGAIN = new Set([
   "bad_type",
+  "mp4_only",
   "too_large",
   "empty",
   "macro_content",
@@ -84,6 +81,8 @@ export const NOT_AGAIN = new Set([
   "quota_exceeded",
   "library_full",
   "auth_required",
+  "limit_reached",
+  "guests_paused",
 ]);
 
 /** Ends a file's run: its state is already set. @type {{end: true}} */

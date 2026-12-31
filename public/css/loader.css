@@ -1,0 +1,90 @@
+/* The one loading part (core/loader.js, design.md section 6), in no page's first load but the screen's: the Library's regions
+   that show one bring it (library/regions.js), and the phone asks for it once it has painted (phone/actions.js). */
+
+/* Under reduced transparency the glass is --surface, so the fill and the sheen's band (--tint, --band) turn ink. */
+.loader {
+  --tint: var(--glass);
+  --band: var(--sheen);
+  position: relative;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--g1);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .loader {
+    --tint: var(--ink-a10);
+    --band: var(--ink-a08);
+  }
+}
+.loader > *,
+.loader::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* A request in flight under a panel's or a dock bar's own words (core/loader.js setBusy): under its face, over its
+   whole box. */
+:is(.panel, .fm-bar, .fm-go) > .loader {
+  position: absolute;
+  z-index: var(--z-under);
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* A held button (core/loader.js holdButton: a running retry, an Approve waiting on its uploads) is its own progress bar:
+   the black button is the track and the loader's fill, light on ink, runs left to right under its label; the loader's
+   own grey ground and glass would wash it out. Tabular figures keep the label still as the share counts. The selector
+   outweighs base.css's faded aria-disabled: busy, not unavailable. Reduced motion: base.css's net makes the fill step. */
+.is-held[aria-disabled="true"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: progress;
+}
+.is-held > .loader {
+  --tint: color-mix(in srgb, var(--surface) 20%, transparent);
+  --band: color-mix(in srgb, var(--surface) 28%, transparent);
+  position: absolute;
+  z-index: var(--z-under);
+  inset: 0;
+  border-radius: inherit;
+  background: none;
+  pointer-events: none;
+}
+.is-held > .loader > .glass {
+  display: none;
+}
+.loader-thumb {
+  object-fit: cover;
+}
+.loader-fill {
+  background: var(--tint);
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  transition: transform var(--dur-in) var(--ease-out);
+}
+.loader::after {
+  content: "";
+  background: linear-gradient(100deg, transparent 32%, var(--band) 50%, transparent 68%) 100% 0 / 300% 100% no-repeat;
+  animation: sheen 2.2s linear infinite;
+}
+/* A 1 s sweep, the first 45 percent of 2.2 s, then a rest (design.md section 8). */
+@keyframes sheen {
+  0% {
+    background-position: 100% 0;
+    animation-timing-function: var(--ease-out);
+  }
+  45%,
+  100% {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader::after {
+    content: none;
+  }
+}

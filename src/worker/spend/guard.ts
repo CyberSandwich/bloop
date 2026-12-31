@@ -4,12 +4,15 @@
 import { DurableObject } from "cloudflare:workers";
 import { dbOf } from "../auth/db.ts";
 import { isLocalOrigin } from "../config.ts";
+import { controlOf } from "../public/control.ts";
+import { sameAddress } from "../public/gate.ts";
 import { readSettings } from "../settings.ts";
+import { todaysStartAlerts } from "../weekly.ts";
 import { readAnalytics } from "./analytics.ts";
 import { type BreakerReport, d1SwitchStore, logNotify, type Notify, runBreaker, settingsOf } from "./breaker.ts";
-import { CAPS, type CapName, type Caps, type MeterName, type PoolName, resolveCaps } from "./caps.ts";
+import { CAPS, type CapName, type Caps, capOverridesOf, type MeterName, type PoolName, resolveCaps } from "./caps.ts";
 import { type Spend, SpendClient, type SpendOps, type SpendRpc } from "./client.ts";
-import { type AcquireResult, type History, Ledger, type Snapshot, type TakeResult } from "./meters.ts";
+import { type AcquireResult, type DayShare, type History, Ledger, type Snapshot, type TakeResult } from "./meters.ts";
 import type { SpendReport } from "./report.ts";
 import type { SwitchName } from "./switches.ts";
 
@@ -29,8 +32,8 @@ export class SpendGuard extends DurableObject<Vars> implements SpendOps {
     return resolveCaps(this.env, this.overrides as Partial<Record<CapName, number>>);
   }
 
-  take(meter: MeterName, n: number, scope?: string, admin?: boolean): TakeResult {
-    return this.ledger.take(meter, n, scope, this.caps(), Date.now(), admin);
+  take(meter: MeterName, n: number, scope?: string, admin?: boolean, id?: string): TakeResult {
+    return this.ledger.take(meter, n, scope, this.caps(), Date.now(), admin, id);
   }
 
   record(meter: MeterName, n: number, scope?: string): void {
@@ -47,6 +50,14 @@ export class SpendGuard extends DurableObject<Vars> implements SpendOps {
 
   release(leaseId: string): boolean {
     return this.ledger.release(leaseId);
+  }
+
+  dayShares(): Record<string, DayShare> {
+    return this.ledger.dayShares(Date.now(), this.caps());
+  }
+
+  usedToday(meter: MeterName, scope: string): number {
+    return this.ledger.usedToday(meter, scope, Date.now());
   }
 
   snapshot(): Snapshot {
@@ -145,6 +156,21 @@ export const spendFor = (env: SpendEnv, overrides: () => Partial<Record<CapName,
     resolveCaps(env as unknown as Vars, overrides()),
   );
 
+/** `spendFor` under the cap overrides kept in `setting`. */
+export async function spendWithSettings(env: SpendEnv & { DB: unknown }): Promise<Spend> {
+  const caps = capOverridesOf(await readSettings(env));
+  return spendFor(env, () => caps);
+}
+
+/** How many conversions the account started since 00:00 UTC; undefined when the guard cannot be reached. */
+export async function conversionsToday(env: SpendEnv, userId: string): Promise<number | undefined> {
+  try {
+    return await spendStub(env).usedToday("convert_user", userId);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The latest spend report the breaker stored (at most 5 minutes old), for the /admin panel and the admin-only JSON
  * route; null before the first run or when the guard cannot be reached. Checks no auth: the caller must verify an
@@ -159,7 +185,12 @@ export async function spendReportFor(env: SpendEnv): Promise<SpendReport | null>
   }
 }
 
-type BreakerEnv = SpendEnv & { DB: unknown; CF_ANALYTICS_TOKEN?: string; CF_ACCOUNT_ID?: string };
+type BreakerEnv = SpendEnv & {
+  DB: unknown;
+  PUBLIC_PAGES?: unknown;
+  CF_ANALYTICS_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+};
 
 /** The cron's one call (`spendBreakerJob`, which passes `cronNotify`: the log line plus mail to ADMIN_EMAILS). */
 export function runSpendBreaker(
@@ -169,6 +200,7 @@ export function runSpendBreaker(
 ): Promise<BreakerReport> {
   const token = env.CF_ANALYTICS_TOKEN;
   const accountId = env.CF_ACCOUNT_ID;
+  const forwarded = sameAddress(env);
   return runBreaker({
     guard: spendStub(env),
     publicGuard: spendStub(env, "public"),
@@ -179,9 +211,14 @@ export function runSpendBreaker(
     vars: env as unknown as Vars,
     now: Date.now,
     adminUrl: `${env.PUBLIC_ORIGIN}/admin`,
+    pages: controlOf(env.PUBLIC_PAGES),
+    startAlerts: (now) => todaysStartAlerts(dbOf(env.DB), now),
     ...(configProblems ? { configProblems } : {}),
     ...(token && accountId
-      ? { analytics: () => readAnalytics({ token, accountId, now: Date.now(), fetch: (...a) => fetch(...a) }) }
+      ? {
+          analytics: () =>
+            readAnalytics({ token, accountId, now: Date.now(), fetch: (...a) => fetch(...a), forwarded }),
+        }
       : {}),
   });
 }

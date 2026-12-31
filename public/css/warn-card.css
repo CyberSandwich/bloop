@@ -1,0 +1,20 @@
+/* The warning box (core/warn-card.js, which asks for this sheet): a warning, not a loss, so it has the warn dialog's wash
+   and ink. Title and lines are one message in a box. After components.css; the phone's info sheet has its own size of it in
+   library-pane.css. */
+.warn-card {
+  display: grid;
+  gap: var(--space-1);
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: var(--warn-wash);
+  box-shadow: var(--sh-line);
+  color: var(--ink-2);
+}
+.warn-card > p {
+  margin: 0;
+}
+.warn-card > .warn-title {
+  color: var(--robin-ink);
+  font-size: var(--fs-16);
+  font-weight: 600;
+}

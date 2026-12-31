@@ -7,6 +7,8 @@
   z-index: var(--z-bar);
   inset: auto var(--inset) calc(var(--inset) + env(safe-area-inset-bottom));
   display: grid;
+  /* as wide as the dock, never as its widest bar: past it a bar takes its fit steps (library/bar-button.js) */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--space-2);
   pointer-events: none;
@@ -14,6 +16,10 @@
 .fm-dock > * {
   max-width: 100%;
   pointer-events: auto;
+}
+/* An empty slot or row of bars takes no room. */
+.fm-dock > :is(.fm-slot, .fm-bars):empty {
+  display: none;
 }
 .fm-bars,
 .fm-bar {
@@ -26,16 +32,12 @@
 }
 /* the bar's glass is the pastel orange of --bar-glass, clearer than base.css's, so the rows behind read through */
 .fm-bar {
-  --frame-h: 48px;
+  --frame-h: var(--btn-h);
   --glass: var(--bar-glass);
   --glass-solid: var(--bar-glass-solid);
   --glass-filter: var(--glass-soft-filter);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
 }
 .fm-bar .framed {
   --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
@@ -55,8 +57,12 @@
   color: var(--muted);
 }
 /* A primary with nothing to act on (the phone's Approve before a row is ticked) keeps its place and its words, grey, not
-   ink; one waiting on its uploads is held instead (components.css .is-held). */
-.fm-bar .fm-ink:disabled {
+   ink; one waiting on its uploads is held instead (loader.css .is-held). */
+:is(.fm-bar, .fm-go) .fm-ink:disabled {
   background: var(--g1);
   color: var(--ink-2);
+}
+/* At work ("Presenting…") it stays a whole pill in a top row too, not faded words (base.css .framed:disabled). */
+.fm-go .fm-ink[aria-busy="true"] {
+  opacity: 1;
 }

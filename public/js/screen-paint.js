@@ -1,30 +1,41 @@
 // What the room screen shows: the page's state read once into facts, the facts painted into the DOM, and the timers
 // each state sets (the next code, the end of Session Ended, the recovery from an error).
-/** @import {ScreenStateKey} from "../../src/shared/protocol.ts" */
+/** @import {ScreenStateKey, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {ScreenControl, ScreenLauncher} from "./types.js" */
+import { retryIn } from "./core/channel.js";
 import { screenCopy } from "./core/copy-screen.js";
-import { itemName } from "./core/format.js";
-import { firstFile, hasPdf, screenKey } from "./core/states.js";
+import { itemName } from "./core/item-name.js";
+import { firstFile, hasPdf, opensApart, opensByHand, screenKey } from "./core/states.js";
 import { refOf } from "./core/store.js";
 import { CODE_GRACE_MS, ENDED_QR_RETURN_MS, ENDED_SKIP_GRACE_MS, ERROR_RECOVER_MS } from "./core/timing.js";
 import { focusTitle, lostFocus, setText, show } from "./core/ui.js";
-import { drawCode, updateCount } from "./screen-code.js";
+import { drawCode, dropCode } from "./screen-code.js";
 import { fitQr } from "./screen-qr.js";
 import { after, buttons, cancel, DEMO, dom, ending, reportLink, s, serverNow } from "./screen-state.js";
 import { clockLabel } from "./shared/date.js";
-import { IN_SESSION } from "./shared/session.js";
+import { IN_SESSION, SHOWS_END_TIME } from "./shared/session.js";
+import { staged } from "./shared/stage.js";
 
 const MODE = {
   waiting: "waiting",
-  scanned: "scanned",
-  choosing: "scanned",
-  files_waiting: "scanned",
   demo_open: "viewer",
+  resting: "resting",
   ended: "ended",
 };
+/** The number a claim of an older build still waits on; its server sends one for every claim. */
+const numberOf = (/** @type {ScreenView | null} */ v) => (v?.confirmed === false ? v.match : null);
+/** States that are one scene to who watches: the next comes in place, with no motion. Any other key is its own. */
+const SCENE = { choosing: "scanned", files_waiting: "scanned", approved: "opening", open: "opening" };
 
-/** The network failures' words, loaded by the first one. @type {typeof import("./core/net-states.js") | null} */
-let net = null;
+/**
+ * What draws a dead end (core/message.js, its sheets) and the network failures' words, asked for as the screen starts: once it is offline
+ * they could not come. Until then, and if they never do, a plain heading and line. @type {(typeof import("./core/message.js") & typeof import("./core/net-states.js")) | null}
+ */
+let ends = null;
+let endsAsked = false;
+/** The mark beside a card (screen-mark.js), loaded with the first. @type {Promise<typeof import("./screen-mark.js") | null> | null} */
+let mark = null;
+let marked = false;
 
 export const keyNow = () =>
   screenKey({
@@ -39,20 +50,53 @@ export function requestCode() {
 }
 
 /**
- * @param {{viewer: ReturnType<typeof import("./viewer.js").createViewer>, launcher: ScreenLauncher}} deps
+ * @param {{viewer: import("./viewer-lazy.js").Viewer, launcher: ScreenLauncher}} deps
  */
 export function createPaint({ viewer, launcher }) {
-  /** The item the viewer shows, as the launcher's mint targets it. */
-  const target = () => (viewer.item() ? viewer.at() : undefined);
+  /** In a session whose item is not in the viewer, the item meant: the viewer still holds the one before it. */
+  const apart = () =>
+    s.view && keyNow() !== "demo_open" && IN_SESSION.includes(s.view.state) ? staged(s.view.items, s.view.shown) : null;
+  /** The item meant, as the launcher's mint targets it; none before the viewer has held one. */
+  const target = () => {
+    const item = apart();
+    if (!viewer.item()) return undefined;
+    return item && s.view ? s.view.items.indexOf(item) : viewer.at();
+  };
+  /** The last view the server was told is shown, its item opened apart. @type {ScreenView | null} */
+  let told = null;
+
+  /** The phone's turn went to an item that opened apart: with it open, the phone need not wait (`awaits`). */
+  function tell(/** @type {ScreenView} */ view) {
+    if (view === told || view.state !== "open" || !view.openMode || launcher.needsClick()) return;
+    // By the socket alone: a report would name what the viewer holds.
+    if (opensApart(view, staged(view.items, view.shown)) && s.channel?.send({ t: "seen", base: view.v })) told = view;
+  }
+  /** When the code that `rotate` replaces runs out, 0 with none; null while the screen does not wait. @type {number | null} */
+  let runsOut = null;
+
+  function warm() {
+    if (endsAsked) return;
+    endsAsked = true;
+    const sheets = import("./core/sheet.js").then(({ styled }) =>
+      Promise.all(["/css/message.css", "/css/message-wall.css"].map(styled)),
+    );
+    Promise.all([import("./core/message.js"), import("./core/net-states.js"), sheets]).then(
+      ([part, net]) => {
+        ends = { ...part, ...net };
+        if (s.scene !== null) render();
+      },
+      () => (endsAsked = false),
+    );
+  }
 
   function render() {
     const key = keyNow();
-    const mode = MODE[/** @type {keyof typeof MODE} */ (key)] ?? key;
-    // A claim keeps the waiting layout in place (design.md section 7), so waiting and scanned are one scene.
-    const scene = mode === "scanned" ? "waiting" : mode;
+    const f = read(key);
+    // Connected is one card from the claim until a file is presented: it comes in once, and files added change its words.
+    const scene = f.rests ? "scanned" : (SCENE[/** @type {keyof typeof SCENE} */ (key)] ?? key);
     const changed = s.scene !== null && scene !== s.scene;
     s.scene = scene;
-    paint(read(key));
+    paint(f);
     if (!changed) return;
     dom.pane.classList.remove("enter");
     void dom.pane.offsetWidth;
@@ -69,71 +113,71 @@ export function createPaint({ viewer, launcher }) {
     const parks = key !== "demo_open" && !!view && IN_SESSION.includes(view.state);
     if (key === "demo_open") viewer.render(view);
     else if (!parks) viewer.render(null);
+    const item = apart() ?? viewer.item() ?? firstFile(view?.items ?? []);
+    const rests = key === "demo_open" && viewer.rests();
     return {
       key,
       view,
       parks,
-      item: viewer.item() ?? firstFile(view?.items ?? []),
-      demo: DEMO,
-      click: launcher.needsClick(),
-      endLine: ending.line,
-      host: location.host,
+      item,
       // A spent mint budget hides the item's fallbacks: another click could only be refused.
       mintable: !launcher.spent(target()),
-      presentable: viewer.presentable(),
-      arriving: viewer.arriving(),
-      net,
+      rests,
+      facts: {
+        match: numberOf(view),
+        file: item ? itemName(item) : null,
+        endsAt: SHOWS_END_TIME && view?.endsAt ? clockLabel(view.endsAt) : null,
+        waiting: rests ? (view?.items.length ?? 0) : (view?.stagedCount ?? 0),
+        demo: DEMO,
+        openMode: view?.openMode ?? null,
+        click: launcher.needsClick(),
+        endLine: ending.line,
+        left: ending.left,
+        errored: s.errored,
+        inSession: !!view?.endsAt && view.state !== "ended",
+        host: location.host,
+      },
     };
   }
 
   /** @param {ReturnType<typeof read>} f */
   function paint(f) {
-    const { key, view: v, item } = f;
-    const facts = {
-      match: v?.match ?? null,
-      file: item ? itemName(item) : null,
-      endsAt: v?.endsAt ? clockLabel(v.endsAt) : null,
-      guest: v?.kind === "guest",
-      waiting: v?.state === "offered" ? v.items.length : (v?.stagedCount ?? 0),
-      demo: f.demo,
-      openMode: v?.openMode ?? null,
-      click: f.click,
-      endLine: f.endLine,
-      inSession: !!v?.endsAt && v.state !== "ended",
-      host: f.host,
-    };
+    const { view: v, item, facts } = f;
+    /** @type {ScreenStateKey | "resting"} */
+    const key = f.rests ? "resting" : f.key;
     const copy = screenCopy(key, facts);
-    if (key === "service_down" || key === "network_blocked") {
-      if (f.net) Object.assign(copy, f.net.screenNet(key, facts));
-      else
-        void import("./core/net-states.js").then((m) => {
-          net = m;
-          render();
-        });
-    }
+    if (ends && (key === "service_down" || key === "network_blocked")) Object.assign(copy, ends.screenNet(key, facts));
+    ends?.message(dom.pane, copy.face, undefined, "");
+    if (copy.face) warm();
 
     if (f.parks) viewer.park(copy.heading);
+    if (f.parks && v?.awaits) tell(v);
     const changed = dom.heading.textContent !== copy.heading;
     setText(dom.heading, copy.heading);
     // An unregistered room has no name: no empty heading for assistive tech to meet.
     show(dom.heading, !!copy.heading);
     setText(dom.line, copy.line);
+    if (copy.named) ends?.nameLine(dom.line, copy.named);
     dom.stage.setAttribute("role", copy.alert ? "alert" : "status");
     dom.stage.setAttribute("aria-live", copy.alert ? "assertive" : "polite");
 
-    const mode = MODE[/** @type {keyof typeof MODE} */ (key)] ?? "busy";
+    const number = facts.match;
+    // In the code's own card.
+    const mode = number ? "pick" : (MODE[/** @type {keyof typeof MODE} */ (key)] ?? "busy");
     dom.main.dataset.mode = mode;
-    for (const c of ["glass", "fm-controls"]) dom.controls.classList.toggle(c, mode === "viewer");
-    dom.qrPanel.classList.toggle("is-scanned", mode === "scanned");
-    const code = v?.code && mode === "waiting" ? v.code : null;
+    // While a file opens or is open the room is the file's.
+    marked = key === "resting" || (!!copy.face && !copy.controls.includes("end"));
+    if (marked) mark ??= import("./screen-mark.js").catch(() => (mark = null));
+    // As it is once loaded: the phone may have presented meanwhile.
+    mark?.then((m) => m?.beside(dom.pane, marked));
+    const code = v?.code && mode === "waiting" && v.code.expiresAt > serverNow() ? v.code : null;
     if (code) drawCode(code);
-    show(dom.count, !!code);
+    // Out of waiting the code is dead: kept, it would stand beside the blank QR on the way back.
+    else dropCode();
     dom.qrPanel.classList.toggle("is-empty", s.shown === null);
-    setText(dom.matchEl, v?.match ?? "");
-    show(dom.matchEl, mode === "scanned");
-    // A claim shows the number alone; the line keeps the status for screen readers.
-    const claimed = key === "scanned" || key === "choosing";
-    dom.main.classList.toggle("is-claimed", claimed);
+    setText(dom.matchEl, number ?? "");
+    show(dom.matchEl, !!number);
+    setText(dom.wayTitle, number ? "Tap on Your Phone" : "Scan to Present");
 
     const has = (/** @type {ScreenControl} */ c) => copy.controls.includes(c);
     // Waiting or refreshing is all a busy room screen can do: Back would leave the lectern on the home page.
@@ -144,61 +188,68 @@ export function createPaint({ viewer, launcher }) {
         !["ended", "offline", "service_down", "network_blocked", "rate_limited"].includes(key),
     );
     show(buttons.start_over, has("start_over"));
-    show(buttons.home, has("end"));
+    show(buttons.home, has("end") && !marked);
     show(buttons.end, has("end"));
-    // The item sheet's tap-outside dismiss opens only in a session. Failed, a popover still closes; the tap can land.
-    // The module installs itself once (a module runs once); a later paint asks again.
-    if (has("end")) import("./core/dismiss.js").catch(() => {});
     show(buttons.here, has("here") && !!code);
-    show(buttons.phone, has("here") && !!code);
-    if (code) for (const b of [buttons.here, buttons.phone]) b.setAttribute("href", `/a?c=${code.code}`);
-    show(buttons.waitlist, has("waitlist"));
+    if (code) buttons.here.setAttribute("href", `/a?c=${code.code}`);
+    show(buttons.get_started, has("get_started"));
     document.body.classList.add("is-ready");
-    const opens = has("open") || f.click;
-    show(buttons.open, opens);
-    setText(buttons.open, key === "files_waiting" ? "Show" : "Open");
     const viewing = key === "demo_open";
-    const presents = viewing && (f.presentable || f.arriving);
+    const opens = has("open") || facts.click || (viewing && f.mintable && opensByHand(s.view, item));
+    show(buttons.open, opens);
     // The viewer's Download is the item's; a click before the first fetch opens the session waits for it (screen-boot.js).
     const download = viewing ? item?.kind === "file" : has("download");
     show(buttons.download, f.mintable && download);
-    show(dom.dlNote, !f.demo && f.mintable && download);
+    show(dom.dlNote, !facts.demo && f.mintable && download);
     // Until PowerPoint has failed, Download is the way out beside the launch.
     const instead = !viewing && key !== "open_fallback";
     setText(buttons.download, instead ? "Download It Instead" : "Download");
-    // One primary per bar: Open or Present leads; Download takes it only when it is the bar's one action.
-    const lead = opens || presents;
+    // One primary per bar: Open or Present leads; Download takes it only where the file did not open.
+    const lead = opens || instead;
     buttons.download.classList.toggle("secondary", lead);
     buttons.download.classList.toggle("primary", !lead);
     show(buttons.pdf, f.mintable && has("pdf") && hasPdf(v));
-    // Only where a report can name the file on stage: a live viewer, never the demo; the pill is hidden while presenting.
-    show(reportLink, viewing && !f.demo && !!s.sid && item?.kind === "file");
-    if (s.sid) reportLink.setAttribute("href", `/report?s=${refOf(s.sid)}`);
-    // A photo on its way holds Present's place, disabled, so the pill keeps one shape.
-    show(buttons.present, presents);
-    buttons.present.toggleAttribute("disabled", !f.presentable);
-    // With the sidebar showing, the h1 is visually hidden: focus lands on the selected row instead. With no heading
-    // (an unregistered room) there is no title to land on; the stage's live region announces the line.
-    const row = document.querySelector("#items [aria-current]");
-    const title = row instanceof HTMLElement && row.offsetParent ? row : copy.heading ? dom.heading : null;
-    if (changed && title && lostFocus()) focusTitle(title);
+    // Whatever is on stage in a live viewer, never the demo's; the server says what it was, by the id. The bar is hidden while presenting.
+    show(reportLink, f.key === "demo_open" && !facts.demo && !!s.sid && !!item);
+    if (s.sid) reportLink.setAttribute("href", `/report?s=${refOf(s.sid)}&on=${v?.approvedAt}.${item?.id}`);
+    // With no heading (an unregistered room) there is no title to land on; the stage's live region announces the line.
+    if (changed && copy.heading && lostFocus()) focusTitle(dom.heading);
     fitQr();
-    if (mode === "waiting") updateCount();
-    schedule(key);
+    schedule(f.key);
   }
 
   function schedule(/** @type {ScreenStateKey} */ key) {
     const v = s.view;
     if (key === "waiting" && v) {
-      if (!v.code) after("rotate", 0, requestCode);
-      else after("rotate", Math.max(0, v.code.expiresAt - CODE_GRACE_MS - serverNow()), requestCode);
-    } else cancel("rotate");
+      const at = v.code?.expiresAt ?? 0;
+      // A repaint over the same code leaves the asks as they run.
+      if (at !== runsOut) {
+        runsOut = at;
+        after("rotate", at - CODE_GRACE_MS - serverNow(), rotate);
+        after("expire", at - serverNow(), render);
+      }
+    } else {
+      runsOut = null;
+      cancel("rotate");
+    }
 
-    if (key === "ended") after("ended", Math.max(0, ending.hold - (Date.now() - ending.since)), leaveEnded);
+    if (key === "ended") after("ended", ending.hold - (Date.now() - ending.since), leaveEnded);
     else cancel("ended");
 
     if (key === "error") after("error", ERROR_RECOVER_MS, recover);
     else cancel("error");
+  }
+
+  // Asks until a view brings another code. From the third wait on: the server takes six asks a minute.
+  function rotate(tries = 3) {
+    // Nobody sees the code of a hidden tab, so it stops asking (PAIR-09) and asks as it shows again.
+    if (document.hidden) {
+      const at = runsOut;
+      return document.addEventListener("visibilitychange", () => at === runsOut && rotate(), { once: true });
+    }
+    requestCode();
+    after("rotate", retryIn(tries), () => rotate(tries + 1));
+    render();
   }
 
   // A refusal (rate_limited) changes no view, so the timer asks again after each floor until the screen leaves ended.
@@ -224,5 +275,5 @@ export function createPaint({ viewer, launcher }) {
     render();
   }
 
-  return { render, skipEnded, target };
+  return { render, warm, skipEnded, target };
 }

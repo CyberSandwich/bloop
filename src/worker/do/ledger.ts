@@ -5,7 +5,7 @@
 
 import type { OpenError } from "../../shared/protocol.ts";
 import type { LinkConfig } from "../config.ts";
-import { findLink, type LinkRecord, refusal } from "../seams/open-path/links.ts";
+import { findLink, type LinkRecord, readsInRanges, refusal } from "../seams/open-path/links.ts";
 
 /** The slice of Durable Object KV storage the ledger needs. */
 export interface Kv {
@@ -17,6 +17,8 @@ const KEY = "links";
 
 /** A refusal carries the record it found (null for an unknown hash), so the caller can audit a view link once. */
 export type Use = { ok: true; record: LinkRecord } | { ok: false; error: OpenError; record: LinkRecord | null };
+
+type Barred = (record: LinkRecord) => OpenError | null;
 
 export class LinkLedger {
   constructor(private readonly kv: Kv) {}
@@ -30,24 +32,41 @@ export class LinkLedger {
     this.kv.put(KEY, [...this.all().filter((r) => !r.revoked), record]);
   }
 
-  /** The link rules alone: counts nothing. */
-  check(tokenHash: string, now: number, limits: LinkConfig, binding: "link_binding_failed" | null): Use {
+  /** Drops the phone's own links that are over (it asks anew each time) and counts those to item `itemId` that are not. */
+  ofPhone(itemId: string, now: number, limits: LinkConfig): number {
+    const [all, stands] = [this.all(), (r: LinkRecord) => !r.phone || refusal(r, now, limits) === null];
+    const kept = all.filter(stands);
+    if (kept.length < all.length) this.kv.put(KEY, kept);
+    return kept.filter((r) => r.phone && r.itemId === itemId).length;
+  }
+
+  /** The link rules alone: counts nothing. `barred`: the session's own reason against a link that passes them. */
+  check(
+    tokenHash: string,
+    now: number,
+    limits: LinkConfig,
+    binding: "link_binding_failed" | null,
+    barred: Barred,
+  ): Use {
     const found = findLink(this.all(), tokenHash);
     if (!found) return { ok: false, error: "link_unknown", record: null };
-    const error = refusal(found, now, limits) ?? binding;
+    // The binding is to the screen's address, which the phone's own download never comes from.
+    const error = refusal(found, now, limits) ?? (found.phone ? null : binding) ?? barred(found);
     return error ? { ok: false, error, record: found } : { ok: true, record: found };
   }
 
   /**
    * Checks a link and, when it passes, counts the fetch in the same synchronous step: two requests cannot
-   * both take the last allowed fetch.
+   * both take the last allowed fetch. A link read in ranges has no such limit (`refusal`): it stores its first fetch
+   * alone, so a film writes nothing for each range, and `fetches` says after that only that it is not the first.
    */
-  use(tokenHash: string, now: number, limits: LinkConfig, binding: "link_binding_failed" | null): Use {
-    const checked = this.check(tokenHash, now, limits, binding);
+  use(tokenHash: string, now: number, limits: LinkConfig, binding: "link_binding_failed" | null, barred: Barred): Use {
+    const checked = this.check(tokenHash, now, limits, binding, barred);
     if (!checked.ok) return checked;
     const { record } = checked;
-    const counted = this.update(record, { fetches: record.fetches + 1, firstFetchAt: record.firstFetchAt ?? now });
-    return { ok: true, record: counted };
+    const counted = { fetches: record.fetches + 1, firstFetchAt: record.firstFetchAt ?? now };
+    const stored = readsInRanges(record.purpose) && record.firstFetchAt !== null;
+    return { ok: true, record: stored ? { ...record, ...counted } : this.update(record, counted) };
   }
 
   /** Writes `change` onto the stored record with `record`'s hash; call in the same synchronous step as the read. */
@@ -60,12 +79,10 @@ export class LinkLedger {
     return next;
   }
 
-  revokeAll(): number {
-    const records = this.all();
+  revokeAll(): void {
     this.kv.put(
       KEY,
-      records.map((r) => ({ ...r, revoked: true })),
+      this.all().map((r) => ({ ...r, revoked: true })),
     );
-    return records.filter((r) => !r.revoked).length;
   }
 }

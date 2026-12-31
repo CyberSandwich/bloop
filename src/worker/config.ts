@@ -8,72 +8,89 @@ import type { Keks } from "./auth/vault.ts";
 import { type AccountConfig, accountVars, OIDC_VARS, type OidcConfig, type OidcProvider } from "./config/account.ts";
 import { coreVars, isLocalOrigin } from "./config/core.ts";
 import { type LibraryConfig, libraryVars } from "./config/library.ts";
+import { publicPagesVars } from "./config/public-pages.ts";
 import { spendVars } from "./config/spend.ts";
-import type { MachineConfig } from "./machine.ts";
+import { CLAIM_MAX_WAITS, type MachineConfig } from "./machine.ts";
 import { THUMB_ORIGIN } from "./yt-thumb.ts";
 
 export type { AccountConfig, OidcConfig, OidcProvider };
 export { isLocalOrigin };
 
-const schema = z.object({ ...coreVars, ...libraryVars, ...accountVars, ...spendVars }).superRefine((v, ctx) => {
-  const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
-  const test = v.TEST_TIMING === "1";
-  if (v.FILE_SOURCE === "graph") {
-    // Fails closed: the Graph source never runs on a partial configuration.
-    if (!v.ENTRA_CLIENT_ID) issue("ENTRA_CLIENT_ID", "required when FILE_SOURCE=graph");
-    if (!v.ENTRA_CLIENT_SECRET) issue("ENTRA_CLIENT_SECRET", "required when FILE_SOURCE=graph");
-    if (!v.COOKIE_KEY) issue("COOKIE_KEY", "required when FILE_SOURCE=graph");
-    if (!v.TOKEN_KEKS?.[v.TOKEN_KEK_CURRENT]) issue("TOKEN_KEKS", "must hold TOKEN_KEK_CURRENT when FILE_SOURCE=graph");
-    if (!v.ENTRA_AUTHORITY.startsWith("https://") && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-      issue("ENTRA_AUTHORITY", "must be https");
+const schema = z
+  .object({ ...coreVars, ...libraryVars, ...accountVars, ...spendVars, ...publicPagesVars })
+  .superRefine((v, ctx) => {
+    const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    const test = v.TEST_TIMING === "1";
+    if (v.FILE_SOURCE === "graph") {
+      // Fails closed: the Graph source never runs on a partial configuration.
+      if (!v.ENTRA_CLIENT_ID) issue("ENTRA_CLIENT_ID", "required when FILE_SOURCE=graph");
+      if (!v.ENTRA_CLIENT_SECRET) issue("ENTRA_CLIENT_SECRET", "required when FILE_SOURCE=graph");
+      if (!v.COOKIE_KEY) issue("COOKIE_KEY", "required when FILE_SOURCE=graph");
+      if (!v.TOKEN_KEKS?.[v.TOKEN_KEK_CURRENT])
+        issue("TOKEN_KEKS", "must hold TOKEN_KEK_CURRENT when FILE_SOURCE=graph");
+      if (!v.ENTRA_AUTHORITY.startsWith("https://") && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+        issue("ENTRA_AUTHORITY", "must be https");
+      }
+      if (!v.ENTRA_SCOPES.split(/\s+/).includes("openid")) issue("ENTRA_SCOPES", "must include openid");
     }
-    if (!v.ENTRA_SCOPES.split(/\s+/).includes("openid")) issue("ENTRA_SCOPES", "must include openid");
-  }
-  for (const [id, secret] of Object.values(OIDC_VARS)) {
-    if (Boolean(v[id]) !== Boolean(v[secret])) issue(id, "the client id and secret are set together");
-    if (v[id] && !v.COOKIE_KEY) issue("COOKIE_KEY", "required when a sign-in provider is set");
-  }
-  if (v.DEV_MAILBOX === "1" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("DEV_MAILBOX", "refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.DEV_LOCAL === "1" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("DEV_LOCAL", "refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.R2_DEV_ENDPOINT && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("R2_DEV_ENDPOINT", "refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.YT_THUMB_ORIGIN && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("YT_THUMB_ORIGIN", "refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.FILE_SOURCE === "mock" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("FILE_SOURCE", "mock refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.CONVERT_MODE === "stub" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    issue("CONVERT_MODE", "stub refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (v.FILE_ORIGIN) {
-    if (new URL(v.FILE_ORIGIN).origin === new URL(v.PUBLIC_ORIGIN).origin) {
-      issue("FILE_ORIGIN", "must differ from PUBLIC_ORIGIN");
+    for (const [id, secret] of Object.values(OIDC_VARS)) {
+      if (Boolean(v[id]) !== Boolean(v[secret])) issue(id, "the client id and secret are set together");
+      if (v[id] && !v.COOKIE_KEY) issue("COOKIE_KEY", "required when a sign-in provider is set");
     }
-    if (!v.FILE_ORIGIN.startsWith("https://") && !isLocalOrigin(v.FILE_ORIGIN)) issue("FILE_ORIGIN", "must be https");
-  }
-  if (test && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
-    return issue("TEST_TIMING", "refused: PUBLIC_ORIGIN is not a local address");
-  }
-  if (test) return;
-  if (v.CODE_TTL_SECONDS < 30) issue("CODE_TTL_SECONDS", "at least 30");
-  if (v.CODE_GRACE_SECONDS < 5) issue("CODE_GRACE_SECONDS", "at least 5");
-  if (v.CLAIM_TIMEOUT_SECONDS < 60) issue("CLAIM_TIMEOUT_SECONDS", "at least 60");
-  // Under 2 minutes the typed time is usable about 1 s in 60 and every preset is hidden.
-  const min = 2;
-  if (v.SESSION_MAX_MINUTES < min || v.SESSION_MAX_MINUTES > 720) issue("SESSION_MAX_MINUTES", `${min} to 720`);
-  if (v.DEMO_MAX_MINUTES < min || v.DEMO_MAX_MINUTES > v.SESSION_MAX_MINUTES) {
-    issue("DEMO_MAX_MINUTES", `${min} to SESSION_MAX_MINUTES`);
-  }
-  if (v.SESSION_DEFAULT_MINUTES < min || v.SESSION_DEFAULT_MINUTES > v.SESSION_MAX_MINUTES) {
-    issue("SESSION_DEFAULT_MINUTES", `${min} to SESSION_MAX_MINUTES`);
-  }
-});
+    if (v.DEV_MAILBOX === "1" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("DEV_MAILBOX", "refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.DEV_LOCAL === "1" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("DEV_LOCAL", "refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.YT_THUMB_ORIGIN && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("YT_THUMB_ORIGIN", "refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.FILE_SOURCE === "mock" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("FILE_SOURCE", "mock refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.CONVERT_MODE === "stub" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("CONVERT_MODE", "stub refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.PUBLIC_CHECKS === "stub" && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      issue("PUBLIC_CHECKS", "stub refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (v.FILE_ORIGIN) {
+      if (new URL(v.FILE_ORIGIN).origin === new URL(v.PUBLIC_ORIGIN).origin) {
+        issue("FILE_ORIGIN", "must differ from PUBLIC_ORIGIN");
+      }
+      if (!v.FILE_ORIGIN.startsWith("https://") && !isLocalOrigin(v.FILE_ORIGIN)) issue("FILE_ORIGIN", "must be https");
+    }
+    if (v.PUBLIC_PAGES_ORIGIN) {
+      // The app's own address is for the owner's pages alone: public/gate.ts keeps `on` from it.
+      if (v.FILE_ORIGIN && new URL(v.FILE_ORIGIN).origin === v.PUBLIC_PAGES_ORIGIN) {
+        issue("PUBLIC_PAGES_ORIGIN", "must differ from FILE_ORIGIN");
+      }
+      if (!v.PUBLIC_PAGES_ORIGIN.startsWith("https://") && !isLocalOrigin(v.PUBLIC_PAGES_ORIGIN)) {
+        issue("PUBLIC_PAGES_ORIGIN", "must be https");
+      }
+    }
+    if (test && !isLocalOrigin(v.PUBLIC_ORIGIN)) {
+      return issue("TEST_TIMING", "refused: PUBLIC_ORIGIN is not a local address");
+    }
+    if (test) return;
+    if (v.CODE_TTL_SECONDS < 30) issue("CODE_TTL_SECONDS", "at least 30");
+    if (v.CODE_GRACE_SECONDS < 5) issue("CODE_GRACE_SECONDS", "at least 5");
+    if (v.CLAIM_TIMEOUT_SECONDS < 60) issue("CLAIM_TIMEOUT_SECONDS", "at least 60");
+    // Under 2 minutes the typed time is usable about 1 s in 60 and every preset is hidden.
+    const min = 2;
+    if (v.SESSION_MAX_MINUTES < min || v.SESSION_MAX_MINUTES > 720) issue("SESSION_MAX_MINUTES", `${min} to 720`);
+    if (v.DEMO_MAX_MINUTES < min || v.DEMO_MAX_MINUTES > v.SESSION_MAX_MINUTES) {
+      issue("DEMO_MAX_MINUTES", `${min} to SESSION_MAX_MINUTES`);
+    }
+    // The pages warn 5 minutes before the end, after the server has asked whether a film runs.
+    if (v.SESSION_IDLE_MINUTES < 10 || v.SESSION_IDLE_MINUTES > v.SESSION_MAX_MINUTES) {
+      issue("SESSION_IDLE_MINUTES", "10 to SESSION_MAX_MINUTES");
+    }
+    if (v.SESSION_APART_MINUTES < v.SESSION_IDLE_MINUTES || v.SESSION_APART_MINUTES > v.SESSION_MAX_MINUTES) {
+      issue("SESSION_APART_MINUTES", "SESSION_IDLE_MINUTES to SESSION_MAX_MINUTES");
+    }
+  });
 
 /** Every variable the Worker parses, each with its `.describe()` meaning; docs point here instead of listing them. */
 export const CONFIG_VARS = schema.shape;
@@ -91,9 +108,6 @@ export interface GraphConfig {
 
 /** Secrets of the v4 features, each null while unset; a feature that needs one fails closed without it. */
 interface V4Secrets {
-  r2AccountId: string | null;
-  r2AccessKeyId: string | null;
-  r2SecretAccessKey: string | null;
   fileTokenKey: string | null;
   fileTokenKeyPrevious: string | null;
   codePepper: string | null;
@@ -130,17 +144,16 @@ export interface Config {
   itExportToken: string | null;
   downloadHosts: string[];
   graph: GraphConfig | null;
-  codeLength: number;
   uploadTimeoutSeconds: number;
-  /** The live cap: the latest a session may end, from approval. */
+  /** The longest a live session stays open without the phone, and the most the phone sets at once. */
   sessionMaxMinutes: number;
   /** The demo cap. */
   demoMaxMinutes: number;
-  /** The length a session starts with, before the mode's cap. */
-  sessionDefaultMinutes: number;
+  /** A session ends this long after the last act in it. */
+  sessionIdleMinutes: number;
   /**
-   * The longest a session can last from its claim (two claim windows, an upload, the live cap): the backstops that
-   * close a lost session row or delete a leftover guest object wait at least this long (architecture 4.3).
+   * The longest a session lasts from its claim with no press of the phone after approval (two claim windows, an upload,
+   * the time alone). A row older than this is asked after (retention.ts): one in use may be of any age.
    */
   longestSessionMs: number;
   demoEnabled: boolean;
@@ -153,8 +166,6 @@ export interface Config {
   demoHoldMs: number;
   guestStorageBudgetBytes: number;
   guestSessionMaxBytes: number;
-  r2ClassAMonthlyCap: number;
-  r2ClassBMonthlyCap: number;
   /** Test only: the platform rate-limit bindings are skipped; the exact limits in the objects stay on. */
   testTiming: boolean;
   devLocal: boolean;
@@ -163,6 +174,13 @@ export interface Config {
   library: LibraryConfig;
   account: AccountConfig;
   secrets: V4Secrets;
+  publicPages: {
+    origin: string | null;
+    webRiskKey: string | null;
+    shield: { user: string | null; pass: string | null; testHash: string | null };
+    /** Test only: made-up lists in place of the providers. */
+    standIns: boolean;
+  };
   /** An authed screen socket heard from within this is live (the OPEN-02 binding); TEST_TIMING shortens it. */
   socketSilenceMs: number;
   machine: MachineConfig;
@@ -232,32 +250,29 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
               cookieKey: v.COOKIE_KEY,
             }
           : null,
-      codeLength: v.CODE_LENGTH,
       uploadTimeoutSeconds: v.UPLOAD_TIMEOUT_SECONDS,
       sessionMaxMinutes: v.SESSION_MAX_MINUTES,
       demoMaxMinutes: v.DEMO_MAX_MINUTES,
-      sessionDefaultMinutes: v.SESSION_DEFAULT_MINUTES,
-      longestSessionMs: secToMs(2 * v.CLAIM_TIMEOUT_SECONDS + v.UPLOAD_TIMEOUT_SECONDS + v.SESSION_MAX_MINUTES * 60),
+      sessionIdleMinutes: v.SESSION_IDLE_MINUTES,
+      // A claim the phone keeps renewing, then an offer (machine.ts nextDeadline).
+      longestSessionMs: secToMs(
+        (CLAIM_MAX_WAITS + 1) * v.CLAIM_TIMEOUT_SECONDS + v.UPLOAD_TIMEOUT_SECONDS + v.SESSION_MAX_MINUTES * 60,
+      ),
       demoEnabled: v.DEMO_ENABLED === "true",
       guestDrop: v.GUEST_DROP,
       guestMaxBytes: v.GUEST_MAX_BYTES,
       demoGuestMaxBytes: v.DEMO_GUEST_MAX_BYTES,
       demoMaxConcurrent: v.DEMO_MAX_CONCURRENT,
       demoMaxPerIp: v.DEMO_MAX_PER_IP,
-      demoHoldMs: secToMs(v.CLAIM_TIMEOUT_SECONDS + v.DEMO_MAX_MINUTES * 60),
+      demoHoldMs: secToMs(CLAIM_MAX_WAITS * v.CLAIM_TIMEOUT_SECONDS + v.DEMO_MAX_MINUTES * 60),
       guestStorageBudgetBytes: v.GUEST_STORAGE_BUDGET_BYTES,
       guestSessionMaxBytes: v.GUEST_SESSION_MAX_BYTES,
-      r2ClassAMonthlyCap: v.R2_CLASS_A_MONTHLY_CAP,
-      r2ClassBMonthlyCap: v.R2_CLASS_B_MONTHLY_CAP,
       testTiming: v.TEST_TIMING === "1",
       devLocal: v.DEV_LOCAL === "1",
       thumbOrigin: v.YT_THUMB_ORIGIN ? new URL(v.YT_THUMB_ORIGIN).origin : THUMB_ORIGIN,
       library: {
         fileOrigin: v.FILE_ORIGIN ?? null,
-        uploadMode: v.UPLOAD_MODE,
-        r2DevEndpoint: v.R2_DEV_ENDPOINT ?? null,
         partBytes: v.UPLOAD_PART_BYTES,
-        urlTtlSeconds: v.UPLOAD_URL_TTL_SECONDS,
         quotaBytes: v.LIBRARY_QUOTA_BYTES,
         maxFileBytes: v.LIBRARY_MAX_FILE_BYTES,
         maxFiles: v.LIBRARY_MAX_FILES,
@@ -283,14 +298,21 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
         oidc: oidcOf(v),
       },
       secrets: {
-        r2AccountId: v.R2_ACCOUNT_ID ?? null,
-        r2AccessKeyId: v.R2_ACCESS_KEY_ID ?? null,
-        r2SecretAccessKey: v.R2_SECRET_ACCESS_KEY ?? null,
         fileTokenKey: v.FILE_TOKEN_KEY ?? null,
         fileTokenKeyPrevious: v.FILE_TOKEN_KEY_PREVIOUS ?? null,
         codePepper: v.CODE_PEPPER ?? null,
         turnstileSecret: v.TURNSTILE_SECRET_KEY ?? null,
         tallySecret: v.TALLY_SIGNING_SECRET ?? null,
+      },
+      publicPages: {
+        origin: v.PUBLIC_PAGES_ORIGIN ?? null,
+        webRiskKey: v.WEB_RISK_KEY ?? null,
+        shield: {
+          user: v.SHIELD_USERNAME ?? null,
+          pass: v.SHIELD_PASSWORD ?? null,
+          testHash: v.SHIELD_TEST_HASH ?? null,
+        },
+        standIns: v.PUBLIC_CHECKS === "stub",
       },
       socketSilenceMs: v.TEST_TIMING === "1" ? TEST_SILENCE_MS : SILENCE_MS,
       machine: {
@@ -300,6 +322,10 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
         closeAfterSeconds: CLOSE_AFTER_SECONDS,
         maxCodesPerMinute: MAX_CODES_PER_MINUTE,
         endedMinSeconds: ENDED_MIN_SECONDS,
+        idleSeconds: v.SESSION_IDLE_MINUTES * 60,
+        apartSeconds: v.SESSION_APART_MINUTES * 60,
+        aloneSeconds: v.SESSION_MAX_MINUTES * 60,
+        demoMaxSeconds: v.DEMO_MAX_MINUTES * 60,
       },
     },
   };
@@ -308,6 +334,12 @@ export function parseConfig(env: Record<string, unknown>): ConfigResult {
 const cache = new WeakMap<object, ConfigResult>();
 
 /** Parses once per env object. */
+/** `to`, a copy of `from` that differs in no var, under the configuration already read for `from`. */
+export function sameConfig<T extends object>(from: object, to: T): T {
+  cache.set(to, configFor(from));
+  return to;
+}
+
 export function configFor(env: object): ConfigResult {
   let result = cache.get(env);
   if (!result) {

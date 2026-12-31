@@ -1,11 +1,24 @@
 // The one pre-flight of a picked or dropped file, before a byte moves: its type (the format table), then its size. The
 // library's intake and the phone's Add a File both ask it; each adds its own caps (the quota, the session's places).
 // The server checks again, and the bytes themselves (DROP-02).
-import { glyphOf, isFormat } from "../shared/formats.js";
+import { EXTS, glyphOf, isFormat, isModule } from "../shared/formats.js";
 import { MIB } from "../shared/units.js";
 
 /** Not a type bloop stores: a HEIC is sent only as the JPEG this browser can make of it (design.md, Upload). */
 export const HEIC = /\.(heic|heif)$/i;
+
+const accept = (/** @type {readonly string[]} */ exts) => exts.map((ext) => `.${ext}`).join(",");
+/** What the Library takes: every type the format table names, a module file only while the server says modules are on. @param {{modules?: string} | undefined} switches */
+export const libraryAccept = (switches) => accept(EXTS.filter((ext) => switches?.modules === "on" || !isModule(ext)));
+/** What it offers where only a picture will do. */
+export const PICTURE_ACCEPT = accept(EXTS.filter((ext) => glyphOf(ext) === "image"));
+/**
+ * The phone's: with no HEIC in it an iPhone hands a photo over as a JPEG, which any browser can send (core/photo.js).
+ * No module either: no file added in a session is one (routes/stage.ts). A guest's is the same: what the server does not
+ * take from one it refuses in words, before a byte moves.
+ */
+const PHONE_EXTS = EXTS.filter((ext) => !HEIC.test(`.${ext}`) && !isModule(ext));
+export const PHONE_ACCEPT = accept(PHONE_EXTS);
 
 /** @param {string} name @returns {string} the extension, lower case, without its dot; "" for none */
 const extOf = (name) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";

@@ -9,20 +9,22 @@ import { failedTile, kindTile, pictureOr, ringTile, setRing } from "../core/tile
 import { byId, el } from "../core/ui.js";
 import { COLS, colsOf, lineTwo, measureColumns, spreadColumns } from "./columns.js";
 import { glyph } from "./glyph.js";
-import { picking, searching, sideShown } from "./state.js";
-import { isLink, listing, orderOf } from "./tree.js";
+import { choosing, dimmed, marked, picking, REPAINTS, searching, sideShown } from "./state.js";
+import { isLink, listing, orderOf, placeName, placeOf, tickable } from "./tree.js";
+import { localDayStart } from "./when.js";
 
 /** Folders show up to this many items on their icon; more read "99+". */
 const COUNT_MAX = 99;
 const SKELETON_ROWS = 8;
 
-/** What a row's picture is: a folder with its count, the ring (converting or uploading), the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it */
-export function picture(it) {
+/** What a row's picture is: a folder with its count, the ring (converting or uploading), the failed tile, the file's own picture (a link's is its site's icon), or its kind's tile. @param {Item} it @param {boolean} [bare] */
+export function picture(it, bare = false) {
   if (it.isFolder) {
     const count = it.count > COUNT_MAX ? `${COUNT_MAX}+` : String(it.count);
     return [glyph("folder", "fm-folder"), el("span", { class: "fm-folder fm-fc", "aria-hidden": "true" }, [count])];
   }
-  if (it.status === "converting") return [ringTile(it.progress, F.converting)];
+  // A list with no library behind it is never told how far a conversion is: the file keeps its own tile, and its line says Preparing.
+  if (it.status === "converting" && !bare) return [ringTile(it.progress, F.converting)];
   // How far an upload is comes from `sent` (paintUp), in place.
   if (it.status === "uploading") return [ringTile(0, F.uploading)];
   if (it.status === "failed") return [failedTile("thumb", F.failed)];
@@ -47,22 +49,64 @@ function cell(c, text) {
   return node;
 }
 
-/** Whether a row has its "more" button: every row's in the Library, a chooser's own added rows alone. @param {Item} it @param {State} s */
-const hasMore = (it, s) => !s.chooser || s.mine.has(it.id);
+/** Whether a row has its "more" button: every row's, but on a chooser's phone, which shows it on those it added alone (a long press has every row's menu). @param {Item} it @param {State} s */
+const hasMore = (it, s) => !s.chooser || s.layout !== "phone" || s.mine.has(it.id);
 
 /**
- * Why a failed row failed, in words, where the list has them: a chooser's add carries its own (phone/feed.js passes the
+ * What a row waits for (`waits`), or why a failed one failed, in words, where the list has them: a chooser's add carries its own (phone/feed.js passes the
  * add's reason as its code); a Library file's code is worded by the pane (detail.js failLine), so its row has none.
  * @param {Item} it @param {State} s
  */
-const reasonOf = (it, s) => (it.status === "failed" && s.chooser ? (it.code ?? "") : "");
+const reasonOf = (it, s) =>
+  (it.status === "failed" && (s.bare || s.mine.has(it.id)) ? it.code : s.waits?.get(it.id)) ?? "";
+
+/**
+ * A row's second line. With no library behind the list it says there that a deck's slides are still being made, or not today, and a link names its host alone:
+ * shown whole, a path would push the row's own words away. @param {Item} it @param {State} s @param {string[]} cols
+ */
+function under(it, s, cols) {
+  if (s.bare && it.status === "converting") return (it.code && s.heldLine) || F.converting;
+  return s.bare && isLink(it) && it.url ? new URL(it.url).hostname : lineTwo(it, s.view, cols, s.now);
+}
+
+/** The button at a row's end: its ⋯, or while picking a folder's arrow (library.css). @param {string} cls @param {string} act @param {string} id @param {string} label @param {string} icon */
+const endButton = (cls, act, id, label, icon) =>
+  el(
+    "button",
+    {
+      class: `row-act ${cls}`,
+      type: "button",
+      "data-act": act,
+      "data-id": id,
+      tabindex: "-1",
+      "aria-label": label,
+      title: act === "more" ? F.more : label,
+    },
+    [glyph(icon)],
+  );
 
 /** One row's face, its parts fixed by `it` and the view's columns; the selection is painted over it later. @param {Item} it @param {number} depth @param {boolean} open @param {State} s @param {string[]} cols */
 function rowFace(it, depth, open, s, cols) {
   const tree = it.isFolder && s.view !== "trash";
+  const reason = reasonOf(it, s);
+  const line = reason || under(it, s, cols);
+  // Beside columns a module's line says what it is alone, a broken-off upload's what it waits for (its label); the
+  // phone's goes on with the rest.
+  const told = !!(it.module || it.paused);
+  const making = s.bare && it.status === "converting";
   const row = fileRow({
-    cls: [it.status !== "ready" && "is-off", it.status === "uploading" && "upload", isLink(it) && "is-link"],
+    tag: it.link ? "a" : "div",
+    cls: [
+      dimmed(s, it) && "is-off",
+      it.status === "uploading" && "upload",
+      isLink(it) && "is-link",
+      isLink(it) && s.bare && "is-host",
+      told && "is-told",
+      making && "is-making",
+      choosing(s) && !tickable(it) && "no-tick",
+    ],
     attrs: {
+      ...it.link,
       role: "treeitem",
       "data-id": it.id,
       "aria-level": String(depth + 1),
@@ -73,45 +117,32 @@ function rowFace(it, depth, open, s, cols) {
     },
     lead: depth ? [el("span", { class: "fm-indent" })] : [],
     pic: { role: "checkbox", "aria-checked": "false", "aria-label": F.selectItem(it.name), "data-act": "pic" },
-    picture: [
-      ...picture(it),
-      ...(tree ? [glyph("chevron-right", "fm-chev"), el("span", { class: "fm-mark" }, [glyph("chevron-right")])] : []),
-    ],
+    picture: [...picture(it, s.bare), ...(tree ? [el("span", { class: "fm-mark" }, [glyph("chevron-right")])] : [])],
     name: it.name,
-    line: reasonOf(it, s)
-      ? el("span", { class: "small fm-line2 fm-reason" }, [reasonOf(it, s)])
-      : el("span", { class: "small fm-line2" }, [lineTwo(it, s.view, cols, s.now)]),
+    ext: it.ext,
+    line: el("span", { class: `small fm-line2${reason ? " fm-reason" : ""}`, title: line }, [
+      ...(told && !reason && line.startsWith(it.label)
+        ? [it.label, el("span", { class: "fm-line2-rest" }, [line.slice(it.label.length)])]
+        : [line]),
+    ]),
     end: [
       el(
         "span",
         { class: "fm-cols" },
         cols.map((c) => cell(c, COLS[c]?.value(it, s.now) ?? "")),
       ),
-      el(
-        "span",
-        { class: "fm-act" },
-        hasMore(it, s)
-          ? [
-              el(
-                "button",
-                {
-                  class: "row-act fm-more",
-                  type: "button",
-                  "data-act": "more",
-                  "data-id": it.id,
-                  tabindex: "-1",
-                  "aria-label": F.moreFor(it.name),
-                  title: F.more,
-                },
-                [glyph("ellipsis")],
-              ),
-            ]
-          : tree
-            ? [glyph("chevron-right")]
-            : [],
-      ),
+      el("span", { class: "fm-act" }, [
+        ...(tree
+          ? [endButton("fm-fold", "toggle-open", it.id, (open ? F.closeNamed : F.openNamed)(it.name), "chevron-right")]
+          : []),
+        ...(hasMore(it, s)
+          ? [endButton(`fm-more${s.mine.has(it.id) ? " is-mine" : ""}`, "more", it.id, F.moreFor(it.name), "ellipsis")]
+          : []),
+      ]),
     ],
   });
+  // What a chooser's rows have besides (phone/dress.js).
+  if (s.view !== "trash") s.dress?.(row, it);
   row.style.setProperty("--depth", String(depth));
   return row;
 }
@@ -124,28 +155,29 @@ function stubRow(tag, attrs, icon, label, line, depth = 0) {
   return row;
 }
 
-/** The empty folder's one row, Add Files into `dest` (the library's top is "root"), at the `depth` of the rows it stands for. @param {string | null} dest @param {number} [depth] */
+/** The empty folder's one row, Add into `dest` (the library's top is "root"), at the `depth` of the rows it stands for. @param {string | null} dest @param {number} [depth] */
 const addRow = (dest, depth = 0) =>
   stubRow(
     "button",
-    { type: "button", "data-act": "upload-to", "data-id": dest ?? "root", "data-drop": dest ?? "root" },
+    { type: "button", "data-act": "add-to", "data-id": dest ?? "root", "data-drop": dest ?? "root" },
     "plus",
-    F.addFiles,
+    F.add,
     undefined,
     depth,
   );
 
 /**
- * An empty folder's one row: Add Files in the Library. A chooser adds from the device into the pick, never into a
- * folder, so its empty list offers the same Add Files (its add-file command) and an empty folder in it a plain row.
+ * An empty folder's one row: Add in the Library, a plain one in Trash. With no library behind the list files are added to it, never
+ * into a folder, so empty it offers Add Files (its upload command) and an empty folder in it a plain row; one the page keeps
+ * folders for (`keeps`) is as the Library's.
  * @param {State} s @param {string | null} dest @param {number} [depth]
  */
 const emptyRow = (s, dest, depth = 0) =>
-  !s.chooser
+  (!s.bare || s.keeps) && !s.guest && s.view !== "trash"
     ? addRow(dest, depth)
-    : dest
+    : dest || !s.bare || s.view === "trash"
       ? stubRow("div", {}, "minus", F.none, undefined, depth)
-      : stubRow("button", { type: "button", "data-act": "add-file" }, "plus", F.addFiles);
+      : stubRow("button", { type: "button", "data-act": "upload" }, "plus", F.addFiles);
 
 /** The order the header marks: Recents' Last Used, a view's own sort, none while searching. @param {State} s */
 const sortShown = (s) =>
@@ -153,7 +185,7 @@ const sortShown = (s) =>
 
 /**
  * The header: the sidebar's toggle, a button per heading (Recents and a search have their one order, so their headings are
- * labels), the preview pane's toggle. A chooser has no sidebar and keeps its pane, so it has neither toggle.
+ * labels), the preview pane's toggle. A guest has no sidebar, a session's list neither.
  * @param {State} s @param {string[]} cols
  */
 function header(s, cols) {
@@ -176,7 +208,7 @@ function header(s, cols) {
     return node;
   };
   return el("div", { class: "fm-head", "data-head": "" }, [
-    ...(s.chooser
+    ...(s.guest || s.show
       ? []
       : [
           el(
@@ -198,7 +230,7 @@ function header(s, cols) {
     el(
       "span",
       { class: "fm-act" },
-      s.chooser
+      s.show
         ? []
         : [
             el(
@@ -217,12 +249,15 @@ function header(s, cols) {
   ]);
 }
 
+/** A type's name as the sidebar says it: side.js, which alone opens one, brings the words. */
+export const names = { group: (/** @type {string} */ key) => key };
+
 /** @param {State} s */
 function labelOf(s) {
   if (s.view === "trash") return F.trash;
   if (s.view === "recents") return F.recents;
-  if (s.view === "kind") return s.group ?? "";
-  return (s.folder ? s.tree?.byId.get(s.folder)?.name : null) ?? F.rootName;
+  if (s.view === "kind") return names.group(s.group ?? "");
+  return placeName(s, placeOf(s));
 }
 
 /** What a lazy region puts round a redraw so the rows move (core/motion.js): each takes the draw and runs it, as it does until one is in. */
@@ -247,11 +282,15 @@ export function mountList(store) {
   let body = [];
   /** The rows drawn, by id, each with what its face was made from. @type {Map<string, {sig: string, node: HTMLElement}>} */
   const drawn = new Map();
+  /** What paintSelection last put on each row, so a step of the arrows writes to two rows, not to all. @type {WeakMap<Element, string>} */
+  const painted = new WeakMap();
 
   /** @param {Node} node @param {number} depth @param {State} s @param {string[]} cols @returns {HTMLElement[]} */
   function rowsOf({ item, kids }, depth, s, cols) {
     const open = kids !== null;
-    const sig = JSON.stringify([item, depth, open, s.view, cols, hasMore(item, s)]);
+    // The day is in it: past midnight, Today is Yesterday.
+    const day = localDayStart(s.now);
+    const sig = JSON.stringify([item, depth, open, s.view, cols, hasMore(item, s), s.waits?.get(item.id), day, s.bare]);
     let held = drawn.get(item.id);
     if (held?.sig !== sig) {
       held = { sig, node: rowFace(item, depth, open, s, cols) };
@@ -273,7 +312,7 @@ export function mountList(store) {
       return;
     }
     const cols = colsOf(s.view, s.cols);
-    const sig = JSON.stringify([s.view, sortShown(s), searching(s), cols, s.chooser]);
+    const sig = JSON.stringify([s.view, sortShown(s), searching(s), cols, s.chooser, !!s.show]);
     if (!head || sig !== headSig) {
       const held = head?.contains(document.activeElement) ? document.activeElement?.getAttribute("data-c") : null;
       const next = header(s, cols);
@@ -296,6 +335,7 @@ export function mountList(store) {
     files.classList.toggle("fm-trash", s.view === "trash");
     const cols = colsOf(s.view, s.cols);
     const held = document.activeElement?.closest(".fm-row")?.getAttribute("data-id");
+    const was = held ? [...files.querySelectorAll(".fm-row")].map((r) => r.getAttribute("data-id")) : [];
     for (const node of body) node.remove();
     card.toggleAttribute("aria-busy", !s.error && (s.loading || !s.tree));
     if (s.error) {
@@ -305,13 +345,13 @@ export function mountList(store) {
         el("div", { class: "fm-skel" }, [el("span", { class: "skel" }), el("span", { class: "skel" })]),
       );
     } else {
-      const nodes = listing(s.tree, { name: s.view, folder: s.folder, group: s.group }, s);
+      const nodes = listing(s.tree, { name: s.view, folder: placeOf(s), group: s.group }, s);
       if (nodes.length === 0 && searching(s)) {
         body = [stubRow("p", { "aria-live": "polite" }, "minus", F.noMatches)];
       } else {
         const tree = el("div", { role: "tree", "aria-label": labelOf(s) });
         if (nodes.length === 0) {
-          tree.append(emptyRow(s, s.folder));
+          tree.append(emptyRow(s, placeOf(s)));
         } else {
           tree.setAttribute("aria-multiselectable", "true");
           tree.append(...nodes.flatMap((n) => rowsOf(n, 0, s, cols)));
@@ -326,23 +366,64 @@ export function mountList(store) {
       spreadColumns(files);
     }
     paintSelection(s);
-    if (held)
-      /** @type {HTMLElement | null} */ (files.querySelector(`.fm-row[data-id="${CSS.escape(held)}"]`))?.focus();
+    if (held) refocus(held, was);
+  }
+
+  /**
+   * Focus stays in the list over a redraw: on the row that had it, or, that row gone (moved, trashed), on the nearest
+   * one that stayed, after it else before it. The page stays
+   * for a row that kept its place, and follows one that has a new one (renamed, sorted).
+   * @param {string} held @param {(string | null)[]} was the rows' ids before the redraw
+   */
+  function refocus(held, was) {
+    const rows = new Map(
+      [...files.querySelectorAll(".fm-row")].map((r) => [r.getAttribute("data-id"), /** @type {HTMLElement} */ (r)]),
+    );
+    const at = was.indexOf(held);
+    const id = [held, ...was.slice(at + 1), ...was.slice(0, at).reverse()].find((i) => rows.has(i)) ?? null;
+    const to = rows.get(id) ?? /** @type {HTMLElement | null} */ (files.querySelector("#list .fm-row, button.fm-add"));
+    /** @type {HTMLElement | null | undefined} */ (to)?.focus({
+      preventScroll: id === held && [...rows.keys()].indexOf(id) === at,
+    });
+    const now = to?.dataset.id;
+    if (now && now !== held) store.set({ focus: now });
   }
 
   /** Selection, focus and the ticks over the rows drawn (and a chooser's previewed row): a run of selected rows joins into one block. @param {State} s */
   function paintSelection(s) {
     const ticks = picking(s);
-    const first = orderOf(s)[0];
+    // Trash offers nothing.
+    const marks = marked.covered(store.behind.get().tree, s.view === "trash" ? [] : s.preselected);
     const rows = [...list.querySelectorAll(".fm-row")];
+    // Tab reaches the list at the focused row while it is drawn, else at the first.
+    const stop = rows.some((r) => r.getAttribute("data-id") === s.focus) ? s.focus : orderOf(s)[0];
     for (const r of rows) {
       const row = /** @type {HTMLElement} */ (r);
-      const on = s.sel.has(row.dataset.id ?? "");
+      const id = row.dataset.id ?? "";
+      const [on, peek, some] = [s.sel.has(id), choosing(s) && id === s.peek, !!s.some?.has(id)];
+      const pre = marks.has(id);
+      const face = [on, peek, some, ticks, id === stop, pre].join();
+      if (painted.get(row) === face) continue;
+      painted.set(row, face);
       row.classList.toggle("is-sel", on);
-      row.classList.toggle("is-peek", s.chooser && row.dataset.id === s.peek);
+      row.classList.toggle("is-peek", peek);
       row.setAttribute("aria-selected", String(on));
-      row.querySelector(".fm-pic")?.setAttribute("aria-checked", String(on && ticks));
-      row.tabIndex = row.dataset.id === (s.focus ?? first) ? 0 : -1;
+      const pic = row.querySelector(".fm-pic");
+      // The mark's words float by it on hover (preselect.js), so the row's own tooltip stays off it.
+      if (!pre) row.querySelector(".fm-pre")?.remove();
+      else if (!row.querySelector(".fm-pre")) pic?.append(el("span", { class: "fm-pre", title: "" }));
+      if (pre) row.setAttribute("aria-description", F.preselected);
+      else row.removeAttribute("aria-description");
+      // A chooser's ticks show with Select off too (commands.js `pic`).
+      const shown = on && (ticks || choosing(s));
+      // While nothing is being picked, a folder's picture opens it in place: a button, not a tick.
+      const opens = !ticks && !shown && row.hasAttribute("aria-expanded");
+      const named = !opens ? F.selectItem : row.getAttribute("aria-expanded") === "true" ? F.closeNamed : F.openNamed;
+      pic?.setAttribute("role", opens ? "button" : "checkbox");
+      pic?.setAttribute("aria-label", named(row.title));
+      if (opens) pic?.removeAttribute("aria-checked");
+      else pic?.setAttribute("aria-checked", some ? "mixed" : String(shown));
+      row.tabIndex = id === stop ? 0 : -1;
     }
     joinRuns(rows);
     files.classList.toggle("fm-picking", ticks);
@@ -353,25 +434,10 @@ export function mountList(store) {
     ["error", "view", "found", "sort", "trashSort", "cols", "layout", "sideOpen", "sideHidden", "paneOn", "chooser"],
     paintHead,
   );
-  store.on(
-    [
-      "tree",
-      "loading",
-      "error",
-      "view",
-      "folder",
-      "group",
-      "found",
-      "sort",
-      "trashSort",
-      "cols",
-      "open",
-      "chooser",
-      "mine",
-    ],
-    (s) => move.rows(s, () => paintRows(store.get())),
+  store.on([...REPAINTS, "chooser", "mine", "layout"], (s) => move.rows(s, () => paintRows(store.get())));
+  store.on(["sel", "some", "focus", "multi", "selmode", "chooser", "peek", "preselected"], (s) =>
+    move.pick(() => paintSelection(s)),
   );
-  store.on(["sel", "focus", "multi", "selmode", "chooser", "peek"], (s) => move.pick(() => paintSelection(s)));
   // The store starts loading, so nothing changes to bring the header and skeleton: they are drawn now.
   paintHead(store.get());
   paintRows(store.get());

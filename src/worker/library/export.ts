@@ -36,13 +36,13 @@ interface FileRecord {
   created_at: number;
   updated_at: number;
   last_presented_at: number | null;
-  selected_at: number | null;
   trashed_at: number | null;
   purge_after: number | null;
   disabled_at: number | null;
   pages: number | null;
   has_notes: number | null;
   fonts_missing: string | null;
+  space: string | null;
 }
 
 interface LinkRecord {
@@ -56,6 +56,41 @@ interface LinkRecord {
   updated_at: number;
   trashed_at: number | null;
   purge_after: number | null;
+  space: string | null;
+}
+
+/** The member's public page as its rows have it: what was confirmed, and the draft words and picture beside it. */
+interface PublicRecord {
+  page: {
+    title: string;
+    about: string;
+    draft_title: string | null;
+    draft_about: string | null;
+    draft_picture: string | null;
+    downloads: number;
+    on_at: number | null;
+    searchable: number;
+    publishing: string;
+    created_at: number;
+  };
+  names: { name: string; current: number; until: number | null; created_at: number }[];
+  sections: { id: string; title: string; parent_id: string | null }[];
+  items: {
+    id: string;
+    slug: string;
+    role: string;
+    file_id: string | null;
+    link_id: string | null;
+    section_id: string | null;
+    visibility: string;
+    title: string;
+    about: string | null;
+    calm_at: number | null;
+    live_at: number | null;
+    hidden_at: number | null;
+    created_at: number;
+  }[];
+  gone: { slug: string; at: number }[];
 }
 
 /** Everything the archive is made from; the same snapshot always lays out the same bytes. */
@@ -64,17 +99,51 @@ export interface Snapshot {
   account: AccountRow;
   sessions: { label: string | null; method: string | null; created_at: number }[];
   passkeys: { name: string; created_at: number; last_used_at: number | null; backed_up: number }[];
+  connected: {
+    provider: string;
+    subject: string;
+    email_at_link: string | null;
+    hd: string | null;
+    created_at: number;
+    last_used_at: number | null;
+  }[];
   files: FileRecord[];
   /** Every link, live or in the trash: an address has no bytes, so data.json is all of it. */
   links: LinkRecord[];
   /** The live folders, which place a live file in the archive. */
-  folders: { id: string; parent_id: string | null; name: string }[];
+  folders: { id: string; parent_id: string | null; name: string; space: string | null }[];
+  /** Null for a member who never made a page. */
+  publicPage: PublicRecord | null;
   prefs: Prefs;
   /** The rows `/api/me/audit` shows: `at` is the row's time, `record` the shape that route answers. */
   audit: readonly { at: number; record: unknown }[];
   defaultQuotaBytes: number;
   /** The moment the snapshot stands for: a resume reuses the first run's, so the same archive comes out again. */
   takenAt: number;
+}
+
+async function publicRecord(db: LibDb, userId: string): Promise<PublicRecord | null> {
+  const page = await db
+    .prepare(
+      `SELECT title, about, draft_title, draft_about, draft_picture, downloads, on_at, searchable, publishing, created_at
+       FROM public_page WHERE user_id = ?1`,
+    )
+    .bind(userId)
+    .first<PublicRecord["page"]>();
+  if (!page) return null;
+  const all = async <T>(sql: string) => (await db.prepare(sql).bind(userId).all<T>()).results;
+  return {
+    page,
+    names: await all(
+      "SELECT name, current, until, created_at FROM public_name WHERE user_id = ?1 ORDER BY current = 1 DESC, name",
+    ),
+    sections: await all("SELECT id, title, parent_id FROM public_section WHERE user_id = ?1 ORDER BY position, id"),
+    items: await all(
+      `SELECT id, slug, role, file_id, link_id, section_id, visibility, title, about, calm_at, live_at, hidden_at, created_at
+       FROM public_item WHERE user_id = ?1 ORDER BY position, id`,
+    ),
+    gone: await all("SELECT slug, at FROM public_gone WHERE user_id = ?1 ORDER BY at, slug"),
+  };
 }
 
 export async function takeSnapshot(
@@ -100,10 +169,17 @@ export async function takeSnapshot(
     .prepare("SELECT name, created_at, last_used_at, backed_up FROM passkey WHERE user_id = ?1 ORDER BY created_at, id")
     .bind(userId)
     .all<Snapshot["passkeys"][number]>();
+  const connected = await db
+    .prepare(
+      `SELECT provider, subject, email_at_link, hd, created_at, last_used_at
+       FROM oidc_identity WHERE user_id = ?1 ORDER BY created_at, id`,
+    )
+    .bind(userId)
+    .all<Snapshot["connected"][number]>();
   const files = await db
     .prepare(
       `SELECT f.id, f.folder_id, f.name, f.ext, f.bytes, f.r2_key, f.sha256, f.crc32, f.version, f.status, f.created_at, f.updated_at,
-              f.last_presented_at, f.selected_at, f.trashed_at, f.purge_after, f.disabled_at,
+              f.last_presented_at, f.trashed_at, f.purge_after, f.disabled_at, f.space,
               d.pages, d.has_notes, d.fonts_missing
        FROM library_file f LEFT JOIN derived d ON d.file_id = f.id AND d.version = f.version
        WHERE f.user_id = ?1 AND f.status != 'purged' ORDER BY f.id`,
@@ -112,13 +188,15 @@ export async function takeSnapshot(
     .all<FileRecord>();
   const links = await db
     .prepare(
-      `SELECT id, folder_id, name, url, title, site, created_at, updated_at, trashed_at, purge_after
+      `SELECT id, folder_id, name, url, title, site, created_at, updated_at, trashed_at, purge_after, space
        FROM library_link WHERE user_id = ?1 ORDER BY id`,
     )
     .bind(userId)
     .all<LinkRecord>();
   const folders = await db
-    .prepare("SELECT id, parent_id, name FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL")
+    .prepare(
+      "SELECT id, parent_id, name, space FROM library_folder WHERE user_id = ?1 AND trashed_at IS NULL ORDER BY id",
+    )
     .bind(userId)
     .all<Snapshot["folders"][number]>();
   return {
@@ -126,9 +204,11 @@ export async function takeSnapshot(
     account,
     sessions: sessions.results,
     passkeys: passkeys.results,
+    connected: connected.results,
     files: files.results,
     links: links.results,
     folders: folders.results,
+    publicPage: await publicRecord(db, userId),
     prefs: await prefsOf(db, userId),
     audit: audit.filter((a) => a.at <= takenAt),
     defaultQuotaBytes,
@@ -158,6 +238,55 @@ function folderNames(byId: ReadonlyMap<string, Snapshot["folders"][number]>, id:
   return names;
 }
 
+/** The words and picture that wait for Confirm, or the confirmed ones where nothing waits. */
+const draftOf = ({ page, items }: PublicRecord) => ({
+  title: page.draft_title ?? page.title,
+  about: page.draft_about ?? page.about,
+  // '' is a picture taken away, NULL the confirmed one.
+  pictureFileId:
+    page.draft_picture === null
+      ? (items.find((i) => i.role === "picture")?.file_id ?? null)
+      : page.draft_picture || null,
+});
+
+/** Addresses are paths on the site of the public pages. `downloads` is about every item. */
+const publicOf = (record: PublicRecord) => {
+  const { page, names, sections, items, gone } = record;
+  return {
+    title: page.title,
+    about: page.about,
+    draft: draftOf(record),
+    downloads: page.downloads === 1,
+    onSince: page.on_at,
+    searchable: page.searchable === 1,
+    publishing: page.publishing,
+    createdAt: page.created_at,
+    names: names.map((n) => ({
+      address: `/${n.name}`,
+      current: n.current === 1,
+      forwardsUntil: n.until,
+      createdAt: n.created_at,
+    })),
+    sections: sections.map((s) => ({ id: s.id, title: s.title, parent: s.parent_id })),
+    items: items.map((i) => ({
+      id: i.id,
+      address: `/i/${i.slug}`,
+      use: i.role,
+      fileId: i.file_id,
+      linkId: i.link_id,
+      section: i.section_id,
+      visibility: i.visibility,
+      title: i.title,
+      about: i.about,
+      saidNoViolenceAt: i.calm_at,
+      openedAt: i.live_at,
+      hidden: i.hidden_at !== null,
+      createdAt: i.created_at,
+    })),
+    closedAddresses: gone.map((g) => ({ address: `/i/${g.slug}`, closedAt: g.at })),
+  };
+};
+
 const parseList = (text: string | null): unknown => {
   if (text === null) return [];
   try {
@@ -175,7 +304,7 @@ const readme = (snapshotAt: number, counts: { files: number; trash: number; disa
     "",
     `Files/      your ${counts.files} file${counts.files === 1 ? "" : "s"}, in the folders and with the names they have in your library.`,
     `Trash/      ${counts.trash} file${counts.trash === 1 ? "" : "s"} in your trash, which bloop deletes for good after its retention period.`,
-    "data.json   your account details, sessions, passkeys (names only, no keys), your library preferences, your audit trail (without the exports themselves), one line per file and one per link (an address has no file to hold).",
+    "data.json   your account details, sessions, passkeys (names only, no keys), connected Google or Microsoft accounts, your library preferences, your audit trail (without the exports themselves), one line per file and one per link (an address has no file to hold), each saying whether it lies on your public page, the folders of that page, and the page itself if you made one: its names, sections, what is on it, what waits for your Confirm and the addresses it had.",
     "",
     counts.disabled > 0
       ? `${counts.disabled} file${counts.disabled === 1 ? " was" : "s were"} disabled after a report. ${counts.disabled === 1 ? "It is" : "They are"} listed in data.json and their contents are not included.`
@@ -227,10 +356,6 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
     "Trash",
     live.filter((f) => f.trashed_at !== null),
   );
-  const selected = s.files
-    .filter((f) => f.selected_at !== null)
-    .sort((a, b) => (a.selected_at as number) - (b.selected_at as number) || a.id.localeCompare(b.id));
-  const position = new Map(selected.map((f, i) => [f.id, i + 1]));
   const data = {
     format: EXPORT_FORMAT,
     version: EXPORT_VERSION,
@@ -247,6 +372,14 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
       label: x.label,
       method: x.method,
       createdAt: x.created_at,
+    })),
+    connectedAccounts: s.connected.map((x) => ({
+      provider: x.provider,
+      providerId: x.subject,
+      email: x.email_at_link,
+      domain: x.hd,
+      createdAt: x.created_at,
+      lastUsedAt: x.last_used_at,
     })),
     passkeys: s.passkeys.map((x) => ({
       name: x.name,
@@ -267,10 +400,10 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
       createdAt: f.created_at,
       updatedAt: f.updated_at,
       lastPresentedAt: f.last_presented_at,
-      upNextPosition: position.get(f.id) ?? null,
       trashedAt: f.trashed_at,
       purgeAfter: f.purge_after,
       disabled: f.disabled_at !== null,
+      space: f.space,
       derived: {
         pages: f.pages,
         hasNotes: f.has_notes === null ? null : f.has_notes === 1,
@@ -288,7 +421,13 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
       updatedAt: l.updated_at,
       trashedAt: l.trashed_at,
       purgeAfter: l.purge_after,
+      space: l.space,
     })),
+    // The tree of Your Page as it lies now, the empty folders too, which no file's path names.
+    pageFolders: s.folders.flatMap((f) =>
+      f.space === "page" ? [{ id: f.id, parent: f.parent_id, name: f.name }] : [],
+    ),
+    publicPage: s.publicPage && publicOf(s.publicPage),
     prefs: s.prefs,
     audit: s.audit.map((a) => a.record),
   };
@@ -307,16 +446,17 @@ export async function buildExport(s: Snapshot, tokenKey: string): Promise<BuiltE
   return { archive, etag: await etagFor(tokenKey, s.userId, archive.entries), snapshotAt };
 }
 
-const LEASE_MS = DAY_MS;
+/** How long an ended download may be resumed. How long a running one holds its lease is `EXPORT_LEASE_MS`. */
+const RESUME_MS = DAY_MS;
 
 /**
- * The snapshot moment a stored resume lease names, or null when it does not name a usable one: nothing stored, not
- * plain digits, in the future, or a day old or more (a lease kept without a moment reads as stale).
+ * The snapshot moment a stored resume answer names, or null when it does not name a usable one: nothing stored, not
+ * plain digits, in the future, or `RESUME_MS` old or more.
  */
-export function leaseTakenAt(answer: string | null | undefined, now: number): number | null {
+export function resumeMoment(answer: string | null | undefined, now: number): number | null {
   if (typeof answer !== "string" || !/^\d{1,16}$/.test(answer)) return null;
   const at = Number(answer);
-  return at <= now && at > now - LEASE_MS ? at : null;
+  return at <= now && at > now - RESUME_MS ? at : null;
 }
 
 /** The download's name, from the day it was taken. */

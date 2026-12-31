@@ -1,5 +1,8 @@
 // Error code to HTTP status and user-facing state. Pure: shared by the browser and the Worker.
 /** @import {ErrorCode, PhoneStateKey, ScreenStateKey} from "../../../src/shared/protocol.ts" */
+import { OFFLINE_TITLE, SUPPORT } from "./lines.js";
+
+export * from "./lines.js";
 
 /** @type {Record<ErrorCode, {status: number, phone: PhoneStateKey | null, screen: ScreenStateKey | null}>} */
 export const ERRORS = {
@@ -9,10 +12,12 @@ export const ERRORS = {
   code_expired: { status: 410, phone: "expired", screen: null },
   code_taken: { status: 409, phone: "taken", screen: null },
   rate_limited: { status: 429, phone: "rate_limited", screen: null },
+  guests_paused: { status: 429, phone: "guests_paused", screen: null },
   pairing_invalid: { status: 401, phone: "expired", screen: null },
   screen_gone: { status: 410, phone: "expired", screen: "service_down" },
   wrong_state: { status: 409, phone: "taken", screen: null },
   session_ended: { status: 410, phone: "ended", screen: "ended" },
+  name_refused: { status: 422, phone: "error", screen: null },
   // file source
   auth_required: { status: 401, phone: "first_use", screen: null },
   admin_consent_required: { status: 403, phone: "needs_admin", screen: null },
@@ -34,6 +39,8 @@ export const ERRORS = {
   mint_limit: { status: 429, phone: null, screen: "error" },
   // guest drop
   drop_disabled: { status: 403, phone: "guest_off", screen: null },
+  mp4_only: { status: 415, phone: "error", screen: null },
+  decks_spent: { status: 409, phone: "error", screen: null },
   pass_required: { status: 403, phone: "guest_pass_needed", screen: null },
   length_required: { status: 411, phone: "error", screen: null },
   too_large: { status: 413, phone: "error", screen: null },
@@ -58,29 +65,20 @@ export const ERRORS = {
   network_blocked: { status: 0, phone: "network_blocked", screen: "network_blocked" },
 };
 
-export const SUPPORT = "hi@bloop.here";
 // The support line and service down's, one wording on every page (design.md section 3).
 export const orEmail = (/** @type {string} */ retry) => `${retry}, or email ${SUPPORT}`;
-// Where the actions are buttons (Try Again, Email bloop), the line names neither: DOWN alone.
-export const DOWN = "Something's wrong on Bloop's side";
+/** How a failure of the service's own ends, on the wall, which has no mail app. */
+export const IF_IT_LASTS = `if it lasts, email ${SUPPORT}`;
+// Bloop being down has two wordings, everywhere: no answer came is "Bloop Isn't Responding", one that says it is busy is
+// "Bloop Is Busy". This is the first as a sentence, for a page with no title to put it in.
 export const down = (/** @type {string} */ retry) =>
-  `${DOWN}, ${orEmail(retry.charAt(0).toLowerCase() + retry.slice(1))}`;
-// The one offline wording: a title where there is one, the line alone where there is not.
-export const OFFLINE_TITLE = "You're Offline";
-export const OFFLINE_LINE = "Check your connection, then try again";
+  `Bloop isn't responding, ${orEmail(retry.charAt(0).toLowerCase() + retry.slice(1))}`;
 /** The one offline toast, on every page: amber (the person only has to reconnect), no line. */
 export const OFFLINE_TOAST = /** @type {const} */ ({ title: OFFLINE_TITLE, body: "", tone: "warning" });
 /** Out of space, in the library's toasts and a refused file's. */
 export const NO_SPACE_TITLE = "Not Enough Space";
 export const NO_SPACE_LINE = "Delete files or empty the trash";
-/** The line of a failure that is the service's, not the person's. */
-export const TRY_LATER = "Try again in a moment";
-/** The one string that names the session (design.md section 3). */
-export const SESSION_ENDED = "Session Ended";
-/** A 200 that is not bloop's: the network is the problem, and who can fix it is named. */
-export const BLOCKED = "This Network Blocks Bloop";
 /** A file a daily cap kept from converting, on every page that says so (the library pane, the screen, the phone). */
-export const HELD = "Can't be prepared today";
+export const HELD = "Can't be prepared today, send a PDF";
 /** A file whose conversion was refused or failed for any other reason, on the screen and the phone. */
-export const UNPREPARED = "Can't be prepared";
-export const TYPED_WRONG = "Check the code on the screen";
+export const UNPREPARED = "Can't be prepared, send a PDF";

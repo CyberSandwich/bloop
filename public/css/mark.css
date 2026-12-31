@@ -1,0 +1,51 @@
+/* The mark's host on a page of cards, after card.css, and beside a full-page message (message.css): beside the cards where
+   there is room, large on the left and level with them; elsewhere it stays away until mark-over.css (lazy, core/mark.js) lays
+   it out. mascot.css draws the mark. The cards' own places are here, so none moves when the mark comes. */
+#mascot {
+  display: none;
+  /* how far it rises and sinks */
+  --bob: 42px;
+}
+/* as high as the mark and after it, so over it */
+.column.auth-card,
+#mascot ~ .column.msg {
+  position: relative;
+  z-index: 1;
+}
+@media (min-width: 900px) {
+  body,
+  :has(> #mascot):has(> .column.msg) {
+    grid-template: minmax(0, 1fr) / auto minmax(0, max-content);
+    justify-content: center;
+    column-gap: clamp(64px, 10vw, 160px);
+  }
+  #mascot {
+    display: block;
+    position: relative;
+    /* beside every row, so its height is not the card's row */
+    grid-area: 1 / 1 / -1;
+    width: min(320px, 50vh, 100vw - 560px);
+  }
+  .column.auth-card,
+  #mascot ~ .column.msg {
+    grid-column: 2;
+    width: var(--card, 400px);
+  }
+}
+/* Under the mark: the middle row, on a phone the foot, by the thumb. */
+@media (min-width: 320px) and (max-width: 899.98px) and (min-height: 660px) {
+  body,
+  :has(> #mascot):has(> .column.msg) {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .column.auth-card,
+  #mascot ~ .column.msg {
+    grid-row: 2;
+  }
+  @media (max-width: 639.98px) {
+    body,
+    :has(> #mascot):has(> .column.msg) {
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+  }
+}

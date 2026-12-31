@@ -156,6 +156,13 @@ export async function readJson<T>(
   return parsed.success ? { ok: true, value: parsed.data, text } : { ok: false, response: fail("bad_request") };
 }
 
+/** RFC 6266: an ASCII fallback and the UTF-8 name, so a navigation to a file saves it under its own name. */
+export function attachment(name: string): string {
+  const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
 /** The Bearer credential, or null when the header is missing or not a Bearer. */
 export function bearer(request: Request): string | null {
   const header = request.headers.get("Authorization") ?? "";

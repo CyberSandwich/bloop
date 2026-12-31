@@ -6,18 +6,20 @@ import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { el } from "../core/ui.js";
 import { keyLabel } from "./chords.js";
+import { pickable } from "./chosen.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { commandById } from "./commands.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
-import { sideShown } from "./state.js";
-import { orderOf } from "./tree.js";
+import { MENU_ICONS } from "./menu-icons.js";
+import { sideShown, store } from "./state.js";
 
-const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
+const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS, ...MENU_ICONS });
 
 /**
- * @typedef {{id: string, icon?: string, step?: number, apart?: boolean, tone?: "ink" | "rose", only?: "phone" | "desktop"}} Button
+ * @typedef {{id: string, icon?: string, step?: number, apart?: boolean, tone?: "ink" | "rose", only?: "phone" | "desktop", offered?: boolean}} Button
  *   `step`: the fit step (1 to STEPS) from which it shows its glyph in place of its label, 0 always; `apart`: its own
- *   bubble; `only`: where it shows (the phone has no column header or hover to hold what a desktop's buttons do)
+ *   bubble; `only`: where it shows (the phone has no column header or hover to hold what a desktop's buttons do);
+ *   `offered`: gone, not dimmed, while its command does not apply
  */
 
 /** The fit ladder's steps (library-chrome.css writes each). */
@@ -35,18 +37,24 @@ export function fitSteps(row) {
 }
 
 /**
- * Whether a part of `row` reaches past its content's end: into its end padding too, which scrollWidth does not count.
+ * Whether a part of `row` reaches past its content's end: into its end padding too, which scrollWidth does not count. By
+ * layout offsets, as a part that is still gliding in has its place already.
  * @param {HTMLElement} row
  */
 function overflows(row) {
-  const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
-  return [...row.children].some((k) => k.getBoundingClientRect().right > end + 0.5);
+  const end = row.offsetWidth - Number.parseFloat(getComputedStyle(row).paddingRight);
+  return /** @type {HTMLElement[]} */ ([...row.children]).some((k) => {
+    const left = k.offsetParent === row ? k.offsetLeft : k.offsetLeft - row.offsetLeft;
+    // Offsets are whole px, each rounded by itself.
+    return k.offsetParent !== null && left + k.offsetWidth > end + 1.5;
+  });
 }
 
 /** Everything a button is made from, so it is made again only when one of these changes. @param {Button} b @param {State} s */
 export function faceOf(b, s) {
-  // With every row selected, Select All becomes the way to let them go.
-  const every = b.id === "select-all" && orderOf(s).length > 0 && orderOf(s).every((id) => s.sel.has(id));
+  // With every row selected, Select All becomes the way to let them go, unless that stands beside it (ink).
+  const every =
+    b.id === "select-all" && b.tone !== "ink" && pickable(s).length > 0 && pickable(s).every((id) => s.sel.has(id));
   const command = commandById(every ? "clear-selection" : b.id);
   const moving = s.moving?.ids ?? [];
   const name =
@@ -73,6 +81,8 @@ export function faceOf(b, s) {
 /** @param {ReturnType<typeof faceOf>} f */
 export function buttonEl(f) {
   if (f.id === "n") return el("span", { class: "fm-n" }, [f.name]);
+  const { act } = store.get();
+  if (f.id === "act" && act) return act;
   const classes = [
     "framed",
     f.tone === "ink" && "fm-ink",

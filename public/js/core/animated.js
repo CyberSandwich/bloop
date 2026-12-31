@@ -30,22 +30,19 @@ const MAX_NONCE = 64;
  * @typedef {"unavailable" | "fetch" | "limits" | "hello" | "ready" | "ack" | "navigated" | "error" | "stuck" | "motion"
  *   | "timing" | "diagnostics" | "slides" | "triggers" | "steps"} Reason
  */
-/** @typedef {{page: number, step: number, steps: number, running: boolean}} Shown */
-/** @typedef {{fetch: number, load: number, convert: number, mount: number, total: number}} Split */
+/** @typedef {{page: number, step: number, steps: number}} Shown */
 /**
  * @typedef {object} Handle
  * @property {HTMLIFrameElement} frame the caller places it over the stage
  * @property {(page: number, step: number) => {page: number, step: number, steps: number}} go the first call starts the deck's download; returns the place as resolved
  * @property {() => void} dispose
- * @property {((info: {ms: Split, slides: number}) => void) | null} onReady
- * @property {((shown: Shown) => void) | null} onState the page and build the player reached (running while its last build plays)
+ * @property {(() => void) | null} onReady
+ * @property {((shown: Shown) => void) | null} onState the page and build the player reached
  * @property {((reason: Reason) => void) | null} onFail once, after the frame is gone
  */
 
 /** @param {unknown} v @param {number} max @returns {v is number} */
 const int = (v, max) => Number.isInteger(v) && /** @type {number} */ (v) >= 0 && /** @type {number} */ (v) <= max;
-/** @param {unknown} v */
-const ms = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 
 /**
  * A message from the frame as the schema allows, else null.
@@ -69,11 +66,6 @@ function parse(d) {
             slides: d.slides,
             steps: /** @type {number[]} */ (d.steps),
             diagnostics: d.diagnostics,
-            ms: {
-              load: ms(d.ms?.load),
-              convert: ms(d.ms?.convert),
-              mount: ms(d.ms?.mount),
-            },
           }
         : null;
     case "state":
@@ -160,7 +152,6 @@ export function open(bundleUrl, timing, { host, title }) {
   let fetching = false;
   /** @type {ArrayBuffer | null} */
   let bytes = null;
-  let fetchMs = 0;
   let posted = false;
   let ready = false;
   /** @type {{page: number, step: number} | null} */
@@ -171,7 +162,7 @@ export function open(bundleUrl, timing, { host, title }) {
   let inflight = null;
   let seq = 0;
   let applied = 0;
-  /** @type {{slide: number, step: number, running: boolean, transition: boolean} | null} */
+  /** @type {{slide: number, step: number, transition: boolean} | null} */
   let cur = null;
   let emitted = "";
   /** @type {Record<"hello" | "ready" | "ack" | "settle", ReturnType<typeof setTimeout> | undefined>} */
@@ -233,7 +224,6 @@ export function open(bundleUrl, timing, { host, title }) {
     if (fetching) return;
     fetching = true;
     if (!nonce) after("hello", READY_MS, () => fail("hello"));
-    const t0 = performance.now();
     api
       .call("GET", `${base}deck`, {
         file: true,
@@ -245,7 +235,6 @@ export function open(bundleUrl, timing, { host, title }) {
         if (dead) return;
         if (!res.ok) return fail(res.status === 404 ? "unavailable" : "fetch");
         bytes = await res.value.arrayBuffer();
-        fetchMs = performance.now() - t0;
         sendDeck();
       })
       .catch(() => fail("fetch"));
@@ -287,10 +276,10 @@ export function open(bundleUrl, timing, { host, title }) {
     const w = want();
     if (cur && cur.slide === w.slide && cur.step === w.step) {
       const shown = fromPlayer(pages, cur.slide, cur.step);
-      const key = JSON.stringify([shown, cur.running]);
+      const key = JSON.stringify(shown);
       if (shown && key !== emitted) {
         emitted = key;
-        handle.onState?.({ ...shown, running: cur.running });
+        handle.onState?.(shown);
       }
       calm();
       return;
@@ -331,14 +320,7 @@ export function open(bundleUrl, timing, { host, title }) {
       pages = verdict.pages;
       ready = true;
       stop("ready");
-      handle.onReady?.({
-        ms: {
-          fetch: fetchMs,
-          ...m.ms,
-          total: fetchMs + m.ms.load + m.ms.convert + m.ms.mount,
-        },
-        slides: m.slides,
-      });
+      handle.onReady?.();
       return pump();
     }
     if (m.t === "state") {
@@ -347,7 +329,6 @@ export function open(bundleUrl, timing, { host, title }) {
       cur = {
         slide: m.slide,
         step: m.step,
-        running: m.running,
         transition: m.transition,
       };
       if (inflight && m.seq === inflight.seq) {

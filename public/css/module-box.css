@@ -1,0 +1,243 @@
+/* The box a module stands in during a session: the whole stage on the big screen (viewer-module.js), the slide's place on
+   the phone (core/remote-module.js). What is in it is the module's own sheet's. */
+.frame > .module-stage {
+  position: relative;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--r-list);
+  background: var(--paper);
+  color: var(--ink);
+}
+.is-presenting .frame > .module-stage {
+  border-radius: 0;
+}
+.module-stage .module {
+  position: absolute;
+  inset: 0;
+}
+/* On the phone its controls and their row of buttons each have a place in the box the slide has (presenting.css). */
+.module-remote {
+  display: contents;
+}
+.module-area {
+  /* a module that fits itself reads it: this box has a height of its own (modules/chess/table.js); 2, the big screen's room */
+  --fills: 1;
+  position: relative;
+  grid-area: slide;
+  /* room for a card's outline, which the scrolling edge would cut */
+  margin: -1px;
+  padding: 1px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  /* a form or eight teams may still be longer than the box; a board never is */
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.module-area .module {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+/* The page's own edges are enough. */
+.module-area .module > * {
+  padding: 0;
+}
+/* What stands on the ground is solid: a card with a figure or an answer on it, and one that holds fields and buttons, whose
+   corner is theirs and the room between (head.css `.plate`). */
+.mod-side,
+.mod-card,
+.mod-plate {
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--sh-line);
+}
+/* An empty module says so on one card, in its middle. */
+.mod-plate[data-none],
+.mod-plate[data-none] > * {
+  flex: 1;
+  justify-content: center;
+  text-align: center;
+}
+.mod-plate[data-none] > * {
+  flex: none;
+}
+.mod-card.mod-card {
+  padding: var(--space-3);
+  border-radius: calc(var(--btn-h) / 2 + var(--space-3));
+}
+/* A card that opens and closes shows it as on the site's pages (css/site.css, .faq). */
+.mod-card > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.mod-card[open] > summary {
+  margin-bottom: var(--space-1);
+}
+.mod-card > summary::-webkit-details-marker {
+  display: none;
+}
+.mod-card > summary::after {
+  content: "+";
+  font-size: var(--fs-26);
+  font-weight: 400;
+}
+.mod-card[open] > summary::after {
+  rotate: 45deg;
+}
+/* Such cards side by side where their titles fit; an open one has the whole width. */
+.mod-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  > * {
+    flex: 1 1 10.5rem;
+  }
+  > [open] {
+    flex-basis: 100%;
+  }
+}
+/* A module's field is as high and as round as the button by it, as on Log In's cards (card.css). */
+.module .field {
+  height: var(--btn-h);
+  border-radius: calc(var(--btn-h) / 2);
+}
+.module textarea.field {
+  display: block;
+  height: auto;
+  padding: var(--space-3) var(--space-4);
+  font-family: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+/* A module's own buttons in a row; none is left of it where they stand elsewhere (`.module-bar`, More). */
+.mod-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.mod-row > .btn {
+  flex: 1 1 8em;
+  padding: 0 var(--space-3);
+}
+.mod-row:not(:has(> .btn:not([hidden], [data-rare]))) {
+  display: none;
+}
+/* A side of a game (modules/kit/parts.js `side`): its name, its figure, a note. The module's own sheet says how large. */
+.mod-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  /* What does not fit is a fault the gallery's sweep must see. */
+  overflow: hidden;
+  font-weight: 600;
+  text-align: center;
+}
+.mod-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: inherit;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+}
+.mod-figure {
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mod-note {
+  color: var(--muted);
+  font-weight: 400;
+}
+.mod-side > span:empty {
+  display: none;
+}
+/* Whose turn it is stands out by the others being quieter, and by a tint once its time runs: no frame around it. */
+.mod-side[data-wait] {
+  color: var(--lead);
+  font-weight: 400;
+}
+.mod-side[data-run] {
+  background: var(--sel);
+}
+.mod-side[data-over] {
+  background: var(--rose);
+  color: var(--rose-ink);
+}
+.mod-side[data-over] > .mod-note {
+  color: inherit;
+}
+/* The Library's box with room for the big screen's picture (library/module-view.js): a view that has all of it fills the
+   box as the big screen's does, by the same sizes. */
+.module-area[data-board]:has([data-shows="all"]) .module {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+.module-area[data-board] {
+  --fills: 2;
+}
+/* Behind More (core/remote-module.js). */
+.module-area [data-rare] {
+  display: none;
+}
+/* What a module gives to copy, where there is no clipboard (core/text-sheet.js). */
+.sheet-text {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: calc(var(--btn-h) / 2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--field-line);
+  color: var(--ink);
+  font: 400 var(--fs-16) / 1.4 var(--mono);
+  resize: none;
+}
+/* The module's row in the hand, the presenter's, a player's and everybody's: solid buttons on the ground, each with the room
+   its words ask. Every act has one place in it, whatever the module: More at the left end, Undo or the code beside it, then
+   the module's own, and what is pressed next, the dark one, at the right end. */
+.module-bar {
+  grid-area: bar;
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.module-bar[hidden] {
+  display: none;
+}
+.module-bar > .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--space-2);
+}
+.module-bar > :not([data-often]) {
+  order: -1;
+}
+/* A third at most, as beside two others: alone it is no wider, and it stays as it is when others come and go. */
+.module-bar > [aria-haspopup] {
+  order: -2;
+  max-width: calc((100% - 2 * var(--space-2)) / 3);
+}
+.module-bar > .btn.primary {
+  order: 1;
+}
+/* Undo comes with the first step. Used up it stays, gray: its going would push another act under the thumb. */
+.module-bar > [data-undo=""]:disabled {
+  display: none;
+}
+/* Not a player's to press now: the others fill the row. It comes with every move, and a tap meant for them only asks. */
+.module-bar > [data-asks]:disabled {
+  display: none;
+}
+/* 320 px holds "Next Question" with More and Undo beside Present. */
+@media (max-width: 359.98px) {
+  .module-bar > .btn {
+    padding: 0 var(--space-1);
+    font-size: var(--fs-15);
+  }
+}

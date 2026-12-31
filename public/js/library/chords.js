@@ -1,9 +1,6 @@
 // How a chord reads where a key is named (a tooltip, the shortcuts list): the platform's own symbols and order.
 /** @import {Chord, Command} from "./commands.js" */
-
-export const isMac = /mac|iphone|ipad/i.test(
-  /** @type {any} */ (navigator).userAgentData?.platform ?? navigator.platform,
-);
+import { isMac } from "./platform.js";
 
 /** @type {Record<string, string>} */
 const NAMED = {

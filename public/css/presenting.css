@@ -1,0 +1,704 @@
+/* The Library's large view as a session is driven with it, /a (core/remote-ui.js, after library-large.css): the frame is the
+   page's, not a dialog's, the page's time and End stand at its top right. Everything of the large view
+   itself is library-large.css's; here is only its room, and what driving adds: the notes, the bar at a phone's foot, the session's files. */
+.page-phone.is-live .column.column.is-driven {
+  display: block;
+  padding: 0;
+}
+.is-driven > .fm-large {
+  /* what the notes take beside it */
+  --notes-w: 0px;
+  /* what the row over it takes: none, its pieces are in the frame's own row */
+  --over: 0px;
+  --win-w: calc(100vw - var(--notes-w));
+  --win-h: calc(100dvh - var(--over));
+  position: absolute;
+  inset: var(--over) auto auto 0;
+}
+/* Left alone the notes take what the slide at its full height, the thumbnails beside it, leaves them; dragged (core/split.js), as
+   much as that (--notes-ask). Never less than keeps them right by the slide (--notes-fill): what a slide that is as large as it
+   gets leaves free is theirs, not a gap between the two. */
+.is-driven > .fm-large[data-notes="side"] {
+  --notes-free: calc(
+    100vw -
+    2 *
+    var(--inset) -
+    var(--rail-min) -
+    (var(--win-h) - 3 * var(--inset) - var(--controls-h)) *
+    var(--page-ar, 1.7778)
+  );
+  --notes-least: 240px;
+  --notes-ask: clamp(
+    140px,
+    var(--notes-set, clamp(var(--notes-least), var(--notes-free), max(var(--notes-least), min(40vw, 640px)))),
+    60vw
+  );
+  --notes-w: max(var(--notes-ask), var(--notes-fill, 0px));
+  /* read by core/remote-ui.js, as the one property that turns it into px and moves nothing here */
+  scroll-margin-right: var(--notes-ask);
+}
+/* the thumbnails take what they were dragged to, else a fifth of the frame at the most, then the notes the rest */
+.is-driven > .fm-large[data-notes="side"][data-rail="left"]:not([data-full]) {
+  --page-all: calc(2 * var(--inset) + var(--page-h) * var(--page-r));
+  --notes-fill: calc(100vw - var(--page-all) - var(--rail-w, var(--page-all) / 4));
+  --side: max(var(--rail), var(--rail-free));
+}
+.is-driven > .fm-large[data-notes="side"]:is([data-rail="row"], [data-rail="grid"]) {
+  --notes-fill: calc(100vw - 2 * var(--inset) - (var(--page-h) - var(--strip-min)) * var(--page-r));
+}
+/* no thumbnails: all that the item leaves */
+.is-driven > .fm-large[data-notes="side"]:not([data-rail], [data-full]) {
+  --notes-fill: calc(
+    100vw -
+    2 *
+    var(--inset) -
+    (var(--win-h) - 3 * var(--inset) - var(--controls-h)) *
+    var(--item-ar, 1.7778)
+  );
+  > .fm-stage {
+    justify-items: end;
+  }
+}
+/* a low, wide window: under the row, right of the slide (library-large.css data-strip) */
+.is-driven > .fm-large[data-notes="side"][data-strip] {
+  --notes-w: 0px;
+  > .notes.notes {
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 2;
+    align-self: start;
+    width: auto;
+    max-height: calc(100% - var(--inset));
+    margin: 0 var(--inset) var(--inset);
+  }
+}
+/* pages side by side go on to the window's end, under the notes, which float over them as the row does */
+.is-driven > .fm-large[data-notes="side"][data-rail="across"] {
+  > .fm-rail {
+    margin-right: calc(-1 * var(--notes-w));
+  }
+  > .fm-rail > .list {
+    padding-right: calc(var(--notes-w) + var(--bar-w, 0px) + 2 * var(--inset));
+    scroll-padding-right: calc(var(--notes-w) + var(--inset));
+  }
+  > :is(.notes, .notes-edge) {
+    z-index: 1;
+  }
+  > .notes.notes {
+    background: var(--glass-solid);
+    box-shadow: var(--sh-lift);
+  }
+  /* the slides show through to its foot: no fade, whose white would lie over them */
+  > .notes.is-more::after {
+    content: none;
+  }
+}
+/* glass, by base.css's recipe: here alone there is something under them */
+@media not (prefers-reduced-transparency: reduce) {
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .is-driven > .fm-large[data-notes="side"][data-rail="across"] > .notes.notes {
+      background: var(--glass);
+      -webkit-backdrop-filter: var(--glass-filter);
+      backdrop-filter: var(--glass-filter);
+    }
+  }
+}
+/* What is on the big screen now: the page behind it all, the notes' side too, is faintly orange. The frame shows the column's. */
+.is-driven {
+  background-color: var(--paper);
+  transition: background-color var(--dur-float) var(--ease-out);
+  &.is-showing {
+    background-color: color-mix(in srgb, var(--robin) 18%, var(--paper));
+  }
+  > .fm-large {
+    background: none;
+  }
+}
+/* where the film on the big screen is, at the foot of its picture */
+.film-line {
+  position: absolute;
+  z-index: var(--z-lift);
+  right: var(--space-3);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  display: flex;
+  align-items: center;
+  /* the same room on both sides of each time */
+  gap: var(--space-5);
+  height: 44px;
+  padding: 0 var(--space-5);
+  border-radius: var(--r-pill);
+  background: var(--glass-firm);
+  box-shadow: var(--sh-lift);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: auto;
+  > input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    background: none;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    touch-action: none;
+  }
+  > input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: var(--r-pill);
+    background: linear-gradient(to right, var(--ink) var(--done, 0%), var(--scrim) var(--done, 0%));
+  }
+  > input::-moz-range-track {
+    height: 4px;
+    border-radius: var(--r-pill);
+    background: linear-gradient(to right, var(--ink) var(--done, 0%), var(--scrim) var(--done, 0%));
+  }
+  > input::-webkit-slider-thumb {
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    border-radius: 50%;
+    background: var(--ink);
+    -webkit-appearance: none;
+  }
+  > input::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+}
+/* on a small picture the line itself comes first: its end goes, then where it is */
+.is-driven .fm-slide:has(> .film-line) {
+  container-type: inline-size;
+}
+@container (max-width: 240px) {
+  .film-line {
+    right: var(--space-2);
+    bottom: var(--space-2);
+    left: var(--space-2);
+    gap: var(--space-3);
+    padding: 0 var(--space-4);
+    > :last-child {
+      display: none;
+    }
+  }
+}
+@container (max-width: 150px) {
+  .film-line > :first-child {
+    display: none;
+  }
+}
+/* A film the big screen has: a press on its picture here plays or pauses it there. */
+.is-driven .fm-slide > [inert] {
+  pointer-events: none;
+}
+.is-driven .fm-slide:has(> [inert]):not([data-said^="Press"]) {
+  cursor: pointer;
+}
+/* ---- The time and End ---- */
+/* with the time the corner is wider than Close */
+.is-driven:has(#ends:not([hidden], .is-off)) > .fm-large {
+  --sides: 302px;
+}
+.is-driven .buttons.buttons {
+  position: absolute;
+  z-index: var(--z-lift);
+  top: var(--inset);
+  /* left of notes that have the window's height */
+  right: calc(var(--inset) + var(--end-r, 0px));
+}
+.is-driven #ends-text {
+  white-space: nowrap;
+}
+/* their room in the frame's row: what of them the notes beside it do not hold */
+.drive-end {
+  display: block;
+  width: max(0px, var(--row-w, 200px) - var(--notes-w));
+  height: var(--frame-h);
+}
+.fm-large-top.fm-large-top > .fm-large-end:has(> .drive-end) {
+  margin-left: clamp(-1 * var(--space-2), var(--row-w, 200px) - var(--notes-w), 0px);
+}
+/* The bar is over the slide's middle, or, where the name leaves it no room there, in the middle between the name and Close, which
+   stands over the notes: the row then reaches over them (library-large.css has-long-name). */
+.is-driven > .fm-large.has-long-name[data-notes="side"]:not(.has-tall-notes) > .fm-large-top {
+  margin-right: calc(-1 * var(--notes-w));
+  > .fm-large-end {
+    margin-left: 0;
+  }
+  .drive-end {
+    width: var(--row-w, 200px);
+  }
+}
+/* Notes too long for the room under Close have the window's height, as the thumbnails have at the other side, and Close goes left
+   of them, as the name does there (has-name-left). */
+.is-driven > .fm-large.has-tall-notes {
+  .fm-large-end:has(> .drive-end) {
+    margin-left: 0;
+  }
+  .drive-end {
+    width: var(--row-w, 200px);
+  }
+  > .notes.notes {
+    top: var(--inset);
+    max-height: calc(var(--win-h) - 2 * var(--inset));
+  }
+}
+/* a window low and narrow: "Ends in" goes over the time (phone/actions.js), the notes take less, and the name keeps its
+   picture and arrow; with the demo's way back in the row, the time and the page count leave it */
+@media (max-width: 719.98px) and (max-height: 480px) {
+  .is-driven > .fm-large[data-notes="side"] {
+    --notes-least: 200px;
+  }
+  .is-driven .buttons.buttons:not(:has([data-action="back"], #ends.offline)) {
+    max-width: 194px;
+  }
+  .is-driven:has([data-action="back"]) :is(#ends, .fm-large-mid .dots) {
+    display: none;
+  }
+}
+/* smaller than a phone on its side: the name says what it has room for (large-view.js), and a film's buttons take the time's place */
+@media (max-width: 599.98px) and (max-height: 480px) {
+  .is-driven .fm-large-top.fm-large-top {
+    grid-template-columns: minmax(60px, 1fr) auto auto;
+  }
+  .is-driven button.fm-large-name {
+    min-width: 60px;
+  }
+  /* offline that is said in the row, and what does not work then leaves it */
+  .is-driven:has(#ends.offline) {
+    .fm-large-mid :is(.dots, [data-save]) {
+      display: none;
+    }
+    .buttons.buttons {
+      max-width: none;
+    }
+  }
+  .is-driven:has(.fm-large-mid [data-play]) :is(#ends, .buttons > #ends-bar:not(:has([data-action="back"]))) {
+    display: none;
+  }
+}
+/* too narrow for the row even with the name's picture alone: the bar stands under it, and the name has its words again */
+@media (max-width: 439.98px) and (max-height: 480px) {
+  .is-driven > .fm-large:not([data-bar], [data-strip]) > .fm-large-top {
+    row-gap: var(--space-2);
+    > .fm-large-mid {
+      grid-area: 2 / 1 / auto / -1;
+      justify-self: center;
+    }
+    > .fm-large-end {
+      grid-area: 1 / 3;
+    }
+    > button.fm-large-name.fm-large-name.fm-large-name {
+      grid-area: 1 / 1 / auto / 3;
+      justify-self: start;
+      gap: var(--space-2);
+      max-width: 100%;
+      > h2 {
+        position: static;
+        width: auto;
+        clip-path: none;
+      }
+      > .icon {
+        display: block;
+      }
+    }
+  }
+  /* notes at the side begin under both */
+  .is-driven > .fm-large[data-notes="side"]:not([data-bar], [data-strip]) > .notes.notes {
+    margin-top: calc(var(--controls-h) + var(--space-2));
+    max-height: calc(var(--win-h) - 3 * var(--inset) - 2 * var(--controls-h) - var(--space-2));
+  }
+}
+/* the big screen is black: so is the picture here, with the words over it */
+.is-driven .fm-slide[data-said] > :is(canvas, img, video, iframe) {
+  filter: brightness(0.25);
+}
+.is-driven .fm-slide[data-said]::after {
+  content: attr(data-said);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  padding: var(--space-3);
+  color: var(--surface);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+/* what drives leads: the demo's way back is never a second dark button */
+.is-driven .btn.primary[data-action="back"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-line);
+}
+/* a word and a way on need no window-sized card */
+.fm-slide.fm-slide:has(> .fm-lost) {
+  max-width: 640px;
+}
+/* offline the state alone, so the name keeps its room */
+.is-driven #ends.offline > #ends-text > :not(:last-child) {
+  display: none;
+}
+/* with the demo's way back in the row the count leaves it first, so that the name can be read */
+.is-driven:has([data-action="back"]) > .fm-large[data-narrow] .fm-large-mid .dots {
+  display: none;
+}
+/* under a slide with its notes beside it, Stop Presenting is said smaller too */
+.is-driven > .fm-large[data-tight][data-bar="under"] .fm-large-mid .btn.primary {
+  padding-inline: var(--space-2);
+  font-size: var(--fs-14);
+}
+/* ---- What is in the box beside pages ---- */
+/* a module's controls have all of it, their row of buttons under them */
+.fm-slide:has(> .module-remote) {
+  grid-template: "slide" minmax(0, 1fr) "bar" auto / minmax(0, 1fr);
+  gap: var(--gap);
+  width: 100cqw;
+  height: 100cqh;
+  aspect-ratio: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+/* one dark button: the module's, where its own controls or row hold the act of the moment */
+.is-driven:has(.module-remote .btn.primary:not([hidden], [hidden] *, [data-rare], details:not([open]) *))
+  .btn[data-present] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-line);
+}
+.fm-slide:has(> .loader + .sr),
+.fm-slide:has(> :is(.fm-big, .fm-lost)) {
+  aspect-ratio: 16 / 9;
+  width: min(100cqw, 100cqh * 16 / 9);
+}
+.fm-slide:has(> :is(.fm-big, .fm-lost)) {
+  /* the tile and its line under it, on the narrowest phone too */
+  min-height: min(100cqh, 196px);
+}
+.drive-said {
+  z-index: 1;
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  margin: 0;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-align: center;
+  &:only-child {
+    place-self: center;
+  }
+  /* right under the tile, which is 120 px at its most; the two stand in the middle as one (half a line and the gap up) */
+  .fm-big + & {
+    position: absolute;
+    inset: calc(50% + 44px + var(--space-3)) 0 auto;
+  }
+  .fm-big:has(+ &) > .thumb {
+    translate: 0 -16px;
+  }
+}
+/* too low for both: the words alone, as the name has the picture */
+@container (max-height: 195.98px) {
+  .fm-big:has(+ .drive-said) {
+    display: none;
+  }
+  .fm-big + .drive-said.drive-said {
+    position: static;
+    place-self: center;
+  }
+  .fm-slide:has(> .fm-big + .drive-said) {
+    min-height: 0;
+  }
+  /* and what went wrong has the width for its words */
+  .fm-slide.fm-slide:has(> .fm-lost) {
+    aspect-ratio: auto;
+    width: min(100cqw, 640px);
+    height: 100cqh;
+    min-height: 0;
+  }
+}
+.fm-lost {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: center;
+  align-content: center;
+  padding: var(--space-3);
+  /* over the arrows, whose zones take the whole box */
+  > .btn {
+    position: relative;
+    z-index: 2;
+  }
+}
+/* a bar with nothing in it is not there */
+.is-driven .fm-controls:not(:has(> :not([hidden]))) {
+  display: none;
+}
+/* what nothing else says: over the item's foot, so nothing moves; told to a screen reader alone it has no look */
+.drive-note:not(.sr) {
+  z-index: 2;
+  grid-area: 1 / 1;
+  align-self: end;
+  margin: 0 0 var(--space-3);
+  padding: 4px var(--space-3);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--sh-line);
+  font-weight: 600;
+  pointer-events: none;
+}
+/* ---- The notes: beside the slide, in the pane's place, or under it in a window taller than wide ---- */
+.is-driven > .fm-large > .notes.notes {
+  grid-area: auto;
+  position: absolute;
+  inset: calc(2 * var(--inset) + var(--controls-h)) auto var(--inset) 100%;
+  width: calc(var(--notes-w) - var(--inset));
+  /* as high as what it says, in the middle beside the slide, as the thumbnails are; it scrolls only when longer than that */
+  height: fit-content;
+  max-height: calc(var(--win-h) - 3 * var(--inset) - var(--controls-h));
+  margin-block: auto;
+}
+/* in an upright window the slide is at the top, and they beside it */
+@media (orientation: portrait) {
+  .is-driven > .fm-large[data-notes="side"] > .notes.notes {
+    margin-block: 0 auto;
+  }
+}
+.is-driven > .fm-large[data-notes="under"][open] {
+  grid-template:
+    auto calc(
+      min(clamp(72px, var(--page-set, 40dvh), 66dvh), (var(--win-w) - 2 * var(--inset)) / var(--ar, 1.7778)) +
+      var(--inset)
+    ) minmax(0, 1fr) /
+    minmax(0, 1fr);
+  > .notes.notes {
+    position: relative;
+    inset: auto;
+    grid-area: 3 / 1;
+    width: auto;
+    /* right under the slide */
+    align-self: start;
+    max-height: calc(100% - var(--inset));
+    margin: 0 var(--inset) var(--inset);
+  }
+  > .fm-stage {
+    padding-bottom: var(--inset);
+  }
+  /* the bar has its place in the row on top: under the slide are the notes */
+  .fm-large-mid {
+    position: static;
+    translate: none;
+    animation: none;
+  }
+}
+/* a slide without any, while its layout waits (core/remote-ui.js placeNotes) */
+.is-driven > .fm-large > :is(.notes, .notes-edge) {
+  transition: opacity var(--dur-fade) var(--ease-ui);
+}
+.is-driven > .fm-large.is-noteless > :is(.notes, .notes-edge) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* in a low window every line of them counts: none is faded; and there is nothing to gain by a drag: no handle, and a size
+   set while the window was larger does not hold */
+@media (max-height: 480px) {
+  .is-driven .notes.is-more::after {
+    content: none;
+  }
+  .is-driven > .fm-large[data-notes="side"] {
+    --notes-set: initial;
+    > .notes-edge {
+      display: none;
+    }
+  }
+}
+/* between the two, a handle: as wide as the room there, easier to hit than that */
+.notes-edge {
+  position: absolute;
+  z-index: 1;
+  inset: calc(2 * var(--inset) + var(--controls-h)) auto var(--inset) calc(100% - var(--inset));
+  width: var(--inset);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 -5px;
+  }
+}
+/* folded away: the slide has the room, the handle alone stays, at the window's edge */
+.fm-large[data-fold] > .notes.notes {
+  display: none;
+}
+.fm-large[data-notes="under"] > .notes-edge {
+  grid-area: 3 / 1;
+  inset: calc(-1 * var(--inset)) var(--inset) auto;
+}
+.fm-large[data-fold="under"] > .notes-edge {
+  inset: auto var(--inset) 0;
+}
+.fm-large[data-fold="under"]:has(> .fm-controls:not([hidden])) > .notes-edge {
+  bottom: calc(var(--foot-room) - var(--inset));
+}
+.fm-large:is([data-notes="under"], [data-fold="under"]) > .notes-edge {
+  width: auto;
+  height: var(--inset);
+  cursor: row-resize;
+  &::before {
+    inset: -8px 0;
+  }
+  &::after {
+    top: 0;
+    width: 40px;
+    height: 4px;
+  }
+}
+/* ---- The session's files, under the name ---- */
+.is-driven > .fm-main:not(.is-open) {
+  display: none;
+}
+.is-live .is-driven > .fm-main.is-open {
+  position: absolute;
+  z-index: var(--z-panel);
+  top: calc(var(--list-y, 80px) + var(--space-2));
+  left: var(--list-x, var(--inset));
+  width: min(100vw - var(--list-x, var(--inset)) - var(--inset), 400px);
+  max-height: calc(100dvh - var(--list-y, 80px) - var(--space-2) - var(--inset));
+  box-shadow: var(--sh-lift);
+  animation: fm-fade var(--dur-quick) var(--ease-out);
+}
+@media (max-width: 599.98px) {
+  .is-live .is-driven > .fm-main.is-open {
+    left: var(--inset);
+    width: calc(100vw - 2 * var(--inset));
+  }
+}
+button.fm-large-name {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  /* As a folder's in the Library: right while shut, a quarter turn to down while open. The one chevron of icons.js points up. */
+  > .icon {
+    flex: none;
+    rotate: 90deg;
+    transition: rotate var(--dur-quick) var(--ease-ui);
+  }
+  &[aria-expanded="true"] > .icon {
+    rotate: 180deg;
+  }
+}
+/* ---- In the hand: the name and Close in one row, the bar at the foot, the page count on the slide ---- */
+@media (max-width: 719.98px) and (min-height: 480.02px) {
+  .is-driven > .fm-large {
+    --over: env(safe-area-inset-top);
+    /* a film's two buttons, in a bar of their own beside it */
+    --apart-w: calc(2 * var(--btn-h) + 18px);
+  }
+  /* a text's three */
+  .is-driven > .fm-large:has(> .is-apart > :nth-child(3)) {
+    --apart-w: calc(3 * 44px + 24px);
+  }
+  .is-driven .buttons.buttons {
+    top: var(--row-top);
+  }
+  .fm-large-top.fm-large-top > .fm-large-end:has(> .drive-end) {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: var(--space-2);
+  }
+  /* beside the demo's way back the name is its picture alone, still said to a screen reader */
+  .fm-large-top:has([data-action="back"]) > button.fm-large-name {
+    gap: var(--space-2);
+    > h2 {
+      position: absolute;
+      width: 1px;
+      clip-path: inset(50%);
+    }
+  }
+  .is-driven > .fm-large > .fm-controls {
+    right: var(--inset);
+    left: var(--inset);
+    translate: none;
+    > .btn {
+      flex: 1 1 auto;
+      padding-inline: var(--space-2);
+    }
+    &.is-apart {
+      right: auto;
+      width: var(--apart-w);
+      > .btn {
+        padding: 0;
+      }
+    }
+    &.is-apart:not([hidden]) + .fm-controls {
+      left: calc(var(--inset) + var(--apart-w) + var(--space-2));
+    }
+  }
+  .is-driven .fm-slide > .count-pill {
+    right: auto;
+    left: 50%;
+    translate: -50% 0;
+    opacity: 0;
+    transition: opacity var(--dur-fade) var(--ease-ui);
+    &.is-on {
+      opacity: 1;
+    }
+  }
+  /* the thumbnails end where the bar begins */
+  .is-driven > .fm-large:is([data-rail="left"], [data-rail="row"], [data-rail="grid"])[open] {
+    --page-h: calc(var(--win-h) - 2 * var(--inset) - var(--controls-h) - var(--foot-room));
+  }
+  .is-driven > .fm-large:is([data-rail], [data-notes="under"])[open]:has(> .fm-controls:not([hidden])) > .fm-stage {
+    padding-bottom: var(--inset);
+  }
+  .is-driven > .fm-large[data-notes="under"][open] > .notes.notes {
+    max-height: calc(100% - var(--foot-room));
+    margin-bottom: var(--foot-room);
+  }
+}
+/* beside a film's own bar there is no room for the word */
+@media (max-width: 719.98px) and (min-height: 480.02px) {
+  .is-driven > .fm-large[data-tight] > .is-apart:not([hidden]) + .fm-controls > .btn[data-save] {
+    flex: 0 0 var(--btn-h);
+    padding: 0;
+    > .icon {
+      display: block;
+    }
+    > span {
+      display: none;
+    }
+  }
+}
+/* and in the narrowest windows, on its side too, Stop Presenting is said smaller */
+@media (max-width: 359.98px), (max-width: 599.98px) and (max-height: 480px) {
+  .is-driven :is(.is-apart:not([hidden]) + .fm-controls, .fm-controls + .fm-controls:last-child) > .btn.primary {
+    padding-inline: var(--space-2);
+    font-size: var(--fs-14);
+  }
+}
+/* a text's three stand over the other bar there (library-large.css), which has the whole width again */
+@media (max-width: 379.98px) and (min-height: 480.02px) {
+  .is-driven > .fm-large:has(> .is-apart > :nth-child(3)) > .fm-controls {
+    &.is-apart {
+      left: 50%;
+      translate: -50% 0;
+    }
+    &.is-apart:not([hidden]) + .fm-controls {
+      right: var(--inset);
+      left: var(--inset);
+      translate: none;
+    }
+  }
+}
+/* a finger drags the slide or taps its side: no arrows on it */
+@media (hover: none) {
+  .is-driven .fm-flip:not(:focus-visible) .fm-zone > span {
+    opacity: 0;
+  }
+}

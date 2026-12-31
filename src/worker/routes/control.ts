@@ -1,78 +1,77 @@
 // The phone's session controls. The remote: the phone commands what the screen shows (`POST /api/control`, pid), and
 // the screen reports its own taps, and its viewer's page after a reload, so the phone's highlight stays true
-// (`POST /api/screen/shown`, sid); live, only a confirmed owner's phone commands and only a deck, PDF or document
-// takes it (PAIR-13). A link item's Open asks the screen to open it (`POST /api/control/link`, pid) and the screen
+// (`POST /api/screen/shown`, sid); live, a confirmed owner's phone commands, or a guest's what it sent itself, and
+// only a file the screen shows itself takes it (PAIR-13). A link item's Open asks the screen to open it (`POST /api/control/link`, pid) and the screen
 // answers (`POST /api/screen/opened`, sid), LINK-02. The length: the phone sets when the session ends
 // (`POST /api/session/length`, pid), in both modes. The live pick: the phone's choice of the number on the screen
-// (`POST /api/match`, pid).
+// (`POST /api/match`, pid). An act in a module (`POST /api/control/module`, pid) has a rate limit of its own,
+// which the read of its file for Save (`GET /api/control/module/file`, pid) shares.
 // Order: config, CSRF checks (PAIR-06), the per-IP rate limit, the capped body and Zod, the per-credential rate limit,
 // one Screen object call.
-import { z } from "zod";
-import { MIN_LENGTH_SECONDS } from "../../../public/js/shared/length.js";
-import type { ScreenReport, ShownCommand } from "../../shared/protocol.ts";
+
+import type { z } from "zod";
+import {
+  lengthBody,
+  linkAnswerBody,
+  linkAskBody,
+  matchBody,
+  moduleCommand,
+  notesQuery,
+  screenReport,
+  shownCommand,
+} from "../../shared/contract/requests.ts";
+import type { ModuleCommand, ModuleSave, ScreenReport, ShownCommand } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
-import { checkWrite, json, readJson } from "../http.ts";
+import type { Env, RateLimitName } from "../env.ts";
+import { checkWrite, fail, json, readJson } from "../http.ts";
 import { idemError, idempotency } from "../idem.ts";
 import { sha256Hex } from "../ids.ts";
-import { shownSchema } from "../items.ts";
 import { type Route, route } from "../router.ts";
 import type { Result } from "../seams/pairing.ts";
+import { switchesNow } from "../settings.ts";
+import { modulesFor } from "../source-access.ts";
 import type { screenStub } from "../stubs.ts";
 import { limited, withConfig, withScreen } from "./common.ts";
 
-const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const commandBody = z.object({ ...shownSchema.shape, seq: counter }).strict();
-/** `base` is optional on the wire only for a screen page loaded before it was required; `withBase` fills it. */
-const reportBody = commandBody.extend({ base: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() });
+/** Up to the most a phone may set at once; the Screen object holds a demo to its own cap. */
+const cappedLength = (config: Config) =>
+  lengthBody.extend({ seconds: lengthBody.shape.seconds.max(config.sessionMaxMinutes * 60) });
 
 /** A report without `base` (an old page) orders as the newest: it was never ordered against a phone turn before either (REL-13). */
-function withBase(report: z.infer<typeof reportBody>): ScreenReport {
+function withBase(report: z.infer<typeof screenReport>): ScreenReport {
   if (report.base !== undefined) return { ...report, base: report.base };
   console.log(JSON.stringify({ evt: "screen.report_no_base" }));
   return { ...report, base: Number.MAX_SAFE_INTEGER };
 }
 
-/** The phone's Open on a link item: an id, never a URL (LINK-02). */
-const linkBody = z.object({ item: shownSchema.shape.item }).strict();
-/** The screen's answer to ask `n`; `refused` when it had no https link to open. */
-const answerBody = z.object({ n: counter, opened: z.boolean(), refused: z.literal(true).optional() }).strict();
-
-/** The live pick (PAIR-14). */
-const matchBody = z.object({ choice: z.string().regex(/^\d{2}$/) }).strict();
-
-/** Up to the live cap, the larger one: the Screen object clamps a demo session to its own. */
-const lengthBody = (config: Config) =>
-  z
-    .object({
-      seconds: z
-        .number()
-        .int()
-        .min(MIN_LENGTH_SECONDS)
-        .max(config.sessionMaxMinutes * 60),
-    })
-    .strict();
-
 type Call<B, T> = (
   stub: ReturnType<typeof screenStub>,
   credential: string,
   body: B,
-  sent: { request: Request; text: string },
+  sent: { request: Request; text: string; env: Env; config: Config },
 ) => Promise<Result<T>>;
 
 /**
  * One session write from a credential holder. `RL_CONTROL` is the controls' own binding, so a video's range reads on
- * `/f/` (`RL_FETCH`) never refuse a tap behind the same address. Per IP it bounds a stranger, then per credential one
+ * `/f/` (`RL_FETCH`) never refuse a tap behind the same address. Per IP (`RL_CONTROL_IP`, sized for a building) it
+ * bounds a stranger, then per credential (`RL_CONTROL`) one
  * session (PAIR-13, SESS-01). The second key is the credential's hash, not the screen ref: a ref is not secret (every
  * `/f/` token carries it), so a ref key would let anyone holding one of the screen's links spend its budget.
  */
-const control = <B, T>(path: string, body: (config: Config) => z.ZodType<B>, call: Call<B, T>): Route =>
+const control = <B, T>(
+  path: string,
+  body: (config: Config) => z.ZodType<B>,
+  call: Call<B, T>,
+  budget: RateLimitName = "RL_CONTROL",
+): Route =>
   route(
     ["POST"],
     path,
     "api",
     withConfig(async (request, env, config) => {
       // The CSRF checks and the per-IP limit before the body is read, so a refused request costs no read.
-      const refused = checkWrite(request, config.origin) ?? (await limited(env, "RL_CONTROL", request, config));
+      const perAddress = budget === "RL_CONTROL" ? "RL_CONTROL_IP" : budget;
+      const refused = checkWrite(request, config.origin) ?? (await limited(env, perAddress, request, config));
       if (refused) return refused;
       const parsed = await readJson(request, body(config));
       if (!parsed.ok) return parsed.response;
@@ -81,9 +80,9 @@ const control = <B, T>(path: string, body: (config: Config) => z.ZodType<B>, cal
         request,
         env,
         async (stub, credential): Promise<Result<T>> =>
-          (await limited(env, "RL_CONTROL", request, config, await sha256Hex(credential)))
+          (await limited(env, budget, request, config, await sha256Hex(credential)))
             ? { ok: false, error: "rate_limited" }
-            : call(stub, credential, parsed.value, { request, text }),
+            : call(stub, credential, parsed.value, { request, text, env, config }),
         (view) => json(view),
       );
     }),
@@ -92,25 +91,60 @@ const control = <B, T>(path: string, body: (config: Config) => z.ZodType<B>, cal
 export const controlRoutes: readonly Route[] = [
   control(
     "/api/control",
-    () => commandBody,
+    () => shownCommand,
     (stub, pid, c: ShownCommand) => stub.control(pid, c),
   ),
   control(
     "/api/screen/shown",
-    () => reportBody,
+    () => screenReport,
     (stub, sid, c) => stub.reportShown(sid, withBase(c)),
   ),
   control(
     "/api/control/link",
-    () => linkBody,
+    () => linkAskBody,
     (stub, pid, { item }) => stub.openLink(pid, item),
   ),
   control(
+    "/api/control/module",
+    () => moduleCommand,
+    async (stub, pid, c: ModuleCommand, { env, config }) => {
+      const owner = async () => {
+        const pinned = await stub.pinnedUser(pid);
+        return pinned.ok ? pinned.value.userId : null;
+      };
+      // Switched off in mid-lecture, a module stays on the stage and takes no more acts.
+      const open = await modulesFor(env, config, owner);
+      const on = await switchesNow(env);
+      return stub.moduleAct(pid, c, { open, text: on.crowd === "on" && on.crowd_text === "on" });
+    },
+    "RL_MODULE",
+  ),
+  route(
+    ["GET"],
+    "/api/control/module/file",
+    "api",
+    withConfig(async (request, env, config) => {
+      const refused = await limited(env, "RL_MODULE", request, config);
+      if (refused) return refused;
+      const query = notesQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+      if (!query.success) return fail("bad_request");
+      return withScreen(
+        request,
+        env,
+        async (stub, pid): Promise<Result<ModuleSave>> =>
+          (await limited(env, "RL_MODULE", request, config, await sha256Hex(pid)))
+            ? { ok: false, error: "rate_limited" }
+            : stub.moduleFile(pid, query.data.item),
+        (save) => json(save),
+      );
+    }),
+  ),
+  control(
     "/api/screen/opened",
-    () => answerBody,
+    () => linkAnswerBody,
     (stub, sid, a) => stub.linkOpened(sid, a.n, a.opened, a.refused),
   ),
-  control("/api/session/length", lengthBody, (stub, pid, { seconds }) => stub.setLength(pid, seconds)),
+  control("/api/session/length", cappedLength, (stub, pid, { seconds }) => stub.setLength(pid, seconds)),
   control(
     "/api/match",
     () => matchBody,

@@ -1,9 +1,9 @@
 // The add-time fetch of a link's title, icon and picture (LINK-03, seam: library). Server side only, so a member's
 // browser never calls the site. A Worker cannot resolve names, so the defence is in what it will ask: every hop and
-// every discovered address passes link-guard.ts, a redirect is followed by hand, a body is read only to a cap, a
+// every discovered address passes link-guard.js, a redirect is followed by hand, a body is read only to a cap, a
 // picture must start with raster magic bytes (SVG, HTML and anything else is refused), and the whole run has a call
 // count and a clock. oEmbed comes only from the fixed endpoints below, never from a page's own discovery links.
-import { type OwnHosts, refused } from "./link-guard.ts";
+import { type OwnHosts, refused } from "../../../public/js/shared/link-guard.js";
 
 export interface LinkDeps {
   fetch(url: string, init: RequestInit): Promise<Response>;
@@ -147,7 +147,7 @@ async function readCapped(res: Response, cap: number, overflow: "refuse" | "cut"
 const startsWith = (b: Uint8Array, sig: readonly number[], at = 0): boolean => sig.every((v, i) => b[at + i] === v);
 
 /** The raster type the bytes themselves say they are, or null: a declared Content-Type is never believed. */
-export function imageOf(bytes: Uint8Array): Image | null {
+function imageOf(bytes: Uint8Array): Image | null {
   const ext = startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     ? "png"
     : startsWith(bytes, [0xff, 0xd8, 0xff])

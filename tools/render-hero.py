@@ -3,14 +3,14 @@
 the desktop screenshot, public/img/hero-phone-{600,900}.HASH.{avif,webp} from the phone screenshot.
 
 Use: python3 -I tools/render-hero.py DESKTOP.png PHONE.png [AVIF_Q WEBP_Q]
-Both are real screenshots of the room screen, never headless captures, whose font rendering differs: DESKTOP from
-Chrome on a Retina Mac at 1440 CSS px wide, at least 2000 px wide; PHONE from
-an iPhone, or from Chrome on that Mac in a 390 by 711 frame, at least 900 px wide. A width above its source's is
+Both are real screenshots, never headless captures, whose font rendering differs: DESKTOP is the room screen with a
+deck open, from Chrome on a Retina Mac in a 1440 by 904 frame, at least 2000 px wide; PHONE is the phone's Approve view,
+from an iPhone, or from Chrome on that Mac in a 390 by 711 frame, at least 900 px wide. A width above its source's is
 refused, never upscaled.
 Needs ImageMagick, avifenc and cwebp. Metadata stripped; the qualities, the widths and why: design.md, Hero stage.
-Each hashed image is one `_headers` rule (tools/static-headers.mjs, 100 at most, test/build-prefix.test.ts keeps 20 spare).
+Each hashed image is one `_headers` rule (tools/static-headers.mjs, 100 at most).
 HASH is the first 8 hex digits of the file's sha256: /img is cached for days, so a changed picture needs a new name.
-Old files of each stem and width are deleted and the references in public/index.html are rewritten; run
+Old files of each stem and width are deleted and the references in public/about.html are rewritten; run
 `node tools/build-pages-cli.mjs` and the golden update after.
 """
 import hashlib
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'public' / 'img'
-REFERENCES = (ROOT / 'public' / 'index.html',)
+REFERENCES = (ROOT / 'public' / 'about.html',)
 # (output stem, AVIF widths, WebP widths)
 SETS = (
     ('hero-viewer', (750, 1100, 1600, 2000), (750, 1100, 1600)),

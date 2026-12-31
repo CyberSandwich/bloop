@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DAY_MS, MINUTE_MS } from "../../../public/js/shared/units.js";
 import { dbOf } from "../auth/db.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
+import { stripControls } from "../auth/templates.ts";
 import { boundedBytes, fail, json } from "../http.ts";
 import { fromBase64url, hmacHex, newRef, safeEqual, toHex } from "../ids.ts";
 import { isEmailBlocked } from "../moderation/blocks.ts";
@@ -89,7 +90,14 @@ const tally = withConfig(async (request, env, config) => {
           `INSERT INTO waitlist (id, email_norm, email, source, answers, created_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (email_norm) DO UPDATE SET source = excluded.source, answers = excluded.answers`,
         )
-        .bind(newRef(), email, email, typeof source === "string" ? source.slice(0, 64) : null, answersOf(fields), now),
+        .bind(
+          newRef(),
+          email,
+          email,
+          typeof source === "string" ? stripControls(source).slice(0, 64) : null,
+          answersOf(fields),
+          now,
+        ),
     ]);
   }
   return json({ received: true });

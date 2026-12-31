@@ -1,10 +1,13 @@
 // Sign in with Google or Microsoft, and the connections of an account (seam: auth; AUTH-24 to AUTH-30). A provider is
 // dark until its client id and secret are set. A known identity signs in. An unknown one is never linked on the
-// provider's word: it needs a code mailed to the address the provider vouches for, which also admits an open invite.
-// An address with no account and no invite, an unverified address and a refused identity all take the same road, with
-// a code that is never mailed, so the answer says nothing about who has an account (AUTH-30).
+// provider's word: it needs a code mailed to the address the provider vouches for, which also admits an open invite,
+// and while sign-up is open makes a member of a new address, as the emailed code does (AUTH-31). An address that may
+// become nothing, an unverified address and a refused identity all take the same road, with a code that is never mailed,
+// so the answer says nothing about who has an account (AUTH-30).
+
 import { z } from "zod";
-import { issueCode, verifyCode } from "../auth/codes.ts";
+import { oidcVerifyBody } from "../../shared/contract/requests-signin.ts";
+import { issueCode, verifyCode, withCode } from "../auth/codes.ts";
 import {
   clearCookie,
   OIDC_COOKIE,
@@ -15,10 +18,10 @@ import {
   setCookie,
   withCookies,
 } from "../auth/cookies.ts";
-import { dbOf, isConstraintError } from "../auth/db.ts";
+import { dbOf, isConstraintError, isForeignKeyError } from "../auth/db.ts";
 import { mailerFor, templateConfig } from "../auth/email.ts";
 import { normalizeEmail } from "../auth/email-norm.ts";
-import { acceptStatements, type LiveInvite, liveInviteByEmail } from "../auth/invites.ts";
+import { acceptStatements, type LiveInvite, liveInviteByEmail, placeLeft } from "../auth/invites.ts";
 import { requireFresh, resolveMember } from "../auth/member.ts";
 import { PENDING_SECONDS } from "../auth/oauth.ts";
 import {
@@ -33,7 +36,8 @@ import {
   touchIdentity,
 } from "../auth/oidc.ts";
 import { deviceLabel, PUBLIC_ID } from "../auth/sessions.ts";
-import { admits, type SignInWho, safeNext, signInWho, startSession } from "../auth/signin.ts";
+import { admits, nextFor, type SignInWho, safeNext, signInWho, startSession, userInsert } from "../auth/signin.ts";
+import { codesReach, signupWho } from "../auth/signup.ts";
 import { signInConnected, signinCode } from "../auth/templates.ts";
 import type { Config, OidcConfig, OidcProvider } from "../config.ts";
 import type { Env } from "../env.ts";
@@ -42,7 +46,7 @@ import { newRef } from "../ids.ts";
 import { launchState } from "../mode.ts";
 import { type Route, route } from "../router.ts";
 import { memberRoute } from "./account.ts";
-import { code, emptyBody, ipHash, limited, withConfig, write } from "./common.ts";
+import { emptyBody, limited, netHash, withConfig, write } from "./common.ts";
 
 const PROVIDERS = ["google", "microsoft"] as const satisfies readonly OidcProvider[];
 const NAME: Record<OidcProvider, string> = { google: "Google", microsoft: "Microsoft" };
@@ -74,9 +78,6 @@ const waitingShape = z.object({
   next: z.string(),
 });
 
-/** No challenge id: the code is checked against the one the sealed cookie names, so no other code can stand in. */
-const verifyBody = z.object({ code }).strict();
-
 type Handler = (
   request: Request,
   env: Env,
@@ -94,9 +95,13 @@ const withProvider = (provider: OidcProvider, handler: Handler) =>
     return handler(request, env, config, ctx, { oidc, pepper });
   });
 
+/** The sign-in page at one of its steps, with the checked page asked for, which a new start from there carries on. */
+const signinAt = (step: string, next?: string) =>
+  `/signin${next ? `?next=${encodeURIComponent(next)}` : ""}#oidc=${step}`;
+
 /** Where a failed sign-in or connection lands: the page it came from, which says so in one line. */
-const failedAt = (mode: "signin" | "link"): Response =>
-  withCookies(redirect(mode === "link" ? "/account#connect=failed" : "/signin#oidc=failed"), [
+const failedAt = (mode: "signin" | "link", next?: string): Response =>
+  withCookies(redirect(mode === "link" ? "/settings#connect=failed" : signinAt("failed", next)), [
     clearCookie(OIDC_COOKIE),
   ]);
 
@@ -125,14 +130,21 @@ const startSignIn = (provider: OidcProvider) =>
     return started ? withCookies(redirect(started.url), [started.cookie]) : fail("not_found");
   });
 
-/** Who a verified address may become by this sign-in: a member, or the holder of an open invite. */
-type Target = { kind: "member"; who: Extract<SignInWho, { kind: "member" }> } | { kind: "invite"; invite: LiveInvite };
+/** Who a verified address may become by this sign-in: a member, the holder of an open invite, or a new member. */
+type Target =
+  | { kind: "member"; who: Extract<SignInWho, { kind: "member" }> }
+  | { kind: "invite"; invite: LiveInvite }
+  | { kind: "signup" }
+  | { kind: "full" };
 
 async function targetFor(env: Env, config: Config, pepper: string, emailNorm: string): Promise<Target | null> {
   const who = await signInWho(env, config, pepper, emailNorm, await launchState(env, { fresh: true }));
   if (who?.kind === "member") return { kind: "member", who };
   // The first admin signs in by code (AUTH-20); a provider never creates one.
   if (who) return null;
+  // Null while sign-up is off; an invited address then still joins by its invite.
+  const newcomer = await signupWho(env, config, pepper, emailNorm, { fresh: true });
+  if (newcomer && newcomer.kind !== "invite") return newcomer;
   const invite = await liveInviteByEmail(dbOf(env.DB), emailNorm, Date.now());
   return invite && (await admits(env, config, pepper, emailNorm)) ? { kind: "invite", invite } : null;
 }
@@ -151,7 +163,11 @@ async function codeStep(
   a: Asserted,
 ): Promise<Response> {
   const emailNorm = a.verified && a.email ? normalizeEmail(a.email) : null;
-  const target = emailNorm ? await targetFor(env, config, setup.pepper, emailNorm) : null;
+  // Read before the mail, and for every identity: it tells nothing about this one.
+  const codes = await codesReach(env, config);
+  const found = emailNorm ? await targetFor(env, config, setup.pepper, emailNorm) : null;
+  // With no place left nothing is mailed, as for the emailed code.
+  const target = found?.kind === "full" ? null : found;
   const address = target && emailNorm ? emailNorm : `void:${newRef()}`;
   const ttl = config.account.codeTtlSeconds;
   const issued = await issueCode(
@@ -160,10 +176,11 @@ async function codeStep(
     { purpose: "signin", emailNorm: address, known: false },
     ttl,
   );
-  if (issued.limited) return failedAt("signin");
+  if (issued.limited) return failedAt("signin", flow.next);
   if (target) {
     const mail = signinCode({ code: issued.code }, templateConfig(config));
-    void (await mailerFor(env, config, ctx))({ to: address, ...mail, codeScope: await ipHash(request, config) });
+    const [send, codeScope] = await Promise.all([mailerFor(env, config, ctx), netHash(request, config)]);
+    void send({ to: address, ...mail, codeScope, stranger: target.kind === "signup" });
   }
   const waiting = {
     provider: a.provider,
@@ -176,7 +193,7 @@ async function codeStep(
     expiresAt: issued.expiresAt,
     next: flow.next,
   };
-  return withCookies(redirect(`/signin#oidc=${a.provider}`), [
+  return withCookies(redirect(signinAt(codes === "usual" ? a.provider : `${a.provider}&codes=${codes}`, flow.next)), [
     clearCookie(OIDC_COOKIE),
     await seal(setup.oidc, OIDC_LINK_COOKIE, waiting, ttl),
   ]);
@@ -192,7 +209,7 @@ const callback = (provider: OidcProvider) =>
     if (!opened?.success || opened.data.provider !== provider) return failedAt("signin");
     const flow = opened.data;
     const finished = await finishLogin(provider, setup.oidc, config, new URL(request.url), flow);
-    if (!finished.ok) return failedAt(flow.mode);
+    if (!finished.ok) return failedAt(flow.mode, flow.next);
     const a = finished.asserted;
     const db = dbOf(env.DB);
     const now = Date.now();
@@ -207,7 +224,7 @@ const callback = (provider: OidcProvider) =>
         templateConfig(config),
       );
       void mailer({ to: who.member.emailNorm, ...notice });
-      return withCookies(redirect("/account#connect=ok"), [clearCookie(OIDC_COOKIE)]);
+      return withCookies(redirect("/settings#connect=ok"), [clearCookie(OIDC_COOKIE)]);
     }
 
     const owner = await identityOwner(db, a.issuer, a.subject);
@@ -217,7 +234,7 @@ const callback = (provider: OidcProvider) =>
     if (who?.kind !== "member") return codeStep(request, env, config, ctx, setup, flow, a);
     await touchIdentity(db, a.issuer, a.subject, now);
     const cookies = await startSession(env, config, setup.pepper, request, who, provider);
-    return withCookies(redirect(flow.next), [...cookies, clearCookie(OIDC_COOKIE)]);
+    return withCookies(redirect(nextFor(who, flow.next)), [...cookies, clearCookie(OIDC_COOKIE)]);
   });
 
 /** The code mailed after a provider sign-in: it links the identity and signs in, or accepts the open invite. */
@@ -225,7 +242,8 @@ const verify = withConfig(async (request, env, config) => {
   const { oidc } = config.account;
   const pepper = config.secrets.codePepper;
   if (!oidc || !pepper) return fail("not_found");
-  const body = await write(request, config, verifyBody);
+  // No challenge id: the code is checked against the one the sealed cookie names, so no other code can stand in.
+  const body = await write(request, config, oidcVerifyBody);
   if (!body.ok) return body.response;
   const tooMany = await limited(env, "RL_CODE", request, config);
   if (tooMany) return tooMany;
@@ -238,39 +256,55 @@ const verify = withConfig(async (request, env, config) => {
   // Only the code made for this identity counts: another challenge's valid code links nothing (AUTH-25).
   const row = await verifyCode(db, pepper, { id: waiting.challengeId, purpose: "signin", code: body.value.code });
   if (!row) return fail("code_invalid");
-  // Eligibility is read again, fresh: a code made before a suspension or a revoke signs nobody in.
-  const target = await targetFor(env, config, pepper, row.emailNorm);
-  if (!target) return fail("code_invalid");
-  const a: Asserted = { ...waiting, verified: true };
-  try {
-    const cookies =
-      target.kind === "member"
-        ? await startSession(env, config, pepper, request, target.who, a.provider, [
-            identityInsert(db, target.who.userId, a, now),
-          ])
-        : await acceptByProvider(env, config, pepper, request, target.invite, a, now);
-    return withCookies(json({ signedIn: true, next: waiting.next }), [...cookies, clearCookie(OIDC_LINK_COOKIE)]);
-  } catch (error) {
-    // The identity or the address was taken first, or the invite died: the batch wrote nothing.
-    if (isConstraintError(error)) return fail("code_invalid");
-    throw error;
-  }
+  return withCode(db, row.id, async () => {
+    // Eligibility is read again, fresh: a code made before a suspension or a revoke signs nobody in.
+    const target = await targetFor(env, config, pepper, row.emailNorm);
+    if (!target) return fail("code_invalid");
+    // The code proved the mailbox, so only its owner learns that no place is left.
+    if (target.kind === "full") return fail("signup_full");
+    const a: Asserted = { ...waiting, verified: true };
+    try {
+      const next = target.kind === "member" ? nextFor(target.who, waiting.next) : waiting.next;
+      const cookies =
+        target.kind === "member"
+          ? await startSession(env, config, pepper, request, target.who, a.provider, [
+              identityInsert(db, target.who.userId, a, now),
+            ])
+          : await joinByProvider(env, config, pepper, request, target, row.emailNorm, a, now);
+      return withCookies(json({ signedIn: true, next }), [...cookies, clearCookie(OIDC_LINK_COOKIE)]);
+    } catch (error) {
+      // The last place went after the check above, or the identity or the address was taken first, or the invite died:
+      // the batch wrote nothing.
+      if (isForeignKeyError(error) && target.kind === "signup") return fail("signup_full");
+      if (isConstraintError(error)) return fail("code_invalid");
+      throw error;
+    }
+  });
 });
 
-/** A new member, the invite accepted and the identity linked, in the one batch of the session (INV-04). */
-function acceptByProvider(
+/**
+ * A new member and the identity linked, in the one batch of the session: the invite accepted (INV-04), or the member
+ * inserted only while a place is left (AUTH-31).
+ */
+function joinByProvider(
   env: Env,
   config: Config,
   pepper: string,
   request: Request,
-  invite: LiveInvite,
+  target: Extract<Target, { kind: "invite" | "signup" }>,
+  emailNorm: string,
   a: Asserted,
   now: number,
 ): Promise<string[]> {
   const db = dbOf(env.DB);
   const userId = newRef();
+  const user = { id: userId, email: emailNorm, emailNorm, now };
+  const insert =
+    target.kind === "invite"
+      ? acceptStatements(db, target.invite, userId, now)
+      : [userInsert(db, user, placeLeft(config.account.previewInviteCap, now))];
   return startSession(env, config, pepper, request, { userId, epoch: 0 }, a.provider, [
-    ...acceptStatements(db, invite, userId, now),
+    ...insert,
     identityInsert(db, userId, a, now),
   ]);
 }
@@ -298,7 +332,7 @@ const connections = [
       const started = await begin(provider, { oidc }, config, {
         mode: "link",
         userId: member.userId,
-        next: "/account",
+        next: "/settings",
       });
       return started ? withCookies(json({ url: started.url }), [started.cookie]) : fail("not_found");
     },

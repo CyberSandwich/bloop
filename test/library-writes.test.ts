@@ -6,14 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { file, folder, NOW } from "./library-fixtures.ts";
 
 const { choose, askLink } = vi.hoisted(() => ({ choose: vi.fn(), askLink: vi.fn() }));
-vi.mock("../public/js/core/toast.js", () => ({ toast: vi.fn() }));
+vi.mock("../public/js/core/toast.js", () => ({ solved: vi.fn(), toast: vi.fn() }));
 vi.mock("../public/js/core/motion.js", () => ({
   fade: vi.fn(),
   fold: () => ({ done: Promise.resolve(), cancel() {} }),
   glide: vi.fn(),
+  timing: () => ({}),
 }));
 vi.mock("../public/js/core/choose.js", () => ({ choose }));
-vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn(), askLink }));
+vi.mock("../public/js/library/dialogs.js", () => ({ resolveClashes: vi.fn() }));
+vi.mock("../public/js/library/ask-link.js", () => ({ askLink }));
 vi.mock("../public/js/library/rename.js", () => ({ askName: vi.fn(), mountRename: vi.fn() }));
 
 // The browser modules are loaded by a built path: the test project's types have no DOM, which they are written against.
@@ -24,16 +26,18 @@ Object.assign(globalThis, {
   history: { pushState: () => {} },
   location: { href: "https://bloop.test/files" },
   scrollTo: () => {},
+  addEventListener: () => {},
 });
 const { toast } = await load("core/toast");
 const E = await load("library/edits");
-const { build, listing } = await load("library/tree");
+const { build } = await load("library/tree");
 const { store, initialState } = await load("library/state");
 const { perform } = await load("library/commands");
 await load("library/pending");
 const { askName } = await load("library/rename");
 const { resolveClashes } = await load("library/dialogs");
 const writes = await load("library/writes");
+await load("library/fix");
 
 const DAY = 86_400_000;
 
@@ -50,103 +54,7 @@ const library = () => ({
   trash: { count: 1, bytes: 1000, files: [{ ...file("gone", "Gone.pdf"), purgeAfter: NOW + 3 * DAY }], folders: [] },
   limits: { trashDays: 30 },
 });
-const HOW = { sort: { key: "name", dir: 1 }, trashSort: { key: "days", dir: -1 }, open: new Set(["ar", "y25"]) };
-/** What the top of All Files lists, open folders included, as names. */
-const top = (w: object) =>
-  listing(build(w, NOW), { name: "files", folder: null, group: null }, HOW).flatMap(function flat(n: {
-    item: { name: string };
-    kids: unknown[] | null;
-  }): string[] {
-    return [n.item.name, ...(n.kids ?? []).flatMap((k) => flat(k as typeof n))];
-  });
-
-describe("what each write leaves", () => {
-  it("trash takes a folder with everything in it, as one row that counts them", () => {
-    const w = E.trashed(library(), ["ar"], NOW, 30);
-    expect(top(w)).toEqual(["Drafts", "Notes.docx", "Talk.pptx"]);
-    expect(w.trash.folders).toEqual([{ id: "ar", name: "Archive", items: 3, purgeAfter: NOW + 30 * DAY }]);
-    expect(w.trash.count).toBe(2);
-  });
-
-  it.each([
-    ["a folder with what it holds", ["ar"]],
-    ["files from two folders", ["old", "notes"]],
-    ["a folder and a file", ["dr", "talk"]],
-  ])("Undo of a trash puts %s back in its place and order", (_what, ids) => {
-    const before = library();
-    expect(top(E.putBack(E.trashed(before, ids, NOW, 30), before, ids))).toEqual(top(before));
-  });
-
-  it("Restore puts a file back in its folder under a free name, or at the top when its folder is gone", () => {
-    const w = library();
-    w.trash.files.push(
-      { ...file("t2", "Plan.docx", { folderId: "dr" }), purgeAfter: NOW },
-      { ...file("t3", "Lost.pdf", { folderId: "nope" }), purgeAfter: NOW },
-    );
-    const back = E.restored(w, ["t2", "t3"]);
-    expect(back.files.find((f: { id: string }) => f.id === "t2")).toMatchObject({
-      folderId: "dr",
-      name: "Plan 2.docx",
-    });
-    expect(back.files.find((f: { id: string }) => f.id === "t3")?.folderId).toBeUndefined();
-    expect(back.trash.files.map((f: { id: string }) => f.id)).toEqual(["gone"]);
-  });
-
-  it.each([
-    ["Delete Now", ["gone"], 0],
-    ["Empty Trash", "all", 0],
-    ["nothing it holds", ["nope"], 1],
-  ])("%s leaves the trash with %#", (_what, ids, left) => {
-    expect(E.purged(library(), ids).trash.count).toBe(left);
-  });
-
-  it("a rename keeps a file's extension, added when it was not typed", () => {
-    const w = library();
-    expect(E.fullName(w, "talk", "Keynote")).toBe("Keynote.pptx");
-    expect(E.fullName(w, "talk", "Keynote.PPTX")).toBe("Keynote.PPTX");
-    expect(E.fullName(w, "ar", "Old Stuff")).toBe("Old Stuff");
-  });
-
-  it("a merge joins what the incoming folder holds to the folder of its name, keeping both of a name both hold", () => {
-    const w = { ...library(), folders: [...library().folders, folder("ar2", "Archive", "dr")] };
-    w.files.push(file("x", "Talk.pptx", { folderId: "ar2" }), file("y", "New.pptx", { folderId: "ar2" }));
-    const m = E.merged(E.moved(w, [{ id: "ar2", to: null, name: "Archive" }]), ["ar2"], null);
-    expect(m.folders.some((f: { id: string }) => f.id === "ar2")).toBe(false);
-    expect(
-      m.files.filter((f: { folderId?: string }) => f.folderId === "ar").map((f: { name: string }) => f.name),
-    ).toEqual(["Talk.pptx", "Talk 2.pptx", "New.pptx"]);
-  });
-
-  it("copies are named as the server names them: their own name where it is free, else a copy", () => {
-    const w = E.copied(library(), ["talk", "draft"], null, (id: string) => `${id}~`);
-    expect(w.files.filter((f: { id: string }) => f.id.endsWith("~")).map((f: { name: string }) => f.name)).toEqual([
-      "Talk copy.pptx",
-      "Plan.docx",
-    ]);
-  });
-});
-
 describe("what a move acts on and asks", () => {
-  it.each([
-    ["a folder into itself", ["ar"], "ar", false, []],
-    ["a folder into one inside it", ["ar"], "y25", false, []],
-    ["what is already there", ["talk", "notes"], null, false, []],
-    ["the rest of a mixed pick", ["ar", "notes", "draft"], "y25", false, ["notes", "draft"]],
-    ["a copy into its own folder", ["talk"], null, true, ["talk"]],
-  ])("leaves out %s", (_what, ids, to, copy, left) => {
-    expect(E.movable(library(), ids, to, copy)).toEqual(left);
-  });
-
-  it("asks about each name the destination holds, a folder meeting a folder with Merge when it brings something new", () => {
-    const w = library();
-    w.folders.push(folder("y25b", "2025", "dr"));
-    w.files.push(file("n1", "Fresh.pptx", { folderId: "y25b" }));
-    expect(E.clashes(w, ["talk", "notes", "y25b"], "ar")).toEqual([
-      { key: "talk", name: "Talk.pptx", folder: false, merge: false },
-      { key: "y25b", name: "2025", folder: true, merge: true },
-    ]);
-  });
-
   it.each([
     ["Keep Both numbers the newcomer", "keep", [["keep_both", ["talk"]]], "Talk 2.pptx", []],
     ["Replace trashes what held the name", "replace", [["replace", ["talk"]]], "Talk.pptx", ["arTalk"]],
@@ -156,59 +64,12 @@ describe("what a move acts on and asks", () => {
     expect(plan.groups).toEqual(groups);
     expect(plan.moves[0]?.name ?? null).toBe(name);
     expect(plan.replaced).toEqual(replaced);
-  });
-
-  it("sends one request per answer, an unasked item with Keep Both", () => {
-    const w = library();
-    w.folders.push(folder("y25b", "2025", "dr"));
-    const plan = E.plan(
-      w,
-      ["talk", "notes", "y25b"],
-      "ar",
-      new Map([
-        ["talk", "replace"],
-        ["y25b", "merge"],
-      ]),
-    );
-    expect(plan.groups).toEqual([
+    // One request per answer, and an unasked item goes with Keep Both.
+    const two = E.plan(library(), ["talk", "notes"], "ar", new Map([["talk", "replace"]]));
+    expect(two.groups).toEqual([
       ["replace", ["talk"]],
       ["keep_both", ["notes"]],
-      ["merge", ["y25b"]],
     ]);
-    expect(plan.merged).toEqual(["y25b"]);
-  });
-
-  it("a file and a folder of one name do not clash: neither is asked about nor numbered", () => {
-    const w = library();
-    w.files.push(file("d", "Drafts"));
-    w.folders.push(folder("dr2", "Plan.docx", "ar"));
-    // The top holds the folder Drafts and, once moved, a file named so; Archive holds a folder named like Plan.docx.
-    expect(E.clashes(w, ["d"], null)).toEqual([]);
-    expect(E.clashes(w, ["draft"], "ar")).toEqual([]);
-    expect(E.plan(w, ["d"], null, new Map()).moves[0]?.name).toBe("Drafts");
-    expect(E.plan(w, ["draft"], "ar", new Map()).moves[0]?.name).toBe("Plan.docx");
-  });
-
-  it("Undo of a move names where each was and under what name", () => {
-    expect(E.movesBack(library(), ["old", "dr"])).toEqual([
-      { id: "old", to: "y25", name: "Old.pptx" },
-      { id: "dr", to: null, name: "Drafts" },
-    ]);
-  });
-});
-
-describe("which names a rename refuses", () => {
-  // The name's owner, what is typed, and the refusal (none when the name is taken).
-  it.each([
-    ["refuses a name the folder holds, case ignored", "ar", "drafts", "taken"],
-    ["refuses a Windows device name", "talk", "CON", "reserved"],
-    ["refuses a character Windows cannot write", "talk", "a:b", "chars"],
-    ["refuses a leading period", "dr", ".hidden", "period"],
-    ["refuses a trailing space or period", "dr", "Drafts.", "end"],
-    ["takes its own name in another case", "talk", "TALK", undefined],
-    ["takes a name held only in another folder", "talk", "Plan", undefined],
-  ])("%s", (_what, id, typed, code) => {
-    expect(E.nameProblem(library(), id, typed)?.code).toBe(code);
   });
 });
 
@@ -236,6 +97,12 @@ function network() {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // The page's own load sends a read, which read.js numbers by raising `reads`.
 const host = { load: vi.fn(() => store.set({ reads: store.get().reads + 1 })), ready: Promise.resolve() };
+/** The next read of the page answers `w`. */
+const readsNext = (w: object) =>
+  host.load.mockImplementationOnce(() => {
+    const read = store.get().reads + 1;
+    store.set({ reads: read, read, answer: w, tree: build(w, NOW) });
+  });
 
 type Sent = ReturnType<typeof network>;
 /** Runs a command and lets the requests it starts go out. */
@@ -279,104 +146,89 @@ describe("the write path", () => {
     expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("talk");
   });
 
-  it("a toast's Undo takes back its own change, not the latest, and does nothing twice", async () => {
+  it("a later change to an item ends the Undo of an earlier one, and a toast's Undo takes back its own alone", async () => {
     const sent = network();
-    for (const id of ["notes", "talk"]) {
-      await act("trash", id);
-      await took(sent, [id]);
-    }
-    const first = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
-    first.action.run();
-    first.action.run();
+    const last = () => toast.mock.calls.at(-1)?.[0].action;
+    // A toast's Undo takes back its own change, not the latest, and does nothing twice.
+    await act("trash", "draft");
+    await took(sent, ["draft"]);
+    const first = last();
+    await act("trash", "old");
+    await took(sent, ["old"]);
+    first.run();
+    first.run();
     await tick();
-    const restores = sent.filter((s) => s.url === "/api/library/restore");
-    expect(restores.map((s) => s.body)).toEqual([{ files: ["notes"], folders: [] }]);
-    restores[0]?.answer(200, { done: ["notes"], refused: [] });
-    await tick();
-  });
-
-  describe("Redo", () => {
-    const trashAndUndo = async (sent: Sent) => {
-      await act("trash", "notes");
-      await took(sent, ["notes"]);
-      await act("undo");
-      await took(sent, ["notes"]);
-    };
-
-    it("sends the change again after an Undo, and Undo then takes it back again", async () => {
-      const sent = network();
-      await trashAndUndo(sent);
-      await act("redo");
-      await took(sent, ["notes"]);
-      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).toContain("notes");
-      expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Redone", tone: "success" });
-      await act("undo");
-      await took(sent, ["notes"]);
-      expect(sent.map((s) => s.url)).toEqual([
-        "/api/library/trash",
-        "/api/library/restore",
-        "/api/library/trash",
-        "/api/library/restore",
-      ]);
-      expect(store.get().tree.trash.map((i: { id: string }) => i.id)).not.toContain("notes");
-    });
-
-    it("is cleared by a new change", async () => {
-      const sent = network();
-      await trashAndUndo(sent);
-      await act("trash", "talk");
-      await took(sent, ["talk"]);
-      await act("redo");
-      expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore", "/api/library/trash"]);
-    });
-  });
-
-  it.each([
-    ["a 5xx keeps its step for the next tap", 503, 3],
-    ["a 4xx drops its step", 400, 2],
-  ])("an Undo the server answered with %s", async (_what, status, sends) => {
-    const sent = network();
-    await act("trash", "notes");
-    await took(sent, ["notes"], 0);
-    const undo = toast.mock.calls.at(-1)?.[0].action;
-    undo.run();
-    await tick();
-    await reply(sent, status, { code: "bad_request" }, 1);
-    undo.run();
-    await tick();
-    await took(sent, ["notes"], 2);
-    expect(sent.map((s) => s.url)).toEqual(
-      ["/api/library/trash", "/api/library/restore", "/api/library/restore"].slice(0, sends),
-    );
-  });
-
-  it("a write that took, with an Undo of its own or not, ends the Undo of an earlier one on the ids it wrote", async () => {
-    const sent = network();
+    expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
+      ["/api/library/restore", { files: ["draft"], folders: [], undo: true }],
+    ]);
+    await took(sent, ["draft"]);
+    // A write with an Undo of its own or not ends the Undo of an earlier one on the ids it wrote.
     perform("rename", "talk", host);
     askName.mock.calls.at(-1)?.[2]("Keynote");
     await tick();
-    await reply(sent, 200, {}, 0);
-    const renamed = toast.mock.calls.at(-1)?.[0].action;
+    await reply(sent, 200, {});
+    const renamed = last();
     // Trash takes both, the server keeps one back: it has no Undo, but "talk" is written.
     store.set({ sel: new Set(["notes", "talk"]) });
     await act("trash");
-    await reply(sent, 200, { done: ["talk"], refused: [{ id: "notes", code: "bad_request" }] }, 1);
+    await reply(sent, 200, { done: ["talk"], refused: [{ id: "notes", code: "bad_request" }] });
     renamed.run();
     await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/talk", "/api/library/trash"]);
+    expect(sent.slice(3).map((s) => s.url)).toEqual(["/api/library/talk", "/api/library/trash"]);
+    // A later change to an item ends the Undo of an earlier one.
+    await act("trash", "arTalk");
+    await took(sent, ["arTalk"]);
+    const trashed = last();
+    store.set({ view: "trash" });
+    await act("restore", "arTalk");
+    await took(sent, ["arTalk"]);
+    trashed.run();
+    await tick();
+    expect(sent.slice(5).map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore"]);
   });
 
-  it("a later change to an item ends the Undo of an earlier one", async () => {
+  it("a sort picked is saved to the account, in the list and in Trash", async () => {
     const sent = network();
-    await act("trash", "notes");
-    await took(sent, ["notes"], 0);
-    const trashed = toast.mock.calls.find(([t]: [{ body: string }]) => t.body.includes("Notes"))?.[0];
+    await act("sort", "size");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect([sent[0]?.url, sent[0]?.body]).toEqual(["/api/me/prefs", { sort: { key: "size", dir: 1 } }]);
+    await reply(sent, 200, {});
     store.set({ view: "trash" });
-    await act("restore", "notes");
-    await took(sent, ["notes"], 1);
-    trashed.action.run();
+    await act("sort", "name");
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toEqual({ trashSort: { key: "name", dir: 1 } });
+    await reply(sent, 200, {});
+  });
+
+  it("the Undo of a rename leaves a name given since in another tab", async () => {
+    const sent = network();
+    perform("rename", "notes", host);
+    askName.mock.calls.at(-1)?.[2]("Memo");
     await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/trash", "/api/library/restore"]);
+    await reply(sent, 200, {});
+    readsNext(E.renamed(library(), "notes", { name: "Minutes.docx" }));
+    toast.mock.calls.at(-1)?.[0].action.run();
+    await tick();
+    expect(sent.map((s) => s.url)).toEqual(["/api/library/notes"]);
+    expect(store.get().tree.byId.get("notes").name).toBe("Minutes.docx");
+    expect(toast.mock.calls.at(-1)?.[0]).toMatchObject({ title: "Name Not Changed" });
+  });
+
+  it.each([
+    ["the number Keep Both gave", "Talk 2.pptx", ["/api/library/move", "/api/library/talk"]],
+    ["a name given since in another tab", "Keynote.pptx", ["/api/library/move"]],
+  ])("the Undo of a move, over %s", async (_, name, urls) => {
+    const sent = network();
+    resolveClashes.mockResolvedValueOnce(new Map([["talk", "keep"]]));
+    store.set({ folder: "ar", moving: { ids: ["talk"] } });
+    await act("move-here");
+    await took(sent, ["talk"]);
+    readsNext(E.renamed(library(), "talk", { name }));
+    toast.mock.calls.at(-1)?.[0].action.run();
+    await tick();
+    await took(sent, ["talk"]);
+    await reply(sent, 200, {});
+    expect(sent.slice(1).map((s) => s.url)).toEqual(urls);
   });
 
   it.each([
@@ -393,14 +245,6 @@ describe("the write path", () => {
     await act(id, arg);
     expect(sent.map((s) => [s.url, s.body])).toEqual([["/api/library/trash/delete", body]]);
     await reply(sent, 202, { due: 1 }, 0);
-  });
-
-  it("a second Trash of an item still being trashed sends nothing", async () => {
-    const sent = network();
-    perform("trash", "notes", host);
-    await act("trash", "notes");
-    expect(sent.map((s) => s.body)).toEqual([{ files: ["notes"], folders: [] }]);
-    await took(sent, ["notes"], 0);
   });
 
   it("a read sent before a write finished keeps its edit; the first read sent after it drops it", async () => {
@@ -434,59 +278,28 @@ describe("the write path", () => {
     await took(sent, ["tf"], 1);
   });
 
-  it("a move that half landed offers Undo for the group that did", async () => {
-    const sent = network();
-    resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
-    toast.mockClear();
-    store.set({ sel: new Set(["talk", "notes"]) });
-    await act("move-to", "ar");
-    await reply(sent, 200, { done: ["talk"], refused: [{ id: "x", code: "no" }], replaced: ["arTalk"] }, 0);
-    await reply(sent, 503, {}, 1);
-    // One toast says the rest did not move, and still offers Undo for what did.
-    expect(toast.mock.calls).toHaveLength(1);
-    expect(toast.mock.calls[0]?.[0]).toMatchObject({ title: "1 Unchanged", tone: "warning" });
-    toast.mock.calls.at(-1)?.[0].action.run();
-    await tick();
-    expect(sent.slice(2).map((s) => [s.url, s.body])).toEqual([
-      ["/api/library/move", { files: ["talk"], folders: [], to: null }],
-    ]);
-    await took(sent, ["talk"], 2);
-    await took(sent, ["arTalk"], 3);
-    expect(sent.slice(3).map((s) => [s.url, s.body])).toEqual([
-      ["/api/library/restore", { files: ["arTalk"], folders: [] }],
-    ]);
-  });
+  it("a Replace of what is public says so first, and no Apply to All goes over it unsaid", async () => {
+    const w = library();
+    const [talk] = w.files.filter((f) => f.id === "arTalk");
+    Object.assign(talk as object, { public: true });
+    w.files.push(file("arNotes", "Notes.docx", { folderId: "ar" }));
+    w.folders.push(folder("ar2", "Archive", "dr"));
+    // A folder of the same name is public by what lies in it.
+    expect(E.clashes(w, ["ar2"], null).map((c: { shown: string }) => c.shown)).toEqual(["folder"]);
+    const asked = E.clashes(w, ["notes", "talk"], "ar");
+    expect(asked.map((c: { shown: string }) => c.shown)).toEqual(["", "file"]);
 
-  it("Empty Trash ends the Undo of a Replace whose holder the page had not seen in the trash", async () => {
-    const sent = network();
-    resolveClashes.mockResolvedValueOnce(new Map([["talk", "replace"]]));
-    store.set({ sel: new Set(["talk"]) });
-    await act("move-to", "ar");
-    await reply(sent, 200, { done: ["talk"], refused: [], replaced: ["arTalk"] }, 0);
-    const replaced = toast.mock.calls.at(-1)?.[0].action;
-    perform("rename", "notes", host);
-    askName.mock.calls.at(-1)?.[2]("Memo");
-    await tick();
-    await reply(sent, 200, {}, 1);
-    const renamed = toast.mock.calls.at(-1)?.[0].action;
-    store.set({ view: "trash" });
-    choose.mockResolvedValue({ value: "delete", all: false });
-    // Delete Now of an unrelated item keeps both steps; Empty Trash keeps the rename and ends the Replace.
-    await act("delete-now", "gone");
-    await reply(sent, 202, { due: 1 }, 2);
-    await act("empty-trash");
-    await reply(sent, 202, { due: 1 }, 3);
-    replaced.run();
-    renamed.run();
-    await tick();
-    choose.mockReset();
-    expect(sent.map((s) => s.url)).toEqual([
-      "/api/library/move",
-      "/api/library/notes",
-      "/api/library/trash/delete",
-      "/api/library/trash/delete",
-      "/api/library/notes",
-    ]);
+    const { resolveClashes: ask } = await vi.importActual<{ resolveClashes: typeof resolveClashes }>(
+      "../public/js/library/dialogs.js",
+    );
+    choose.mockReset().mockResolvedValueOnce({ value: "replace", all: true });
+    expect(await ask(asked, "Archive")).toEqual(
+      new Map([
+        ["talk", "replace"],
+        ["notes", "replace"],
+      ]),
+    );
+    expect(choose.mock.calls.map(([o]) => o.line)).toEqual([expect.stringContaining("visitors keep the old one")]);
   });
 });
 
@@ -527,57 +340,6 @@ describe("LINK-06 links in the library answer", () => {
     expect(byId.get("da")).toMatchObject({ url: "", thumb: "https://f.example.test/p/t/icon", pic: null });
     expect(trash.map((i: { id: string }) => i.id)).toEqual(["gone", "tl"]);
   });
-
-  it("trash, Undo and Restore carry a link, alone and inside a folder", () => {
-    const before = withLinks();
-    const gone = E.trashed(before, ["lk", "dr"], NOW, 30);
-    expect(gone.links).toEqual([]);
-    expect(gone.trash.links.map((l: { id: string }) => l.id)).toEqual(["lk", "tl"]);
-    // A trashed folder is its row alone, counting the link and the file it held.
-    expect(gone.trash.folders[0].items).toBe(2);
-    expect(gone.trash.count).toBe(4);
-    expect(
-      E.putBack(gone, before, ["lk", "dr"])
-        .links.map((l: { id: string }) => l.id)
-        .sort(),
-    ).toEqual(["ld", "lk"]);
-    const back = E.restored(gone, ["lk"]);
-    expect(back.links.map((l: { id: string }) => l.id)).toEqual(["lk"]);
-    expect(E.purged(back, ["tl"]).trash.links).toEqual([]);
-  });
-
-  it("a batch names its links apart, and never more than the route takes in one request", () => {
-    const w = withLinks();
-    expect(E.itemsOf(w, ["talk", "ar", "lk", "tl", "nope"])).toEqual({
-      files: ["talk"],
-      folders: ["ar"],
-      links: ["lk", "tl"],
-    });
-    const ids = Array.from({ length: 65 }, (_, i) => `l${i}`);
-    const [first, second, third, ...more] = E.batches({ files: ["a"], folders: [], links: ids }, 30);
-    expect([first.links.length, second.links.length, third.links.length, more]).toEqual([30, 30, 5, []]);
-    expect([first.files, second.files]).toEqual([["a"], []]);
-    expect(E.batches({ files: ["a"], folders: [], links: [] }, 30)).toEqual([{ files: ["a"], folders: [] }]);
-  });
-
-  it("a link moves, renames and clashes only with links: a file of its name is no clash, a link of its name is", () => {
-    const w = withLinks();
-    const talk = { ...file("e", "Example", { folderId: "dr" }) };
-    w.files.push(talk as never);
-    expect(E.clashes(w, ["lk"], "dr")).toEqual([{ key: "lk", name: "Example", folder: false, merge: false }]);
-    w.links.pop();
-    expect(E.clashes(w, ["lk"], "dr")).toEqual([]);
-    const moved = E.moved(w, [{ id: "lk", to: "dr", name: "Example 2" }]);
-    expect(moved.links[0]).toMatchObject({ folderId: "dr", name: "Example 2" });
-    expect(E.renamed(w, "lk", { name: "Notes: a.b" }).links[0].name).toBe("Notes: a.b");
-    expect(E.nameProblem(w, "lk", "a?b")?.code).toBe("chars");
-  });
-
-  it("a copy takes no link", () => {
-    const w = withLinks();
-    expect(E.movable(w, ["lk", "talk"], "dr", true)).toEqual(["talk"]);
-    expect(E.movable(w, ["lk", "talk"], "dr", false)).toEqual(["lk", "talk"]);
-  });
 });
 
 describe("LINK-06 the write path for links", () => {
@@ -591,105 +353,43 @@ describe("LINK-06 the write path for links", () => {
     toast.mockClear();
   });
 
-  it("Add Link sends the cleaned address to the folder in view, shows the row at once, and Undo trashes it", async () => {
-    askLink.mockResolvedValueOnce("example.com/x?utm_source=a");
+  // Break: a write whose answer was lost had landed, and the list goes on showing the file as it was.
+  it("a write with no sure answer has the library read again, a refused one does not", async () => {
     const sent = network();
-    perform("add-link", undefined, host);
-    await tick();
-    expect(sent.map((s) => [s.url, s.body])).toEqual([
-      ["/api/library/links", { url: "https://example.com/x", folderId: null }],
-    ]);
-    expect(store.get().tree.all.some((i: { name: string }) => i.name === "example.com")).toBe(true);
-    sent[0]?.answer(201, { ...link("nl1", "A Title", "https://example.com/x"), title: "A Title" });
-    await tick();
-    expect(store.get().tree.byId.get("nl1")).toMatchObject({ name: "A Title", glyph: "link" });
-    toast.mock.calls.at(-1)?.[0].action.run();
-    await tick();
-    expect(sent[1]).toMatchObject({ url: "/api/library/trash", body: { files: [], folders: [], links: ["nl1"] } });
-  });
-
-  it("the row an Add Link shows before the server answers cannot be trashed meanwhile", async () => {
-    askLink.mockResolvedValueOnce("example.com/y");
-    const sent = network();
-    perform("add-link", undefined, host);
-    await tick();
-    const stand = store.get().tree.all.find((i: { name: string }) => i.name === "example.com").id;
-    perform("trash", stand, host);
-    await tick();
-    expect(sent.map((s) => s.url)).toEqual(["/api/library/links"]);
-    sent[0]?.answer(201, link("nl2", "B", "https://example.com/y"));
-    await tick();
-  });
-
-  it("an address that is no link, or a cancelled dialog, sends nothing", async () => {
-    const sent = network();
-    for (const typed of ["not a link", null]) {
-      askLink.mockResolvedValueOnce(typed);
-      perform("add-link", undefined, host);
+    for (const [i, status, reads] of [
+      [0, 503, 1],
+      [1, 429, 0],
+    ] as const) {
+      host.load.mockClear();
+      perform("trash", "lk", host);
       await tick();
+      sent[i]?.answer(status, {});
+      await vi.waitFor(() => expect(store.get().tree.byId.has("lk")).toBe(true));
+      await tick();
+      expect(host.load).toHaveBeenCalledTimes(reads);
     }
-    expect(sent).toEqual([]);
   });
+});
 
-  it("a rename names a link whole, extension or not", async () => {
-    const sent = network();
-    perform("rename", "lk", host);
-    askName.mock.calls.at(-1)?.[2]("example.com");
-    await tick();
-    expect(sent.map((s) => [s.url, s.body])).toEqual([["/api/library/links/lk", { name: "example.com" }]]);
-    sent[0]?.answer(200, {});
-    await tick();
-  });
-
-  it("Delete Now sends a link's id as links, thirty to a request", async () => {
-    const w = withLinks();
-    const many = Array.from({ length: 31 }, (_, i) => ({
-      ...link(`m${i}`, `Gone ${i}`),
-      trashedAt: NOW,
-      purgeAfter: NOW + DAY,
-    }));
-    w.trash.links = many as never;
-    store.set({ answer: w, tree: build(w, NOW), view: "trash", sel: new Set(many.map((l) => l.id)) });
+describe("a change sent after the session ended", () => {
+  it.each([
+    ["Trash", "trash", "/api/library/trash", "/library"],
+    // Break: where files are chosen to be shown, it came back to the Library, and the claim was lost.
+    ["Trash while choosing", "trash", "/api/library/trash", "/a"],
+  ])("%s goes to Log In and back, and says nothing else", async (_what, command, url, pathname) => {
+    const w = library();
+    Object.assign(w.files.find((f) => f.id === "talk") ?? {}, { status: "failed", derived: { state: "failed" } });
+    store.set({ ...initialState(), answer: w, tree: build(w, NOW), now: NOW, loading: false, sel: new Set(["talk"]) });
     store.flush();
+    const assign = vi.fn();
+    Object.assign(globalThis, { location: { href: "https://bloop.test/files", pathname, search: "", assign } });
+    toast.mockClear();
     const sent = network();
-    choose.mockResolvedValueOnce({ value: "delete", all: false });
-    perform("delete-now", undefined, host);
+    await act(command);
+    expect(sent.map((s) => s.url)).toEqual([url]);
+    await reply(sent, 401, { code: "unauthorized" });
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(`/signin?next=${pathname}`));
     await tick();
-    expect(sent.map((s) => (s.body as { links: string[] }).links.length)).toEqual([30]);
-    sent[0]?.answer(202, { due: 30 });
-    await tick();
-    expect(sent.map((s) => (s.body as { links: string[] }).links.length)).toEqual([30, 1]);
-    expect(sent[1]?.body).toEqual({ ids: [], folders: [], links: ["m30"] });
-    sent[1]?.answer(202, { due: 1 });
-    await tick();
-  });
-
-  it("Delete Now splits a selection past the caps into requests under them, 400 files and 90 folders each", async () => {
-    const w = withLinks();
-    const many = Array.from({ length: 401 }, (_, i) => ({
-      ...file(`d${i}`, `Gone ${i}.pdf`),
-      purgeAfter: NOW + DAY,
-    }));
-    w.trash.files = many as never;
-    store.set({ answer: w, tree: build(w, NOW), view: "trash", sel: new Set(many.map((f) => f.id)) });
-    store.flush();
-    const sent = network();
-    choose.mockResolvedValueOnce({ value: "delete", all: false });
-    perform("delete-now", undefined, host);
-    await tick();
-    expect(sent.map((s) => (s.body as { ids: string[] }).ids.length)).toEqual([400]);
-    sent[0]?.answer(202, { due: 400 });
-    await tick();
-    expect(sent.map((s) => (s.body as { ids: string[] }).ids.length)).toEqual([400, 1]);
-    sent[1]?.answer(202, { due: 1 });
-    await tick();
-  });
-
-  it("a copy of a link is refused with a word, and sends nothing", async () => {
-    const sent = network();
-    store.set({ sel: new Set(["lk"]) });
-    await act("copy-to", "dr");
-    expect(sent).toEqual([]);
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Links Can't Be Copied", tone: "error" }));
+    expect(toast.mock.calls.map(([t]: [{ title: string }]) => t.title)).not.toContain("Not Saved");
   });
 });

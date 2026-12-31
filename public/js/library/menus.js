@@ -3,7 +3,7 @@
 // the command's, it is shown when the command applies to what the menu is about (`when`), and it runs through `perform`.
 // The menu itself is core/menu.js (a popover at the pointer) or its phone form, a sheet (core/menu-sheet.js).
 /** @import {State} from "./state.js" */
-/** @import {Command, Host} from "./commands.js" */
+/** @import {Command} from "./commands.js" */
 /** @import {Item} from "./tree.js" */
 /** @import {MenuItem} from "../core/menu.js" */
 import { F } from "../core/copy-library.js";
@@ -12,19 +12,45 @@ import { M } from "../core/copy-library-menus.js";
 import { openFileMenu } from "../core/menu-sheet.js";
 import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
+import { chosen } from "./chosen.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
 import { COLUMN_CHOICES, movable, moved, placed, savedName, swapped, toggled } from "./col-order.js";
-import { commandById, perform, pressOf, register, select } from "./commands.js";
+import { commandById, perform, register } from "./commands.js";
+import { rowOf } from "./drawn.js";
+import { pressOf } from "./gesture.js";
 import { GLYPHS } from "./glyph.js";
 import { rowEntries } from "./menu-entries.js";
 import { MENU_ICONS } from "./menu-icons.js";
+import { select } from "./picks.js";
 import { savePrefs } from "./prefs.js";
 import { warm } from "./regions.js";
-import { initialState, picking, store } from "./state.js";
+import { choosing, initialState, picking, store } from "./state.js";
 import { isLink } from "./tree.js";
 import "./pending.js";
 
 const ICONS = { ...GLYPHS, ...CHROME_ICONS, ...MENU_ICONS };
+
+/** New Module's kinds (new-module.js, with the modules' index): module code, so only once modules are open to this member. @type {typeof import("./new-module.js") | null} */
+let maker = null;
+/** @type {Promise<typeof import("./new-module.js") | null> | null} */
+let making = null;
+const loadMaker = () =>
+  (making ??= import("./new-module.js").then(
+    (m) => {
+      maker = m;
+      return m;
+    },
+    () => {
+      making = null;
+      return null;
+    },
+  ));
+/** Whether New has a module to offer. Asked as the add rows are drawn, so the kinds are in before one is pressed. */
+function canMake() {
+  const on = store.get().answer?.switches.modules === "on";
+  if (on) void loadMaker();
+  return on;
+}
 /** The glyph leading each column in the columns menu. */
 const COLUMN_GLYPH = /** @type {Record<string, keyof typeof ICONS>} */ ({
   mod: "calendar-clock",
@@ -37,22 +63,30 @@ const COLUMN_GLYPH = /** @type {Record<string, keyof typeof ICONS>} */ ({
 /** What each command's item draws. */
 const ICON_OF = /** @type {Record<string, keyof typeof ICONS>} */ ({
   open: "maximize",
+  present: "presentation",
   "open-tab": "arrow-up-right",
   retry: "rotate-ccw",
   support: "mail",
   reveal: "folder-search",
   rename: "pencil",
   info: "info",
+  "to-page": "globe",
+  preselect: "square-check",
+  unpreselect: "square-minus",
   pin: "pin",
   unpin: "pin",
   copy: "copy",
   move: "folder-input",
   "folder-with": "folder-plus",
   download: "download",
+  save: "folder-input",
   trash: "trash-2",
+  unlist: "trash-2",
   restore: "rotate-ccw",
   "delete-now": "trash-2",
   select: "square-check",
+  "select-all": "square-check",
+  "clear-selection": "x",
   "sort-menu": "arrow-up-down",
   "new-folder": "folder-plus",
   "add-link": "link",
@@ -61,9 +95,6 @@ const ICON_OF = /** @type {Record<string, keyof typeof ICONS>} */ ({
 
 /** The gap under a button its menu opens at. */
 const BELOW = 4;
-
-/** @type {Host} */
-let host = { load() {}, ready: Promise.resolve() };
 
 /**
  * What a menu is about, read once as it opens.
@@ -91,14 +122,15 @@ function itemsFor(entries, { s, ids, arg, phone, one }) {
       const command = commandById(id);
       if (!command?.when(s, arg)) return [];
       if (command.part) warm(command.part);
+      if (id === "new-module") return maker ? [maker.newModuleItem(ICONS.shapes, arg)] : [];
       const key = phone ? "" : keyLabel(command);
       return [
         {
           label: label(command),
           icon: ICONS[id === "open" && site ? "arrow-up-right" : (ICON_OF[id] ?? "file")],
-          ...(id === "trash" || id === "delete-now" ? { danger: true } : {}),
+          ...(["trash", "unlist", "delete-now"].includes(id) ? { danger: true } : {}),
           ...(key ? { key } : {}),
-          run: () => perform(id, arg, host),
+          run: () => perform(id, arg),
         },
       ];
     },
@@ -108,22 +140,10 @@ function itemsFor(entries, { s, ids, arg, phone, one }) {
 /**
  * Opens a menu in the form the layout takes: at the point on desktop, a sheet on the phone.
  * @param {{label: string, items: (MenuItem | "-")[], at?: {x: number, y: number, up?: boolean}, opener?: HTMLElement,
- *   titled?: boolean, download?: boolean, closed?: () => void}} o
+ *   titled?: boolean, closed?: () => void}} o
  */
-function show({ label, items, at, opener, titled = false, download = false, closed }) {
-  const phone = store.get().layout === "phone";
-  // On the phone Download leaves the list for the foot bar, beside Done.
-  const foot = phone && download ? items.find((it) => it !== "-" && it.label === M.cmd.download) : undefined;
-  return openFileMenu(phone, {
-    label,
-    items: items.filter((it) => it !== foot),
-    done: C.act.done,
-    at,
-    opener,
-    titled,
-    closed,
-    ...(foot && foot !== "-" ? { foot } : {}),
-  });
+function show({ label, items, at, opener, titled = false, closed }) {
+  return openFileMenu(store.get().layout === "phone", { label, items, done: C.act.done, at, opener, titled, closed });
 }
 
 /**
@@ -133,17 +153,19 @@ function show({ label, items, at, opener, titled = false, download = false, clos
 function itemMenu(ids, at, opener, closed) {
   const s = store.get();
   const one = ids.length === 1 ? s.tree?.byId.get(ids[0] ?? "") : undefined;
-  if (ids.length === 1 && !one) return;
+  if (ids.length === 1 && !one) return closed?.();
   const arg = ids.length === 1 ? ids[0] : undefined;
   /** @type {Ctx} */
   const ctx = { s, ids, arg, phone: s.layout === "phone", one };
+  const more = arg ? (s.acts?.(arg) ?? []) : [];
+  const items = [...itemsFor(rowEntries(ctx), ctx), ...(more.length ? [/** @type {const} */ ("-"), ...more] : [])];
+  if (!items.length) return closed?.();
   show({
     label: one ? one.name : M.nItems(ids.length),
-    items: itemsFor(rowEntries(ctx), ctx),
+    items,
     at,
     opener,
     titled: true,
-    download: true,
     closed,
   });
 }
@@ -158,15 +180,17 @@ function itemMenu(ids, at, opener, closed) {
 function rowMenu(id, at, opener) {
   const s = store.get();
   const phone = s.layout === "phone";
-  if (s.sel.has(id) && (picking(s) || !phone)) return itemMenu([...s.sel], at, opener);
-  const ring = !phone && s.paneOn && s.sel.size === 0;
+  const held = chosen(s);
+  if (held.includes(id) && (picking(s) || !phone)) return itemMenu(held, at, opener);
+  // A chooser's ticks are what it presents: a menu leaves them as they are. In a session's list a press shows, never selects.
+  const ring = !phone && (choosing(s) || !!s.show || (s.paneOn && s.sel.size === 0));
   if (!phone && !ring) {
     select([id]);
     store.flush();
   }
-  const row = document.querySelector(`.fm-row[data-id="${CSS.escape(id)}"]`);
+  const row = rowOf(id);
   if (ring || phone) row?.classList.add("is-menu");
-  itemMenu(ring || phone ? [id] : [...store.get().sel], at, opener, () => row?.classList.remove("is-menu"));
+  itemMenu(ring || phone ? [id] : chosen(store.get()), at, opener, () => row?.classList.remove("is-menu"));
 }
 
 /** The place under a button a menu opens at. @param {Element} button */
@@ -176,29 +200,32 @@ const below = (button) => {
 };
 
 /** The ⋯ of a row. @param {string} id */
-const moreOf = (id) =>
-  /** @type {HTMLElement | null} */ (document.querySelector(`.fm-row[data-id="${CSS.escape(id)}"] [data-act="more"]`));
+const moreOf = (id) => /** @type {HTMLElement | null} */ (rowOf(id)?.querySelector('[data-act="more"]') ?? null);
 
-/** Adds a folder, a link or files: the free room's menu, and the phone bar's More under Sort By. @param {{x: number, y: number}} at */
-function addMenu(at) {
+/** What can be added besides an upload, the most likely first (the sidebar's order, side.js ADD_ROWS). */
+const ADDS = ["new-folder", "add-link", "new-module"];
+
+/**
+ * Adds files, a folder, a link or a module, in the sidebar's order: the free room's menu, and an empty folder's Add.
+ * @param {{at: {x: number, y: number}} | {opener: HTMLElement}} where @param {string} [to] the folder they go into
+ *   ("root": the top), else the one in view
+ */
+export function addMenu(where, to) {
   const s = store.get();
   /** @type {Ctx} */
-  const ctx = { s, ids: [], arg: undefined, phone: s.layout === "phone", one: undefined };
+  const ctx = { s, ids: [], arg: to, phone: s.layout === "phone", one: undefined };
   const upload = (/** @type {string} */ what, /** @type {string} */ label, /** @type {string} */ ic) => ({
     label,
     icon: ICONS[/** @type {keyof typeof ICONS} */ (ic)],
-    run: () => perform("upload", what, host),
+    run: () => perform("upload", to ? `${what}:${to}` : what),
   });
-  show({
-    label: M.folder,
-    at,
-    items: [
-      ...itemsFor(["new-folder", "add-link"], ctx),
-      // Phone pickers choose files only.
-      upload("files", M.uploadFiles, "upload"),
-      ...(ctx.phone ? [] : [upload("folder", M.uploadFolder, "folder-up")]),
-    ],
-  });
+  const items = [
+    ...(commandById("upload")?.when(s, to) ? [upload("files", M.uploadFiles, "upload")] : []),
+    // Phone pickers choose files only, and a folder needs a library to go into.
+    ...(ctx.phone || s.bare ? [] : [upload("folder", M.uploadFolder, "folder-up")]),
+    ...itemsFor(ADDS, ctx),
+  ];
+  if (items.length) show({ label: F.add, ...where, items });
 }
 
 /** Sort By: the columns a view sorts by, the one in force ticked. @param {{x: number, y: number}} [at] */
@@ -213,7 +240,7 @@ function sortMenu(at) {
       label: F.col[/** @type {keyof typeof F.col} */ (key)],
       checked: key === now,
       icon: ICONS.check,
-      run: () => perform("sort", key, host),
+      run: () => perform("sort", key),
     })),
   });
 }
@@ -241,7 +268,7 @@ function columnsMenu(at, column) {
     keep: i < 0,
     glyph: ICONS[COLUMN_GLYPH[c] ?? "file"],
     icon: ICONS.check,
-    run: () => perform(id, arg, host),
+    run: () => perform(id, arg),
   });
   if (i < 0) {
     return show({
@@ -257,7 +284,7 @@ function columnsMenu(at, column) {
           get disabled() {
             return store.get().cols.join() === initialState().cols.join();
           },
-          run: () => perform("col-reset", undefined, host),
+          run: () => perform("col-reset", undefined),
         },
       ],
     });
@@ -268,10 +295,10 @@ function columnsMenu(at, column) {
   /** @type {MenuItem[]} */
   const moves = [
     ...(i > 0
-      ? [{ label: M.moveLeft, icon: ICONS["arrow-left"], run: () => perform("col-move", `${column}:-1`, host) }]
+      ? [{ label: M.moveLeft, icon: ICONS["arrow-left"], run: () => perform("col-move", `${column}:-1`) }]
       : []),
     ...(i < shown.length - 1
-      ? [{ label: M.moveRight, icon: ICONS["arrow-right"], run: () => perform("col-move", `${column}:1`, host) }]
+      ? [{ label: M.moveRight, icon: ICONS["arrow-right"], run: () => perform("col-move", `${column}:1`) }]
       : []),
   ];
   show({
@@ -282,16 +309,27 @@ function columnsMenu(at, column) {
   });
 }
 
-/** The phone bar's More: what the bar leaves out. */
+/** The phone bar's More: what the bar leaves out. Where files are chosen, what is done with the ticked ones is among it. */
 function barMenu() {
   const s = store.get();
+  const ids = choosing(s) && s.selmode ? chosen(s) : [];
+  const one = ids.length === 1 ? s.tree?.byId.get(ids[0] ?? "") : undefined;
+  const picks = choosing(s) && s.selmode ? ["select-all", "clear-selection"] : [];
   /** @type {Ctx} */
   const ctx = { s, ids: [], arg: undefined, phone: true, one: undefined };
   /** @type {(MenuItem | "-")[]} */
   const sort = commandById("sort")?.when(s, undefined)
     ? [{ label: `${M.sortBy}…`, icon: ICONS["arrow-up-down"], run: () => sortMenu() }, "-"]
     : [];
-  show({ label: M.folder, items: [...sort, ...itemsFor(["new-folder", "add-link"], ctx)] });
+  const items = [...sort, ...itemsFor(choosing(s) ? picks : ADDS, ctx)];
+  if (!ids.length) return show({ label: M.folder, items });
+  /** @type {Ctx} */
+  const held = { s, ids, arg: one?.id, phone: true, one };
+  show({
+    label: one ? one.name : M.nItems(ids.length),
+    titled: true,
+    items: [...items, "-", ...itemsFor(rowEntries(held), held)],
+  });
 }
 
 /** The path's folded folders, each at its level (All Files is 1). @param {string[]} ids @param {HTMLElement} opener */
@@ -304,7 +342,7 @@ function foldMenu(ids, opener) {
     items: ids.map((id, i) => ({
       label: store.get().tree?.byId.get(id)?.name ?? "",
       level: i + 2,
-      run: () => perform("nav", id, host),
+      run: () => perform("nav", id),
     })),
   });
 }
@@ -336,13 +374,42 @@ register([
     id: "sel-more",
     label: C.act.more,
     keys: [],
-    when: (s) => s.sel.size > 0,
-    run: () => itemMenu([...store.get().sel], { x: 0, y: 0 }),
+    when: (s) => chosen(s).length > 0,
+    run: () => itemMenu(chosen(store.get()), { x: 0, y: 0 }),
+  },
+  {
+    id: "new-module",
+    label: M.newModule,
+    keys: [],
+    when: (s) => s.view !== "trash" && canMake(),
+    // From the sidebar's row or the dock's button, beside it; in a menu it is an item that leads on (`itemsFor`).
+    async run() {
+      const kinds = maker ?? (await loadMaker());
+      const button = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="new-module"]'));
+      if (kinds)
+        show({
+          label: M.newModule,
+          titled: true,
+          items: kinds.newModuleItems(),
+          ...(button ? { opener: button } : {}),
+        });
+    },
+  },
+  {
+    // An empty folder's Add (list.js): what it adds goes into that folder.
+    id: "add-to",
+    label: F.add,
+    keys: [],
+    when: (_s, arg) => arg !== undefined,
+    run(arg) {
+      const button = document.querySelector(`[data-act="add-to"][data-id="${CSS.escape(arg ?? "")}"]`);
+      if (button instanceof HTMLElement) addMenu({ opener: button }, arg);
+    },
   },
   { id: "bar-more", label: C.act.more, keys: [], when: () => true, run: barMenu },
   {
     id: "sort-menu",
-    label: F.cmd.sort,
+    label: M.sortBy,
     keys: [],
     when: (s) => s.found === null && s.view !== "recents",
     run: () => sortMenu(),
@@ -397,20 +464,22 @@ register([
 ]);
 
 /** The row under an event's target. @param {EventTarget | null} target */
-const rowOf = (target) => (target instanceof Element ? target.closest(".fm-row") : null);
+const rowAt = (target) => (target instanceof Element ? target.closest(".fm-row") : null);
 
 /** The free room around the cards and between them, where Finder's desktop adds. @param {EventTarget | null} t */
 const free = (t) =>
   t === document.body || t === document.documentElement || (t instanceof Element && t.matches("#app, #fm-main"));
 
-/** Wires the menus once the page has them: the pointer's way in (a long press on the phone is pointer.js's). @param {Host} page */
-export function mountMenus(page) {
-  host = page;
+/** Wires the menus once the page has them: the pointer's way in (a long press on the phone is pointer.js's). */
+export function mountMenus() {
   document.addEventListener("contextmenu", (e) => {
     const s = store.get();
-    const [row, at] = [rowOf(e.target), { x: e.clientX, y: e.clientY }];
+    if (s.away) return;
+    const [row, at] = [rowAt(e.target), { x: e.clientX, y: e.clientY }];
     if (e.target instanceof Element && e.target.closest("input")) return;
     if (row instanceof HTMLElement) {
+      // Shift asks for the browser's own menu, which copies a visitor's row's address.
+      if (e.shiftKey && row.matches("a")) return;
       e.preventDefault();
       return rowMenu(row.dataset.id ?? "", at);
     }
@@ -424,11 +493,13 @@ export function mountMenus(page) {
       if (s.view !== "trash") columnsMenu(at, title?.dataset.c);
       return;
     }
+    // A guest adds nothing, nor does a session's list here: the browser's own menu.
+    if (s.guest || s.show) return;
     // Outside the rows, the add menu: not in Trash, over the free room or the list's card but not its header.
     const card = e.target instanceof Element && e.target.closest("#files") && !e.target.closest(".fm-head");
     if (s.view !== "trash" && (free(e.target) || card)) {
       e.preventDefault();
-      addMenu(at);
+      addMenu({ at });
     }
   });
 }

@@ -39,6 +39,31 @@ export function placeAtPoint({ x, y, up = false }, size, slot) {
 }
 
 /**
+ * Where an item's own menu of `size` opens: at the end side of the menu the item is in, its first row level with the item,
+ * else at the start side, else as far to the end as the slot lets it.
+ * @param {{left: number, right: number, top: number}} beside the menu's sides, and the top that levels the rows
+ * @param {{w: number, h: number}} size @param {{w: number, h: number}} slot
+ * @returns {{left: number, top: number, maxHeight: number}}
+ */
+export function placeBeside({ left, right, top }, size, slot) {
+  const [after, before] = [right + GAP, left - GAP - size.w];
+  const x = after + size.w <= slot.w - EDGE ? after : before >= EDGE ? before : slot.w - EDGE - size.w;
+  return placeAtPoint({ x, y: top }, size, slot);
+}
+
+/**
+ * How high a list that must scroll in `room` stands so that its last row in view is cut in half, or null when every row
+ * fits. The rows' edges are measured from the list's top, unscrolled.
+ * @param {number} room @param {readonly {top: number, bottom: number}[]} rows
+ * @returns {number | null}
+ */
+export function cutAt(room, rows) {
+  if ((rows.at(-1)?.bottom ?? 0) <= room) return null;
+  const middles = rows.map((r) => Math.round((r.top + r.bottom) / 2));
+  return middles.filter((middle) => middle <= room).at(-1) ?? null;
+}
+
+/**
  * The index a key moves to from `at` among `count` items (arrows wrap, Home and End jump), or null for any other key.
  * @param {string} key @param {number} at @param {number} count
  */

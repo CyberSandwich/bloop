@@ -3,6 +3,7 @@
 // `wrangler dev` and the integration tests run without one.
 import { isLocalOrigin } from "./config.ts";
 import type { Converter } from "./do/converter.ts";
+import type { Crowd } from "./do/crowd.ts";
 import type { Directory } from "./do/directory.ts";
 import type { Screen } from "./do/screen.ts";
 import type { UserLibrary } from "./do/user-library.ts";
@@ -29,23 +30,31 @@ export function userLibraryStub(
   return ns.get(ns.idFromName(userId));
 }
 
-/** The user's open pages refetch; a socket that cannot be told reconnects and polls, so a failure is only logged. */
-export const tellChanged = (env: Pick<Env, "USER_LIBRARY" | "PUBLIC_ORIGIN">, userId: string): Promise<void> =>
-  userLibraryStub(env, userId)
-    .changed()
-    .catch(() => console.error(JSON.stringify({ evt: "library_changed_failed" })));
-
-export function directoryStub(env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN">): DurableObjectStub<Directory> {
+/** `join` holds the audience's codes, `directory` everything else. */
+export function directoryStub(
+  env: Pick<Env, "DIRECTORY" | "PUBLIC_ORIGIN">,
+  name: "directory" | "join" = "directory",
+): DurableObjectStub<Directory> {
   const ns = inJurisdiction(env.DIRECTORY as DurableObjectNamespace<Directory>, env.PUBLIC_ORIGIN);
-  return ns.get(ns.idFromName("directory"));
+  return ns.get(ns.idFromName(name));
 }
 
-/** One Converter per file version: the id is the pair, so a version has at most one live job. */
+/** A session's audience, by its `crowdRef` (do/crowd-seam.ts). */
+export function crowdStub(env: Pick<Env, "CROWD" | "PUBLIC_ORIGIN">, ref: string): DurableObjectStub<Crowd> {
+  const ns = inJurisdiction(env.CROWD as DurableObjectNamespace<Crowd>, env.PUBLIC_ORIGIN);
+  return ns.get(ns.idFromName(ref));
+}
+
+/**
+ * One Converter per file version and job: the id is all three, so a version has at most one live conversion and one
+ * live hash job (convert/hash-job.ts), each with a record, an alarm and a container of its own.
+ */
 export function converterStub(
   env: Pick<Env, "CONVERTER" | "PUBLIC_ORIGIN">,
   fileId: string,
   version: number,
+  job: "convert" | "hash" = "convert",
 ): DurableObjectStub<Converter> {
   const ns = inJurisdiction(env.CONVERTER as DurableObjectNamespace<Converter>, env.PUBLIC_ORIGIN);
-  return ns.get(ns.idFromName(`${fileId}:v${version}`));
+  return ns.get(ns.idFromName(`${fileId}:v${version}${job === "hash" ? ":hash" : ""}`));
 }

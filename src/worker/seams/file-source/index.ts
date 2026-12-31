@@ -1,4 +1,5 @@
 // FileSource seam (seam: file source). The route layer talks to this interface only.
+import type { NoteLine } from "../../../shared/contract/files.ts";
 import type { FileEntry, FileType, LinkPurpose, ListFolder, Mode, SourceError } from "../../../shared/protocol.ts";
 import type { Pinned } from "../../library/store.ts";
 import type { ByteRange } from "../open-path/range.ts";
@@ -35,7 +36,7 @@ export interface Resolved {
 export interface FileSource {
   readonly kind: "mock" | "graph" | "library";
   /**
-   * At most `limit` presentable files, newest edit first (the library: Up Next first). Never .pptm or macro-enabled
+   * At most `limit` presentable files, newest edit first. Never .pptm or macro-enabled
    * types. A source with folders names each file's `folderId` and lists its folders; a flat one (Graph) leaves both out.
    */
   listRecent(
@@ -59,11 +60,11 @@ export interface FileSource {
   ): Promise<{ ok: true; file: Resolved } | { ok: false; error: SourceError | "pdf_unavailable" }>;
   /**
    * Speaker notes, one entry per page, "" for a page with none (a trailing run of them may be left out); `[]` for a
-   * file that has none. Phone-only: the route
+   * file that has none. `rich` has as many entries, and is absent where no page's look is known. Phone-only: the route
    * answers the pairing's pid and nothing else carries them (NOTES-01). A source with no notes leaves this out.
    */
   notes?(
     ctx: SourceContext,
     fileId: string,
-  ): Promise<{ ok: true; notes: string[] } | { ok: false; error: SourceError }>;
+  ): Promise<{ ok: true; notes: string[]; rich?: NoteLine[][] } | { ok: false; error: SourceError }>;
 }

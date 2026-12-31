@@ -8,6 +8,12 @@
 // before the page boots; the gallery's own steps do this on the port, so it skips there), `?net=off` refuses every
 // cross-origin fetch (the oracle renames a link from what its site says, live, so its rows differ per run and per network).
 
+import { wake } from "./unseen.js";
+
+// Before all else, so that the timers taken below are the sweep's.
+const beat = parent === window ? null : /** @type {any} */ (parent).sweepClock;
+if (beat) wake(window, beat);
+
 const query = new URLSearchParams(location.search);
 const NOW = Number(query.get("now"));
 if (NOW) {
@@ -37,7 +43,7 @@ if (query.get("motion") === "reduce") {
 }
 
 const SELECTOR =
-  "[role],[data-id],[aria-label],button,a[href],input,select,textarea,summary,dialog,header,nav,main,aside,section,h1,h2,h3";
+  "[role],[data-id],[aria-label],button,a[href],input,select,textarea,summary,dialog,header,nav,main,aside,section,h1,h2,h3,p,.thumb,.plate";
 const IMPLICIT = {
   a: "link",
   button: "button",
@@ -138,6 +144,9 @@ export function busy(work) {
   pending++;
   work.finally(() => pending--);
 }
+
+/** Whether such work is still under way. */
+export const working = () => pending > 0;
 
 /** How long no file may have arrived: a lazy module still being fetched shows as a page that has stopped changing. */
 const QUIET_MS = 1000;

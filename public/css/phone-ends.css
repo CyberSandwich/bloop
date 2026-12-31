@@ -1,0 +1,40 @@
+/* What a dead end on the phone has that no other page's has (phone/ends.js, lazy): the demo in the bar, and a file's name in the
+   line's place. After message.css. */
+/* A name of any length keeps to its row. */
+.msg-face > #file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* At the bar's middle, whatever stands at its ends. */
+.bar > #demo {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  /* On a phone its last word, clear of Back and Help; on the narrowest without the glyph. */
+  @media (max-width: 419.98px) {
+    > span > span {
+      display: none;
+    }
+  }
+  @media (max-width: 359.98px) {
+    padding-left: 20px;
+    > .icon {
+      display: none;
+    }
+  }
+}
+/* With it in the bar as well the card stands under the bar, until it needs that height; then the demo gives way. */
+@media (max-height: 299.98px) and (min-width: 680px) and (max-width: 899.98px) {
+  :has(> .column.msg):has(#demo) {
+    padding-block: calc(var(--inset) + var(--frame-h) + var(--space-2)) var(--space-2);
+  }
+}
+@media (max-height: 219.98px) and (min-width: 680px) and (max-width: 899.98px) {
+  .bar > #demo {
+    display: none;
+  }
+  :has(> .column.msg):has(#demo) {
+    padding-block: var(--space-3);
+  }
+}

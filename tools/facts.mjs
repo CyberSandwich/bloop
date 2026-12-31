@@ -30,9 +30,7 @@ const routes = [
   ...VARIANTS.map((v) => `${v.path} variant:${v.kind}${v.to ? ` -> ${v.to}` : ""}`),
   ...AUTH_SHELLS.map((p) => `${p} auth shell`),
   ...MEMBER_PAGES.map((p) => `${p} member page`),
-  ...Object.entries(DYNAMIC_PAGES).map(
-    ([p, s]) => `${p} csp:${s.policy}${s.file ? " +file origin" : ""}${s.r2 ? " +r2" : ""}`,
-  ),
+  ...Object.entries(DYNAMIC_PAGES).map(([p, s]) => `${p} csp:${s.policy} +file origin`),
 ];
 
 const schema = readdirSync(`${ROOT}migrations`)

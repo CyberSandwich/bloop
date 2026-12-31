@@ -3,18 +3,14 @@
 import { OFFLINE_LINE } from "../shared/errors.js";
 
 /**
- * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load". Online, the cause is a
- * deploy that replaced the build this page came from, so its Reload button is the whole fix; offline it says to check
- * the connection.
+ * The toast for a lazy `import()` that failed (design rule 6's fallback): "Length Didn't Load". A deploy replaced the
+ * build this page came from, or the network was away, and Reload mends both; offline it says to check the connection first.
  * @param {string} thing Title Case, no period
- * @returns {{title: string, body: string, tone: "error", action?: {label: string, run: () => void}}}
+ * @returns {{title: string, body: string, tone: "error", action: {label: string, run: () => void}}}
  */
-export const didntLoad = (thing) =>
-  globalThis.navigator?.onLine === false
-    ? { title: `${thing} Didn't Load`, body: OFFLINE_LINE, tone: "error" }
-    : {
-        title: `${thing} Didn't Load`,
-        body: "",
-        tone: "error",
-        action: { label: "Reload", run: () => globalThis.location.reload() },
-      };
+export const didntLoad = (thing) => ({
+  title: `${thing} Didn't Load`,
+  body: globalThis.navigator?.onLine === false ? OFFLINE_LINE : "",
+  tone: "error",
+  action: { label: "Reload", run: () => globalThis.location.reload() },
+});

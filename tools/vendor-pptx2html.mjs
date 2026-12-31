@@ -2,7 +2,7 @@
 // The tarball is untrusted: it is hashed before it is read, extracted into a fresh folder under the OS temp dir, and only
 // read as text. No upstream script, install or build file runs; the repo's own pinned esbuild bundles the two entry points
 // with the options of upstream tools/build.mjs, so the bytes come from our lockfile. The hunks of pptx2html-patches.mjs
-// are applied to the source first; test/pptx2html-vendor.test.ts proves each one.
+// are applied to the source first; test/pptx2html-vendor.test.ts proves those that keep a deck harmless.
 // usage: node tools/vendor-pptx2html.mjs <tarball> <commit sha>, then (this tool runs it) tools/rehash-immutable.mjs.
 // Update: add the new commit and its tarball sha256 to PINNED in a lane of its own, after an opus diff review of src.
 
@@ -93,7 +93,7 @@ try {
 
   const vendor = `${ROOT}public/js/vendor/`;
   const old = readdirSync(vendor).find((name) => name.startsWith("pptx2html-"));
-  const dir = `${vendor}${old ?? "pptx2html-2223bf7d"}`;
+  const dir = `${vendor}${old ?? "pptx2html-1eb0b518"}`;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir);
   writeFileSync(`${dir}/pptx2html.js`, converter.outputFiles?.[0]?.text ?? "");

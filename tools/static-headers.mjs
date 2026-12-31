@@ -22,12 +22,14 @@ const immutable = (path) => [path, "  ! Cache-Control", `  ${IMMUTABLE}`];
 /** @type {[string, import("../src/worker/headers.ts").Policy][]} */
 const PAGES = [
   ["/s", "screen"],
-  ["/a", "app"],
+  ["/a", "session"],
   ["/code", "app"],
+  ["/j", "app"],
   ["/signin", "auth"],
   ["/invite", "auth"],
+  // By its file: the Worker answers /settings with it (page-registry.ts SETTINGS).
   ["/account", "auth"],
-  ["/admin", "auth"],
+  ["/admin", "preview"],
   ["/report", "report"],
   ["/library", "library"],
 ];
@@ -39,6 +41,17 @@ const lines = (headers, detach = []) => [
   ...detach.map((name) => `  ! ${name}`),
   ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`),
 ];
+
+/** The `_headers` of dist-public/ (build-assets.mjs `visitorFiles`). @param {string[]} rels */
+export function visitorHeadersFile(rels) {
+  // All under assets/: the folder named by its own bytes, and each font, whose name carries its hash.
+  const folder = rels.map((rel) => /^assets\/[0-9a-f]{8}\//.exec(rel)?.[0]).find(Boolean);
+  const units = [...(folder ? [`${folder}*`] : []), ...rels.filter((rel) => rel.startsWith("assets/fonts/"))].map(
+    (path) => immutable(`/${path}`),
+  );
+  const blocks = [["/*", ...lines(headersFor("landing")), `  ${REVALIDATE}`], ...units];
+  return `${blocks.map((b) => b.join("\n")).join("\n\n")}\n`;
+}
 
 /**
  * The `_headers` text for the static assets: one block per rule, each page detaching what it replaces.

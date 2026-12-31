@@ -1,0 +1,167 @@
+/* The one column of the task pages (/a, /code, sign-in, join, invite, report, restricted, account, admin): its title and
+   words, its actions, the phone's floating panel and the code's field. Linked right after components.css. */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
+
+/* A result centers title, line and Done as one group; where the band shows, Done keeps it. */
+.is-ended .column {
+  text-align: center;
+}
+/* ---- /a and /code ---- */
+.column {
+  display: flex;
+  flex-flow: column;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-5)) max(var(--pad), env(safe-area-inset-right))
+    calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
+}
+.flow {
+  display: flex;
+  flex-flow: column;
+  gap: var(--space-4);
+}
+.flow > .title + :is(.body, .sub) {
+  margin-top: -8px;
+}
+.skel-title {
+  height: 36px;
+  width: 70%;
+}
+/* The time's own bar is one only in a session (live.css). */
+.buttons > .fm-controls {
+  display: contents;
+}
+/* Side by side the primary is last; stacked, first. */
+.actions,
+.buttons {
+  display: flex;
+  flex-flow: column-reverse;
+  gap: var(--space-2);
+}
+.actions {
+  flex: none;
+  flex-flow: column;
+  margin-top: var(--space-5);
+}
+/* A step's or a form's buttons. The DOM has the primary first, so a reversed row puts it last (right); where both cannot hold
+   their words in one row it wraps, the primary above. The words are never cut. */
+:is(form, #step) > .actions {
+  flex-flow: row-reverse wrap;
+}
+:is(form, #step) > .actions > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
+}
+/* The bottom panel (its bar is components.css's) floats --inset above the bottom and the safe area. */
+.panel {
+  position: sticky;
+  z-index: var(--z-panel);
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  margin-top: auto;
+  box-shadow: var(--sh-edge);
+}
+/* The band, written here once for every file (base.css lists the breakpoints): /a's buttons stay in reach, a result
+   above Done is centered. */
+@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
+  .is-ended .flow {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: var(--pad);
+  }
+  /* The floating glass panel (.panel). The spacer keeps it 24 under the content once the page is scrolled to the end. */
+  .page-phone .panel {
+    order: 2;
+  }
+  .page-phone .panel:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+  .page-phone .column::after {
+    content: "";
+    order: 1;
+    flex: none;
+    height: 24px;
+  }
+  /* Just above the panel, whatever it holds: phone.js measures it. */
+  .page-phone:has(.actions > :not([hidden])) {
+    --toast-lift: calc(var(--panel, 68px) + 8px);
+  }
+}
+/* Approved hides Back: its first content at --inset, mirroring the panel. The number step keeps room for its line. */
+@media (max-width: 899.98px) {
+  .page-phone:not(.is-ended, .is-live, :has(#pick:not([hidden]))):has(#back[hidden]) .column:not(.msg) {
+    justify-content: flex-start;
+    padding-top: var(--inset);
+  }
+}
+/* Its complement: buttons on the page, no fill, the column centered (in a short window that would push them past the fold). */
+@media (min-width: 640px) and (min-height: 600px), (min-width: 900px) {
+  .page-phone .column {
+    justify-content: center;
+    padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
+  }
+  .page-phone .panel {
+    position: relative;
+    bottom: auto;
+    margin-top: var(--space-5);
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* A page action is .btn's 52, a text one .btn.text's 44; nothing here sets a height, so the pick's choices keep theirs. */
+.actions .btn {
+  flex: 1;
+}
+/* Off while its own request runs (the phone's "Ending…"), and its words are the news: not faded away like one that is off. */
+.actions .btn[aria-busy="true"]:disabled {
+  opacity: 0.75;
+}
+@media (min-width: 640px) {
+  /* Wraps: four overflow the 480 column in one row, so the text pair takes a row over the buttons. */
+  .buttons {
+    flex-flow: wrap;
+    align-items: center;
+  }
+  .actions .text {
+    flex: none;
+  }
+  .buttons > .text:first-child {
+    margin-left: -12px;
+  }
+}
+/* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
+.column.auth {
+  justify-content: center;
+  padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
+}
+.paste-row {
+  display: flex;
+  gap: var(--space-2);
+}
+/* The access code's field, set large in upper-case digits. */
+.field.code {
+  font-size: var(--fs-22);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+/* Where more contrast is asked for, what is filled in and a light button take the full gray. */
+@media (prefers-contrast: more) {
+  :root {
+    --field-line: var(--g2);
+    --sh-line: 0 0 0 1px var(--g2);
+  }
+}
+/* The field a refusal is about (core/field-error.js, auth/login.js); the toast has the words. */
+.field[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 2px var(--rose-ink);
+}

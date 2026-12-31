@@ -1,14 +1,13 @@
 // The auth routes the pages call, with their shapes (src/shared/protocol/account.ts): one file, so a change of the
 // server's contract is one edit here.
 import { createApi } from "../core/api.js";
-import { APP_ERRORS } from "../shared/errors-app.js";
-import { withStepUp } from "./rules.js";
+import { withStepUp } from "./again.js";
 
 /** The account codes (reauth_required, invite_cap, restore_too_late) reach a page as themselves, not as bad_request. */
-export const api = createApi({ extra: APP_ERRORS });
+export const api = createApi({ extra: async () => (await import("../shared/errors-app.js")).APP_ERRORS });
 
 /**
- * A write that may ask for a fresh proof (rules.js withStepUp); the step-up module loads only then.
+ * A write that may ask for a fresh proof (again.js withStepUp); the step-up module loads only then.
  * @template {{ok: boolean, error?: string}} R
  * @param {() => Promise<R>} call
  * @returns {Promise<R>}
@@ -46,7 +45,10 @@ export function lazyTurnstile(host, action, key = siteKey) {
       return made;
     }));
   return {
-    warm: () => void load().catch(() => {}),
+    warm: () =>
+      void load().catch(() => {
+        widget = undefined;
+      }),
     /** A fresh token, or null when no widget could run. @returns {Promise<string | null>} */
     async token() {
       try {
@@ -63,6 +65,11 @@ export const requestCode = (email, turnstile) => api.post("/api/auth/code/reques
 /** @param {string} challengeId @param {string} code @param {string | null} next */
 export const verifyCode = (challengeId, code, next) =>
   api.post("/api/auth/code/verify", { challengeId, code, ...(next ? { next } : {}) });
+/** A password, answered with `second` where the account also asks for its app's code. No server route yet. @param {string} email @param {string} password @param {string | null} next */
+export const signInPassword = (email, password, next) =>
+  api.post("/api/auth/password", { email, password, ...(next ? { next } : {}) });
+/** The code of an authenticator app, after the password. No server route yet. @param {string} code */
+export const verifySecond = (code) => api.post("/api/auth/second", { code });
 /** The code mailed after a Google or Microsoft sign-in; the sealed cookie names its challenge. @param {string} code */
 export const verifyOidc = (code) => api.post("/api/auth/oidc/verify", { code });
 export const connections = () => api.get("/api/me/connections");
@@ -70,9 +77,8 @@ export const connections = () => api.get("/api/me/connections");
 export const connectStart = (provider) => api.post(`/api/me/connections/${provider}/start`, {});
 /** @param {string} id */
 export const disconnect = (id) => api.call("DELETE", `/api/me/connections/${encodeURIComponent(id)}`);
-/** A report; the key makes a resend of the same form the same report. @param {object} body @param {string} key */
-export const sendReport = (body, key) =>
-  api.call("POST", "/api/reports", { body, headers: { "Idempotency-Key": key } });
+/** What a report is about, as visitors read it (the report itself: report.js). @param {string} query */
+export const namedReport = (query) => api.get(`/api/reports/named?${query}`);
 /** @param {string} token */
 export const peekInvite = (token) => api.post("/api/invite/peek", { token });
 /** @param {string} token @param {string} turnstile */

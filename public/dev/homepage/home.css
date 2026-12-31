@@ -1,0 +1,587 @@
+/* The homepage on one screen: a big screen, a phone and the mark between them, drawn in one line. After base.css. It never
+   scrolls where its parts fit; a window smaller than they are (400% zoom) scrolls instead of cutting.
+   Three stands, by the window's shape alone: wide (the screen beside the phone), tall (the screen over the phone) and low
+   (the words at the left, the picture at the right). In each the picture is one unit: --w is the big screen's width, and
+   what the rest measures follows from it. */
+:root {
+  --vh: 100vh;
+  /* the height of the top row, the words, the ways, the foot and the room between them: what is not the picture's */
+  --bar: calc(var(--inset) + var(--btn-h));
+  --foot: 44px;
+  --h1: clamp(30px, min(4.6vw, 8vh), 96px);
+  --line: clamp(15px, 1.5vw, 24px);
+  --lines: 1;
+  --gap: clamp(10px, 2.4vh, 28px);
+  --side: var(--pad);
+  --words: calc(var(--h1) * 1.1 + 6px + var(--line) * 1.4 * var(--lines));
+  --room-h: calc(
+    var(--vh) -
+    var(--bar) -
+    var(--words) -
+    var(--btn-h) -
+    var(--foot) -
+    3 *
+    var(--gap) -
+    env(safe-area-inset-bottom)
+  );
+  --room-w: calc(100vw - 2 * var(--side));
+
+  /* wide: screen, mark and phone in a row. 1.575 is what they and their gaps come to, in screens; 1.3 without the phone,
+     which is never slimmer than 124 px */
+  --w: max(200px, min(var(--room-w) / 1.575, (var(--room-w) - 124px) / 1.3, var(--room-h) * 1.77));
+  --phone-w: max(124px, var(--w) * 0.275);
+  --phone-h: calc(var(--w) * 0.5625);
+  --bloop: calc(var(--w) * 0.2);
+  --rise: calc(var(--bloop) * 0.12);
+  /* the drawing's line, as the mark's own ring is one */
+  --stroke: clamp(4px, var(--w) * 0.009, 12px);
+}
+@supports (height: 100dvh) {
+  :root {
+    --vh: 100dvh;
+  }
+}
+
+body {
+  display: grid;
+  grid-template: var(--bar) minmax(min-content, 1fr) auto / minmax(0, 1fr);
+  overflow-x: clip;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--inset) var(--inset) 0;
+}
+.top > .name {
+  height: 26px;
+  width: auto;
+  margin: 0 auto 0 var(--space-2);
+}
+/* Log In's own bar: white, its edge a hairline. */
+.top > .framed {
+  box-shadow: var(--sh-edge);
+}
+main {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--gap);
+  justify-items: center;
+  padding: var(--gap) var(--side) 0;
+}
+.words {
+  text-align: center;
+}
+h1 {
+  font-size: var(--h1);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+#line {
+  min-height: calc(var(--line) * 1.4 * var(--lines));
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--line);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+#line a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#line a:hover {
+  text-decoration: underline;
+}
+.ways {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+}
+footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: calc(var(--foot) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  font-size: var(--fs-13);
+}
+/* The last line of every page (legal.css .print): dark gray links, a middle dot between two. */
+footer > a {
+  position: relative;
+  padding: 0 var(--space-2);
+  line-height: var(--foot);
+  color: var(--ink-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+footer > a + a::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  translate: -50%;
+}
+footer > a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* ---- The picture. */
+.scene {
+  position: relative;
+  display: grid;
+  grid-template: 1fr / var(--w) auto var(--phone-w);
+  align-items: center;
+  align-self: center;
+  column-gap: calc(var(--w) * 0.05);
+  /* the phone's: from its edge to what it holds, and its corner */
+  --in: clamp(6px, var(--phone-w) * 0.06, 16px);
+  --round: calc(var(--phone-w) * 0.15);
+}
+.screen,
+.phone {
+  position: relative;
+  border: var(--stroke) solid var(--black);
+  background: var(--surface);
+}
+.screen {
+  width: var(--w);
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--w) * 0.035);
+  overflow: hidden;
+  /* its own layers, so a view that opens in it stays inside */
+  isolation: isolate;
+}
+.bloop {
+  position: relative;
+  z-index: var(--z-over);
+  width: var(--bloop);
+  aspect-ratio: 1;
+  /* mascot.css: how far it rises and sinks */
+  --bob: var(--rise);
+}
+/* It could not run: the same mark stands there, still. So too with scripts off. */
+.bloop.has-tried:empty {
+  background: url("/favicon.svg") center / contain no-repeat;
+}
+@media (scripting: none) {
+  .bloop {
+    background: url("/favicon.svg") center / contain no-repeat;
+  }
+  .thing {
+    cursor: default;
+  }
+}
+
+/* What the big screen shows, one over the other; the last in the list is on top. */
+.view {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  background: var(--surface);
+}
+.view.is-on {
+  visibility: visible;
+}
+.view > svg,
+.view img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.view img {
+  object-fit: cover;
+}
+[data-view="photo"] {
+  background: var(--ink);
+}
+[data-view="photo"] img {
+  object-fit: contain;
+}
+.v-pill {
+  fill: var(--paper);
+}
+.v-text {
+  fill: var(--ink);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.v-soft {
+  fill: var(--muted);
+}
+.track {
+  position: absolute;
+  inset: auto 4% 6%;
+  height: max(3px, 2.2%);
+  border-radius: var(--r-pill);
+  background: var(--rim-fade);
+  overflow: hidden;
+}
+.track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--surface);
+  transform-origin: 0 50%;
+  transform: scaleX(0.35);
+}
+/* It plays once, for under five seconds: he rolls over in the grass. */
+[data-view="video"].is-playing img {
+  animation: roll 4.6s ease-in-out;
+}
+[data-view="video"].is-playing .track > i {
+  animation: play 4.6s linear forwards;
+}
+@keyframes roll {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  15%,
+  85% {
+    transform: scale(1.14);
+  }
+  28%,
+  56% {
+    transform: scale(1.14) rotate(-5deg);
+  }
+  42%,
+  70% {
+    transform: scale(1.14) rotate(5deg);
+  }
+}
+@keyframes play {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ---- The phone: what it does now over the four things it holds. Too low for both, the upper part wraps out of sight. */
+.phone {
+  display: flex;
+  flex-flow: column-reverse wrap;
+  gap: var(--in);
+  width: var(--phone-w);
+  height: var(--phone-h);
+  padding: var(--in);
+  border-radius: var(--round);
+  overflow: hidden;
+}
+.things {
+  order: -1;
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: var(--in);
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.thing {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-field);
+  background: none;
+  cursor: pointer;
+}
+/* whole inside the phone's edge */
+.thing:focus-visible {
+  outline-offset: 1px;
+}
+.pic {
+  --r: max(6px, var(--round) - var(--in) - var(--stroke));
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r);
+  background: var(--paper);
+  overflow: hidden;
+  transition: transform var(--dur-quick) var(--ease-ui);
+}
+.pic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pic.is-link {
+  display: grid;
+  place-items: center;
+  background: var(--mint);
+  color: var(--mint-ink);
+}
+.pic > .over {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  height: 40%;
+  margin: auto;
+  color: var(--surface);
+}
+.label {
+  display: none;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 18px;
+}
+.thing:active > .pic {
+  transform: scale(0.95);
+}
+/* The one on the screen: ringed in the drawing's own ink. */
+.thing[aria-pressed="true"] > .pic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--black);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
+.held {
+  flex: 99 1 56px;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  border-radius: max(6px, var(--round) - var(--in) - var(--stroke));
+  background: var(--paper);
+  overflow: hidden;
+}
+.held > * {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.held > svg {
+  width: 44%;
+  max-height: 72%;
+}
+.held > .for-code {
+  width: 64%;
+}
+.held > p {
+  padding: 0 10%;
+  font-size: clamp(13px, var(--phone-w) * 0.075, 28px);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.held > .for-photo,
+.held > .for-photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+[data-show="code"] .for-code,
+[data-show="slides"] .for-slides,
+[data-show="photo"] .for-photo,
+[data-show="video"] .for-video,
+[data-show="link"] .for-link {
+  visibility: visible;
+}
+
+/* What it carries: the pressed thing's own picture, on its way. */
+.load {
+  position: absolute;
+  z-index: var(--z-over);
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.load.is-out {
+  visibility: visible;
+}
+.load > .pic {
+  width: 100%;
+  height: 100%;
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 5px var(--black);
+}
+
+/* Too narrow for the line in one. */
+@media (max-width: 559.98px) {
+  :root {
+    --lines: 2;
+  }
+}
+
+/* ---- Tall: the screen over the phone, the mark beside it. It begins, as Low does, where it gives the larger screen. */
+@media (max-aspect-ratio: 9 / 10) and (min-height: 490px), (max-aspect-ratio: 1 / 1) and (min-height: 700px),
+  (max-width: 479.98px) {
+  :root {
+    --h1: clamp(32px, min(8.4vw, 6vh), 84px);
+    --lines: 2;
+    --between: clamp(10px, 2vh, 28px);
+    --w: max(160px, min(var(--room-w), var(--room-h) / 1.06, (var(--room-h) - 124px - var(--between)) / 0.5625));
+    --under: calc(var(--room-h) - var(--w) * 0.5625 - var(--between));
+    --phone-h: max(124px, min(var(--under), var(--w) * 1.1));
+    /* From 190 px high it holds both its parts, and is as slim as the upper one needs. Lower, it is as wide as high, so the
+       four things alone fill it: --both is 0 there, else more than any width. */
+    --both: clamp(0px, (var(--phone-h) - 190px) * 999, 999px);
+    --label: 0px;
+    --phone-w: max(
+      min(var(--phone-h), 170px) -
+      var(--both),
+      min(var(--w) * 0.46, max(var(--phone-h) * 0.6, 124px), var(--phone-h) - 66px - var(--label))
+    );
+    --bloop: min(var(--w) * 0.4, var(--phone-h) * 0.66, (var(--w) - var(--phone-w)) * 0.8);
+  }
+  .scene {
+    grid-template: auto auto / minmax(0, 1fr) var(--phone-w);
+    gap: var(--between) 0;
+    width: var(--w);
+  }
+  .screen {
+    grid-column: 1 / -1;
+  }
+  .bloop {
+    justify-self: center;
+  }
+}
+@media (max-aspect-ratio: 1 / 1) and (min-width: 640px) {
+  :root {
+    --lines: 1;
+  }
+}
+/* A phone's sides, and its two buttons across them. */
+@media (max-width: 479.98px) {
+  :root {
+    --side: var(--space-4);
+    --line: 15px;
+  }
+  .ways {
+    width: 100%;
+  }
+  .ways > .btn {
+    flex: 1 1 auto;
+    padding: 0 var(--space-2);
+  }
+}
+@media (max-width: 359.98px) {
+  .top > .framed {
+    padding: 0 14px;
+  }
+  .top > .name {
+    height: 22px;
+  }
+}
+
+/* ---- Low: the words and the ways at the left, the picture at the right with the mark under the screen. */
+@media (max-height: 389.98px) and (min-width: 480px), (max-height: 489.98px) and (min-aspect-ratio: 7 / 4) {
+  :root {
+    --h1: clamp(24px, min(3.6vw, 11vh), 54px);
+    --line: clamp(15px, 1.6vw, 19px);
+    --lines: 3;
+    --text-w: calc(var(--h1) * 8.2);
+    --apart: clamp(24px, 6vw, 112px);
+    /* the words, the ways and the foot; what is over stands above and under them */
+    --mid: clamp(8px, 6vh - 12px, 20px);
+    --top: max(
+      0px,
+      (var(--vh) - var(--bar) - var(--words) - var(--mid) - 2 * var(--btn-h) - var(--space-2) - var(--foot)) /
+      2
+    );
+    --room-h: calc(var(--vh) - var(--bar) - 2 * var(--space-2));
+    --room-w: calc(100vw - 2 * var(--space-4) - var(--text-w) - var(--apart));
+    --phone-h: min(var(--room-h), 34vw);
+    --phone-w: max(118px, var(--phone-h) * 0.5);
+    --w: max(120px, min(var(--room-w) - var(--phone-w) - var(--space-4), (var(--room-h) - 44px) * 1.25));
+    /* what is left at each side, once the words and the picture stand as one in the middle */
+    --side: max(
+      var(--space-4),
+      (100vw - var(--text-w) - var(--apart) - var(--w) - var(--space-4) - var(--phone-w)) /
+      2
+    );
+    /* 26 px: the dots it lights as it bobs lie inside the window too */
+    --bloop: min(var(--w) * 0.42, (var(--room-h) - var(--w) * 0.5625 - 26px) * 0.9);
+    --rise: calc(var(--bloop) * 0.08);
+  }
+  body {
+    grid-template-rows: var(--bar) minmax(min-content, 1fr);
+  }
+  main {
+    grid-template: var(--top) auto auto minmax(var(--foot), 1fr) / var(--text-w) minmax(0, 1fr);
+    gap: 0 var(--apart);
+    padding-block: 0;
+  }
+  .words {
+    grid-area: 2 / 1;
+    text-align: start;
+    justify-self: start;
+  }
+  .ways {
+    grid-area: 3 / 1;
+    flex-direction: column-reverse;
+    margin-top: var(--mid);
+    align-self: start;
+    justify-self: start;
+  }
+  .scene {
+    grid-area: 1 / 2 / -1;
+    grid-template: auto minmax(0, 1fr) / var(--w) var(--phone-w);
+    gap: 0 var(--space-4);
+    padding-block: var(--space-2);
+    height: 100%;
+    align-self: stretch;
+  }
+  .phone {
+    grid-area: 1 / 2 / -1;
+  }
+  .bloop {
+    justify-self: center;
+  }
+  /* under the ways, at their edge */
+  footer {
+    position: absolute;
+    bottom: 0;
+    left: calc(var(--side) - var(--space-2));
+  }
+}
+/* Too low for the line as well: a screen reader still has it. */
+@media (max-height: 329.98px) and (min-width: 480px) {
+  :root {
+    --h1: clamp(24px, min(3.6vw, 10vh), 54px);
+    --lines: 0;
+    --foot: 32px;
+  }
+  #line {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The things' names, where there is room for them. */
+@media (min-width: 1000px) and (min-height: 700px), (max-aspect-ratio: 1 / 1) and (min-height: 860px) {
+  :root {
+    --label: 40px;
+  }
+  .label {
+    display: block;
+  }
+}
+@media (forced-colors: active) {
+  .thing[aria-pressed="true"] > .pic::after {
+    border-color: Highlight;
+  }
+}

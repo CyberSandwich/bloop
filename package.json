@@ -11,11 +11,14 @@
   "scripts": {
     "predev": "node tools/dev-vars.mjs && wrangler d1 migrations apply bloop --local --persist-to .wrangler/state",
     "dev": "DEV_BUILD=1 wrangler dev --enable-containers=false --infer-origin-from-routes=false --ip 127.0.0.1 --port 8787 --persist-to .wrangler/state",
+    "dev:pages": "npm run dev -- -c wrangler.jsonc -c wrangler.public.jsonc",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p tsconfig.public.json && tsc -p tsconfig.test.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "pretest": "npm run build",
-    "test": "vitest run",
+    "test": "vitest run && vitest run --config vitest.public.config.ts",
+    "test:browser": "node test/browser/pair.mjs",
+    "test:looks": "node test/browser/looks.mjs",
     "test:cov": "vitest run --coverage --coverage.reporter=text-summary --coverage.include=src/** --coverage.include=public/js/**",
     "html-validate": "html-validate public",
     "size": "size-limit",
@@ -24,7 +27,6 @@
     "facts": "node tools/facts.mjs",
     "gate": "node tools/gate.mjs",
     "ab": "node tools/ab.mjs",
-    "hotfix": "node tools/hotfix.mjs",
     "preview": "wrangler preview",
     "prepare": "git config core.hooksPath tools/hooks || true"
   },

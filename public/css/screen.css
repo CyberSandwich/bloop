@@ -1,13 +1,8 @@
 /* The room screen, /s (screen.js). After base.css and components.css. */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-.narrow-title {
-  font-size: var(--fs-44);
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-}
 /* ---- /s, the room screen ---- */
-/* The page never scrolls: the bar is fixed, and only the side list scrolls inside its own box. */
+/* The page never scrolls: the bar is fixed, and a card taller than its room scrolls in it (viewer.css). */
 .page-screen {
   display: flex;
   flex-flow: column;
@@ -23,6 +18,16 @@
   padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
     calc(var(--inset) + env(safe-area-inset-left));
 }
+/* End, beside the mark, where Back stands before a session: what leaves is at the left, Report at the right.
+   After the page's own controls in the tab order. */
+#b-end {
+  position: fixed;
+  z-index: calc(var(--z-bar) + 1);
+  top: calc(var(--inset) + env(safe-area-inset-top));
+  left: calc(var(--inset) + env(safe-area-inset-left) + var(--frame-h) + var(--space-3));
+  width: 72px;
+  padding: 0;
+}
 .page-screen main {
   --top: calc(var(--inset) + var(--frame-h) + 16px + env(safe-area-inset-top));
   flex: 1;
@@ -32,14 +37,17 @@
   /* A short window keeps the heading's top in view and lets the foot go, never the reverse. */
   place-items: safe center;
   padding: var(--top) max(var(--pad), env(safe-area-inset-right)) var(--top) max(var(--pad), env(safe-area-inset-left));
+  /* The room's edges, for screen-qr.js to read: while the code shows it writes the padding. */
+  scroll-padding: calc(var(--inset) + env(safe-area-inset-top)) max(var(--pad), env(safe-area-inset-right))
+    calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
 }
-/* The group is fitted to the room (fitQr reads this padding) and centers under the bar, not in the window: the same air
-   under the bar and at the foot, which gives way first on a short window. */
-.page-screen main[data-give] {
-  padding-block: calc(var(--top) + var(--space-5)) calc(16px + var(--space-5) + env(safe-area-inset-bottom));
-}
-.page-screen main[data-give~="space"] {
-  padding-block: var(--top) calc(var(--inset) + env(safe-area-inset-bottom));
+/* Zoomed until nothing fits: the page scrolls, and a long address takes a second row. */
+[data-fit~="scroll"] {
+  overflow-y: auto;
+  .way-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .pane {
   position: relative;
@@ -51,32 +59,28 @@
   max-width: 1136px;
   text-align: center;
 }
-.pane h1 {
+/* the page's own, not a text file's on the stage */
+.pane h1:where(#heading) {
   font-size: var(--display);
   line-height: 1.05;
   letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
+  /* not `anywhere`: the card beside it gives way (fitQr) before a word breaks */
+  overflow-wrap: break-word;
 }
 .line {
   margin-top: var(--space-2);
-  font-size: var(--fs-19);
+  font-size: max(var(--fs-19), var(--display) * 0.36);
   color: var(--muted);
-}
-[data-mode="ended"] .line {
-  margin-top: var(--space-4);
 }
 .line:empty {
   display: none;
 }
-/* Unseen but announced: the title with the list showing, while presenting (pure black leaves the heading no contrast),
-   while waiting (the headers say it) and under a claim, which shows the match number alone; "or" where the steps are
-   under the card; and the steps' words where they gave way. */
-main:has(> .side:not([hidden])) #stage,
+/* Unseen but announced: while presenting (pure black leaves the heading no contrast), beside a card that says the same (an
+   item's own, viewer.css; those of a code or a number). */
 .is-presenting #stage,
+[data-mode="viewer"] #stage,
 [data-mode="waiting"] #stage,
-.is-claimed #stage,
-main:not(.is-beside) .way-or.glass,
-[data-give~="panels"] .step-label {
+[data-mode="pick"] #stage {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -85,28 +89,63 @@ main:not(.is-beside) .way-or.glass,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* The QR's quiet zone is the card's padding; the card is the number tile (components.css .num-tile). */
-.qr-card {
-  position: relative;
-  align-self: center;
-  line-height: 0;
+/* A session with nothing on the screen (viewer.js `rests`): the card alone. The file is laid out unseen at the size it will
+   have, so that it fills the screen at once. */
+.page-screen main[data-mode="resting"] .view {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
 }
-#qr {
+/* The mark beside the card is the page's: none in the bar, so End stands where it was. */
+body:has(> main > #mascot) #b-end {
+  left: calc(var(--inset) + env(safe-area-inset-left));
+}
+.bar > a[data-feature="report-link"] {
+  margin-left: auto;
+}
+/* The mark beside a card, at its left, both as large as on every page of cards (mark.css); over it in an upright window,
+   and away where there is no room for both (screen-mark.js; over mark-over.css). */
+.page-screen main:has(> #mascot) {
+  grid-template-columns: auto minmax(0, 400px);
+  justify-content: center;
+  column-gap: clamp(64px, 10vw, 160px);
+}
+main > #mascot {
+  --bob: min(42px, 5vmin);
   display: block;
-  border-radius: inherit;
+  grid-row: auto;
+  align-self: center;
+  width: min(320px, 50vh, 100vw - 560px);
+  margin: 0;
+}
+@media (max-aspect-ratio: 1 / 1) {
+  .page-screen main:has(> #mascot) {
+    grid-template-columns: minmax(0, 400px);
+    align-content: center;
+    row-gap: clamp(40px, 9vh, 80px);
+  }
+  main > #mascot {
+    justify-self: center;
+    width: min(180px, 28vh, 46vw);
+  }
+}
+@media (max-height: 259.98px), (max-width: 699.98px) and (min-aspect-ratio: 1 / 1),
+  (max-height: 439.98px) and (max-aspect-ratio: 1 / 1) {
+  .page-screen main:has(> #mascot) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main > #mascot {
+    display: none;
+  }
+}
+/* A new code fades in with its QR, as one. */
+:is(#qr, #typed-code) {
   transition: opacity var(--dur-quick) linear;
 }
-#qr rect {
-  fill: var(--surface);
-}
-#qr-path {
-  fill: var(--ink);
-}
-.is-swapping #qr {
+.is-swapping :is(#qr, #typed-code) {
   opacity: 0;
 }
-/* A reloaded claim cannot redraw its code, so a live one hides its QR too: one look. */
-:is(.is-empty, .is-scanned) #qr {
+.is-empty #qr {
   visibility: hidden;
 }
 /* A new code on its way for more than 200 ms: a ring over the blank card, in its box. */
@@ -131,35 +170,25 @@ main:not(.is-beside) .way-or.glass,
     opacity: 0;
   }
 }
-/* The countdown: a glass bar from the bar's buttons to its corner, as tall and as round as they are. Its fill is the
-   track's whole box, slid out to the left (--left, 0 to 100: the share of the code's life left), so its round end keeps
-   its shape; it deepens from pale to the full accent as it drains. */
-.count {
-  flex: 1;
-  min-width: 0;
-  height: var(--frame-h);
-  padding: var(--space-2);
-  border-radius: var(--r-card);
+/* The next code on its way: its button keeps its place and says nothing. */
+.copies:has(#typed-code:empty) > * {
+  visibility: hidden;
 }
-.count > div {
-  height: 100%;
-  overflow: hidden;
-  border-radius: calc(var(--r-card) - var(--space-2));
-  background: var(--ink-a08);
+#typed-code:empty::before {
+  content: "0";
 }
-.count i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in oklab, var(--robin-deep) calc(100% - var(--left, 100) * 0.65%), transparent);
-  transform: translateX(calc((var(--left, 100) - 100) * 1%));
-  transition: transform 1s linear;
+[data-mode="idle"] .pane,
+.page-screen main:not([data-mode]) .pane {
+  visibility: hidden;
 }
-.count.snap i {
-  transition: none;
+/* The page's own two: a module's code to join by has the same card (join-card.js) and stands while a file is on. */
+.page-screen main:not([data-mode="waiting"], [data-mode="pick"]) .pane > .way {
+  display: none;
 }
-/* Claimed: the card, blank of its QR, shows the digits to compare (components.css .num), sized by the card (fitQr sets
-   --qr). */
+.page-screen main:not([data-mode="waiting"]) .pane > .or {
+  display: none;
+}
+/* A claim of the build before this one: the number to tap in the code's place (components.css .num), sized by it. */
 .match {
   --num-side: var(--qr);
   position: absolute;
@@ -167,228 +196,16 @@ main:not(.is-beside) .way-or.glass,
   display: grid;
   place-items: center;
 }
-/* The two ways in, side by side or stacked (fitQr, .is-beside): each a header chip over a glass panel, the QR card in
-   one and the two steps in the other. The chips and the steps' text grow with the card (--qr) to a cap; a chip is all in
-   em, so its glyph's tile stays concentric. */
-.way {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  justify-items: center;
-  gap: var(--space-4);
-}
-.way-head,
-.way-or.glass {
-  display: flex;
-  align-items: center;
-  gap: 0.5em;
-  height: 2.9em;
-  padding: 0 0.95em;
-  border-radius: 1.2em;
-  color: var(--ink-2);
-  font-size: clamp(var(--fs-19), var(--qr, 0px) * 0.046, var(--fs-30));
-  font-weight: 600;
-  white-space: nowrap;
-}
-.way-head {
-  padding: 0 0.75em 0 0.5em;
-}
-:is(.way-head, .steps) .icon {
-  width: 1.2em;
-  height: 1.2em;
-}
-/* The header's glyph on its white tile. */
-.way-head .icon {
-  box-sizing: content-box;
-  padding: 0.35em;
-  border-radius: 0.7em;
-  background: var(--surface);
-  box-shadow: var(--sh-pill);
-  color: var(--ink);
-  scale: 1;
-}
-.way-panel {
-  --in: var(--space-6);
-  padding: var(--in);
-  border-radius: calc(var(--r-stage) + var(--in));
-}
-:is(.count, .way-head, .way-or, .way-panel).glass {
-  box-shadow: var(--sh-glass);
-}
-/* The steps: two white cards the QR card's kind, sharing its height beside it. */
-.steps {
-  display: grid;
-  grid-auto-rows: 1fr;
-  gap: 0.5em;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: clamp(var(--fs-22), var(--qr, 0px) * 0.054, var(--fs-40));
-}
-.step,
-.step-name {
-  display: flex;
-  flex-flow: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5em;
-}
-.step {
-  padding: 1em 0.8em;
-  border-radius: var(--r-stage);
-  background: var(--surface);
-  box-shadow: var(--sh-pill);
-}
-.step-name {
-  font-weight: 600;
-  line-height: 1.35;
-}
-.step-label {
-  font-size: 0.9em;
-}
-.step-num {
-  display: grid;
-  place-items: center;
-  width: 1.75em;
-  height: 1.75em;
-  border-radius: 0.45em;
-  background: var(--ink-2);
-  color: var(--surface);
-  font-size: 1.1em;
-}
-.code-row {
-  display: flex;
-  gap: 0.5em;
-}
-.steps .framed {
-  --frame-h: max(56px, 2.4em);
-  box-shadow: var(--sh-pill);
-  font-size: 1em;
-}
-.steps .copies {
-  gap: 0.45em;
-  padding: 0 0.9em;
-}
-@media (hover: hover) {
-  .steps button.framed:not(:disabled):hover {
-    box-shadow:
-      var(--sh-pill),
-      0 0 0 1px var(--g2);
+[data-mode="pick"] {
+  .pane {
+    --qr: clamp(64px, min(100vh - 180px, 50vh, 70vw), 480px);
   }
-}
-.code {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
-}
-/* The next code on its way: its width is held, so New Code stays under the pointer. */
-.code:empty {
-  width: 4.4em;
-}
-.copies .done,
-.copies.is-copied .icon:not(.done) {
-  display: none;
-}
-.copies.is-copied .done {
-  display: block;
-}
-/* What gives way in a short window, one more at a time (fitQr's GIVE; "space" is also main's padding above). */
-[data-give~="space"] .way-panel {
-  --in: var(--space-4);
-}
-[data-give~="steps"] .step {
-  gap: 0.25em;
-  padding: 0.4em 0.8em;
-}
-[data-give~="steps"] .step-name {
-  flex-flow: row;
-}
-[data-give~="steps"] .step-num {
-  width: 1.2em;
-  height: 1.2em;
-  border-radius: 0.3em;
-  font-size: 1em;
-}
-/* The cards stand on the page, a step in one row. */
-[data-give~="panels"] .way-panel {
-  display: contents;
-}
-[data-give~="panels"] .steps {
-  height: auto;
-  font-size: var(--fs-17);
-}
-[data-give~="panels"] .step {
-  flex-flow: row;
-  padding: var(--space-2);
-}
-[data-give~="heads"] .way-head,
-[data-give~="site"] :is(.step:first-child, .step-num) {
-  display: none;
-}
-[data-mode="idle"] .pane,
-.page-screen main:not([data-mode]) .pane {
-  visibility: hidden;
-}
-.page-screen main:not([data-mode="waiting"], [data-mode="scanned"]) :is(.way, .way-or) {
-  display: none;
-}
-[data-give] .pane {
-  display: grid;
-  justify-content: center;
-  justify-items: center;
-  gap: var(--space-6);
-  max-width: none;
-}
-[data-give~="space"] .pane {
-  gap: var(--space-4);
-}
-/* Beside, "or" is centered on the panels, below the headers' row. */
-.is-beside .pane {
-  grid-auto-flow: column;
-  align-items: stretch;
-  column-gap: calc(var(--space-6) + var(--space-4));
-}
-.is-beside[data-give~="space"] .pane {
-  column-gap: var(--space-4);
-}
-.is-beside .way-or {
-  align-self: center;
-  translate: 0 calc((2.9em + var(--space-4)) / 2);
-}
-.is-beside[data-give~="heads"] .way-or {
-  translate: none;
-}
-/* Claimed: the card with its number alone, centered. Files waiting: the same card, with the count and Show beside it or
-   above and under it. */
-[data-mode="scanned"] :is(#way-scan, #way-scan > .way-panel) {
-  display: contents;
-}
-[data-mode="scanned"] :is(.way-head, .way-or, #way-type) {
-  display: none;
-}
-.is-beside[data-mode="scanned"]:not(.is-claimed) .pane {
-  grid-template: 1fr auto auto 1fr / auto auto;
-  gap: var(--space-5) clamp(48px, 6vw, 112px);
-  justify-items: start;
-  text-align: left;
-}
-.is-beside[data-mode="scanned"]:not(.is-claimed) .qr-card {
-  grid-area: 1 / 1 / -1;
-}
-.is-beside[data-mode="scanned"] #stage {
-  grid-area: 2 / 2;
-}
-.is-beside[data-mode="scanned"] #controls {
-  grid-area: 3 / 2;
-}
-/* Session Ended sits at the true center of the viewport, whatever the bar and footer take. */
-[data-mode="ended"] .pane {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  gap: var(--space-5);
-  max-width: none;
-  padding: var(--pad);
+  :is(#way-type, #qr) {
+    display: none;
+  }
+  .qr-card {
+    height: var(--qr);
+  }
 }
 .actions-row {
   display: flex;
@@ -399,49 +216,9 @@ main:not(.is-beside) .way-or.glass,
 .actions-row:not(:has(.btn:not([hidden]))) {
   display: none;
 }
-[data-mode="viewer"] #controls .btn {
-  min-height: 44px;
-}
 /* Unseen until the first paint: no Back in a session. */
 .is-booting:not(.is-ready) .bar > * {
   visibility: hidden;
-}
-.narrow,
-.phone-way {
-  display: none;
-}
-.narrow {
-  text-align: center;
-}
-.narrow-title {
-  font-weight: 600;
-  text-wrap: balance;
-}
-.narrow .line {
-  margin-top: var(--space-4);
-}
-.narrow-actions {
-  display: flex;
-  flex-flow: column;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-}
-@media (max-width: 599.98px) {
-  .page-screen:not(.is-demo) :is(.pane, .bar > *) {
-    display: none;
-  }
-  .page-screen:not(.is-demo) .narrow {
-    display: block;
-  }
-  /* A phone can be the share screen: Approve Here sits at the foot (the corner has no room for it beside Back at 360). */
-  .is-demo #b-here {
-    display: none;
-  }
-  .is-demo [data-mode="waiting"] .phone-way {
-    display: flex;
-    grid-area: auto / 1 / auto / -1;
-  }
 }
 /* No forwards fill: it would keep containing the presenting view's fixed box. */
 .pane.enter {

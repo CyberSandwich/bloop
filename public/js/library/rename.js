@@ -8,30 +8,12 @@ import { C } from "../core/copy-library-chrome.js";
 import { W } from "../core/copy-library-writes.js";
 import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
-import { store } from "./state.js";
+import { rowOf } from "./drawn.js";
+import { REPAINTS, store } from "./state.js";
 import { isLink } from "./tree.js";
-
-/** The keys list.js repaints the rows on: the field goes back into its row after each. */
-const REPAINTS = /** @type {const} */ ([
-  "tree",
-  "loading",
-  "error",
-  "view",
-  "folder",
-  "group",
-  "found",
-  "sort",
-  "trashSort",
-  "cols",
-  "open",
-]);
 
 /** The field open now: the row's id, the input, and the name's own parts it stands in for. @type {{id: string, input: HTMLInputElement, held: Node[]} | null} */
 let open = null;
-
-/** @param {string} id */
-const rowOf = (id) =>
-  /** @type {HTMLElement | null} */ (document.querySelector(`#list .fm-row[data-id="${CSS.escape(id)}"]`));
 
 /** The stem selected: up to the extension's dot for a file, the whole of a folder's name. @param {HTMLInputElement} input @param {boolean} folder */
 function selectStem(input, folder) {

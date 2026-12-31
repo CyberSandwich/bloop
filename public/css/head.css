@@ -1,0 +1,71 @@
+/* The parts of a card. Each reads a few tokens a page may set where there is less room, and every corner follows from them:
+   `--btn-h` and `--pad-in` (how far what a card holds stands from its edge), `--tile` and the head's sizes. */
+/* What stands apart is a card of its own on the page's ground; the one round them then draws nothing. */
+.plate {
+  padding: var(--pad-in, var(--space-3));
+  border-radius: calc(var(--btn-h) / 2 + var(--pad-in, var(--space-3)));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.column.auth-card.is-bare {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+/* A card's head (core/head.js; a dead end's too, core/message.js): an icon tile, a title and one line beside it, level with
+   its middle. */
+.head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  /* what the tile is taller than the words goes to both their rows */
+  align-content: center;
+  gap: 0 var(--head-gap, var(--space-3));
+  /* the words end before the card's round corner, as far in as the button's own */
+  padding-inline-end: var(--pad-in, var(--space-3));
+  > .thumb {
+    grid-area: 1 / 1 / 3;
+    align-self: center;
+    width: var(--tile, 56px);
+    height: var(--tile, 56px);
+    margin: 0;
+    border-radius: calc(var(--btn-h) / 2);
+    background: var(--tone, var(--sel));
+    color: var(--tone-ink, var(--robin-ink));
+    > svg {
+      width: var(--mark);
+      height: var(--mark);
+    }
+  }
+  > :is(h1, h2, strong, :where(.title)) {
+    grid-area: 1 / 2;
+    align-self: end;
+    margin: 0;
+    font-size: var(--fs-head, var(--fs-17));
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: normal;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  > p:where(:not(.title)) {
+    grid-area: 2 / 2;
+    margin: var(--head-line, 2px) 0 0;
+    color: var(--ink-2);
+    font-size: var(--fs-line, var(--fs-15));
+    line-height: var(--lh-line, 1.45);
+    text-wrap: pretty;
+  }
+  /* A title alone stands at the middle of the tile beside it. */
+  &:not(:has(> p:not(.title, :empty, [hidden]))) > :is(h1, h2, strong, .title) {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+}
+/* The narrowest phones: smaller, so that title and line keep to one row each, as on every phone. On the root, so a card that
+   sets its own sizes keeps them. */
+@media (max-width: 359.98px) {
+  :root {
+    --fs-head: var(--fs-15);
+    --fs-line: var(--fs-13);
+  }
+}

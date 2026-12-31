@@ -1,26 +1,43 @@
 // The room screen's viewer (DEMO-01, design.md section 7): the page fetches the launched link itself, and a live
 // library deck draws its converted pages (core/live-pages.js). A photo or a video is kept for the session: a second
-// mint spends the budget. The parts: viewer-media (photo, video, the open fetch), viewer-place (the controls'
-// place), viewer-rail (the list and sheet), viewer-present (present mode).
+// mint spends the budget. The parts: viewer-media (photo, video), viewer-tune (how a film plays), viewer-card (an item
+// with nothing to show), viewer-place (what must be measured), viewer-present (present mode). What fills the screen is
+// presented; until then the page shows its Connected card (`rests`), and what cannot fill it a card of its own.
 /** @import {Item, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {Minted} from "./types.js" */
-/** @import {Shot, Tune} from "./viewer-media.js" */
+/** @import {Shot} from "./viewer-media.js" */
 
-import { createBuilds } from "./core/builds.js";
-import { ANIMATED_TITLE, CANT_PLAY, PREPARING } from "./core/copy-screen.js";
-import { isVideoLink, openTarget, pageMode, pagesOf, stepPage, thumbOf } from "./core/demo.js";
-import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
+import { createBuilds, walk as walked } from "./core/builds.js";
+import { ANIMATED_TITLE } from "./core/copy-screen.js";
+import { openTarget, pagesOf, thumbOf } from "./core/demo.js";
+import { isVideo, itemName } from "./core/format.js";
 import { loader, setProgress } from "./core/loader.js";
-import { linkTo, tile } from "./core/rows.js";
-import { converting, onStage } from "./core/states.js";
+import { firstFile, onStage } from "./core/states.js";
+import { stepPage } from "./core/steps.js";
 import { still } from "./core/still.js";
 import { swipe } from "./core/swipe.js";
 import { byId, el, setText, show } from "./core/ui.js";
-import { TUNE, tuneOf } from "./shared/session.js";
-import { fetchOpen, film, STAGED, shoot } from "./viewer-media.js";
+import { glyphOf, isText } from "./shared/formats.js";
+import { inPlayer } from "./shared/links.js";
+import { tuneOf, ZOOM } from "./shared/session.js";
+import { card } from "./viewer-card.js";
+import { fetchOpen } from "./viewer-lazy.js";
+import { film, STAGED, shoot, words } from "./viewer-media.js";
 import { createPlacement } from "./viewer-place.js";
 import { createPresenter } from "./viewer-present.js";
-import { createRail } from "./viewer-rail.js";
+import { createTuner } from "./viewer-tune.js";
+
+/** A link's name ends in its type (mintLink). */
+const extOf = (/** @type {string} */ url) => new URL(url).pathname.split(".").pop() ?? "";
+const isVideoLink = (/** @type {string} */ url) => glyphOf(extOf(url)) === "video";
+
+/** Past the longest cross-fade. */
+const FADED_MS = 1000;
+/** How often a module that failed is opened again, each time with a new view: one that cannot load stays a card. */
+const REOPENS = 3;
+
+/** What stands on the stage without pages; the links' rule is here alone, as the first load has no room for it. @param {Item | undefined} item */
+const stands = (item) => onStage(item ?? null) || inPlayer(item);
 
 /** The cross-fade, once loaded. @type {typeof import("./core/motion.js") | null} */
 let fader = null;
@@ -35,25 +52,21 @@ const KEYS = /** @type {Record<string, number>} */ ({
 });
 
 /**
- * @param {{relink: (item: number) => Promise<Minted>, bundle: (item: number) => Promise<string | null>, onChange: () => void, tapped?: () => void, busy?: () => boolean}} deps
- * tapped: a tap here changed what it shows; busy: its report is on its way; bundle: a converted item's link
+ * @param {{relink: (item: number) => Promise<Minted>, bundle: (item: number) => Promise<string | null>, onChange: () => void, tapped?: () => void, drawn?: (view: ScreenView) => void, busy?: () => boolean, now?: () => number}} deps
+ * tapped: a tap here changed what it shows; drawn: what the phone asked for is on the stage; busy: a tap's report is on
+ * its way; bundle: a converted item's link; now: the server's clock, for a module
  */
 export function createViewer(deps) {
-  const side = byId("side");
   const view = byId("view");
   const frame = byId("frame");
   const prev = /** @type {HTMLButtonElement} */ (byId("prev"));
   const next = /** @type {HTMLButtonElement} */ (byId("next"));
-  const dots = byId("dots");
   const note = byId("parked");
-  const pill = byId("controls");
-  const pane = byId("pane");
-  const end = byId("b-end");
   const tapSound = byId("b-sound");
-  const rail = createRail({ side, list: byId("items"), handle: byId("handle"), select: (i) => select(i) });
   const presenter = createPresenter({
     view,
     frame,
+    stops: byId("stops"),
     stop: byId("b-stop"),
     ask: (on) => ask(on),
     parked: () => parked,
@@ -61,19 +74,7 @@ export function createViewer(deps) {
     dragged: () => slide.dragged(),
   });
   const { presenting } = presenter;
-  const place = createPlacement({
-    view,
-    frame,
-    pill,
-    pane,
-    side,
-    end,
-    dots,
-    tapSound,
-    prev,
-    next,
-    presenting,
-  });
+  const place = createPlacement({ frame, tapSound, prev, next });
 
   /** @type {ScreenView | null} */
   let shown = null;
@@ -107,91 +108,82 @@ export function createViewer(deps) {
   const asked = new Set();
   /** @type {Set<string>} minting failed: the card instead, and no retry loop */
   const refused = new Set();
-  /** @type {Set<string>} */
-  const tall = new Set();
+  /** @type {Map<string, number>} how often a failed module was opened again */
+  const reopened = new Map();
   /** A live deck's page reader, and the bundle link it reads, by server id. @type {Map<string, ReturnType<typeof import("./core/live-pages.js").openDeck>>} */
   const decks = new Map();
   /** @type {Map<string, string>} */
   const bundles = new Map();
   /** Bumped by every clear: a link minted for an earlier session is never installed. */
   let epoch = 0;
-  const seen = new IntersectionObserver(
-    (entries) => {
-      const was = page;
-      for (const e of entries) if (e.isIntersecting) page = Number(e.target.getAttribute("data-page"));
-      paintDots();
-      if (page !== was) deps.tapped?.();
-    },
-    { root: frame, threshold: 0.5 },
-  );
 
   const items = () => shown?.items ?? [];
   const keyOf = (/** @type {number} */ i) => items()[i]?.id ?? "";
   /** Presenting as asked, held until the item can present. */
   let want = false;
+  /** The picture is hidden behind black: the phone's button, or a clicker's blank key. */
+  let black = false;
   let followed = "";
-  /** A video's play state (design.md section 7, Video), and what the one on stage was last set to. */
-  /** @type {Tune} */
-  let tune = { ...TUNE };
-  let tuned = "";
+  let base = 0;
+  const tuner = createTuner({
+    view,
+    frame,
+    tapSound,
+    shots: images,
+    key: () => keyOf(at),
+    parked: () => parked,
+    fitSound: () => place.fitSound(),
+    tapped: () => deps.tapped?.(),
+    now: deps.now ?? Date.now,
+  });
+  /** Where the text on the stage stands (core/text-place.js). */
+  let textAt = 0;
+  /** How large its letters are (library/text-size.js). */
+  let zoom = 0;
+  const text = () => (parked ? undefined : images.get(keyOf(at))?.text);
   const pages = () => {
     const item = items()[at];
     return item && shown ? pagesOf(item, shown) : null;
   };
 
+  /** A page of the demo's own deck. */
   function picture(/** @type {string} */ base, /** @type {number} */ n, /** @type {number} */ of) {
-    const it = items()[at];
-    const pdf = it?.kind === "file" && it.type === "pdf";
-    const img = el("img", {
-      src: `${base}.webp`,
-      decoding: "async",
-      alt: `${pdf ? "Page" : "Slide"} ${n + 1} of ${of}`,
-      "data-page": String(n),
-    });
-    const key = keyOf(at);
+    const img = el("img", { src: `${base}.webp`, decoding: "async", alt: `Slide ${n + 1} of ${of}` });
+    // A picture that failed stays white by itself: asked again once, then with the line back (mend).
+    img.addEventListener("error", () => setTimeout(() => again(img), 1000), { once: true });
     img.addEventListener("load", () => {
-      img.style.setProperty("--ratio", String(img.naturalWidth / img.naturalHeight));
-      if (n === 0 && !tall.has(key) && pageMode(img.naturalWidth, img.naturalHeight) === "scroll") {
-        tall.add(key);
-        framed = null;
-        paint();
-      }
+      for (const n of [img, view]) n.style.setProperty("--ratio", String(img.naturalWidth / img.naturalHeight));
     });
     return el("picture", {}, [el("source", { type: "image/avif", srcset: `${base}.avif` }), img]);
   }
 
+  /** Asks once more for a picture that failed: complete, and of no size. */
+  const again = (/** @type {HTMLImageElement} */ img) => {
+    if (img.complete && !img.naturalWidth) img.setAttribute("src", img.getAttribute("src") ?? "");
+  };
+  /** The line is back (`online`, or a new view): the stage's failed pictures are asked for. */
+  const mend = () => {
+    frame.querySelectorAll("img").forEach(again);
+  };
+
   /** Present holds for pages, or a photo or video on its way. */
-  const can = () => !!pages() || onStage(items()[at] ?? null);
+  const can = () => !!pages() || stands(items()[at]);
+  /** What is on stage can fill the screen and does not yet: the page shows its card, never the file small (screen-paint.js). */
+  const rests = () => alive() && !presenting();
+
+  /** Whether keys may turn or scroll: only a file presented. Else its card stands, and the deck must not move unseen. */
+  const turns = () => presenting() && !!(pages() || text());
+
   /** Presentable now or when its photo lands: a re-present has no gesture for full screen. */
   const alive = () => can() && !images.get(keyOf(at))?.failed && !refused.has(keyOf(at));
-
-  /** The page each item was left on, by server id; a session's end empties it (clear). @type {Map<string, number>} */
-  const lastPage = new Map();
-  /** Remembers the page of the item on stage before another takes its place. */
-  const leave = () => lastPage.set(keyOf(at), page);
-
-  function select(/** @type {number} */ i) {
-    // A new item starts as a phone's command starts it: playing, sound tried again; the same one keeps its state.
-    if (i !== at) tune = { ...TUNE };
-    // A deck left on page 3 comes back on page 3; the row of the item already on stage starts it over.
-    const back = i !== at ? (lastPage.get(items()[i]?.id ?? "") ?? 0) : 0;
-    leave();
-    at = i;
-    page = Math.min(back, Math.max(0, (pages()?.length ?? 1) - 1));
-    builds.drop();
-    want &&= can();
-    rail.closeSheet();
-    // A deck that was refused (a failed mint) is asked for again when its row is chosen.
-    refused.delete(keyOf(i));
-    deps.onChange();
-    deps.tapped?.();
-  }
 
   /**
    * Steps `by` pages, or goes to page `to` (0-based), at build `build` (END is its last): the slide follows when it is one
    * page away from the one shown.
    */
   function go(/** @type {number} */ by, /** @type {number} */ to = -1, /** @type {number} */ build = 0) {
+    // A link that was refused is asked for again at the next step or command, never at every paint.
+    refused.delete(keyOf(at));
     const p = pages();
     if (!p || parked) return;
     const dir = stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length) - page;
@@ -206,16 +198,18 @@ export function createViewer(deps) {
     const was = { page, step: builds.step };
     page = builds.settle(stepPage(to < 0 ? page : to, to < 0 ? by : 0, p.length), build);
     decks.get(keyOf(at))?.retry(page + 1);
-    if (tall.has(keyOf(at))) frame.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: "start" });
-    else paint();
+    paint();
     if (builds.reports({ tap: to < 0, page, was })) deps.tapped?.();
   }
 
   /** Next or Prev from a key or a button: a build while the page has one that way, else the page. */
   function walk(/** @type {number} */ dir) {
+    if (lift()) return;
+    if (text()) return text()?.step(dir);
     const p = pages();
-    const here = animator?.resolve(keyOf(at), page + 1, builds.step);
-    const to = p && here ? animator?.walk(here, dir, p.length) : null;
+    const { step, steps } = builds;
+    const counted = steps > 0 || animator?.resolve(keyOf(at), page + 1, step);
+    const to = p && counted ? walked({ page: page + 1, step, steps }, dir, p.length) : null;
     if (!to) return go(dir);
     if (to.page === page + 1) {
       turn(0, page, to.step);
@@ -223,44 +217,64 @@ export function createViewer(deps) {
     } else go(dir, -1, to.step);
   }
 
-  /** A clip that played to its end starts over when presented, from either entry; one paused mid-way keeps its place. */
-  function restartEnded() {
-    const video = staged()?.node;
-    if (!(video instanceof HTMLVideoElement) || !video.ended) return;
-    video.currentTime = 0;
-    tune = { ...tune, play: true };
-    play();
+  /** Black over the picture, and a video under it stopped; it plays on when the picture is back. */
+  function dim() {
+    const on = black && presenting();
+    if (view.classList.toggle("is-black", on)) tuner.hush();
+    if (on) tuner.forget();
+  }
+
+  /** While black, a key or a tap only brings the picture back. @returns {boolean} whether it did */
+  function lift() {
+    if (!black) return false;
+    blank(false);
+    return true;
+  }
+
+  function blank(/** @type {boolean} */ on) {
+    if (on && !presenting()) return;
+    if (on) tuner.hold();
+    black = on;
+    dim();
+    tuner.play();
+    deps.tapped?.();
   }
 
   function ask(/** @type {boolean} */ on) {
     if (on === want && on === presenting()) return;
     want = on;
-    if (on && !presenting()) restartEnded();
+    black = false;
+    if (on && !presenting()) tuner.restartEnded();
     presenter.present(on);
+    deps.onChange();
     deps.tapped?.();
   }
 
-  const buildList = () => shown && rail.build(shown, bundles);
-
-  /** @param {Item} item */
-  function card(item, unplayable = false) {
-    const host = item.kind === "link" ? hostOf(item.url) : "";
-    return el("div", unplayable ? { class: "item-card", role: "alert" } : { class: "item-card" }, [
-      tile(itemIcon(item)),
-      el("p", { class: "item-title" }, [unplayable ? CANT_PLAY : host || itemName(item)]),
-      el("p", { class: "small" }, [item.kind === "link" ? item.title : converting(item) ? PREPARING : itemLine(item)]),
-      ...(item.kind === "link"
-        ? [linkTo(item.url, { class: "btn primary" }, [`Open ${host}`, el("span", { class: "sr" }, [" in a New Tab"])])]
-        : []),
-    ]);
+  /** A hand here has scrolled the text: told, as a turned page is. @param {Shot} shot @param {number} to */
+  function scrolled(shot, to) {
+    if (images.get(keyOf(at)) !== shot || to === textAt) return;
+    textAt = to;
+    deps.tapped?.();
   }
+  const sizeText = () => frame.style.setProperty("--zoom", String(ZOOM.by ** zoom));
+  /** @param {number} i */
+  const sizeOf = (i) => {
+    const item = items()[i];
+    return (item?.kind === "file" && item.size) || 0;
+  };
+
+  /** The demo's own pages are files of this site: they come ahead. @param {ScreenView} v */
+  const ahead = (v) => {
+    for (const item of v.items)
+      if (item.kind === "file" && !item.derived) pagesOf(item, v)?.map((s) => (new Image().src = `${s}.avif`));
+  };
 
   function image(/** @type {number} */ i) {
     const key = keyOf(i);
     const shot = images.get(key);
     if (shot || asked.has(key) || refused.has(key)) return shot ?? null;
     // While approved, the launch item's link is the launcher's to recover; a second ask would spend a mint.
-    if (shown?.state === "approved" && shown.items.findIndex((x) => x.kind === "file") === i) return null;
+    if (shown?.state === "approved" && i === 0 && firstFile(shown.items)) return null;
     asked.add(key);
     deps.relink(i).then(() => {
       asked.delete(key);
@@ -270,8 +284,88 @@ export function createViewer(deps) {
     return null;
   }
 
-  /** A live deck's pages are drawn from its bundle (core/live-pages.js); the demo's are pictures. */
-  const lived = () => !!pages() && shown?.mode === "live";
+  /** @param {Extract<Item, {kind: "module" | "link"}>} item @returns {Promise<() => Shot>} */
+  const opener = (item) =>
+    item.kind === "module"
+      ? import("./viewer-module.js").then(
+          (m) => () => m.playOn(item, { view: () => shown, now: deps.now ?? Date.now, changed: deps.onChange }),
+        )
+      : import("./viewer-link.js").then((m) => () => m.playLink(item));
+
+  /**
+   * The module or the film's link at `i`, a module drawn as its game now is; opened as it comes on the stage, by a part that
+   * loads with the first one.
+   * @param {number} i
+   */
+  function played(i) {
+    const key = keyOf(i);
+    const item = items()[i];
+    images.get(key)?.draw?.();
+    const shot = images.get(key);
+    if (shot || (item?.kind !== "module" && item?.kind !== "link") || asked.has(key) || refused.has(key))
+      return shot ?? null;
+    asked.add(key);
+    const era = epoch;
+    /** @param {(() => Shot) | null} open */
+    const came = (open) => {
+      if (era !== epoch) return;
+      asked.delete(key);
+      if (open) images.set(key, open());
+      else refused.add(key);
+      // The page paints its bar with the stage: Present stands as soon as it is ready.
+      deps.onChange();
+    };
+    opener(item).then(came, () => came(null));
+    return null;
+  }
+
+  /** The network that lost a part of the module on the stage may be back: a new view opens it again. @param {string} key */
+  function reopen(key) {
+    const shot = images.get(key);
+    const lost = shot?.draw ? shot.failed : refused.has(key) && items()[at]?.kind !== "file";
+    const times = reopened.get(key) ?? 0;
+    if (!lost || times === REOPENS) return;
+    reopened.set(key, times + 1);
+    shot?.stop();
+    images.delete(key);
+    refused.delete(key);
+  }
+
+  /** What the stage alone opens ends as it leaves, once it has faded: a clock nobody sees must not ring. */
+  function endOthers(/** @type {string} */ key) {
+    for (const [id, shot] of images) {
+      if (id === key || !shot.draw) continue;
+      images.delete(id);
+      setTimeout(shot.stop, FADED_MS);
+    }
+  }
+
+  /** A converted deck's pages are drawn from its bundle (core/live-pages.js); the demo's own are pictures. */
+  const lived = () => {
+    const item = items()[at];
+    return item?.kind === "file" && !!item.derived && !!pages();
+  };
+
+  /**
+   * The bundle link of the deck on stage when its player may show it: a live deck that carries motion, whose frame has not
+   * failed, on the file origin (on this one there is no player).
+   */
+  const moving = () => {
+    const item = items()[at];
+    const bundle = bundles.get(keyOf(at));
+    const on = lived() && item?.kind === "file" && !!item.derived?.motion && !grounded.has(keyOf(at));
+    return on && bundle && new URL(bundle).origin !== location.origin ? bundle : null;
+  };
+
+  /**
+   * Whether page `n`'s image shows only what was called: it has every build on it. The player shows the rest; until it
+   * can, the last slide or the loader stands.
+   */
+  const whole = (/** @type {number} */ n) => {
+    if (!moving()) return true;
+    const clicks = animator?.clicks(keyOf(at), n + 1) ?? null;
+    return clicks !== null && (n === page ? builds.step : 0) >= clicks;
+  };
 
   /** The deck's page reader: its bundle link, then the module; null while they are on their way or refused. */
   function deck(/** @type {number} */ i) {
@@ -280,8 +374,10 @@ export function createViewer(deps) {
     if (held || asked.has(key) || refused.has(key)) return held ?? null;
     asked.add(key);
     const era = epoch;
+    // The reader's module comes beside the link, not after it.
+    const module = import("./core/live-pages.js").catch(() => null);
     deps.bundle(i).then(async (url) => {
-      const m = url ? await import("./core/live-pages.js").catch(() => null) : null;
+      const m = url ? await module : null;
       // An answer from before a reset belongs to a session that is over: its link is revoked.
       if (era !== epoch) return;
       asked.delete(key);
@@ -289,7 +385,6 @@ export function createViewer(deps) {
       if (m && url) {
         decks.set(key, m.openDeck(url, deps.onChange));
         bundles.set(key, url);
-        buildList();
       } else refused.add(key);
       paint();
     });
@@ -302,12 +397,10 @@ export function createViewer(deps) {
    */
   function animate() {
     const key = keyOf(at);
-    const item = items()[at];
     const reader = decks.get(key);
-    const bundle = bundles.get(key);
-    const on = lived() && item?.kind === "file" && !!item.derived?.motion && !grounded.has(key) && !!reader && !!bundle;
+    const bundle = moving();
     if (!animator) {
-      if (!on || animatorLoading) return;
+      if (!reader || !bundle || animatorLoading) return;
       animatorLoading = true;
       void import("./viewer-animated.js").then(
         (m) => {
@@ -317,6 +410,12 @@ export function createViewer(deps) {
             // Builds are known now: the place carries them, and the phone is told.
             ready: () => {
               page = builds.ready(page);
+              paint();
+              deps.tapped?.();
+            },
+            staged: paint,
+            late: () => {
+              builds.late();
               paint();
               deps.tapped?.();
             },
@@ -334,11 +433,12 @@ export function createViewer(deps) {
           // A module that will not load is not asked for again by every paint: this deck stays on images.
           animatorLoading = false;
           grounded.add(key);
+          paint();
         },
       );
       return;
     }
-    const target = on && reader && bundle && pages();
+    const target = reader && bundle && pages();
     animator.sync(
       target ? { key, bundle, pages: target.length, timing: () => reader.timing() } : null,
       page + 1,
@@ -346,102 +446,88 @@ export function createViewer(deps) {
     );
   }
 
-  function paintDots() {
-    const p = pages();
-    if (parked) return;
-    // The text first: a growing segment is measured with it.
-    if (p) {
-      prev.disabled = page === 0 && builds.step === 0;
-      next.disabled = page === p.length - 1 && builds.step >= builds.steps;
-      setText(dots, `${page + 1} / ${p.length}`);
-    }
-    place.setDots(!!p && p.length > 1);
-  }
-
   function paint() {
     const v = shown;
     const item = items()[at];
     if (!v || !item || parked) return;
-    rail.mark(v, at);
 
     const p = pages();
     const live = lived();
-    const scroll = !!p && !live && tall.has(keyOf(at));
     // A deck or PDF not converted has no pages, only a card; a converted deck is drawn like a photo, a page at a time.
-    const photo = live || (!p && onStage(item));
+    const photo = live || (!p && stands(item));
     const key = keyOf(at);
     const reader = live ? deck(at) : null;
-    // The neighbors first: the page asked for last is the one the reader keeps.
-    if (reader && page > 0) reader.shot(page);
-    if (reader && p && page < p.length - 1) reader.shot(page + 2);
-    const shot = live ? (reader?.shot(page + 1) ?? null) : photo ? image(at) : null;
-    const img = shot?.ready ? shot.node : null;
-    const loading = photo && !img && alive() && !shot?.failed;
-    arriving = loading;
-    // A page still on its way leaves the last one in place.
-    const keeps = live && !img && !shot?.failed && !!framed?.startsWith(`l${at}:`);
+    const shot = live ? (reader?.shot(page + 1) ?? null) : photo ? (item.kind === "file" ? image : played)(at) : null;
+    // The neighbors once the page asked for has come or failed: until then it has the line to itself.
+    if (reader && p && (shot?.ready || shot?.failed)) {
+      if (page > 0) reader.shot(page);
+      if (page < p.length - 1) reader.shot(page + 2);
+      // Asked for again, last: the reader keeps the pages around the last one asked for.
+      reader.shot(page + 1);
+      if (shot.ready) void reader.ahead(page + 1);
+    }
+    const calls = live && !animator?.live() && !whole(page);
+    const img = shot?.ready && !calls ? shot.node : null;
+    // A failed module is opened again behind its card, which stands until the module is there.
+    const quiet = reopened.has(key) && framed === `c${at}`;
+    const loading = photo && !img && alive() && !shot?.failed && !quiet;
+    // A page still on its way, or one that could not be read, leaves the last one in place, and is not yet drawn: unless
+    // the player stands over it, which shows the slide itself.
+    const keeps = live && !img && !!framed?.startsWith(`l${at}:`);
+    arriving = loading || (keeps && !animator?.live());
     const stood = img ? `i${at}` : loading ? `w${at}` : `c${at}`;
-    const want = keeps
-      ? framed
-      : live && img
-        ? `l${at}:${page}`
-        : p && !live
-          ? `p${at}:${scroll ? "all" : page}`
-          : stood;
+    const want = keeps ? framed : live && img ? `l${at}:${page}` : p && !live ? `p${at}:${page}` : stood;
     if (want !== framed) {
       framed = want;
       /** @type {HTMLElement[]} */
       let nodes;
-      if (scroll && p) nodes = p.map((base, n) => picture(base, n, p.length));
-      else if (p && !live) nodes = [picture(p[page] ?? "", page, p.length)];
+      if (p && !live) nodes = [picture(p[page] ?? "", page, p.length)];
       else if (img) {
         img.setAttribute("aria-label", live ? `Slide ${page + 1} of ${p?.length}` : itemName(item));
         nodes = [img];
       } else if (loading) {
         // While the photo loads, the loader holds the stage in its box, over the row's thumbnail.
         if (waiting?.key !== key) {
-          const part = loader(itemName(item), thumbOf(item, v));
+          const part = loader(itemName(item), calls ? null : thumbOf(item, v));
           part.classList.add("stand-in");
           waiting = { key, part };
         }
         nodes = [waiting.part];
-      } else nodes = [card(item, !!shot?.failed && isVideo(item))];
+      } else nodes = [card(item, !!shot?.failed || refused.has(key))];
       const commit = () => {
         if (building !== nodes) return;
         building = null;
-        seen.disconnect();
         view.classList.toggle("is-card", !(p && !live) && !img && !loading);
-        // Another item, or a photo after its loader, cross-fades over the last (core/motion.js); a page turn or a
-        // document scrolling as one column (to or from; its pages are many) swaps at once. One still fading out from an
-        // earlier change leaves now.
+        // Another item, or a photo after its loader, cross-fades over the last (core/motion.js); a page turn
+        // swaps at once. One still fading out from an earlier change leaves now.
         const last = /** @type {HTMLElement[]} */ ([...frame.children]).filter((n) => !nodes.includes(n) && !n.inert);
-        const cross = fader && !still() && last.length === 1 && !scroll && !(p && stagedKey === key);
-        frame.classList.toggle("is-scroll", scroll);
-        const leaving = frame.querySelector("video");
-        if (!nodes.some((n) => n === leaving || n.contains?.(leaving))) hush(leaving);
+        const cross = fader && !still() && last.length === 1 && !(p && stagedKey === key);
+        tuner.hush(nodes);
         for (const n of nodes) n.inert = false;
-        // The animated frame is never taken out: a node that is moved reloads (core/animated.js ends it for that).
-        const kept = frame.querySelector("iframe");
-        if (kept) {
-          for (const n of /** @type {HTMLElement[]} */ ([...frame.children]))
-            if (n !== kept && !nodes.includes(n) && !(cross && last.includes(n))) n.remove();
-          kept.before(...nodes, ...(cross ? last : []));
-        } else frame.replaceChildren(...nodes, ...(cross ? last : []));
+        // A frame is never taken out nor moved, or it loads anew: not the animated one (core/animated.js ends it for
+        // that), nor a site's player that stays.
+        for (const n of [...frame.children])
+          if (
+            n.localName !== "iframe" &&
+            !nodes.includes(/** @type {HTMLElement} */ (n)) &&
+            !(cross && last.includes(/** @type {HTMLElement} */ (n)))
+          )
+            n.remove();
+        frame.prepend(...nodes.filter((n) => n.parentNode !== frame || !n.querySelector("iframe")));
         stagedKey = key;
+        endOthers(key);
         if (!loading) waiting = null;
         if (cross) fader?.crossfade(nodes, last);
-        if (scroll && p) {
-          frame.querySelector(`[data-page="${page}"]`)?.scrollIntoView({ block: "start" });
-          for (const one of frame.querySelectorAll("img")) seen.observe(one);
-        }
         // Under the last item fading out, the new one's box is the one the place reads.
         const target =
           frame.querySelector(STAGED) ?? frame.querySelector(".stand-in:not([inert])") ?? frame.firstElementChild;
-        // The pill (its buttons appear after the item) and the list (it grows with a guest's file) set the place too.
-        place.watch([target, view, pill, side, end]);
+        place.watch([target, view]);
         // A swap moves or replaces the video: it is set again.
-        tuned = "";
-        play();
+        tuner.forget();
+        tuner.play();
+        sizeText();
+        images.get(key)?.text?.go(textAt, false);
+        settled();
       };
       building = nodes;
       // The old item stays until the new one has decoded.
@@ -456,59 +542,36 @@ export function createViewer(deps) {
       else commit();
     }
     if (loading && waiting) setProgress(waiting.part, shot?.fraction ?? null);
-    // Loader and item share one box (app.css); a video's loader is the stage's shape until the metadata.
+    // Loader and item share one box (viewer.css); a video's loader is the stage's shape until the metadata.
     const ratio = shot?.ratio || (isVideo(item) && view.offsetWidth / view.offsetHeight);
     if (ratio) {
-      for (const n of [img ?? waiting?.part, frame.querySelector("iframe")])
-        n?.style.setProperty("--ratio", String(ratio));
+      for (const n of [img ?? waiting?.part, frame.querySelector(":scope > iframe"), view])
+        if (n instanceof HTMLElement) n.style.setProperty("--ratio", String(ratio));
     }
+    // The phone asks to open the very link whose card this is: the card's own button is the one to press (viewer.css).
+    view.classList.toggle("is-asked", item.kind === "link" && v.linkOpen?.item === item.id);
     show(view, true);
     show(frame, true);
     show(note, false);
-    show(prev, !!p && !scroll && (p.length > 1 || builds.steps > 0));
-    show(next, !!p && !scroll && (p.length > 1 || builds.steps > 0));
-    paintDots();
+    for (const zone of [prev, next]) show(zone, !!p && (p.length > 1 || builds.steps > 0));
+    if (p) {
+      prev.disabled = page === 0 && builds.step === 0;
+      next.disabled = page === p.length - 1 && builds.step >= builds.steps;
+    }
     animate();
-    play();
+    dim();
+    tuner.play();
+    settled();
   }
 
-  /** Off the stage or parked, a video stops and reports nothing: its events would retune the item after it. */
-  const hush = (/** @type {HTMLVideoElement | null} */ v) => {
-    if (!v) return;
-    v.onplay = v.onpause = v.onvolumechange = null;
-    v.pause();
-  };
-
-  /** The current item's video when it is the one in the frame: never another video still showing in its place. */
-  const staged = () => {
-    const shot = parked ? undefined : images.get(keyOf(at));
-    return shot?.tune && shot.node && frame.contains(shot.node) ? shot : undefined;
-  };
-
-  /** Sets the video on stage to `tune`, once per change (viewer-video.js); what it reports back is reported on. */
-  function play() {
-    const set = staged()?.tune;
-    show(tapSound, !!set && tune.sound === "blocked");
-    place.fitSound();
-    const key = set ? keyOf(at) + tune.play + tune.sound : "";
-    if (key === tuned) return;
-    tuned = key;
-    const mine = keyOf(at);
-    set?.(tune, (/** @type {Tune} */ next) => {
-      // A late answer for an item no longer on stage, or while parked, is not this one's.
-      if (parked || keyOf(at) !== mine || (next.play === tune.play && next.sound === tune.sound)) return;
-      tune = next;
-      tuned = "";
-      play();
-      deps.tapped?.();
-    });
+  /** Tells the page once the stage holds what the phone asked for last (`view.awaits`). */
+  function settled() {
+    const told = shown?.shown;
+    if (!shown?.awaits || !told || building || arriving || JSON.stringify(told) !== followed) return;
+    if (told.item === keyOf(at) && (!pages() || told.page === page + 1)) deps.drawn?.(shown);
   }
 
-  function hide() {
-    rail.hide();
-    show(view, false);
-    place.setDots(false, true);
-  }
+  const hide = () => show(view, false);
 
   function clear() {
     for (const shot of [...images.values(), ...early.values()]) shot.stop();
@@ -516,26 +579,24 @@ export function createViewer(deps) {
     early.clear();
     waiting = null;
     building = null;
-    place.reset();
     epoch += 1;
     asked.clear();
     refused.clear();
+    reopened.clear();
     for (const reader of decks.values()) reader.stop();
     decks.clear();
     bundles.clear();
-    lastPage.clear();
     animator?.stop();
     grounded.clear();
     builds.drop();
-    seen.disconnect();
-    rail.clear();
     frame.replaceChildren();
     built = framed = null;
     stagedKey = "";
-    at = page = 0;
-    parked = want = false;
-    followed = tuned = "";
-    tune = { ...TUNE };
+    at = page = textAt = zoom = 0;
+    parked = want = black = false;
+    followed = "";
+    tuner.ask();
+    tuner.forget();
     hide();
     // A hidden stage while presenting is a black screen: only a real end leaves it.
     presenter.present(false);
@@ -545,19 +606,18 @@ export function createViewer(deps) {
   const presentable = () => !!pages() || !!images.get(keyOf(at))?.ready;
   let arriving = false;
 
-  // Only pages swipe (a drag on a video scrubs, a scrolling document scrolls): the page on show follows the drag with its
-  // neighbour beside it. A swipe that ends on a zone it began on would page twice; core/swipe.js swallows that click.
+  // Only pages swipe (a drag on a video scrubs): the page on show follows the drag with its neighbour beside it. A swipe that ends on a zone it began on would page twice; core/swipe.js swallows that click.
   const slide = swipe(view, {
     box: frame,
     face: () => {
       // A drag moves the page image: the frame is clear while it lasts (viewer.css), and the turn lands on a page.
-      const n = pages() && !tall.has(keyOf(at)) && frame.querySelector(":scope > :is(picture, canvas):not([inert])");
+      const n = pages() && whole(page) && frame.querySelector(":scope > :is(picture, canvas):not([inert])");
       return n ? /** @type {HTMLElement | null} */ (n.localName === "picture" ? n.querySelector("img") : n) : null;
     },
     ghost: (dir) => {
       const p = pages();
       const n = page + dir;
-      if (!p || n < 0 || n >= p.length) return null;
+      if (!p || n < 0 || n >= p.length || !whole(n)) return null;
       if (!lived()) return picture(p[n] ?? "", n, p.length);
       const from = decks.get(keyOf(at))?.shot(n + 1);
       const src = from?.ready ? from.node : null;
@@ -572,29 +632,31 @@ export function createViewer(deps) {
     can: (dir) => !!pages() && page + dir >= 0 && page + dir < (pages()?.length ?? 0),
     step: (dir) => turn(dir),
   });
-  // The gesture sound, and a play refused even muted, need; the video's own events then report it.
-  tapSound.addEventListener("click", () => {
-    const video = /** @type {HTMLVideoElement | undefined} */ (staged()?.node);
-    if (!video) return;
-    video.muted = false;
-    if (video.paused) video.play().catch(() => {});
+  addEventListener("online", mend);
+  // Asked for from the other device, the file fills the window alone: a browser gives its full screen only to a hand here.
+  view.addEventListener("pointerup", (e) => {
+    if (!presenting() || document.fullscreenElement || !document.fullscreenEnabled) return;
+    if (!(/** @type {Element} */ (e.target).closest("#stops"))) view.requestFullscreen().catch(() => {});
   });
+  view.addEventListener("click", (e) => black && !(/** @type {Element} */ (e.target).closest("#stops")) && lift());
   prev.addEventListener("click", () => walk(-1));
   next.addEventListener("click", () => walk(1));
   /** First or last page, reported to the phone as a tap here is. */
   function jump(/** @type {number} */ to) {
+    if (lift()) return;
     const was = { page, step: builds.step };
     go(0, to);
     if (page !== was.page || builds.step !== was.step) deps.tapped?.();
   }
-  const typing = (/** @type {EventTarget | null} */ t) =>
-    t instanceof Element && (rail.contains(t) || t.matches("input, textarea"));
+  const typing = (/** @type {EventTarget | null} */ t) => t instanceof Element && t.matches("input, textarea");
   let clicker = false;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") ask(false);
-    const dir = KEYS[e.key];
+    // Presenting, Space is Next, as in the Library's large view; a button under the focus keeps it.
+    const space = e.key === " " && !(e.target instanceof HTMLButtonElement);
+    const dir = space ? 1 : KEYS[e.key];
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-    if (!shown || parked || !dir || !plain || !pages() || typing(e.target)) return;
+    if (!shown || parked || !dir || !plain || !turns() || typing(e.target)) return;
     e.preventDefault();
     walk(dir);
   });
@@ -608,20 +670,36 @@ export function createViewer(deps) {
         return;
       }
       const id = keyOf(at);
+      // A page that could not be read is read again with the next view; a repaint passes the same one.
+      if (nextView !== shown) {
+        decks.get(id)?.retry(page + 1);
+        reopen(id);
+        mend();
+      }
+      const last = JSON.stringify(shown?.items[at]);
       shown = nextView;
+      // What reads a text is in before one is presented.
+      const texts = nextView.items.flatMap((x) => (x.kind === "file" && isText(x.type) ? [x.type] : []));
+      if (texts.length)
+        void import("./viewer-text.js").then(
+          (m) => texts.forEach(m.warmText),
+          () => {},
+        );
       parked = false;
       if (!clicker && nextView.items.length) {
         clicker = true;
-        void import("./core/clicker.js").then((m) =>
-          m.clickerKeys({
-            live: () => !!shown && !parked,
-            typing,
-            presenting,
-            can,
-            pages: () => !!pages(),
-            ask,
-            jump,
-          }),
+        void import("./core/clicker.js").then(
+          (m) =>
+            m.clickerKeys({
+              live: () => !!shown && !parked,
+              typing,
+              presenting,
+              pages: () => turns() && !!pages(),
+              jump,
+              blank: () => blank(!black),
+              lift,
+            }),
+          () => (clicker = false),
         );
         // Failed, an item swaps at once.
         void import("./core/motion.js").then(
@@ -634,52 +712,82 @@ export function createViewer(deps) {
       const key = JSON.stringify(nextView.items);
       if (key !== built) {
         built = key;
-        framed = null;
         // A file joining the list ahead of the selection must not change what is on screen.
         const moved = nextView.items.findIndex((x) => x.id === id);
         at = moved >= 0 ? moved : Math.max(0, Math.min(at, nextView.items.length - 1));
-        buildList();
+        // Another item added, or its slides ready, leaves the stage as it is: a video plays on.
+        if (JSON.stringify(nextView.items[at]) !== last) framed = null;
+        ahead(nextView);
       }
       // Followed once, and never while a tap here is on its way.
       const told = nextView.shown;
       const sig = JSON.stringify(told);
+      if (!deps.busy?.()) base = nextView.v;
       if (told && sig !== followed && !deps.busy?.()) {
         followed = sig;
         const i = nextView.items.findIndex((x) => x.id === told.item);
         if (i >= 0) {
           if (i !== at) {
-            leave();
             page = 0;
             builds.drop();
           }
           at = i;
           want = told.present && can();
-          tune = tuneOf(told);
+          black = want && !!told.black;
+          const resized = zoom !== (told.zoom ?? 0);
+          textAt = told.at ?? 0;
+          zoom = told.zoom ?? 0;
+          sizeText();
+          text()?.go(textAt, !resized);
+          tuner.ask({
+            ...tuneOf(told),
+            time: told.time,
+            since: black ? undefined : told.since,
+            length: told.length,
+          });
           builds.hear(told);
           go(0, told.page - 1, told.step ?? 0);
         }
       }
       if (presenting() && !(want && alive())) presenter.present(false);
       else if (want && !presenting() && presentable()) {
-        restartEnded();
+        tuner.restartEnded();
         presenter.present(true, true);
       }
       paint();
     },
 
-    /** As `POST /api/screen/shown` takes it; a link's card is page 1. */
+    /** The `v` of the last view the stage followed: what a report is made on (REL-13). */
+    base: () => base,
+
+    /**
+     * As `POST /api/screen/shown` takes it; null for a live session's link with no player, which the phone cannot steer
+     * (PAIR-13); a demo's card is page 1. A film whose clock is not the server's says where it is
+     * now, never where it was when it last spoke; under black it says nothing, and the server keeps the place.
+     */
     shown() {
       const item = items()[at];
-      return item ? { item: item.id, page: page + 1, present: want, ...builds.shown(), ...tune } : null;
+      const told = item && (item.kind !== "link" || inPlayer(item) || shown?.mode === "demo");
+      const tune = tuner.tune();
+      return told
+        ? {
+            ...{ item: item.id, page: page + 1, present: want, ...builds.shown(), ...tune },
+            ...(tune.since === undefined && { time: black ? undefined : tuner.staged()?.place?.(tune.play) }),
+            ...(black && { black }),
+            ...(textAt ? { at: textAt } : {}),
+            ...(zoom ? { zoom } : {}),
+          }
+        : null;
     },
 
     /** A transient state hides the stage; presenting, it stays with a status line. @param {string} line */
     park(line) {
+      tuner.hold();
       parked = true;
       // A hidden video would play on unseen; unparked, it is set again (as off the stage, paint).
-      hush(frame.querySelector("video"));
+      tuner.hush();
       show(tapSound, false);
-      tuned = "";
+      tuner.forget();
       if (!presenting()) return hide();
       for (const part of [frame, prev, next]) show(part, false);
       setText(note, line);
@@ -697,15 +805,18 @@ export function createViewer(deps) {
       was?.stop();
       const done = () => deps.onChange();
       // Off this origin: the card, never a window retry.
+      /** @type {Shot} */
       const shot = !target
         ? { ready: false, failed: true, fraction: null, stop() {} }
         : isVideoLink(target)
           ? film(target, done)
-          : shoot(
-              target,
-              (s) => waiting && images.get(waiting.key) === s && setProgress(waiting.part, s.fraction),
-              done,
-            );
+          : isText(extOf(target))
+            ? words(target, { bytes: sizeOf(item), ext: extOf(target), moved: (to) => scrolled(shot, to) }, done)
+            : shoot(
+                target,
+                (s) => waiting && images.get(waiting.key) === s && setProgress(waiting.part, s.fraction),
+                done,
+              );
       if (!shown) early.set(item, shot);
       else {
         images.set(keyOf(item), shot);
@@ -719,9 +830,9 @@ export function createViewer(deps) {
     item: () => (shown ? (items()[at] ?? null) : null),
     at: () => at,
 
+    rests,
     presentable,
     /** The photo on stage is still on its way. */
     arriving: () => arriving,
-    present: ask,
   };
 }

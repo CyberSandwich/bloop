@@ -1,0 +1,31 @@
+/* The mark's host over the cards of a tall, narrow window (core/mark.js loads this with the mark; beside them it is mark.css's).
+   A page may say what differs: `--mark-gap`, from the mark to the cards or to what stands on them, and `--mark-room`, the height
+   that is not the mark's. */
+/* It could not run: the same mark stands there, still. */
+#mascot.has-tried:empty {
+  aspect-ratio: 1;
+  background: url("/favicon.svg") center / contain no-repeat;
+}
+/* It stands over the card and travels with it, sized to stay on the page over the tallest card, beside Back and not under it. */
+@media (min-width: 320px) and (max-width: 899.98px) and (min-height: 660px) {
+  #mascot {
+    display: block;
+    grid-row: 1;
+    align-self: end;
+    /* clear of what is under it */
+    --bob: 16px;
+    --wide: min(140px, 50dvh - var(--mark-room, 200px), 100vw - 252px);
+    width: var(--wide);
+    /* it takes no height of its own, or the equal rows would grow past the window */
+    margin: calc(-1 * var(--wide)) 0 var(--mark-gap, 40px);
+  }
+}
+/* A phone: it floats in the middle of the room the cards leave. */
+@media (min-width: 320px) and (max-width: 639.98px) and (min-height: 660px) {
+  #mascot {
+    --bob: 26px;
+    --wide: min(180px, 100dvh - var(--mark-room, 480px), 100vw - 160px);
+    align-self: center;
+    margin: 0 0 var(--mark-gap, 0px);
+  }
+}

@@ -5,8 +5,8 @@ import type { Resolved } from "../file-source/index.ts";
 import { type OpenPath, sourceFailure } from "./index.ts";
 import { type ByteRange, parseRange } from "./range.ts";
 
-/** The types answered with `Accept-Ranges` and 206: the films. */
-const readsInRanges = (type: FileType): boolean => FORMATS[type].glyph === "video";
+/** The types answered with `Accept-Ranges` and 206: the films, and the texts, which the screen reads the start of. */
+const readsInRanges = (type: FileType): boolean => ["video", "text"].includes(FORMATS[type].kind);
 
 /**
  * Fixed per type (formats.js), never from the bytes or the name: with `nosniff`, an image cannot run as anything else
@@ -16,7 +16,7 @@ export const CONTENT_TYPES = Object.fromEntries(EXTS.map((ext) => [ext, FORMATS[
   Record<FileType, string>
 >;
 
-/** Only the PDF view and the image view are inline; every other purpose is an attachment, whatever the type. */
+/** Only the PDF view and the view of a picture, a film or a text are inline; every other purpose is an attachment, whatever the type. */
 const policyFor = (purpose: OpenMode): Policy =>
   purpose === "pdf" ? "file-pdf" : purpose === "view" ? "file-image" : "file-pptx";
 
@@ -47,7 +47,7 @@ export interface Bytes {
 export async function serveBytes(request: Request, file: Bytes): Promise<Response> {
   const { policy } = file;
   const headers: Record<string, string> = { "Content-Type": file.contentType };
-  // A video's player (or the viewer, one pack at a time) reads in ranges; everything else is answered whole, whatever Range says.
+  // A video's player (or the viewer, one pack at a time, or a text's start) reads in ranges; everything else is answered whole, whatever Range says.
   const ranged = file.ranged && file.size !== null;
   if (ranged) headers["Accept-Ranges"] = "bytes";
   let range: ByteRange | null = null;

@@ -4,6 +4,11 @@
 // PDF is scanned in windows. Every validator reads through the one plan `validate` makes, so a
 // small object is one read and a large one at most `READ_PLAN.maxReads`.
 
+import type { Setup as ClockSetup } from "../../../../public/js/modules/clock/rules.js";
+import { CAPS, readFile } from "../../../../public/js/modules/game.js";
+import type { Setup as PollSetup } from "../../../../public/js/modules/poll/rules.js";
+import { RULES } from "../../../../public/js/modules/rules.js";
+import { isModule } from "../../../../public/js/shared/formats.js";
 import { MIB } from "../../../../public/js/shared/units.js";
 import { inflate, latin1 } from "./bytes.ts";
 import { scanCfb } from "./cfb.ts";
@@ -49,7 +54,10 @@ const BOX_AFTER_FTYP: ReadonlySet<string> = new Set([
 /** A still or sequence in HEIF opens with its `meta` box (or a `moov` for a sequence). */
 const BOX_AFTER_HEIC_FTYP: ReadonlySet<string> = new Set(["meta", "moov"]);
 
-export type Verdict<T extends FormatType = FormatType> = { ok: true; type: T } | { ok: false; error: Refusal };
+/** `module`: the id of the module a module file holds, and `face` which of its faces, where it has several. */
+export type Verdict<T extends FormatType = FormatType> =
+  | { ok: true; type: T; module?: string; face?: string }
+  | { ok: false; error: Refusal };
 const refuse = (error: Refusal): { ok: false; error: Refusal } => ({ ok: false, error });
 
 const readTail = (r: RangeReader): Promise<Uint8Array> =>
@@ -283,6 +291,28 @@ async function validateText<T extends FormatType>(r: RangeReader, type: T): Prom
   return carriesFormat(bytes) ? refuse("bad_structure") : { ok: true, type };
 }
 
+/** A module file: small, UTF-8 and what game.js reads with a module this build has. Its text is never run or drawn. */
+async function validateModule<T extends FormatType>(r: RangeReader, type: T): Promise<Verdict<T>> {
+  if (r.size > CAPS.file) return refuse("too_large");
+  const bytes = await readExact(r, 0, r.size);
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return refuse("bad_structure");
+  }
+  const file = readFile(text, RULES);
+  if (!file) return refuse("bad_structure");
+  const face = faceOf(file);
+  return { ok: true, type, module: file.module, ...(face && { face }) };
+}
+
+/** What the library's list says of a module that has several faces (contract/library.ts `face`), from a setup its rules took. */
+function faceOf({ module, setup }: NonNullable<ReturnType<typeof readFile>>): string | null {
+  if (module === "clock") return (setup as ClockSetup).face;
+  return module === "poll" && (setup as PollSetup).questions.some((q) => q.right.length > 0) ? "quiz" : null;
+}
+
 /**
  * The detected type must equal the declared one (the extension); anything else is `bad_type`. A short read or a spent
  * read budget is `bad_structure`, never a throw, so the caller deletes the object.
@@ -306,11 +336,13 @@ export async function validate<T extends FormatType>(r: RangeReader, declared: T
 /** A verdict names the declared type, never its family's: an m4v that passes as MP4 stays an m4v. */
 async function validatePlanned<T extends FormatType>(r: PlannedReader, declared: T): Promise<Verdict<T>> {
   const verdict = await validateFamily(r, declared);
-  return verdict.ok ? { ok: true, type: declared } : verdict;
+  return verdict.ok ? { ...verdict, type: declared } : verdict;
 }
 
 async function validateFamily(r: PlannedReader, declared: FormatType): Promise<Verdict> {
   const format = FORMATS[declared];
+  // Before the text rule: a module has no magic either.
+  if (isModule(declared)) return validateModule(r, declared);
   if (format.family === null) return validateText(r, declared);
   const head = await readExact(r, 0, Math.min(r.size, HEAD_BYTES));
   if (detect(head) !== format.family) return refuse("bad_type");

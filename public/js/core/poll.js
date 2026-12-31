@@ -5,24 +5,22 @@
 
 /** Poll delays after the 1st, 2nd, ... failed poll; the last repeats. */
 const POLL_BACKOFF = [5000, 10_000, 30_000];
-/** A poll while the room is being set up. */
+/** A poll while the tab is seen, in every state: the phone turns the open file's pages, so a slower read is a late page. */
 export const POLL_MS = 3000;
-/** A poll in `open`, where little changes by itself, and in a hidden tab. */
-export const POLL_QUIET_MS = 15_000;
 export const POLL_HIDDEN_MS = 30_000;
 /** The longest a `Retry-After` is honored. */
 export const RETRY_AFTER_MAX_MS = 120_000;
 
 /**
- * The wait before the next poll: fast while the room is being set up, slower in `open` and slowest when the tab is
- * hidden; a failure backs off from that, and a `Retry-After` is a floor.
+ * The wait before the next poll: short while the tab is seen, long when it is hidden; a failure backs off from that, and
+ * a `Retry-After` is a floor.
  * @param {number} failures consecutive failed polls, 0 when the last one worked
- * @param {string} [state] the last view's state
  * @param {boolean} [hidden]
  * @param {number} [retryAfter] seconds the server asked for
+ * @param {number} [seen] the page's own wait while the tab is seen
  */
-export const pollDelay = (failures, state = "", hidden = false, retryAfter = 0) => {
-  const base = hidden ? POLL_HIDDEN_MS : state === "open" ? POLL_QUIET_MS : POLL_MS;
+export const pollDelay = (failures, hidden = false, retryAfter = 0, seen = POLL_MS) => {
+  const base = hidden ? POLL_HIDDEN_MS : seen;
   const backoff = failures <= 0 ? 0 : (POLL_BACKOFF[Math.min(failures, POLL_BACKOFF.length) - 1] ?? 30_000);
   return Math.max(base, backoff, Math.min(retryAfter * 1000, RETRY_AFTER_MAX_MS));
 };
@@ -47,25 +45,16 @@ export function downGate() {
 export const bootGate = downGate();
 
 /**
- * What a refused boot leaves: the link state, and when to try again. A first server failure leaves the link as it was
- * only when a view is already shown (nothing else would say "down" while it waits); with no view it says so at once.
- * @param {string} error @param {"ok" | "offline" | "down" | "blocked"} link @param {number} attempt 1 for the first
- * @param {boolean} hasView
+ * The link state a refused boot leaves. A first server failure leaves the link as it was only when a view
+ * is already shown (nothing else would say "down" while it waits); with no view it says so at once.
+ * @param {string} error @param {"ok" | "offline" | "down" | "blocked"} link @param {boolean} hasView
  */
-export const bootFailed = (error, link, attempt, hasView) => {
+export const bootFailed = (error, link, hasView) => {
   const down = isDown(error);
   const sure = bootGate(down);
-  return {
-    link:
-      error === "offline"
-        ? "offline"
-        : error === "network_blocked"
-          ? "blocked"
-          : down && !sure && hasView
-            ? link
-            : "down",
-    wait: pollDelay(attempt),
-  };
+  if (error === "offline") return "offline";
+  if (error === "network_blocked") return "blocked";
+  return down && !sure && hasView ? link : "down";
 };
 
 /**
@@ -74,6 +63,7 @@ export const bootFailed = (error, link, attempt, hasView) => {
  *   api: {get: (path: string, auth?: string | null) => Promise<any>},
  *   path: string,
  *   auth: string,
+ *   every?: number | undefined,
  *   hidden: () => boolean,
  *   active: () => boolean,
  *   fatal: (code: ErrorCode) => boolean,
@@ -87,8 +77,6 @@ export function createPoller(h) {
   let gen = 0;
   let running = false;
   let failures = 0;
-  /** The last view's state: how often a poll is worth making. */
-  let state = "";
   const gate = downGate();
 
   async function poll() {
@@ -101,7 +89,6 @@ export function createPoller(h) {
     if (res.ok) {
       failures = 0;
       gate(false);
-      state = res.value?.state ?? state;
       h.onLink("ok");
       h.onView(res.value);
     } else if (h.fatal(res.error)) return;
@@ -113,7 +100,7 @@ export function createPoller(h) {
       else if (res.error === "network_blocked") h.onLink("blocked");
       else if (sure) h.onLink("down");
     }
-    timer = setTimeout(poll, pollDelay(failures, state, h.hidden(), retryAfter));
+    timer = setTimeout(poll, pollDelay(failures, h.hidden(), retryAfter, h.every));
   }
 
   return {

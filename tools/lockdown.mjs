@@ -1,8 +1,9 @@
 // The incident ladder from a terminal or from .github/workflows/lockdown.yml: one rung table (lockdown-rungs.json),
 // a dry run by default, an undo for every rung.
 // Safety is code, not convention: nothing here deletes, and no request can touch the Worker's code, its Durable Object
-// classes, a bucket or a database (assertSafeCall). SQL is built only from the table's names and values.
+// classes, a database or a bucket, but for the one object that turns public pages off (assertSafeCall). SQL is built only from the table's names and values.
 import { spawnSync } from "node:child_process";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -11,8 +12,8 @@ import { parseArgs } from "node:util";
 /** @typedef {{switch: string, value: string}} Write */
 /** @typedef {{op: string, params: Record<string, unknown>} | {manual: string}} Undo */
 /** @typedef {{id: string, op: string, params: Record<string, unknown>, permission: string, held: boolean, undo: Undo}} Call */
-/** @typedef {{title: string, mechanism: string, includes?: string, meters?: Record<string, string>, writes: Write[], calls: Call[], manual: string[], undo: {summary: string}}} Rung */
-/** @typedef {{database: string, worker: string, zone: string, deployWorkflow: string, actor: string, wafRef: string, held: string[], deployTokenLevels: string[], switches: Record<string, SwitchSpec>, rungs: Record<string, Rung>}} Table */
+/** @typedef {{title: string, mechanism: string, includes?: string, meters?: Record<string, string>, meterWith?: Record<string, string[]>, meterCalls?: Record<string, string[]>, writes: Write[], calls: Call[], alsoCalls?: string[], manual: string[], undo: {summary: string}}} Rung */
+/** @typedef {{database: string, worker: string, zone: string, deployWorkflow: string, actor: string, wafRef: string, held: string[], deployTokenLevels: string[], byHandOnly: string[], switches: Record<string, SwitchSpec>, rungs: Record<string, Rung>}} Table */
 /** @typedef {{level: string, undo: boolean, meter?: string | undefined}} Options */
 /** @typedef {{action: "disable" | "enable", workflow: string}} Freeze */
 /** @typedef {{switch: string, value: string, from?: string}} PlanWrite */
@@ -20,15 +21,23 @@ import { parseArgs } from "node:util";
 /** @typedef {{level: string, undo: boolean, title: string, summary: string, needsLockdownToken: boolean, freeze: Freeze, writes: PlanWrite[], calls: PlanCall[], manual: string[], permissions: {name: string, held: boolean}[]}} Plan */
 /** @typedef {{status: number | null, stdout?: string, stderr?: string}} RunResult */
 /** @typedef {{env: Record<string, string | undefined>, fetch: typeof fetch, run: (cmd: string, args: string[], env: Record<string, string>) => RunResult, now: () => number, sleep?: (ms: number) => Promise<void>, wrangler?: () => WranglerSettings}} Deps */
-/** @typedef {{crons: string[], previews: boolean}} WranglerSettings */
+/** @typedef {{crons: string[], previews: boolean, publicClosed?: boolean}} WranglerSettings */
 
 const TABLE_URL = new URL("./lockdown-rungs.json", import.meta.url);
 const WRANGLER_URL = new URL("../wrangler.jsonc", import.meta.url);
+const PUBLIC_WRANGLER_URL = new URL("../wrangler.public.jsonc", import.meta.url);
 const PINNED_WRANGLER = fileURLToPath(new URL("./pinned-wrangler.mjs", import.meta.url));
 const CF = "https://api.cloudflare.com/client/v4";
 const GH = "https://api.github.com";
 const SQL_TOKEN = /^[A-Za-z0-9_ =:.-]*$/;
 const RETRIES_429 = 3;
+/**
+ * What the public pages' Worker reads before it answers (src/shared/public/manifest.ts CONTROL_KEY); none there means
+ * off. It is written with a key that reaches this one bucket, which Cloudflare takes at the S3 address alone.
+ */
+const PUBLIC_CONTROL = "/bloop-public/control.json";
+/** @param {string} account */
+const publicBase = (account) => `https://${account}.eu.r2.cloudflarestorage.com`;
 const RUN_STATES = ["in_progress", "queued", "waiting", "requested"];
 // A row this tool wrote at some level; the undo's own label ('lockdown:undo') deliberately does not match.
 const OWNED = "updated_by GLOB 'lockdown:L[1-5]'";
@@ -65,10 +74,20 @@ function stripJsonComments(text) {
   return out;
 }
 
-/** What a deploy of this checkout would set, so an undo puts back exactly that. @returns {WranglerSettings} */
+/**
+ * What a deploy of this checkout would set, so an undo puts back exactly that. `publicClosed`: the public pages'
+ * Worker has no address at all.
+ * @returns {WranglerSettings}
+ */
 export function wranglerSettings() {
-  const cfg = JSON.parse(stripJsonComments(readFileSync(WRANGLER_URL, "utf8")));
-  return { crons: cfg.triggers?.crons ?? [], previews: cfg.preview_urls === true };
+  const [cfg, pub] = [WRANGLER_URL, PUBLIC_WRANGLER_URL].map((url) =>
+    JSON.parse(stripJsonComments(readFileSync(url, "utf8"))),
+  );
+  return {
+    crons: cfg.triggers?.crons ?? [],
+    previews: cfg.preview_urls === true,
+    publicClosed: pub.workers_dev === false && pub.preview_urls === false && !pub.route && !pub.routes,
+  };
 }
 
 /**
@@ -81,6 +100,10 @@ export function tokenFor(table, level, env) {
   if (env.LOCKDOWN_CF_TOKEN) return env.LOCKDOWN_CF_TOKEN;
   return table.deployTokenLevels.includes(level) ? env.CLOUDFLARE_API_TOKEN : undefined;
 }
+
+/** Steps written once, at the rung they belong to, that another rung or a meter takes too. @param {Table} table @param {string[]} [ids] */
+const callsNamed = (table, ids = []) =>
+  Object.values(table.rungs).flatMap((r) => r.calls.filter((c) => ids.includes(c.id)));
 
 /**
  * A rung with its `includes` chain merged, earlier rungs first; a later write to the same switch replaces the earlier.
@@ -96,7 +119,7 @@ function merged(table, level) {
   for (const w of rung.writes) writes.set(w.switch, w);
   return {
     writes: [...writes.values()],
-    calls: [...base.calls, ...rung.calls],
+    calls: [...base.calls, ...rung.calls, ...callsNamed(table, rung.alsoCalls)],
     manual: [...base.manual, ...rung.manual],
   };
 }
@@ -125,27 +148,36 @@ export function buildPlan(table, opts) {
   const all = merged(table, level);
   /** @type {Write[]} */
   let writes = all.writes;
+  let steps = all.calls;
   if (level === "L1") {
     const meters = rung.meters ?? {};
     if (!opts.meter || !Object.hasOwn(meters, opts.meter)) {
       throw new Error(`L1 needs --meter, one of: ${meterNames(table).join(", ")}`);
     }
-    writes = [{ switch: opts.meter, value: /** @type {string} */ (meters[opts.meter]) }];
+    writes = [opts.meter, ...(rung.meterWith?.[opts.meter] ?? [])].map((name) => ({
+      switch: name,
+      value: /** @type {string} */ (meters[name]),
+    }));
+    steps = callsNamed(table, rung.meterCalls?.[opts.meter]);
   } else if (opts.meter) {
     throw new Error("--meter applies to L1 only");
   }
   for (const w of writes) assertAllowed(table, w.switch, w.value);
 
+  // What no undo turns on again: that is a person's press in the panel.
+  const stays = undo ? writes.map((w) => w.switch).filter((name) => table.byHandOnly.includes(name)) : [];
   /** @type {PlanWrite[]} */
-  const planWrites = writes.map((w) =>
-    undo
-      ? { switch: w.switch, value: /** @type {SwitchSpec} */ (table.switches[w.switch]).default, from: w.value }
-      : { switch: w.switch, value: w.value },
-  );
+  const planWrites = writes
+    .filter((w) => !stays.includes(w.switch))
+    .map((w) =>
+      undo
+        ? { switch: w.switch, value: /** @type {SwitchSpec} */ (table.switches[w.switch]).default, from: w.value }
+        : { switch: w.switch, value: w.value },
+    );
   /** @type {PlanCall[]} */
   const calls = [];
   const manual = undo ? [] : [...all.manual];
-  for (const c of undo ? [...all.calls].reverse() : all.calls) {
+  for (const c of undo ? [...steps].reverse() : steps) {
     const { id, permission, held } = c;
     if (!undo) calls.push({ id, op: c.op, params: c.params, permission, held });
     else if ("op" in c.undo) calls.push({ id: `${id}-undo`, op: c.undo.op, params: c.undo.params, permission, held });
@@ -156,10 +188,12 @@ export function buildPlan(table, opts) {
       `Remove any ${writes.map((w) => floorVar(w.switch)).join(", ")} Worker variable you set by hand (dashboard and wrangler.jsonc): a row never loosens a floor.`,
     );
   }
+  if (stays.length) manual.push(`Off until an admin turns them on in /admin: ${stays.join(", ")}.`);
   const names = new Map(
     [
-      ...(writes.length ? table.held.map((name) => ({ name, held: true })) : []),
-      ...calls.map((c) => ({ name: c.permission, held: c.held })),
+      ...(planWrites.length ? table.held.map((name) => ({ name, held: true })) : []),
+      // The public pages' bucket has a key of its own.
+      ...calls.filter((c) => c.op !== "publicOff").map((c) => ({ name: c.permission, held: c.held })),
     ].map((p) => [p.name, p]),
   );
   return {
@@ -265,6 +299,8 @@ export function assertSafeCall(method, path) {
   if (m === "PUT" && new RegExp(`${repo}workflows\\/[\\w.-]+\\/(enable|disable)$`).test(clean)) return;
   if (m === "POST" && new RegExp(`${repo}runs\\/\\d+\\/cancel$`).test(clean)) return;
   if (clean.startsWith("/repos/")) throw new Error(`refused: ${m} ${clean}`);
+  if (m === "PUT" && clean === PUBLIC_CONTROL) return;
+  if (!/^\/(accounts|zones)\//.test(clean)) throw new Error(`refused: ${m} ${clean}`);
   // Buckets, databases, Durable Object classes and containers are never written from here.
   if (/\/(r2\/buckets|d1\/database|durable_objects|containers)(\/|$)/.test(clean))
     throw new Error(`refused: ${m} ${clean}`);
@@ -322,6 +358,11 @@ export function describeRequests(table, { op, params }) {
       return [
         { method: "GET", path: `${script}/schedules`, note: "read the cron triggers" },
         { method: "PUT", path: `${script}/schedules`, note: "set the crons wrangler.jsonc lists" },
+      ];
+    case "publicOff":
+      return [
+        { method: "GET", path: PUBLIC_CONTROL, note: "at the bucket's S3 address: read what public pages are told" },
+        { method: "PUT", path: PUBLIC_CONTROL, note: 'write state "off": every page is gone in a minute' },
       ];
     default:
       throw new Error(`unknown op ${op}`);
@@ -407,7 +448,7 @@ const statusOf = (e) => (e instanceof ApiError ? e.status : 0);
  * A request function over fetch. A 429 waits for Retry-After (at most 30 s) and tries again, three times.
  * @param {Deps} deps
  * @param {string} base
- * @param {Record<string, string>} headers
+ * @param {Record<string, string> | ((method: string, url: string, body: string) => Record<string, string>)} headers
  */
 function client(deps, base, headers) {
   const sleep = deps.sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -420,11 +461,14 @@ function client(deps, base, headers) {
    */
   return async (method, path, body, accept = []) => {
     assertSafeCall(method, path);
+    const url = `${base}${path}`;
+    const sent = body === undefined ? undefined : JSON.stringify(body);
     for (let attempt = 0; ; attempt += 1) {
-      const res = await deps.fetch(`${base}${path}`, {
+      const own = typeof headers === "function" ? headers(method, url, sent ?? "") : headers;
+      const res = await deps.fetch(url, {
         method,
-        headers: { ...headers, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { ...own, ...(sent === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(sent === undefined ? {} : { body: sent }),
       });
       const text = await res.text();
       if (res.status === 429 && attempt < RETRIES_429) {
@@ -452,6 +496,51 @@ function client(deps, base, headers) {
 }
 
 /** @typedef {ReturnType<typeof client>} Api */
+
+/** @param {string} text */
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+/** @param {string | Buffer} key @param {string} text */
+const hmac = (key, text) => createHmac("sha256", key).update(text).digest();
+
+/**
+ * The headers that sign one S3 request to R2 (AWS Signature Version 4) for an address with no query.
+ * @param {{id: string, secret: string}} key
+ * @param {string} method @param {string} url @param {string} body @param {number} now epoch ms
+ */
+export function s3Headers({ id, secret }, method, url, body, now) {
+  const at = new Date(now).toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const { host, pathname } = new URL(url);
+  const hash = sha256(body);
+  const names = "host;x-amz-content-sha256;x-amz-date";
+  const values = [`host:${host}`, `x-amz-content-sha256:${hash}`, `x-amz-date:${at}`];
+  const request = [method, pathname, "", ...values, "", names, hash].join("\n");
+  const scope = [at.slice(0, 8), "auto", "s3", "aws4_request"];
+  /** @type {string | Buffer} */
+  let key = `AWS4${secret}`;
+  for (const part of scope) key = hmac(key, part);
+  const toSign = ["AWS4-HMAC-SHA256", at, scope.join("/"), sha256(request)].join("\n");
+  const signature = hmac(key, toSign).toString("hex");
+  return {
+    Authorization: `AWS4-HMAC-SHA256 Credential=${id}/${scope.join("/")}, SignedHeaders=${names}, Signature=${signature}`,
+    "x-amz-content-sha256": hash,
+    "x-amz-date": at,
+  };
+}
+
+/**
+ * The public pages' bucket, with its own key. The key is made with their Worker's first address: without both it is
+ * null, since nothing is public. With an address and no key it throws.
+ * @param {Deps} deps @param {string} account @param {WranglerSettings} settings
+ */
+function publicBucket(deps, account, settings) {
+  const { LOCKDOWN_R2_KEY_ID: id, LOCKDOWN_R2_SECRET: secret } = deps.env;
+  if (!id && !secret && settings.publicClosed) return null;
+  if (!id || !secret)
+    throw new Error("LOCKDOWN_R2_KEY_ID and LOCKDOWN_R2_SECRET are not both set (the key of the bucket bloop-public)");
+  return client(deps, publicBase(account), (method, url, body) =>
+    s3Headers({ id, secret }, method, url, body, deps.now()),
+  );
+}
 
 /** The block rule the WAF op adds, keyed by `wafRef` so a second run finds it. @param {Table} table */
 const blockRule = (table) => ({
@@ -482,7 +571,7 @@ const scriptPath = (table, account) => `/accounts/${account}/workers/scripts/${t
 
 /**
  * Each op reads first and writes only on a difference, so a second run changes nothing.
- * @type {Record<string, (cf: Api, table: Table, account: string, params: Record<string, unknown>, ctx: {settings: WranglerSettings}) => Promise<string>>}
+ * @type {Record<string, (cf: Api, table: Table, account: string, params: Record<string, unknown>, ctx: {settings: WranglerSettings, bucket: () => Api | null}) => Promise<string>>}
  */
 const OPS = {
   async wafRule(cf, table, account, params) {
@@ -544,6 +633,18 @@ const OPS = {
     );
     return `changed: ${want.length} cron trigger(s) restored`;
   },
+
+  async publicOff(_cf, _table, _account, _params, ctx) {
+    const bucket = ctx.bucket();
+    if (!bucket) return "unchanged: public pages have no address yet";
+    // 404 is no such object or no such bucket: either way nothing is public.
+    const now = await bucket("GET", PUBLIC_CONTROL, undefined, [404]);
+    if (now.status === 404 || now.json.state === "off") return "unchanged: public pages already off";
+    // Read here and not at the top: a fault in the site's own code must not stop the other rungs.
+    const { atControl, encode } = await import("../src/shared/public/manifest.ts");
+    await bucket("PUT", PUBLIC_CONTROL, JSON.parse(encode(atControl, { state: "off" })));
+    return "changed: public pages off, gone within a minute";
+  },
 };
 
 /** A GitHub client scoped to the repository's Actions API. @param {Deps} deps @param {string} repo @param {string} token */
@@ -558,7 +659,10 @@ function githubClient(deps, repo, token) {
 
 /** Every secret value in the environment, replaced in anything printed. @param {Deps["env"]} env @param {string} text */
 const redact = (env, text) =>
-  ["LOCKDOWN_CF_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "GITHUB_TOKEN"].reduce((t, k) => {
+  [
+    ...["LOCKDOWN_CF_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "GITHUB_TOKEN"],
+    ...["LOCKDOWN_R2_KEY_ID", "LOCKDOWN_R2_SECRET"],
+  ].reduce((t, k) => {
     const v = env[k];
     return v && v.length >= 6 ? t.split(v).join("***") : t;
   }, text);
@@ -629,7 +733,8 @@ export async function execute(table, plan, deps) {
   if (missing.length) throw new Error(`set ${missing.join(" and ")} in the environment`);
   const block = await spendBlockCheck(table, deps);
   const cf = client(deps, CF, { Authorization: `Bearer ${token}` });
-  const ctx = { settings: (deps.wrangler ?? wranglerSettings)() };
+  const settings = (deps.wrangler ?? wranglerSettings)();
+  const ctx = { settings, bucket: () => publicBucket(deps, account ?? "", settings) };
   const now = deps.now();
   /** @type {string[]} */
   const lines = [`${plan.level} ${plan.undo ? "UNDO" : "lockdown"}: ${plan.summary}`];
@@ -746,9 +851,13 @@ export async function execute(table, plan, deps) {
   const api = async () => {
     for (const c of plan.calls) {
       const op = OPS[c.op];
-      await step(c.id, () =>
+      const ok = await step(c.id, () =>
         op ? op(cf, table, account ?? "", c.params, ctx) : Promise.reject(new Error(`unknown op ${c.op}`)),
       );
+      if (!ok && c.op === "publicOff")
+        lines.unshift(
+          "PUBLIC PAGES MAY STILL BE ON: this run could not turn them off. By hand now: Cloudflare, R2, bloop-public, delete control.json; every page is gone within a minute.",
+        );
     }
   };
 
@@ -827,6 +936,14 @@ export async function tokenReport(table, plan, deps) {
       const zone = zones?.result?.[0]?.id;
       if (zone)
         await probe("Zone WAF Edit", `/zones/${zone}/rulesets/phases/http_request_firewall_custom/entrypoint`, [404]);
+    } else if (op === "publicOff") {
+      try {
+        const bucket = publicBucket(deps, account, (deps.wrangler ?? wranglerSettings)());
+        if (bucket) await bucket("GET", PUBLIC_CONTROL, undefined, [404]);
+        else out.push("public pages: no address yet, so no key is needed");
+      } catch (e) {
+        lacks.push(`public pages would stay on: ${e instanceof Error ? e.message : "refused"}`);
+      }
     } else {
       await probe(
         "Workers Scripts Write",
@@ -857,6 +974,8 @@ export async function tokenReport(table, plan, deps) {
 const USAGE = `usage: node tools/lockdown.mjs --level L1..L5 [--meter <switch>] [--undo] [--apply]
   Dry run unless --apply. L1 needs --meter. Needs CLOUDFLARE_ACCOUNT_ID and LOCKDOWN_CF_TOKEN
   (L1 and L2 may use CLOUDFLARE_API_TOKEN instead). The dry run reads the token's state if they are set.
+  Public pages go off with a key of their own, needed once they have an address: LOCKDOWN_R2_KEY_ID and
+  LOCKDOWN_R2_SECRET.
   GITHUB_TOKEN and GITHUB_REPOSITORY (set in Actions) let it freeze deploys; without them it prints the step (exit 3).`;
 
 /** @param {string[]} argv */
@@ -889,7 +1008,7 @@ export function parseCli(argv) {
  * @returns {Promise<string>}
  */
 export async function spendBlockCheck(table, deps) {
-  const url = `https://${table.zone}/api/health`;
+  const url = `https://${table.zone}/api/health?of=rooms`;
   let why;
   try {
     const res = await deps.fetch(url, { signal: AbortSignal.timeout(10_000) });

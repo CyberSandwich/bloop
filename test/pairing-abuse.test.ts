@@ -3,11 +3,13 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CODE_GRACE_MS } from "../public/js/core/timing.js";
 import { DEMO_FOLDER, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { parseConfig, problemVars } from "../src/worker/config.ts";
+import { NET_PAIR_MISS_LIMIT } from "../src/worker/do/directory-rules.ts";
 import { holdBinding } from "../src/worker/do/sockets.ts";
 import { allowedLink } from "../src/worker/items.ts";
-import { drawChoices } from "../src/worker/seams/pairing.ts";
+import { spendStub } from "../src/worker/spend/guard.ts";
 import { directoryStub } from "../src/worker/stubs.ts";
 import {
   api,
@@ -23,7 +25,11 @@ import {
   later,
   links,
   member,
+  ORIGIN,
+  opened,
+  openPick,
   openSocket,
+  PICK,
   pair,
   phoneSocket,
   pick,
@@ -55,7 +61,7 @@ const LINK = DEMO_ITEMS.link;
 const forged = (credential: string) => `${credential.split(".")[0]}.${"A".repeat(43)}`;
 const codeOf = (res: { body: unknown }) => (res.body as { code?: string }).code;
 
-/** The first 429 a repeated call answers falls in [lo, hi): a window boundary can only let a few more through. */
+/** The first 429 a repeated call answers falls in [lo, hi): a minute's boundary in the run lets at most the limit through again. */
 async function limitedWithin(lo: number, hi: number, call: () => Promise<{ status: number }>) {
   let i = 0;
   while (i < hi && (await call()).status !== 429) i++;
@@ -87,12 +93,15 @@ describe("the code and the claim", () => {
           auth: sid,
         })
       ).body.code.code;
+    // The screen asks for its next code this long before one expires, so both must say the same.
+    expect(CODE_GRACE_MS).toBe(Number((env as { CODE_GRACE_SECONDS?: string }).CODE_GRACE_SECONDS) * 1000);
+
     const early = await screen("demo");
-    later(65_000);
+    later(95_000);
     expect((await claim(early.code)).status).toBe(200);
 
     const late = await screen("demo");
-    later(71_000);
+    later(101_000);
     expect((await claim(late.code)).body).toEqual({
       type: "about:blank",
       status: 410,
@@ -102,14 +111,23 @@ describe("the code and the claim", () => {
     const quick = await screen("demo");
     later(61_000);
     expect(await codeNow(quick.sid)).not.toBe(quick.code);
+    later(34_000);
     expect((await claim(quick.code)).status).toBe(200);
 
     const slow = await screen("demo");
     later(61_000);
     const fresh = await codeNow(slow.sid);
-    later(9_500);
+    later(39_500);
     expect(codeOf(await claim(slow.code))).toBe("code_expired");
     expect((await claim(fresh)).status).toBe(200);
+
+    // Two codes later it is still no guess: `code_unknown` would count against the phone's whole network.
+    const left = await screen("demo");
+    for (let i = 0; i < 2; i++) {
+      later(61_000);
+      await codeNow(left.sid);
+    }
+    expect(codeOf(await claim(left.code))).toBe("code_expired");
   });
 
   it("PAIR-02 two phones claim one code at once and exactly one wins; Start Over drops the claim and cuts the old pid off", async () => {
@@ -134,9 +152,75 @@ describe("the code and the claim", () => {
     expect((await claim(next)).status).toBe(200);
   });
 
+  // Break: the code stands on the big screen beside the phone that used it, or a second phone gets in by it, then or while
+  // the first one presents.
+  it("PAIR-02 a code a guest used is off the big screen and lets nobody in, guest or member, before Present or after", async () => {
+    const scr = await screen("live");
+    const sock = await screenSocket(scr.sid);
+    const { pid } = await pair(scr.code, "guest");
+    const { fileId } = await stagePut(pid, validPdf());
+    const m = await member();
+    const nobody = async (when: string) => {
+      const view = (await api<View>("/api/screen/state", { auth: scr.sid })).body;
+      expect([view.code, JSON.stringify(sock.frames.at(-1)).includes(scr.code)], when).toEqual([null, false]);
+      expect(codeOf(await claim(scr.code, "guest")), when).toBe("code_taken");
+      expect(codeOf(await claim(scr.code, "owner", as(m.sid))), when).toBe("code_taken");
+    };
+    await sock.stateWhere((v) => v.stagedCount === 1);
+    await nobody("added");
+    expect((await approve(pid, [], [fileId as string])).status).toBe(200);
+    await sock.stateWhere((v) => v.state === "approved");
+    await nobody("presented");
+    sock.close();
+  });
+
+  it("a claim key reused with another body is idempotency_key_reused from the Screen too, where two claims at once meet", async () => {
+    const scr = await screen("demo");
+    const phone = { kind: "owner" as const, userId: null, passHash: null };
+    const idem = { owner: "device", keyHash: "a".repeat(64), bodyHash: "b".repeat(64) };
+    expect((await screenObject(scr.ref).claim(scr.code, phone, idem)).ok).toBe(true);
+    const reused = await screenObject(scr.ref).claim(scr.code, phone, { ...idem, bodyHash: "c".repeat(64) });
+    expect(reused).toMatchObject({ ok: false, error: "idempotency_key_reused" });
+  });
+
+  it("every demo screen counts against the day's demo sessions and a live one does not; past the cap a demo create is 429", async () => {
+    const guard = spendStub(env as never, "public");
+    const today = async () => (await guard.snapshot()).counters.demo_session.day;
+    const before = await today();
+    await screen("live");
+    await screen("demo");
+    expect(await today()).toBe(before + 1);
+    await guard.setOverrides({ demo_session_day: before + 1 });
+    // One demo slot for this address: a refused create must give it back.
+    const body = JSON.stringify({ mode: "demo" });
+    const headers = { "Content-Length": String(body.length) };
+    const create = { body, headers, ip: freshIp(), vars: { DEMO_MAX_PER_IP: "1" } };
+    try {
+      const over = await api("/api/screens", create);
+      expect([over.status, codeOf(over)]).toEqual([429, "rate_limited"]);
+    } finally {
+      await guard.setOverrides({});
+    }
+    expect((await api("/api/screens", create)).status).toBe(201);
+  });
+
+  it("the screen names the guest file it shows by its stored object, server side only, and never as a library file", async () => {
+    const { scr, sock } = await opened(validPdf(), "Talk.pdf");
+    const { approvedAt, items } = (await api<View>("/api/screen/state", { auth: scr.sid })).body;
+    const item = items[0].id;
+    expect((await shownBy(scr.sid, cmd(item))).status).toBe(200);
+    const [row] = await d1(
+      "SELECT r2_key FROM guest_item WHERE session_id = (SELECT id FROM session WHERE screen_ref = ?)",
+      scr.ref,
+    );
+    const named = await screenObject(scr.ref).shownForReport({ approvedAt, item });
+    expect(named).toMatchObject({ guestKey: row?.r2_key, fileId: null });
+    sock.close();
+  });
+
   it("PAIR-06 SRC-01 a cross-origin, cross-site or form write is refused and changes nothing; a body over 4 KB, or an approve with a name, url or ref, is refused", async () => {
     const scr = await screen("demo");
-    const { pid } = (await claim(scr.code)).body;
+    const { pid } = await pair(scr.code);
     for (const origin of ["https://evil.example", "null", null]) {
       const res = await api("/api/approve", {
         body: { ids: [DECK.id] },
@@ -187,12 +271,13 @@ describe("the code and the claim", () => {
     }
   });
 
-  it("PAIR-07 a malformed code costs no guess; the 11th miss from one address is 429, and a valid code is refused too; another address is unaffected", async () => {
+  it("PAIR-07 a malformed code costs no guess; one miss past a network's count is 429, and a valid code is refused too; another address is unaffected", async () => {
     const scr = await screen("demo");
     const ip = freshIp();
-    // Five, not more: with the eleven misses and two claims they stay under RL_CLAIM's 20 a minute.
+    // Five, not more: with the misses and two claims they stay under RL_CLAIM's 120 a minute.
     for (let i = 0; i < 5; i++) expect((await claim("!!", "owner", { ip })).status).toBe(400);
-    for (const guess of [..."ABCDEFGHJK"].map((c) => c.repeat(6))) {
+    for (let i = 0; i < NET_PAIR_MISS_LIMIT; i++) {
+      const guess = "ACDEFHJKMN".charAt(i % 10).repeat(6);
       const res = await claim(guess, "owner", { ip });
       expect(res.body, guess).toEqual({
         type: "about:blank",
@@ -200,14 +285,47 @@ describe("the code and the claim", () => {
         code: "code_unknown",
       });
     }
-    const eleventh = await claim("MMMMMM", "owner", { ip });
-    expect(eleventh.body).toEqual({
+    const past = await claim("MMMMMM", "owner", { ip });
+    expect(past.body).toEqual({
       type: "about:blank",
       status: 429,
       code: "rate_limited",
     });
     expect((await claim(scr.code, "owner", { ip })).status).toBe(429);
     expect((await claim(scr.code, "owner", { ip: freshIp() })).status).toBe(200);
+  });
+
+  it("PAIR-19 PAIR-20 the short address answers a live code and a wrong one alike, spends neither the code nor a guess, and takes a whole code alone", async () => {
+    const scr = await screen("demo");
+    const ip = freshIp();
+    const open = async (path: string, method = "GET") => {
+      const res = await fetchLink(`${ORIGIN}${path}`, { method, headers: { "CF-Connecting-IP": ip } });
+      return [res.status, res.headers.get("Location"), res.headers.get("Cache-Control")];
+    };
+    // More than the misses a network has: a link preview that opens it again and again costs nobody a try.
+    for (let i = 0; i < NET_PAIR_MISS_LIMIT + 2; i++)
+      expect(await open(i % 2 ? "/A/ACDEFH" : "/a/acdefh")).toEqual([302, "/a?c=ACDEFH", "no-store"]);
+    expect(await open(`/A/${scr.code}?next=//evil.example`)).toEqual([302, `/a?c=${scr.code}`, "no-store"]);
+    expect(await open(`/A/${scr.code}`, "HEAD")).toEqual([302, `/a?c=${scr.code}`, "no-store"]);
+    // A first letter or a sign no code has, and one character more or less, are no code; alone, a code is no address.
+    for (const path of [
+      "/ACDEFH",
+      "/A/BCDEFH",
+      "/A/4K7Q9X",
+      "/A/ACDEF1",
+      "/A/ACDEF",
+      "/A/ACDEFHH",
+      "/A/ACDEFH.",
+      "/A/ACDEFH/x",
+    ])
+      expect((await open(path)).slice(0, 2), path).toEqual([404, null]);
+    // What the screen draws: in capitals, of the signs a QR code packs tightest, and leading there as a browser reads it.
+    const { qrUrl } = (await api<View>("/api/screen/state", { auth: scr.sid })).body.code;
+    expect(qrUrl).toBe(`${ORIGIN.toUpperCase()}/A/${scr.code}`);
+    expect(qrUrl).toMatch(/^[0-9A-Z $%*+./:-]+$/);
+    expect(new URL(qrUrl).origin).toBe(ORIGIN);
+    expect(await open(new URL(qrUrl).pathname)).toEqual([302, `/a?c=${scr.code}`, "no-store"]);
+    expect((await claim(scr.code, "owner", { ip })).status).toBe(200);
   });
 
   it("PAIR-07 1,000 misses across address hashes log one pair.miss_alarm and block no one else", async () => {
@@ -217,30 +335,71 @@ describe("the code and the claim", () => {
     // A miss window of its own (they last ten minutes): a day ahead of every other case.
     const at = Date.now() + 24 * 60 * MINUTE;
     for (let i = 0; i < 1000; i++) {
-      const res = await dir.lookup(`ZZ${String(i).padStart(4, "A")}`, `hash-${Math.floor(i / 10)}`, at, who);
+      const res = await dir.lookup(`YY${String(i).padStart(4, "A")}`, `hash-${Math.floor(i / 10)}`, at, who);
       expect(res).toEqual({ ok: false, error: "code_unknown" });
     }
     const alarms = warn.mock.calls.map(String).filter((l) => l.includes("pair.miss_alarm"));
     expect(alarms).toHaveLength(1);
     expect(alarms[0]).toContain('"misses":1000');
-    expect(await dir.lookup("ZZZZZZ", "hash-fresh", at, who)).toEqual({
+    expect(await dir.lookup("YYYYYY", "hash-fresh", at, who)).toEqual({
       ok: false,
       error: "code_unknown",
     });
   });
 
   it("PAIR-09 screen creation, claims and the file listing are limited per address or session; others are unaffected", async () => {
-    // RL_DEMO_CREATE 12 a minute, RL_CLAIM 20, RL_FILES 20.
+    // RL_DEMO_CREATE 60 a minute, RL_CLAIM 120, RL_FILES 20.
     const ip = freshIp();
-    await limitedWithin(12, 24, () => api("/api/screens", { body: { mode: "demo" }, ip }));
+    await limitedWithin(60, 121, () => api("/api/screens", { body: { mode: "demo" }, ip }));
     expect((await api("/api/screens", { body: { mode: "demo" }, ip: freshIp() })).status).toBe(201);
     const claimIp = freshIp();
-    await limitedWithin(20, 40, () => claim("!!", "owner", { ip: claimIp }));
-    const { pid } = (await claim((await screen("demo")).code)).body;
+    await limitedWithin(120, 241, () => claim("!!", "owner", { ip: claimIp }));
+    const { pid } = await pair((await screen("demo")).code);
     const filesIp = freshIp();
-    await limitedWithin(20, 40, () => api("/api/files", { auth: pid, ip: filesIp }));
-    const otherPid = (await claim((await screen("demo")).code)).body.pid;
+    await limitedWithin(20, 41, () => api("/api/files", { auth: pid, ip: filesIp }));
+    const otherPid = (await pair((await screen("demo")).code)).pid;
     expect((await api("/api/files", { auth: otherPid, ip: filesIp })).status).toBe(200);
+  });
+
+  // One address can be a whole building: per minute, 30 rooms read a photo or video.
+  const token = "A".repeat(43);
+  it("PAIR-09 a building of 30 rooms behind one address: file reads pass 900 times a minute, then meet the limit", async () => {
+    const ip = freshIp();
+    await limitedWithin(900, 1801, () => api(`/f/${token}/a.pdf`, { ip }));
+  });
+
+  // Break: the minute's burst, held all hour, gives one address more screens than the old 30 a minute did.
+  it("PAIR-09 one network's screens stop at the hour's count, and another network's go on", async () => {
+    const guard = spendStub(env as never);
+    await guard.setOverrides({ screen_net_hour: 2 });
+    try {
+      const create = async (ip: string) => (await api("/api/screens", { body: { mode: "live" }, ip })).status;
+      const ip = freshIp();
+      expect([await create(ip), await create(ip), await create(ip)]).toEqual([201, 201, 429]);
+      expect(await create(freshIp())).toBe(201);
+    } finally {
+      await guard.setOverrides({});
+    }
+  });
+
+  it("PAIR-07 addresses of one IPv6 network count as one, for wrong codes and for claims a minute", async () => {
+    let host = 0;
+    // The networks differ in their third group; within one, every request has its own subnet and host.
+    const from = (net: number) => ({ ip: `2001:db8:${net}:${++host}::${host.toString(16)}` });
+    for (let i = 0; i < NET_PAIR_MISS_LIMIT; i++) {
+      const guess = "ACDEFHJKMN".charAt(i % 10).repeat(6);
+      expect((await claim(guess, "owner", from(1))).status).toBe(404);
+    }
+    expect((await claim("MMMMMM", "owner", from(1))).status).toBe(429);
+    await limitedWithin(120, 241, () => claim("!!", "owner", from(2)));
+  });
+
+  it("DROP-05 one address starts at most 120 session files a minute, whatever phone it uses", async () => {
+    const ip = freshIp();
+    const { pid } = (await claim((await screen("demo")).code)).body;
+    await limitedWithin(120, 241, () => api("/api/stage", { body: {}, auth: pid, ip }));
+    const other = (await claim((await screen("demo")).code)).body.pid;
+    expect((await api("/api/stage", { body: {}, auth: other, ip })).status).toBe(429);
   });
 });
 
@@ -296,15 +455,6 @@ describe("what a credential allows", () => {
     expect(await shut(silent)).toEqual(["unauthorized", 1008]);
   });
 
-  it("PAIR-10 ten parallel bare upgrades from one network leave at most 2 waiting", async () => {
-    const scr = await screen("demo");
-    const path = `/api/screen/ws?ref=${scr.ref}`;
-    const opened = await Promise.all(Array.from({ length: 10 }, () => openSocket(path)));
-    const evicted = () => opened.filter((s) => s.frames.some((f) => f.t === "error")).length;
-    await vi.waitFor(() => expect(evicted()).toBe(8), { timeout: 5000 });
-    for (const s of opened) s.close();
-  });
-
   it("PAIR-10 two idle sockets behind the venue address do not keep the real screen out; other networks and the other role are unaffected", async () => {
     const scr = await screen("demo");
     const path = `/api/screen/ws?ref=${scr.ref}`;
@@ -330,9 +480,16 @@ describe("what a credential allows", () => {
       expect(s?.frames.some((f) => f.t === "error")).toBe(false);
     }
     for (const s of [...idle, real, other, phone]) s.close();
+
+    // Ten bare upgrades at once from one network leave at most 2 waiting.
+    const crowd = `/api/screen/ws?ref=${(await screen("demo")).ref}`;
+    const many = await Promise.all(Array.from({ length: 10 }, () => openSocket(crowd)));
+    const put = () => many.filter((s) => s.frames.some((f) => f.t === "error")).length;
+    await vi.waitFor(() => expect(put()).toBe(8), { timeout: 5000 });
+    for (const s of many) s.close();
   });
 
-  it("PAIR-10 RL_UPGRADE is spent per screen and network and answers 429 before the Screen object; an IPv6 /64 is one budget", async () => {
+  it("PAIR-10 RL_UPGRADE is spent per screen and network and answers 429 before the Screen object; an IPv6 /48 is one budget", async () => {
     const scr = await screen("demo");
     const path = `/api/screen/ws?ref=${scr.ref}`;
     const rotating = ["2001:db8:1:2::1", "2001:db8:1:2:ffff::9"];
@@ -340,7 +497,7 @@ describe("what a credential allows", () => {
     await limitedWithin(30, 45, async () => ({
       status: await upgrade(path, { ip: rotating[n++ % 2] as string }),
     }));
-    expect(await upgrade(path, { ip: "2001:db8:1:3::1" })).toBe(101);
+    expect(await upgrade(path, { ip: "2001:db8:2::1" })).toBe(101);
     const another = await screen("demo");
     expect(
       await upgrade(`/api/screen/ws?ref=${another.ref}`, {
@@ -349,7 +506,27 @@ describe("what a credential allows", () => {
     ).toBe(101);
   });
 
-  it("PAIR-11 a screen cannot launched, fetch or open.click out of order; a mint for a link item or past the list is file_not_found", async () => {
+  it("PAIR-10 the platform limit of a pairing's reads, ends, lists and approvals answers before its key is looked at", async () => {
+    const no = { limit: async () => ({ success: false }) };
+    const vars = { RL_PAIRING: no, RL_CONTROL_IP: no, TEST_TIMING: "0" } as never;
+    const auth = `${"A".repeat(22)}.${"A".repeat(43)}`;
+    const calls: [string, object?][] = [
+      ["/api/screen/state"],
+      ["/api/pair/state"],
+      ["/api/screen/restart", {}],
+      ["/api/screen/end", {}],
+      ["/api/cancel", {}],
+      ["/api/end", {}],
+      ["/api/files"],
+      ["/api/approve", { ids: ["x"], staged: [] }],
+      ["/api/session/items", { ids: ["x"] }],
+    ];
+    for (const [path, body] of calls) {
+      expect((await api(path, { auth, vars, ...(body && { body }) })).status, path).toBe(429);
+    }
+  });
+
+  it("PAIR-11 a screen cannot launch out of order; a mint for a link item or past the list is file_not_found", async () => {
     const early = await screen("demo");
     const sock = await screenSocket(early.sid);
     sock.send({ t: "launched", mode: "protocol" });
@@ -357,7 +534,7 @@ describe("what a credential allows", () => {
     const { pid } = (await claim(early.code)).body;
     await sock.stateWhere((v) => v.state === "claimed");
     const mark = sock.frames.length;
-    sock.send({ t: "open.click" });
+    sock.send({ t: "launched", mode: "protocol" });
     await sock.waitFor((f) => f.t === "error", 5000, mark);
     expect((await api<{ state: string }>("/api/pair/state", { auth: pid })).body.state).toBe("claimed");
     sock.close();
@@ -381,7 +558,8 @@ describe("what a credential allows", () => {
     }
     const other = await approvePolled();
     expect((await control(other.pid, cmd(slot))).status).toBe(200);
-    expect((await api<{ shown: unknown }>("/api/pair/state", { auth: pid })).body.shown).toBeNull();
+    const first = shown(slot, 1, true);
+    expect((await api<{ shown: unknown }>("/api/pair/state", { auth: pid })).body.shown).toEqual(first);
 
     const phone = await phoneSocket(pid);
     const want = shown(slot, 2, true);
@@ -398,8 +576,8 @@ describe("what a credential allows", () => {
 
     // A missing rate-limit binding outside TEST_TIMING is the config-invalid 500.
     const vars = {
-      RL_CONTROL: undefined,
-      TEST_TIMING: "",
+      RL_CONTROL_IP: undefined,
+      TEST_TIMING: "0",
     } as unknown as Record<string, string>;
     const res = await api("/api/control", {
       body: cmd(DECK.slot),
@@ -422,6 +600,8 @@ describe("what a credential allows", () => {
       { ...cmd(DECK.slot), present: "yes" },
       { ...cmd(DECK.slot), item: "i".repeat(33) },
       { ...cmd(DECK.slot), extra: 1 },
+      { ...cmd(DECK.slot), step: 100 },
+      { ...cmd(DECK.slot), steps: 100 },
     ]) {
       expect(codeOf(await control(pid, body)), JSON.stringify(body)).toBe("bad_request");
     }
@@ -460,131 +640,62 @@ describe("what a credential allows", () => {
     phone.close();
   });
 
-  it("PAIR-13 builds: the phone sets `step`, only the screen reports `steps`, a phone turn on the same page keeps the screen's count, and both views carry them", async () => {
-    const { scr, pid } = await approvePolled(DEMO_IDS);
-    const slot = DECK.slot;
-    const phone = (extra: object, page = 2, seq = ++clock) =>
-      control<View>(pid, { ...cmd(slot, page, false, seq), ...extra });
-    const screen = (extra: object, page = 2) => shownBy<View>(scr.sid, { ...cmd(slot, page), ...extra });
-
-    expect((await phone({ step: 1 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-    });
-    expect((await screen({ step: 1, steps: 3 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-      steps: 3,
-    });
-    expect((await api<View>("/api/pair/state", { auth: pid })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-      steps: 3,
-    });
-    // The phone's next build carries no count; the same page keeps the screen's, another page has none yet.
-    expect((await phone({ step: 2 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 2,
-      steps: 3,
-    });
-    expect((await phone({ step: -1 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: -1,
-      steps: 3,
-    });
-    expect((await phone({ step: 0 }, 3)).body.shown).toEqual({
-      ...shown(slot, 3),
-      step: 0,
-    });
-    // `step` absent reads 0: an old phone's command equals a new one's, so it pushes nothing.
-    const socket = await phoneSocket(pid);
-    await socket.stateWhere((s) => s.shown?.page === 3);
-    const seen = socket.frames.length;
-    expect((await phone({}, 3)).body.shown).toEqual({
-      ...shown(slot, 3),
-      step: 0,
-    });
-    expect(socket.frames.length).toBe(seen);
-    socket.close();
-
-    // A command that arrives late, with a step, changes nothing.
-    clock += 10;
-    const seq = clock;
-    expect((await phone({ step: 1 }, 2, seq)).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-    });
-    expect((await phone({ step: 2 }, 2, seq - 1)).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-    });
-    // A phone that echoes its view's `steps` is ignored: the screen's count stands, and another page has none.
-    expect((await screen({ step: 1, steps: 3 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 1,
-      steps: 3,
-    });
-    expect((await phone({ step: 2, steps: 9 })).body.shown).toEqual({
-      ...shown(slot, 2),
-      step: 2,
-      steps: 3,
-    });
-    expect((await phone({ step: 0, steps: 3 }, 4)).body.shown).toEqual({
-      ...shown(slot, 4),
-      step: 0,
-    });
-  });
-
-  it("PAIR-13 `step` is -1 to 99 and `steps` 0 to 99, whole numbers, from either sender", async () => {
-    const { scr, pid } = await approvePolled(DEMO_IDS);
-    const slot = DECK.slot;
-    const phone = (extra: object) => control(pid, { ...cmd(slot, 2), ...extra });
-    const screen = (extra: object) => shownBy(scr.sid, { ...cmd(slot, 2), ...extra });
-    for (const step of [-2, 100, 1.5, "1", null])
-      expect(codeOf(await phone({ step })), String(step)).toBe("bad_request");
-    for (const step of [-1, 99]) expect((await phone({ step })).status, String(step)).toBe(200);
-    // A phone's `steps` is dropped, but a malformed one is still refused.
-    for (const steps of [-1, 100, 1.5, "2"]) expect(codeOf(await phone({ steps })), String(steps)).toBe("bad_request");
-    expect((await phone({ steps: 7 })).status).toBe(200);
-    for (const bad of [{ step: -2 }, { step: 100 }, { steps: -1 }, { steps: 100 }, { steps: 1.5 }, { steps: "2" }]) {
-      expect(codeOf(await screen(bad)), JSON.stringify(bad)).toBe("bad_request");
-    }
-    expect((await screen({ step: 99, steps: 99 })).status).toBe(200);
-  });
-
-  // Break: the choices are shuffled, or the decoys are drawn apart from the match only: two decoys that share a digit or
-  // are each other's swap (37 and 31) leave the third, the match, as the odd one out.
-  it("PAIR-14 the three choices are pairwise apart, ascending, and hold the match, over every match", () => {
-    const rand = (n: number) => Math.floor(Math.random() * n);
-    const apart = (a: string, b: string) => a[0] !== b[0] && a[1] !== b[1] && b !== `${a[1]}${a[0]}`;
-    for (let n = 0; n < 100; n++) {
-      const match = String(n).padStart(2, "0");
-      for (let again = 0; again < 20; again++) {
-        const [x, y, z] = drawChoices(match, rand) as [string, string, string];
-        expect([x, y, z]).toEqual([x, y, z].toSorted());
-        expect([x, y, z]).toContain(match);
-        expect([apart(x, y), apart(x, z), apart(y, z)], `${x} ${y} ${z}`).toEqual([true, true, true]);
-      }
-    }
-  });
-
-  it("PAIR-14 a wrong pick cancels the claim, answers match_wrong, and the old pid is pairing_invalid", async () => {
+  it("PAIR-14 a wrong pick on a live claim left open by the build before cancels it, answers match_wrong, and the old pid is pairing_invalid", async () => {
     const scr = await screen("live");
-    const sock = await screenSocket(scr.sid);
-    const claimed = await claim(scr.code);
-    const view = (await sock.stateWhere((v) => v.state === "claimed")).view as View;
-    const wrong = (claimed.body.choices as string[]).find((c) => c !== view.match) as string;
-    const res = await pick(claimed.body.pid, wrong);
+    const { pid } = await pair(scr.code);
+    await openPick(scr.ref);
+    const res = await pick(pid, PICK.wrong);
     expect([res.status, codeOf(res)]).toEqual([409, "match_wrong"]);
-    expect(codeOf(await api("/api/pair/state", { auth: claimed.body.pid }))).toBe("pairing_invalid");
-    await sock.stateWhere((v) => v.state === "waiting" && v.code !== null);
-    sock.close();
+    expect(codeOf(await api("/api/pair/state", { auth: pid }))).toBe("pairing_invalid");
+    expect((await api("/api/screen/state", { auth: scr.sid })).body).toMatchObject({ state: "waiting" });
+  });
+
+  // Break: with no number to pick first, a claim alone lets in a phone that the account or the kind should keep out.
+  it("PAIR-14 PAIR-15 straight after a claim only the claiming sign-in lists and presents its own files; a guest does neither", async () => {
+    const m = await member();
+    const file = await libraryFile(m.id);
+    const foreign = await libraryFile((await member()).id);
+    const scr = await screen("live");
+    const claimed = await claim(scr.code, "owner", as(m.sid));
+    expect(claimed.status).toBe(200);
+    const { pid } = claimed.body;
+    expect((await api("/api/pair/state", { auth: pid })).body).toMatchObject({ match: null, choices: null });
+    expect((await api("/api/screen/state", { auth: scr.sid })).body).toMatchObject({
+      state: "claimed",
+      items: [],
+      match: null,
+    });
+
+    const other = await member();
+    for (const sid of [other.sid, await session(m.id)]) {
+      expect(codeOf(await listed(pid, sid))).toBe("pairing_invalid");
+      expect(codeOf(await approveAs(pid, sid, [file.ref]))).toBe("pairing_invalid");
+    }
+    expect(codeOf(await api("/api/files", { auth: pid, vars: LIBRARY }))).toBe("auth_required");
+    expect((await listed(pid, m.sid)).body).toMatchObject({ items: [{ id: file.ref }] });
+    // Listed, and still the Screen object asks whose it is, and the room learns no name.
+    const direct = await screenObject(scr.ref).approve(pid, [], other.id);
+    expect(direct).toEqual({ ok: false, error: "pairing_invalid" });
+    expect(JSON.stringify((await api("/api/screen/state", { auth: scr.sid })).body)).not.toContain(file.ref);
+    expect(codeOf(await approveAs(pid, m.sid, [foreign.ref]))).toBe("file_not_found");
+    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
+
+    // The session ends between the scan and the list: nothing of the account is read.
+    const gone = await member();
+    await libraryFile(gone.id);
+    const late = await claim((await screen("live")).code, "owner", as(gone.sid));
+    await d1("UPDATE app_user SET suspended_at = 1 WHERE id = ?", gone.id);
+    expect(codeOf(await listed(late.body.pid, gone.sid))).toBe("auth_required");
+
+    const guest = await pair((await screen("live")).code, "guest");
+    expect((await files(guest.pid)).body).toEqual({ items: [] });
+    expect(codeOf(await approve(guest.pid, [file.ref]))).toBe("file_not_found");
   });
 });
 
 describe("what a view holds and who may set it", () => {
   const SCREEN_KEYS =
-    "approvedAt choiceBytes code confirmed endReason endsAt items kind match mode now openMode room seq shown stagedCount state upload v".split(
+    "approvedAt choiceBytes code confirmed endReason endsAt items kind latestEnd match mode now openMode room seq shown stagedCount state v".split(
       " ",
     );
   const FILE_KEYS = "derived id kind name show size type".split(" ");
@@ -599,7 +710,7 @@ describe("what a view holds and who may set it", () => {
     const scr = await screen("demo");
     const sock = await screenSocket(scr.sid);
     const waiting = await api<View>("/api/screen/state", { auth: scr.sid });
-    const { pid } = (await claim(scr.code)).body;
+    const { pid } = await pair(scr.code);
     await files(pid);
     await approve(pid, DEMO_IDS);
     const approved = await api<View>("/api/screen/state", { auth: scr.sid });
@@ -607,7 +718,9 @@ describe("what a view holds and who may set it", () => {
     const presenting = await api<View>("/api/screen/state", { auth: scr.sid });
     await api("/api/end", { body: {}, auth: pid });
     const ended = await api<View>("/api/screen/state", { auth: scr.sid });
-    for (const res of [waiting, approved, presenting, ended]) expect(keys(res.body)).toEqual(SCREEN_KEYS);
+    for (const res of [waiting, ended]) expect(keys(res.body)).toEqual(SCREEN_KEYS);
+    // Present, like a phone's turn, adds one mark until the screen has drawn it.
+    for (const res of [approved, presenting]) expect(keys(res.body)).toEqual([...SCREEN_KEYS, "awaits"].sort());
     expect(keys(waiting.body.code)).toEqual(["code", "expiresAt", "qrUrl"]);
     expect(keys(waiting.body.room)).toEqual(["registered"]);
     expect(approved.body.items.map((i: View) => keys(i))).toEqual([
@@ -660,7 +773,13 @@ describe("what a view holds and who may set it", () => {
       api<Ends>("/api/session/length", { body: { seconds }, auth, ...o });
     const view = (await api<Ends>("/api/pair/state", { auth: pid })).body;
     expect(view.maxMinutes).toBe(120);
-    expect(left(view)).toBeGreaterThan(59 * MINUTE);
+    expect(left(view)).toBeGreaterThan(29 * MINUTE);
+    // The screen says that time can be added by the same end as the phone's button.
+    const at = async (auth: string, path: string) =>
+      (await api<{ approvedAt?: number; latestEnd: number }>(path, { auth })).body;
+    const wall = await at(scr.sid, "/api/screen/state");
+    expect(wall.latestEnd).toBe((wall.approvedAt ?? 0) + 120 * MINUTE);
+    expect((await at(pid, "/api/pair/state")).latestEnd).toBe(wall.latestEnd);
     const started = Date.now();
 
     // A demo stops at its own 2 hours: approval plus the cap, never 12 hours from now.
@@ -835,22 +954,6 @@ describe("OPEN-02 link binding under enforce", () => {
     sock.close();
   });
 
-  it("OPEN-02 a lectern gone quiet past SILENCE_MS hands the binding to the newer live screen, which keeps it after closing", async () => {
-    const { scr, screenSock: sock, url } = await approveDemo();
-    const moved = "203.0.113.20";
-    later(5000);
-    const b = await openSocket(`/api/screen/ws?ref=${scr.ref}`, {
-      headers: { "CF-Connecting-IP": moved },
-    });
-    b.send({ t: "hello", sid: scr.sid });
-    await b.stateWhere(() => true);
-    expect((await from(url, moved)).status).toBe(200);
-    expect((await fetchLink(url)).status).toBe(403);
-    b.close();
-    await vi.waitFor(async () => expect((await from(url, moved)).status).toBe(200));
-    sock.close();
-  });
-
   it("OPEN-02 holdBinding fails closed with no address, roams on a new address, survives a reconnect and writes a takeover through", () => {
     const T = 5_000_000;
     const store = (ip?: string) => {
@@ -874,19 +977,20 @@ describe("OPEN-02 link binding under enforce", () => {
 });
 
 describe("the guest drop and notes", () => {
-  it("DROP-06 a live guest's staged file mints nothing until the screen's open.click; an unclicked one expires and is deleted", async () => {
+  it("DROP-06 a live guest's staged file mints nothing until its phone presents it; one never presented expires and is deleted", async () => {
     const scr = await screen("live");
     const sock = await screenSocket(scr.sid);
     const { pid } = await pair(scr.code, "guest");
     const bytes = validPdf();
     const newest = async () => (await d1("SELECT * FROM guest_item ORDER BY created_at DESC LIMIT 1"))[0];
-    expect((await stagePut(pid, bytes, { name: "Talk.pdf" })).body.state).toBe("ready");
+    const talk = await stagePut(pid, bytes, { name: "Talk.pdf" });
+    expect(talk.body.state).toBe("ready");
     expect(sock.frames.some((f) => f.t === "open")).toBe(false);
     const row = await newest();
     expect(row).toMatchObject({ bytes: bytes.length, deleted_at: null });
     expect(await r2Has("GUEST_FILES", String(row?.r2_key))).toBe(true);
 
-    sock.send({ t: "open.click" });
+    expect((await approve(pid, [], [talk.fileId as string])).status).toBe(200);
     const fetched = await fetchLink(urlOf((await sock.waitFor((f) => f.t === "open")).links as never));
     expect(new Uint8Array(await fetched.arrayBuffer())).toEqual(bytes);
     sock.close();
@@ -939,7 +1043,7 @@ describe("the guest drop and notes", () => {
       expect(codeOf(await notesOf(item as string, auth)), `${item} ${auth}`).toBe(code);
     }
     expect(codeOf(await api("/api/notes", { auth: pid }))).toBe("bad_request");
-    const guest = (await claim((await screen("demo")).code, "guest")).body.pid;
+    const guest = (await pair((await screen("demo")).code, "guest")).pid;
     const refused = await notesOf(DECK.slot, guest);
     expect(refused.status).toBeGreaterThanOrEqual(400);
     noNotes("guest answer", refused.body);
@@ -973,20 +1077,6 @@ describe("the library source", () => {
     expect(problems.includes("FILE_SOURCE")).toBe(refused);
   });
 
-  it("SRC-04 a live claim on the library source needs the sign-in and spends no code; a forged cookie is signed out; mock still stands in", async () => {
-    const scr = await screen("live");
-    for (const headers of [undefined, { Cookie: "__Host-bloop_sid=forged" }]) {
-      const refused = await claim(scr.code, "owner", {
-        vars: LIBRARY,
-        ...(headers ? { headers } : {}),
-      });
-      expect([refused.status, codeOf(refused)]).toEqual([401, "auth_required"]);
-    }
-    expect((await claim(scr.code, "owner", as((await member()).sid))).status).toBe(200);
-    const mock = await screen("live");
-    expect((await claim(mock.code)).status).toBe(200);
-  });
-
   it("SRC-02 only listed refs of the paired member approve: a foreign file, one listed after, another version, a bare id and a listed folder are file_not_found", async () => {
     const { m, pid } = await pairedMember();
     const folder = "folder-of-mine";
@@ -998,7 +1088,7 @@ describe("the library source", () => {
     const mine = await libraryFile(m.id, { folder_id: folder });
     const theirs = await libraryFile((await member()).id);
     const list = await listed(pid, m.sid);
-    expect(list.body).toEqual({
+    expect(list.body).toMatchObject({
       items: [expect.objectContaining({ id: mine.ref, folderId: folder })],
       folders: [{ id: folder, parentId: null, name: "Talks" }],
     });
@@ -1034,40 +1124,13 @@ describe("the library source", () => {
     });
     const mine = await libraryFile(m.id, { folder_id: live });
     await libraryFile(theirs.id, { folder_id: foreign });
-    expect((await listed(pid, m.sid)).body).toEqual({
+    expect((await listed(pid, m.sid)).body).toMatchObject({
       items: [
         expect.objectContaining({ id: orphan.ref, folderId: null }),
         expect.objectContaining({ id: mine.ref, folderId: live }),
       ],
       folders: [{ id: live, parentId: null, name: "Talks" }],
     });
-  });
-
-  it("PAIR-14 a library pairing before the number tap lists nothing: match_required, no rows, no folders", async () => {
-    const m = await member();
-    await d1(
-      "INSERT INTO library_folder (id, user_id, name, created_at, updated_at) VALUES (?, ?, 'Talks', 1, 1)",
-      crypto.randomUUID(),
-      m.id,
-    );
-    await libraryFile(m.id);
-    const claimed = await claim((await screen("live")).code, "owner", as(m.sid));
-    expect(claimed.status).toBe(200);
-    const list = await listed(claimed.body.pid, m.sid);
-    expect([list.status, codeOf(list)]).toEqual([409, "match_required"]);
-    expect(list.body).not.toHaveProperty("items");
-    expect(list.body).not.toHaveProperty("folders");
-  });
-
-  it("SRC-02 the pairing pins the phone session: another member's cookie, and the same member's other session, list and approve nothing", async () => {
-    const { m, pid } = await pairedMember();
-    const file = await libraryFile(m.id);
-    expect((await listed(pid, m.sid)).status).toBe(200);
-    for (const sid of [(await member()).sid, await session(m.id)]) {
-      expect(codeOf(await listed(pid, sid))).toBe("pairing_invalid");
-      expect(codeOf(await approveAs(pid, sid, [file.ref]))).toBe("pairing_invalid");
-    }
-    expect(codeOf(await api("/api/files", { auth: pid, vars: LIBRARY }))).toBe("auth_required");
   });
 
   it("NOTES-01 library notes come from the pinned member's servable file only: stored notes answer the pid, and a trashed file or a signed-out phone gets none", async () => {
@@ -1092,6 +1155,32 @@ describe("the library source", () => {
     // A note on page 1e9 would make the answer's array that long: a notes file past the cap is read as none.
     await env.LIBRARY.put(notesKey, JSON.stringify({ v: 1, notes: [{ n: 1_000_000_000, text: "x" }] }));
     expect((await notes()).body).toEqual({ notes: [] });
+    // Bold, italics and lists come beside the words, page for page; a shape the page does not know is read as none.
+    const look = async (rich: unknown, text = "Smile\nand wave") => {
+      const pages = [
+        { n: 1, text: "One\n\ntwo" },
+        { n: 3, text, rich },
+      ];
+      await env.LIBRARY.put(notesKey, JSON.stringify({ v: 1, notes: pages }));
+      return (await notes()).body;
+    };
+    const wave = { runs: [{ text: "and wave", italic: true }] };
+    const smile = { list: "bullet", level: 1, runs: [{ text: "Smi", bold: true }, { text: "le" }] };
+    expect(await look([smile, wave])).toEqual({
+      notes: ["One\n\ntwo", "", "Smile\nand wave"],
+      rich: [[{ runs: [{ text: "One\n\ntwo" }] }], [], [smile, wave]],
+    });
+    for (const bad of [
+      [{ ...smile, level: 9 }, wave],
+      [{ ...smile, list: "<ul>" }, wave],
+      [{ ...smile, href: "javascript:alert(1)" }, wave],
+      [smile, { runs: [{ text: "and wave", style: "x" }] }],
+      [smile, { runs: [{ text: "and wave" }, { text: "" }] }],
+      [smile, { runs: [{ text: "and other words" }] }],
+      [smile],
+    ]) {
+      expect(await look(bad), JSON.stringify(bad)).toEqual({ notes: [] });
+    }
     await env.LIBRARY.put(notesKey, hello);
     await d1("UPDATE library_file SET trashed_at = 1 WHERE id = ?", file.id);
     expect(codeOf(await notes())).toBe("file_not_found");

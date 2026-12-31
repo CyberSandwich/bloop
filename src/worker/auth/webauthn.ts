@@ -3,6 +3,7 @@
 // PUBLIC_ORIGIN and the rpID its host: never FILE_ORIGIN, never another local port. Attestation is none, user
 // verification is required, ES256 and RS256 only. If the library ever fails on workerd, an ES256-only WebCrypto verifier
 // replaces it behind these same functions.
+
 import {
   type AuthenticationResponseJSON,
   generateAuthenticationOptions,
@@ -11,8 +12,8 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { z } from "zod";
 import { MINUTE_MS } from "../../../public/js/shared/units.js";
+import type { Credential } from "../../shared/contract/requests.ts";
 import type { Config } from "../config.ts";
 import { newRef, newSecret, sha256Hex } from "../ids.ts";
 import { BIND_COOKIE, binderCookie, readCookie } from "./cookies.ts";
@@ -61,27 +62,6 @@ const LIBRARY_REASONS: [RegExp, Refusal][] = [
   [/^User verification required/, "user_unverified"],
   [/^Response counter value/, "counter_regression"],
 ];
-
-const b64 = z.string().min(1).max(2048);
-/** What the browser posts (`credential.toJSON()`): shape-checked here, verified by the library. */
-export const credentialShape = z.object({
-  id: z.string().min(1).max(1400),
-  rawId: z.string().min(1).max(1400),
-  type: z.literal("public-key"),
-  authenticatorAttachment: z.string().max(40).optional(),
-  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
-  response: z
-    .object({
-      clientDataJSON: b64,
-      attestationObject: b64.optional(),
-      authenticatorData: b64.optional(),
-      signature: b64.optional(),
-      userHandle: z.string().max(2048).nullish(),
-      transports: z.array(z.string().max(30)).max(10).optional(),
-    })
-    .passthrough(),
-});
-export type Credential = z.infer<typeof credentialShape>;
 
 const rpIdOf = (config: Pick<Config, "origin">): string => new URL(config.origin).hostname;
 

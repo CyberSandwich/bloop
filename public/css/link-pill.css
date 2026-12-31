@@ -1,0 +1,28 @@
+/* The room screen's Open pill for a link the phone asked for (/s, loaded by core/link-open.js): a .top-pill
+   (top-pill.css) as Stop Presenting is, under it while that shows. The whole of its host shows, however long (LINK-01):
+   it wraps, never cut. */
+#b-link {
+  z-index: calc(var(--z-bar) + 1);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 44px;
+  padding-block: var(--space-2);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* With no viewer on the page (a PDF, an app launch) it stands under the state's words. */
+.pane > #b-link {
+  position: static;
+  translate: none;
+}
+/* A link's own card on the stage is never covered: the pill stands under it. */
+.view.is-card:has(.item-card a) > #b-link {
+  position: static;
+  translate: none;
+  justify-self: center;
+  margin-top: 16px;
+}
+#stops:not([hidden]) ~ #b-link {
+  margin-top: 52px;
+}

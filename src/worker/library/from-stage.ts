@@ -5,7 +5,6 @@
 import type { Env } from "../env.ts";
 import { newRef } from "../ids.ts";
 import type { TakeTicket } from "../spend/client.ts";
-import { tellChanged } from "../stubs.ts";
 import type { Deps } from "../uploads/pipeline.ts";
 import { findSaved, type UploadRow } from "../uploads/store.ts";
 import { addFile } from "./add.ts";
@@ -59,7 +58,7 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
     mine = item.libraryFileId;
     const before = await earlier(mine);
     if (before) return before;
-    if (await findSaved(db, userId, up.fingerprint)) return "already";
+    if (await findSaved(db, userId, up.fingerprint, null)) return "already";
     if (mine === null) {
       // The first writer's id stands; a concurrent try reads it back and makes the same file.
       await db
@@ -75,7 +74,7 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
     }
     const file = {
       id: mine,
-      name: await freeName(db, userId, item.name, null, null),
+      name: await freeName(db, userId, item.name, null, null, null),
       ext: item.type,
       bytes: item.bytes,
       sha256: item.sha256,
@@ -109,9 +108,6 @@ export async function keepStaged(env: Env, d: Deps, userId: string, up: UploadRo
     const added = await addFile(env, userId, file, bytes, d.config.library, d.now());
     if (!added.ok) return "refused";
     await d.afterReady?.({ id: file.id, userId, version: 1, ext: file.ext });
-    // afterReady tells the page only when a run queued with no request to wait on; this route has one, so the new file
-    // is told here.
-    await tellChanged(env, userId);
     return "saved";
   } catch (e) {
     console.error(

@@ -3,12 +3,12 @@
 // with the player's state (seam: animated view; the parent end is core/animated.js). The parent is the only peer: a
 // message is read only from `window.parent`, and the nonce this frame made ties every message to this document.
 // Messages in: {t:"deck", nonce, bytes} once; {t:"go", nonce, seq, how:"play"|"seek", slide, step}.
-// Messages out (each with nonce): hello; ready {slides, steps[], diagnostics, ms}; state {seq, slide, step, steps, running,
+// Messages out (each with nonce): hello; ready {slides, steps[], diagnostics}; state {seq, slide, step, steps, running,
 // transition}; error. `step` is the groups completed with the one in flight counted, the unit core/steps.js speaks.
 
 // The vendored unit's names as L3 serves them (`/x/`, hashed).
-const CONVERTER = "/x/pptx2html-2223bf7d.js";
-const PLAYER = "/x/pptx2html-2223bf7d.player.js";
+const CONVERTER = "/x/pptx2html-1eb0b518.js";
+const PLAYER = "/x/pptx2html-1eb0b518.player.js";
 
 /** How often a settling player is read, ms. */
 const WATCH_MS = 50;
@@ -19,7 +19,6 @@ const INPUTS = ["keydown", "keyup", "click", "contextmenu", "wheel", "touchstart
 
 /** @typedef {{slide: number, step: number, steps: number, running: boolean, transition: string | null}} PlayerState */
 /** @typedef {{state(): PlayerState, next(): void, seek(slide: number, step: number): unknown, data: {slides: {timing?: {main: unknown[]} | null}[], show?: object}}} Player */
-/** @typedef {{load: number, convert: number, mount: number}} Split */
 
 /** Tags a deck's slides can never carry into this document. */
 const BARRED =
@@ -68,6 +67,38 @@ export function scrub(root) {
     }
 }
 
+/** The pictures a browser draws as they are; every other kind takes the converter's own path. */
+const PICTURE = /^image\/(?:png|jpeg|gif|webp)$/;
+/** What a deck's pictures may come to in all, 512 MiB as for its unpacked parts. Written out: `/x/` serves no units.js. */
+const PICTURES_MAX = 536_870_912;
+
+/**
+ * The converter's `mediaUrl`: a picture as an address of this document's own over its bytes, so none is spelled out as
+ * text; "" hands any other kind back to the converter. Past `max` bytes in all it throws, and the deck stays on images.
+ * The addresses end with the document.
+ * @param {Window & typeof globalThis} win
+ */
+export function pictures(win, max = PICTURES_MAX) {
+  /** @type {string[]} */
+  const made = [];
+  let left = max;
+  win.addEventListener("pagehide", () => {
+    for (const url of made.splice(0)) win.URL.revokeObjectURL(url);
+  });
+  return (
+    /** @type {{id: string, mime: string}} */ media,
+    /** @type {{bytes(id: string): Uint8Array<ArrayBuffer> | null}} */ store,
+  ) => {
+    const bytes = PICTURE.test(media.mime) ? store.bytes(media.id) : null;
+    if (!bytes) return "";
+    left -= bytes.length;
+    if (left < 0) throw Error("pictures");
+    const url = win.URL.createObjectURL(new win.Blob([bytes], { type: media.mime }));
+    made.push(url);
+    return url;
+  };
+}
+
 /**
  * The browser's half: warm the converter and the player script before bytes arrive, then render and mount them. The
  * converter's own document (inline player, style tag) is never used: its parts are rendered and set in by DOM calls.
@@ -91,14 +122,11 @@ export function browserMount(win) {
       doc.head.append(link);
       load().catch(() => {});
     },
-    /** @param {ArrayBuffer} bytes @returns {Promise<{diagnostics: number, ms: Split}>} */
+    /** @param {ArrayBuffer} bytes @returns {Promise<number>} the converter's diagnostics */
     async run(bytes) {
-      const t0 = performance.now();
       const { loadPresentation, renderSlides } = await load();
-      const t1 = performance.now();
       const pres = loadPresentation(new Uint8Array(bytes), {});
-      const { slides, css, data } = renderSlides(pres, {});
-      const t2 = performance.now();
+      const { slides, css, data } = renderSlides(pres, { mediaUrl: pictures(win) });
       if (reaches(css)) throw Error("css");
       quiet(/** @type {{show?: object}} */ (data));
       const style = doc.createElement("style");
@@ -126,10 +154,7 @@ export function browserMount(win) {
         doc.body.append(script);
       });
       if (!(/** @type {any} */ (win).pptxPlayer)) throw Error("player");
-      return {
-        diagnostics: pres.diagnostics.list().length,
-        ms: { load: t1 - t0, convert: t2 - t1, mount: performance.now() - t2 },
-      };
+      return pres.diagnostics.list().length;
     },
   };
 }
@@ -137,7 +162,7 @@ export function browserMount(win) {
 /**
  * Answers the parent for this window. `mount` is `browserMount(win)`'s shape.
  * @param {Window & typeof globalThis} win
- * @param {{warm(): void, run(bytes: ArrayBuffer): Promise<{diagnostics: number, ms: Split}>}} mount
+ * @param {{warm(): void, run(bytes: ArrayBuffer): Promise<number>}} mount
  */
 export function serve(win, mount) {
   const nonce = win.crypto.randomUUID();
@@ -187,14 +212,13 @@ export function serve(win, mount) {
 
   /** @param {any} m */
   const run = async (m) => {
-    const { diagnostics, ms } = await mount.run(m.bytes);
+    const diagnostics = await mount.run(m.bytes);
     player = /** @type {Player} */ (/** @type {any} */ (win).pptxPlayer);
     post({
       t: "ready",
       slides: player.data.slides.length,
       steps: player.data.slides.map((s) => s.timing?.main.length ?? 0),
       diagnostics,
-      ms,
     });
   };
 

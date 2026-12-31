@@ -1,0 +1,129 @@
+{
+  "files": [
+    {
+      "bloop": 1,
+      "module": "poll",
+      "version": 1,
+      "setup": {
+        "chart": "column",
+        "questions": [
+          {
+            "text": "Did this make sense?",
+            "options": ["Yes", "Partly", "No"],
+            "right": [],
+            "many": false
+          }
+        ]
+      },
+      "saved": null
+    },
+    {
+      "bloop": 1,
+      "module": "poll",
+      "version": 1,
+      "setup": {
+        "chart": "bar",
+        "questions": []
+      },
+      "saved": {
+        "next": 4,
+        "at": 0,
+        "chart": "bar",
+        "list": [
+          {
+            "text": "Which of these are prime?",
+            "options": ["2", "4", "7", "9"],
+            "right": [0, 2],
+            "many": true,
+            "id": 1,
+            "vote": 2,
+            "run": 412345678,
+            "old": 98765432,
+            "phase": "shown",
+            "told": true,
+            "now": {
+              "n": 31,
+              "counts": [28, 1, 30, 4],
+              "words": []
+            },
+            "was": {
+              "n": 30,
+              "counts": [11, 3, 25, 14],
+              "words": []
+            }
+          },
+          {
+            "text": "One word for today",
+            "options": [],
+            "right": [],
+            "many": false,
+            "id": 3,
+            "vote": 1,
+            "run": 7,
+            "old": 0,
+            "phase": "closed",
+            "told": false,
+            "now": {
+              "n": 12,
+              "counts": [],
+              "words": [["Entropy", 7, 1]]
+            },
+            "was": null
+          }
+        ]
+      }
+    }
+  ],
+  "states": [
+    {
+      "version": 1,
+      "setup": {
+        "chart": "donut",
+        "questions": []
+      },
+      "state": {
+        "next": 3,
+        "at": 1,
+        "chart": "donut",
+        "list": [
+          {
+            "text": "What is 7 x 8?",
+            "options": ["54", "56"],
+            "right": [1],
+            "many": false,
+            "id": 1,
+            "vote": 1,
+            "run": 7,
+            "old": 0,
+            "phase": "open",
+            "told": false,
+            "now": {
+              "n": 3,
+              "counts": [1, 2],
+              "words": []
+            },
+            "was": null
+          },
+          {
+            "text": "Where are you from?",
+            "options": [],
+            "right": [],
+            "many": false,
+            "id": 2,
+            "vote": 1,
+            "run": 7,
+            "old": 0,
+            "phase": "open",
+            "told": false,
+            "now": {
+              "n": 3,
+              "counts": [],
+              "words": [["Leeds", 2, 1], ["York", 1, 0]]
+            },
+            "was": null
+          }
+        ]
+      }
+    }
+  ]
+}

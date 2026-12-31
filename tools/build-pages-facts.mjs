@@ -2,6 +2,7 @@
 // vars), so a page cannot say "30 days" while the code says something else. Content writes `{{retention.trash}}`;
 // build-pages fails on a slot with no fact here and on a fact no page uses.
 import { readFileSync } from "node:fs";
+import { REPORT_DAYS } from "../public/js/core/copy-report.js";
 import { parseConfig } from "../src/worker/config.ts";
 import { wranglerConfig } from "./wrangler-config.mjs";
 
@@ -39,13 +40,15 @@ export function contentFacts() {
   return {
     // Said in seconds, as the pairing screen counts it down.
     code: { ttl: `${c.machine.codeTtlSeconds} seconds` },
+    hosts: { files: new URL(c.library.fileOrigin ?? "").host },
     link: {
       firstFetch: duration(c.links.firstFetchSeconds),
       window: duration(c.links.fetchWindowSeconds),
       maxFetches: String(c.links.maxFetches),
     },
     session: {
-      default: duration(c.sessionDefaultMinutes * 60),
+      default: duration(c.sessionIdleMinutes * 60),
+      apart: duration(c.machine.apartSeconds),
       max: duration(c.sessionMaxMinutes * 60),
       demoMax: duration(c.demoMaxMinutes * 60),
     },
@@ -59,6 +62,7 @@ export function contentFacts() {
       inactiveGrace: duration(c.account.inactiveGraceDays * 86_400),
       invite: duration(c.account.inviteTtlDays * 86_400),
     },
+    report: { days: duration(REPORT_DAYS * 86_400) },
     limits: {
       quota: bytesText(c.library.quotaBytes),
       file: bytesText(c.library.maxFileBytes),

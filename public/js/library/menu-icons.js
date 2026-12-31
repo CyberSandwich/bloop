@@ -32,6 +32,7 @@ export const MENU_ICONS = /** @satisfies {Record<string, IconPart[]>} */ ({
   "arrow-left": ["m12 19-7-7 7-7", "M19 12H5"],
   "arrow-right": ["M5 12h14", "m12 5 7 7-7 7"],
   share: ["M12 2v13", "m16 6-4-4-4 4", "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"],
+  "square-minus": [["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }], "M8 12h8"],
   "calendar-clock": [
     "M16 14v2.2l1.6 1",
     "M16 2v4",

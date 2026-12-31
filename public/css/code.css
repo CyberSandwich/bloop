@@ -1,0 +1,8 @@
+/* The typed code (/code): the head's card and under it the field's, as Log In's code step (code-step.css); after card.css and
+   head.css. How the cards give way in a low window is cards-fit.css's. */
+#main {
+  gap: var(--pad-in, var(--space-3));
+}
+.head {
+  text-align: start;
+}

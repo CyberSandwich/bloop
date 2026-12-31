@@ -1,0 +1,32 @@
+{
+  "files": [
+    {
+      "bloop": 1,
+      "module": "wheel",
+      "version": 1,
+      "setup": {
+        "names": ["Ada", "Grace", "Alan", "Grace"]
+      },
+      "saved": {
+        "names": "Ada\nGrace\nAlan\nGrace",
+        "off": "0100",
+        "last": 1,
+        "at": 900000
+      }
+    }
+  ],
+  "states": [
+    {
+      "version": 1,
+      "setup": {
+        "names": []
+      },
+      "state": {
+        "names": "Zoë\nLi Wei",
+        "off": "00",
+        "last": -1,
+        "at": 0
+      }
+    }
+  ]
+}

@@ -7,17 +7,22 @@
 // their `checking` and `ready` files', and `used + reserved <= quota` after every committed batch.
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb, Db } from "../auth/db.ts";
-import { replaceFile } from "../library/folders.ts";
-import { countedFile, freeName, holdersOf, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { KIND_BY_EXT } from "../convert/contract.ts";
+import { liveFolder } from "../library/folders.ts";
+import { replaceIn, unreplaceRefused } from "../library/place.ts";
+import { countedFile, freeName, holdersOf, marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { followLibrary, touchDraft } from "../public/follow.ts";
 import {
   CLAIM_MS,
   claimFree,
+  findOpen,
   INSERT_COLUMNS,
   INSERT_PLACEHOLDERS,
   insertValues,
   live,
   type NewUpload,
   OPEN,
+  type UploadSpace,
 } from "./store.ts";
 
 export interface Limits {
@@ -38,10 +43,12 @@ export const slotGuard = (p: { user: number; bytes: number; now: number; quota: 
    AND used_bytes + reserved_bytes + ?${p.bytes} <= COALESCE(quota_bytes, ?${p.quota}) AND ${countGuard(p)}`;
 
 /** The cap alone: files, live uploads and links (which take a slot and no bytes) stay under `max`. */
-export const countGuard = (p: { user: number; now: number; max: number }): string =>
+export const countGuard = (p: { user: number; now: number; max: number }): string => `${slotsTaken(p)} < ?${p.max}`;
+
+const slotsTaken = (p: { user: number; now: number }): string =>
   `(SELECT count(*) FROM library_file WHERE user_id = ?${p.user} AND ${countedFile()})
      + (SELECT count(*) FROM upload WHERE user_id = ?${p.user} AND ${live(p.now)})
-     + (SELECT count(*) FROM library_link WHERE user_id = ?${p.user}) < ?${p.max}`;
+     + (SELECT count(*) FROM library_link WHERE user_id = ?${p.user})`;
 
 /** A reserve refused for a reason that is gone when read is tried again this many times in all. */
 const RESERVE_TRIES = 3;
@@ -58,11 +65,11 @@ export async function reserveLibrary(db: BatchDb, n: NewUpload, limits: Limits):
     const [inserted] = await db.batch([
       db
         .prepare(
-          `INSERT INTO upload (${INSERT_COLUMNS}, folder_id) SELECT ${INSERT_PLACEHOLDERS()}, ?22 FROM app_user
+          `INSERT INTO upload (${INSERT_COLUMNS}, folder_id, space) SELECT ${INSERT_PLACEHOLDERS()}, ?22, ?23 FROM app_user
            WHERE ${slotGuard({ user: 19, bytes: 12, now: 16, quota: 20, max: 21 })}
-             AND NOT EXISTS (SELECT 1 FROM upload WHERE user_id = ?19 AND fingerprint = ?15 AND ${live(16)})`,
+             AND NOT EXISTS (SELECT 1 FROM upload WHERE user_id = ?19 AND fingerprint = ?15 AND space IS ?23 AND ${live(16)})`,
         )
-        .bind(...insertValues(n), userId, limits.quotaBytes, limits.maxFiles, n.folderId ?? null),
+        .bind(...insertValues(n), userId, limits.quotaBytes, limits.maxFiles, n.folderId ?? null, n.space ?? null),
       db
         .prepare(
           "UPDATE app_user SET reserved_bytes = reserved_bytes + ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM upload WHERE id = ?3)",
@@ -77,10 +84,10 @@ export async function reserveLibrary(db: BatchDb, n: NewUpload, limits: Limits):
 }
 
 /**
- * The cheap read of reserve's guards: the refusal a reserve would meet at `now`, or null. It is a courtesy, never the
- * guard: reserve re-checks everything in its own batch.
+ * The cheap read of `slotGuard`'s guards: the refusal a new file would meet at `now`, or null. It is a courtesy, never the
+ * guard: the insert re-checks everything in its own batch.
  */
-async function precheckLibrary(
+export async function precheckLibrary(
   db: Db,
   userId: string,
   bytes: number,
@@ -90,9 +97,7 @@ async function precheckLibrary(
   const user = await db
     .prepare(
       `SELECT status, suspended_at AS suspendedAt, used_bytes + reserved_bytes + ?2 <= COALESCE(quota_bytes, ?3) AS fits,
-         (SELECT count(*) FROM library_file WHERE user_id = ?1 AND ${countedFile()})
-           + (SELECT count(*) FROM upload WHERE user_id = ?1 AND ${live(4)})
-           + (SELECT count(*) FROM library_link WHERE user_id = ?1) AS files
+         ${slotsTaken({ user: 1, now: 4 })} AS files
        FROM app_user WHERE id = ?1`,
     )
     .bind(userId, bytes, limits.quotaBytes, now)
@@ -104,10 +109,7 @@ async function precheckLibrary(
 
 /** What stopped a reserve, read after the fact: a twin first (the answer is the resume), then the first guard that fails now; null when none does. */
 async function whyRefused(db: BatchDb, userId: string, n: NewUpload, limits: Limits): Promise<ReserveRefusal | null> {
-  const twin = await db
-    .prepare(`SELECT 1 AS one FROM upload WHERE user_id = ?1 AND fingerprint = ?2 AND ${live(3)}`)
-    .bind(userId, n.fingerprint, n.createdAt)
-    .first();
+  const twin = await findOpen(db, n.owner, n.fingerprint, n.createdAt, n.space);
   return twin ? "twin" : precheckLibrary(db, userId, n.bytes, limits, n.createdAt);
 }
 
@@ -127,28 +129,33 @@ export async function settleLibrary(
   // D20: a name the owner already has keeps both files, with a suffix. Read before the batch; a race can leave a twin.
   // `replaceDays` (the owner chose Replace): the file takes the name and the holders go to the trash for that many days.
   const upload = await db
-    .prepare("SELECT name, folder_id FROM upload WHERE id = ?1")
+    .prepare("SELECT name, folder_id, space FROM upload WHERE id = ?1")
     .bind(u.id)
-    .first<{ name: string; folder_id: string | null }>();
-  // The file lands in the folder it was added in unless that folder has been trashed or is not the owner's: then the root.
-  const folder = upload?.folder_id
-    ? ((
-        await db
-          .prepare("SELECT id FROM library_folder WHERE id = ?1 AND user_id = ?2 AND trashed_at IS NULL")
-          .bind(upload.folder_id, u.userId)
-          .first<{ id: string }>()
-      )?.id ?? null)
-    : null;
-  const replaced = upload && replaceDays !== undefined ? await holdersOf(db, u.userId, upload.name, folder) : [];
-  const name = !upload ? null : replaced.length ? upload.name : await freeName(db, u.userId, upload.name, null, folder);
+    .first<{ name: string; folder_id: string | null; space: UploadSpace }>();
+  // The file lands in the folder it was added in unless that folder has been trashed or is not the owner's: then at the
+  // top of the space it was added to. A folder that went to the other space since takes it along.
+  const at = upload?.folder_id ? await liveFolder(db, u.userId, upload.folder_id) : null;
+  const folder = at?.id ?? null;
+  const space = at ? at.space : (upload?.space ?? null);
+  // The page's picture has no name in any list, so nothing there holds one.
+  const listedIn = space === "picture" ? null : space;
+  const named = upload && space !== "picture";
+  const replaced =
+    named && replaceDays !== undefined ? await holdersOf(db, u.userId, upload.name, folder, listedIn) : [];
+  const name = !upload
+    ? null
+    : replaced.length || !named
+      ? upload.name
+      : await freeName(db, u.userId, upload.name, null, folder, listedIn);
+  const due = now + (replaceDays ?? 0) * DAY_MS;
   const [, , closed] = await db.batch([
     db
       .prepare(
-        `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, folder_id, fingerprint)
-         SELECT u.file_id, u.user_id, COALESCE(?4, u.name), u.ext, u.bytes, 1, u.r2_key, 'checking', ?3, ?3,
-           CASE WHEN EXISTS (SELECT 1 FROM library_folder WHERE id = ?5 AND user_id = ?6 AND trashed_at IS NULL) THEN ?5 END,
-           u.fingerprint
+        `INSERT INTO library_file (id, user_id, name, ext, bytes, version, r2_key, status, created_at, updated_at, folder_id, fingerprint, space)
+         SELECT u.file_id, u.user_id, COALESCE(?4, u.name), u.ext, u.bytes, 1, u.r2_key, 'checking', ?3, ?3, g.id,
+           u.fingerprint, CASE WHEN g.id IS NULL THEN u.space ELSE g.space END
          FROM upload u JOIN app_user a ON a.id = u.user_id
+           LEFT JOIN library_folder g ON g.id = ?5 AND g.user_id = ?6 AND g.trashed_at IS NULL
          WHERE u.id = ?1 AND u.completing_at = ?2 AND u.completed_at IS NULL AND u.aborted_at IS NULL
            AND a.status = 'active' AND a.suspended_at IS NULL`,
       )
@@ -166,22 +173,27 @@ export async function settleLibrary(
       )
       .bind(u.id, claimToken, now, u.fileId),
     // After the insert: a holder goes only if the file that replaces it landed.
-    ...replaced.map((id) => replaceFile(db, u.userId, id, u.fileId, folder, now, now + (replaceDays ?? 0) * DAY_MS)),
+    ...replaced.flatMap((id) => replaceIn("library_file", db, u.userId, { id, by: u.fileId, folder, now, due })),
+    ...(replaced.length > 0 ? followLibrary(db, u.userId, now) : []),
+    touchDraft(db, u.userId, now, [u.fileId]),
   ]);
   return (closed?.meta.changes ?? 0) > 0;
 }
 
 /**
  * Abort, expiry and a failed complete: the reservation returns and the row closes, unless a fresh claim holds it.
- * `claimToken` is the caller's own claim, which may release; -1 for a caller with none. True: released.
+ * `claimToken` is the caller's own claim, which may release; -1 for a caller with none. True: released. A create that
+ * never opened its upload gives its Idempotency-Key back, so its retry is judged afresh (idem.ts). `only` narrows
+ * which row may go (`UNOPENED`).
  */
 export async function releaseLibrary(
   db: BatchDb,
   u: { id: string; userId: string; bytes: number },
   now: number,
   claimToken = -1,
+  only: string = OPEN,
 ): Promise<boolean> {
-  const free = claimFree(2, 3);
+  const free = `${claimFree(2, 3)} AND ${only}`;
   const [, closed] = await db.batch([
     db
       .prepare(
@@ -190,7 +202,10 @@ export async function releaseLibrary(
       )
       .bind(u.id, claimToken, now - CLAIM_MS, u.bytes, u.userId),
     db
-      .prepare(`UPDATE upload SET aborted_at = ?4 WHERE id = ?1 AND ${OPEN} AND ${free}`)
+      .prepare(
+        `UPDATE upload SET aborted_at = ?4, idem_key = CASE r2_upload_id WHEN '' THEN NULL ELSE idem_key END
+         WHERE id = ?1 AND ${OPEN} AND ${free}`,
+      )
       .bind(u.id, claimToken, now - CLAIM_MS, now),
   ]);
   return (closed?.meta.changes ?? 0) > 0;
@@ -200,20 +215,29 @@ export async function releaseLibrary(
 export async function markReady(
   db: BatchDb,
   f: { id: string; userId: string },
-  r: { sha256: string; crc32: number; ext: string },
+  r: {
+    sha256: string;
+    crc32: number;
+    ext: string;
+    module?: string | null | undefined;
+    face?: string | null | undefined;
+  },
   now: number,
 ): Promise<boolean> {
   const res = await db
     .prepare(
-      `UPDATE library_file SET status = 'ready', sha256 = ?3, crc32 = ?4, ext = ?5, updated_at = ?6
+      `UPDATE library_file SET status = 'ready', sha256 = ?3, crc32 = ?4, ext = ?5, updated_at = ?6, module = ?7, face = ?8
        WHERE id = ?1 AND user_id = ?2 AND status = 'checking'`,
     )
-    .bind(f.id, f.userId, r.sha256, r.crc32, r.ext, now)
+    .bind(f.id, f.userId, r.sha256, r.crc32, r.ext, now, r.module ?? null, r.face ?? null)
     .run();
   return res.meta.changes > 0;
 }
 
-/** The check refused the file: its bytes leave `used_bytes` and it is `refused`, once (guarded by `checking`). */
+/**
+ * The check refused the file: its bytes leave `used_bytes` and it is `refused`, once (guarded by `checking`). One that it
+ * took the place of on the page is back there.
+ */
 export async function refuseLibrary(
   db: BatchDb,
   f: { id: string; userId: string; bytes: number },
@@ -230,6 +254,9 @@ export async function refuseLibrary(
         "UPDATE library_file SET status = 'refused', refusal = ?3, updated_at = ?4 WHERE id = ?1 AND user_id = ?2 AND status = 'checking'",
       )
       .bind(f.id, f.userId, refusal, now),
+    unreplaceRefused(db, f.userId, f.id),
+    ...followLibrary(db, f.userId, now),
+    touchDraft(db, f.userId, now, [f.id]),
   ]);
   return (refused?.meta.changes ?? 0) > 0;
 }
@@ -274,20 +301,22 @@ export interface ReadyFile {
   ext: string;
 }
 
+const CONVERTED = Object.keys(KIND_BY_EXT);
+
 /**
  * Servable `ready` files whose current version has no conversion row (`derived`): a file made before conversion was on,
  * or one whose start never landed. A start leaves a row, so a file leaves this list once it is tried, except where it
- * is busy. Oldest first.
+ * is busy. A type that never converts gets no start and no row, so it is never listed. Oldest first.
  */
 export async function unconverted(db: Db, limit: number): Promise<ReadyFile[]> {
   const { results } = await db
     .prepare(
       `SELECT f.id, f.user_id AS userId, f.version, f.ext FROM ${SERVABLE_FROM}
-       WHERE ${SERVABLE_WHERE}
+       WHERE ${SERVABLE_WHERE} AND lower(f.ext) IN (${marks(2, CONVERTED.length)})
          AND NOT EXISTS (SELECT 1 FROM derived d WHERE d.file_id = f.id AND d.version = f.version)
        ORDER BY f.created_at, f.id LIMIT ?1`,
     )
-    .bind(limit)
+    .bind(limit, ...CONVERTED)
     .all<ReadyFile>();
   return results;
 }
@@ -321,28 +350,27 @@ export interface Drift {
 }
 
 /**
- * Recomputes both counters from the rows and reports the drift, if any. Never blocks a
+ * Recomputes both counters from the rows where they drifted, and reports it. Never blocks a
  * user. Anything else writing `used_bytes` or `reserved_bytes` is a bug this heals.
  */
 export async function reconcileUser(db: BatchDb, userId: string): Promise<Drift | null> {
-  const row = await db
-    .prepare("SELECT used_bytes AS used, reserved_bytes AS reserved FROM app_user WHERE id = ?")
-    .bind(userId)
-    .first<{ used: number; reserved: number }>();
-  if (!row) return null;
-  await db
+  const used = `(SELECT COALESCE(SUM(bytes), 0) FROM library_file WHERE user_id = app_user.id AND ${countedFile()})`;
+  const reserved = `(SELECT COALESCE(SUM(bytes), 0) FROM upload WHERE user_id = app_user.id AND owner_kind = 'library' AND ${OPEN})`;
+  const before = await db
     .prepare(
-      `UPDATE app_user SET
-         used_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM library_file WHERE user_id = app_user.id AND ${countedFile()}),
-         reserved_bytes = (SELECT COALESCE(SUM(bytes), 0) FROM upload WHERE user_id = app_user.id AND owner_kind = 'library' AND ${OPEN})
-       WHERE id = ?`,
+      `SELECT used_bytes AS used, reserved_bytes AS reserved FROM app_user
+       WHERE id = ? AND (used_bytes <> ${used} OR reserved_bytes <> ${reserved})`,
     )
     .bind(userId)
-    .run();
+    .first<Drift["before"]>();
+  if (!before) return null;
+  // Summed again by the write itself: a move since the read is counted too.
   const after = await db
-    .prepare("SELECT used_bytes AS used, reserved_bytes AS reserved FROM app_user WHERE id = ?")
+    .prepare(
+      `UPDATE app_user SET used_bytes = ${used}, reserved_bytes = ${reserved} WHERE id = ?
+       RETURNING used_bytes AS used, reserved_bytes AS reserved`,
+    )
     .bind(userId)
-    .first<{ used: number; reserved: number }>();
-  if (!after || (after.used === row.used && after.reserved === row.reserved)) return null;
-  return { userId, before: row, after };
+    .first<Drift["after"]>();
+  return after && { userId, before, after };
 }

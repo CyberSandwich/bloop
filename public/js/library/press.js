@@ -13,14 +13,18 @@ export function wirePress(state) {
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
     const s = state.get();
-    if (!gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash", chooser: s.chooser })) return;
-    if (e.type !== "pointerdown") warm("pointer");
-    else if (pointer) pointer.down(e);
-    else
-      void need("pointer").then((p) => {
-        pointer = p;
-        p?.down(e);
-      });
+    const gesture = gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash" });
+    if (!gesture) return;
+    if (e.type !== "pointerdown") return warm("pointer");
+    if (pointer) return pointer.down(e);
+    let held = true;
+    for (const over of ["pointerup", "pointercancel"])
+      addEventListener(over, () => (held = false), { capture: true, once: true });
+    void need("pointer").then((p) => {
+      pointer = p;
+      // A press on a row that ended before the module was in is a tap, not a long press.
+      if (held || gesture !== "press") p?.down(e);
+    });
   };
   document.addEventListener("pointerover", press);
   document.addEventListener("pointerdown", press);

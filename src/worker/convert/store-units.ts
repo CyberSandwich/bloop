@@ -33,7 +33,6 @@ export interface StoreEnv {
   persist(j: JobRecord): Promise<void>;
   /** True while this run still owns the record. */
   mine(j: JobRecord): Promise<boolean>;
-  pageReady(): Promise<void>;
 }
 
 /** The unit names in the order they run: page 1 first, then the packs, then everything a reader needs last. */
@@ -263,7 +262,6 @@ export async function putUnit(env: StoreEnv, j: JobRecord, unit: string): Promis
     let kept = true;
     if (unit === "first") {
       kept = await singles(["t.webp", ...widths.map((w) => `s/1/${w}.webp`)]);
-      if (kept) await env.pageReady();
     } else if (unit === "pdf") kept = await singles(["doc.pdf"]);
     else if (unit === "media") {
       // The 720p stored early is the final output when the full encode did not finish; a full one replaces it.

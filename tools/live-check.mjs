@@ -63,17 +63,32 @@ async function pair() {
   }
 }
 
+// Whether rooms work: a job or mail that was failing before the deploy is printed below, never a miss.
+const HEALTH = "/api/health?of=rooms";
+/** An active object keeps its old code for up to 5 minutes after a deploy (Cloudflare changelog, 2026-10-30). */
+const GIVE_UP_AT = Date.now() + 5.5 * 60_000;
 // A refused or unresolvable origin fails once here: probing every URL would report each one as a miss.
-const health = await send("GET", "/api/health").catch((/** @type {Error & { cause?: { code?: string } }} */ e) => {
+let health = await send("GET", HEALTH).catch((/** @type {Error & { cause?: { code?: string } }} */ e) => {
   console.error(`live-check: network error reaching ${origin}: ${e.cause?.code ?? e.message}`);
   process.exit(69);
 });
 const NONE = { status: 0, headers: new Headers(), data: null };
-if (health.status !== 200) miss(`/api/health answered ${health.status}`);
+if (health.status !== 200)
+  console.log(
+    `live-check: ${HEALTH} answered ${health.status}; just after a deploy it can take 5 minutes, asking again`,
+  );
+while (health.status !== 200 && Date.now() < GIVE_UP_AT) {
+  await new Promise((resolve) => setTimeout(resolve, 10_000));
+  health = await send("GET", HEALTH).catch(() => NONE);
+}
+if (health.status !== 200) miss(`${HEALTH} answered ${health.status}`);
+else if ((await send("GET", "/api/health").catch(() => NONE)).status !== 200)
+  console.log("live-check: not a miss, but /api/health is not ok; the Worker's log names why (health_failed)");
 for (const [path, policy] of /** @type {const} */ ([
-  ["/", "landing"],
+  ["/about", "landing"],
+  ["/", "screen"],
   ["/s", "screen"],
-  ["/a", "app"],
+  ["/a", "session"],
 ])) {
   const res = await send("GET", path, {}).catch(() => NONE);
   if (res.status !== 200) miss(`${path} answered ${res.status}`);
@@ -81,7 +96,10 @@ for (const [path, policy] of /** @type {const} */ ([
     if (name !== "Permissions-Policy" && res.headers.get(name) !== value) miss(`${path}: ${name} is not "${value}"`);
   const csp = res.headers.get("Content-Security-Policy");
   if (!csp?.includes("frame-ancestors 'none'")) miss(`${path}: no Content-Security-Policy`);
-  else if (path === "/" && csp !== CSP[policy]) miss("/: Content-Security-Policy differs from src/worker/headers.ts");
+  else if (path === "/about" && csp !== CSP[policy])
+    miss("/about: Content-Security-Policy differs from src/worker/headers.ts");
+  // The Screen cannot pair under a policy that lets it fetch nothing.
+  else if (policy === "screen" && !csp.includes("connect-src")) miss(`${path}: not the Screen's policy`);
 }
 await pair().catch((e) => miss(`pairing: ${e.message}`));
 for (const m of misses) console.error(`live-check: ${m}`);

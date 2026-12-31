@@ -18,10 +18,9 @@ export interface GuestCaps {
 
 export type GuestRefusal = "session_full" | "storage_full" | "twin";
 
-/** One session's live bytes over both ledgers. Takes the number of the bound parameter holding the session id. */
+/** One session's live bytes. Takes the number of the bound parameter holding the session id. */
 const SESSION_BYTES = (p: number): string =>
-  `((SELECT COALESCE(SUM(bytes), 0) FROM guest_item WHERE session_id = ?${p} AND deleted_at IS NULL)
-    + (SELECT COALESCE(SUM(bytes), 0) FROM guest_file WHERE session_id = ?${p} AND deleted_at IS NULL))`;
+  `(SELECT COALESCE(SUM(bytes), 0) FROM guest_item WHERE session_id = ?${p} AND deleted_at IS NULL)`;
 
 /**
  * Reserves the file's bytes and inserts the upload row in one batch. The first insert carries every guard (the global
@@ -67,14 +66,26 @@ export async function reserveGuest(db: BatchDb, n: NewUpload, caps: GuestCaps): 
     .bind(sessionId, n.fingerprint, n.createdAt)
     .first();
   if (twin) return "twin";
-  const held = await db
+  return (await guestFull(db, sessionId, n.bytes, caps)) ?? "storage_full";
+}
+
+/** The cap a file of `bytes` would pass now, or null. A read, for a refusal before anything is counted; the reserve decides. */
+export async function guestFull(
+  db: Db,
+  sessionId: string,
+  bytes: number,
+  caps: GuestCaps,
+): Promise<"session_full" | "storage_full" | null> {
+  const full = await db
     .prepare(
-      `SELECT ${SESSION_BYTES(1)} + ?2 > ?3 AS bytes,
-         (SELECT count(*) FROM guest_item WHERE session_id = ?1 AND deleted_at IS NULL) >= ?4 AS files`,
+      `SELECT ${SESSION_BYTES(1)} + ?2 > ?3
+           OR (SELECT count(*) FROM guest_item WHERE session_id = ?1 AND deleted_at IS NULL) >= ?4 AS session,
+         ${LIVE_GUEST_BYTES} + ?2 > ?5 AS storage`,
     )
-    .bind(sessionId, n.bytes, caps.sessionBytes, MAX_ITEMS)
-    .first<{ bytes: number; files: number }>();
-  return held?.bytes || held?.files ? "session_full" : "storage_full";
+    .bind(sessionId, bytes, caps.sessionBytes, MAX_ITEMS, caps.budgetBytes)
+    .first<{ session: number; storage: number }>();
+  if (full?.session) return "session_full";
+  return full?.storage ? "storage_full" : null;
 }
 
 /**

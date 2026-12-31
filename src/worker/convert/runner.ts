@@ -4,9 +4,13 @@
 
 import { HOUR_MS, MINUTE_MS, secToMs } from "../../../public/js/shared/units.js";
 import type { Db } from "../auth/db.ts";
+import { errorName } from "../cron.ts";
 import {
   type EnqueueSpec,
   enqueueSpecSchema,
+  freshAttempt,
+  type Holds,
+  holdsOf,
   type JobRecord,
   newRecord,
   type Plan,
@@ -15,7 +19,9 @@ import {
   type Store,
   writeJob as writeRaw,
 } from "../do/converter-schema.ts";
-import type { Spend } from "../spend/client.ts";
+import { CRASH_UNITS } from "../spend/caps.ts";
+import type { Spend, Unavailable } from "../spend/client.ts";
+import type { TakeRefusal } from "../spend/meters.ts";
 import { isOurFault, isRetryable, MAX_ATTEMPTS } from "./codes.ts";
 import {
   CHUNK_BYTES,
@@ -33,6 +39,7 @@ import { decideGroups, type Group, sha256Hasher } from "./outputs.ts";
 import type { ContainerPort } from "./port.ts";
 import { containerEnv, deadlineSeconds, instanceFor, meterWeight, PROFILES } from "./profile.ts";
 import {
+  giveBackAttempt,
   heartbeat,
   markCancelled,
   markFailed,
@@ -46,7 +53,7 @@ import {
   settlePreview,
   startAttempt,
 } from "./results.ts";
-import { accountOnlyRefuses } from "./start.ts";
+import { crashWait, switchRefusal } from "./start.ts";
 import type { ConvBucket } from "./store-types.ts";
 import { deleteRetiredPreview, nextUnit, prepare, putUnit, type StoreEnv } from "./store-units.ts";
 
@@ -74,12 +81,14 @@ export interface RunnerDeps {
 }
 
 const LEASE_WAIT_LIMIT_MS = 30 * MINUTE_MS;
+const SHARE_ASK_S = 15;
 const BOOT_LIMIT_MS = 90_000;
 const HEALTH_WINDOW_MS = 10_000;
 const POLL_WINDOW_MS = 25_000;
 const MAX_INFRA_ERRORS = 6;
 const HEARTBEAT_EVERY_MS = MINUTE_MS;
 const CLEANUP_AFTER_MS = HOUR_MS;
+const REFUND_AGAIN_MS = MINUTE_MS;
 const INPUT_CHUNKS_PER_ALARM = 4;
 
 /**
@@ -152,7 +161,10 @@ export class JobRunner {
     const spec: EnqueueSpec = enqueueSpecSchema.parse(raw);
     const existing = await this.readSafe();
     if (existing && existing.phase !== "done") return existing.runId === spec.runId ? "duplicate" : "busy";
-    if (existing) await this.d.store.deleteAll();
+    if (existing) {
+      await this.giveBack(existing);
+      await this.d.store.deleteAll();
+    }
     await writeJob(this.d.store, newRecord(spec));
     await this.d.store.setAlarm(this.d.now());
     return "queued";
@@ -186,8 +198,10 @@ export class JobRunner {
     const j = await this.readSafe();
     if (!j) return;
     if (j.phase === "done") {
-      await this.d.store.deleteAll();
-      return;
+      if (!j.secondsTicket && !j.guestTicket) return this.d.store.deleteAll();
+      await this.giveBack(j);
+      await writeJob(this.d.store, j);
+      return this.d.store.setAlarm(this.cleanupAt(j));
     }
     j.infraErrors++;
     await writeJob(this.d.store, j);
@@ -252,25 +266,7 @@ export class JobRunner {
     await this.releaseAttempt(j);
     await this.deleteWritten(j);
     j.attempt++;
-    Object.assign(j, {
-      phase: "lease",
-      leaseId: null,
-      secondsTicket: null,
-      secondsTaken: 0,
-      takenAt: 0,
-      deadline: 0,
-      startedAt: 0,
-      inputDone: 0,
-      unit: 0,
-      plan: null,
-      lastStage: null,
-      lastPct: 0,
-      lastDone: 0,
-      lastPushAt: 0,
-      infraErrors: 0,
-      released: false,
-      preview: "none",
-    } satisfies Partial<JobRecord>);
+    Object.assign(j, freshAttempt(), { phase: "lease" } satisfies Partial<JobRecord>);
     await writeJob(this.d.store, j);
     await setStage(this.d.db, this.key(j), "waiting", this.d.now());
     await this.d.store.setAlarm(this.d.now());
@@ -285,24 +281,36 @@ export class JobRunner {
       await this.d.port.destroy();
     } catch (e) {
       stuck = e;
-      this.d.log(JSON.stringify({ evt: "convert_destroy_failed", error: e instanceof Error ? e.message : "unknown" }));
+      this.d.log(JSON.stringify({ evt: "convert_destroy_failed", error: errorName(e) }));
     }
     if (j.leaseId && !j.released) {
       await this.d.spend.release(j.leaseId);
       j.released = true;
       await writeJob(this.d.store, j);
     }
-    if (j.secondsTicket) {
-      // Refund first, then forget the ticket: the guard honors each ticket once, so a repeat after a fault is harmless
-      // and a lost refund never is.
-      const ticket = j.secondsTicket;
-      const used = Math.ceil(((this.d.now() - j.takenAt) / 1000) * j.weight);
-      const unused = Math.min(ticket.n, j.secondsTaken - used);
-      if (unused > 0) await this.d.spend.refund(ticket, unused);
-      j.secondsTicket = null;
+    if (j.secondsTicket || j.guestTicket) {
+      await this.giveBack(j, this.unused(j));
       await writeJob(this.d.store, j);
     }
     if (stuck) throw stuck;
+  }
+
+  private unused = (h: Holds): number => h.secondsTaken - Math.ceil(((this.d.now() - h.takenAt) / 1000) * h.weight);
+
+  /**
+   * Gives back up to `unused` of each ticket's seconds. Refund first, then forget the ticket: the guard honors each one
+   * once, so a repeat after a fault is harmless and a lost refund never is. One the guard did not answer for is kept, for
+   * what it is still owed.
+   */
+  private async giveBack(j: Holds, unused = Number.POSITIVE_INFINITY): Promise<void> {
+    for (const held of ["secondsTicket", "guestTicket"] as const) {
+      const ticket = j[held];
+      if (!ticket) continue;
+      const n = Math.min(ticket.n, unused);
+      const settled = n <= 0 || (await this.d.spend.refund(ticket, n));
+      if (settled) j[held] = null;
+      else ticket.n = n;
+    }
   }
 
   /** The one end: every path (done, failed, skipped, cancelled) comes here, and each step may run again. */
@@ -334,7 +342,16 @@ export class JobRunner {
       j.recorded = true;
       await writeJob(this.d.store, j);
       await this.d.spend.record(e.state === "done" ? "conversion_done" : "conversion_failed", 1);
-      if (e.state === "failed" && isOurFault(e.code)) await this.d.spend.record("conversion_fault", 1);
+      // A start the converter never took is tried again by the sweep: counted toward the trip, one waiting file would
+      // count at every try and an outage would turn conversion off until the owner reset it.
+      if (e.state === "failed" && e.code !== "start_failed" && isOurFault(e.code)) {
+        // Past its day's crashes an account adds none to the breaker's rate: its files that already ran when it got
+        // there still end, and the breaker is about everyone's conversions.
+        const account = j.ownerKind === "library" || !!j.byOwner;
+        if (!account || (await crashWait(this.d.spend, j.scope)) === null)
+          await this.d.spend.record("conversion_fault", 1);
+        if (account) await this.d.spend.record("convert_user_fault", CRASH_UNITS, j.scope);
+      }
     }
     await this.d.notify.terminal(j.target, j.fileId, j.version, e.state as EndState, e.code);
     if (e.state !== "done") await this.deleteWritten(j);
@@ -342,8 +359,12 @@ export class JobRunner {
     if (j.target.kind === "library") await this.d.drain?.(j.target.userId);
     j.phase = "done";
     await writeJob(this.d.store, j);
-    await this.d.store.setAlarm(this.d.now() + CLEANUP_AFTER_MS);
+    await this.d.store.setAlarm(this.cleanupAt(j));
   }
+
+  /** When an ended run's record goes; sooner while seconds are still owed, to ask the guard again. */
+  private cleanupAt = (j: JobRecord): number =>
+    this.d.now() + (j.secondsTicket || j.guestTicket ? REFUND_AGAIN_MS : CLEANUP_AFTER_MS);
 
   /** True when the row is this run's and published: settled now, by an earlier try of this step, or done. */
   private async settled(j: JobRecord, now: number): Promise<boolean> {
@@ -383,6 +404,8 @@ export class JobRunner {
     const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
     const leaseId = str(raw?.leaseId);
     if (leaseId) await this.d.spend.release(leaseId);
+    const holds = holdsOf(raw);
+    if (holds) await this.giveBack(holds, this.unused(holds));
     const [fileId, runId] = [str(raw?.fileId), str(raw?.runId)];
     const version = typeof raw?.version === "number" ? raw.version : null;
     if (fileId && runId && version !== null) {
@@ -439,29 +462,28 @@ export class JobRunner {
   /** The switches, as they are now: the code to skip with, or null. A retry asks again, so a tripped breaker holds. */
   private async gateRefusal(j: JobRecord, kind: string | undefined): Promise<string | null> {
     const gates = await this.d.gates();
-    if (gates.mode === "off" || gates.convert === "off") return "off";
-    if (accountOnlyRefuses(gates.convert, j)) return "account_only";
-    if (kind === "video" && (j.profile === "demo" || gates.convertVideo === "off")) return "video_off";
+    if (gates.mode === "off") return "off";
+    const switched = switchRefusal(gates, j, kind);
+    if (switched) return switched;
+    // A file queued before its account's last crash asks again here; a guest's own file has no account.
+    if ((j.ownerKind === "library" || j.byOwner) && (await crashWait(this.d.spend, j.scope)) !== null)
+      return "crash_limit";
     return null;
   }
 
   private async lease(j: JobRecord): Promise<Next> {
     const loc = await this.located(j);
     if (!loc) return { cancelled: true };
-    if (j.attempt > 1) {
-      const refused = await this.gateRefusal(j, kindOf(loc.ext));
-      if (refused) return { skip: refused };
-    }
     const seconds = deadlineSeconds(kindOf(loc.ext), loc.ext, loc.bytes, PROFILES[j.profile]);
-    const pool = j.ownerKind === "library" && j.profile === "full" ? "convert" : "convert_public";
+    // A signed-in owner's file in a room is a member's run: it never waits behind the public's.
+    const pool = (j.ownerKind === "library" && j.profile === "full") || j.byOwner ? "convert" : "convert_public";
     // A lease already held (this alarm ran before, then failed after the acquire) is reused, never taken twice.
     if (!j.leaseId || j.released) {
+      // Before every new slot, not only a retry's: a wait for one outlasts a switch or the account's last crash.
+      const refused = await this.gateRefusal(j, kindOf(loc.ext));
+      if (refused) return { skip: refused };
       const got = await this.d.spend.acquire(pool, seconds);
-      if (!got.ok) {
-        if (this.d.now() - j.enqueuedAt > LEASE_WAIT_LIMIT_MS) return { skip: "busy" };
-        await setStage(this.d.db, this.key(j), "waiting", this.d.now());
-        return { phase: "lease", at: this.d.now() + secToMs(got.retryAfterSeconds) + this.d.jitterMs() };
-      }
+      if (!got.ok) return this.waitForRoom(j, got.retryAfterSeconds);
       j.leaseId = got.leaseId;
       j.released = false;
       await writeJob(this.d.store, j);
@@ -470,14 +492,19 @@ export class JobRunner {
       // The meter counts standard-2 seconds, so a second on a larger instance takes more of it.
       j.weight = meterWeight(instanceFor(kindOf(loc.ext)));
       const units = Math.ceil(seconds * j.weight);
-      const taken = await this.d.spend.take("container_seconds", units);
-      if (!taken.ok) {
-        await this.releaseAttempt(j);
-        return { skip: taken.reason === "cap_hit" ? "daily_budget" : "busy" };
-      }
-      j.secondsTicket = { ...taken.ticket, meter: "container_seconds" };
       j.secondsTaken = units;
       j.takenAt = this.d.now();
+      // Guests' share first: spent, it stops their run before it holds anything of the members' day.
+      if (j.ownerKind === "guest" && !j.byOwner && !j.guestTicket) {
+        const network = j.scope.replace(/^demo:/, "") || "unknown";
+        const share = await this.d.spend.take("guest_container_seconds", units, network);
+        if (!share.ok) return this.outOfSeconds(j, share);
+        j.guestTicket = { ...share.ticket, meter: "guest_container_seconds" };
+      }
+      const account = j.ownerKind === "library" || j.byOwner ? j.scope : undefined;
+      const taken = await this.d.spend.take("container_seconds", units, account);
+      if (!taken.ok) return this.outOfSeconds(j, taken);
+      j.secondsTicket = { ...taken.ticket, meter: "container_seconds" };
       j.deadline = j.takenAt + secToMs(seconds);
     }
     if (!(await this.mine(j))) {
@@ -485,6 +512,21 @@ export class JobRunner {
       return { abandon: true };
     }
     return { phase: "start" };
+  }
+
+  /** Asks for a slot again in a moment, for as long as a run may wait. */
+  private async waitForRoom(j: JobRecord, seconds: number): Promise<Next> {
+    if (this.d.now() - j.enqueuedAt > LEASE_WAIT_LIMIT_MS) return { skip: "busy" };
+    await setStage(this.d.db, this.key(j), "waiting", this.d.now());
+    return { phase: "lease", at: this.d.now() + secToMs(seconds) + this.d.jitterMs() };
+  }
+
+  private async outOfSeconds(j: JobRecord, refused: TakeRefusal | Unavailable): Promise<Next> {
+    await this.releaseAttempt(j);
+    if (refused.reason === "unavailable") return { skip: "busy" };
+    // Running files, the account's own or everyone's, hold more than they will use: what they give back may be enough.
+    if (refused.held) return this.waitForRoom(j, SHARE_ASK_S);
+    return { skip: refused.period === "month" ? "month_budget" : "daily_budget" };
   }
 
   private async start(j: JobRecord): Promise<Next> {
@@ -503,8 +545,8 @@ export class JobRunner {
       this.d.port.start(containerEnv(PROFILES[j.profile], loc.bytes, kind), instanceFor(kind));
       await this.d.port.setInactivity(Math.max(1000, j.deadline - this.d.now()));
     } catch (e) {
-      this.d.log(JSON.stringify({ evt: "convert_start_failed", error: e instanceof Error ? e.message : "unknown" }));
-      return { fail: "start_failed" };
+      this.d.log(JSON.stringify({ evt: "convert_start_failed", error: errorName(e) }));
+      return this.neverStarted(j);
     }
     j.startedAt = this.d.now();
     j.lastStage = "starting";
@@ -513,6 +555,12 @@ export class JobRunner {
       return { abandon: true };
     }
     return { phase: "health" };
+  }
+
+  /** No job began in the container: the file's own count of starts is left as it was. */
+  private async neverStarted(j: JobRecord): Promise<Next> {
+    await giveBackAttempt(this.d.db, this.key(j));
+    return { fail: "start_failed" };
   }
 
   private async health(j: JobRecord): Promise<Next> {
@@ -528,7 +576,7 @@ export class JobRunner {
       } catch {
         // not up yet
       }
-      if (this.d.now() - j.startedAt > BOOT_LIMIT_MS) return { fail: "start_failed" };
+      if (this.d.now() - j.startedAt > BOOT_LIMIT_MS) return this.neverStarted(j);
       if (this.d.now() >= until) return { phase: "health" };
       await this.d.sleep(500);
     }
@@ -582,6 +630,7 @@ export class JobRunner {
         headers: { "content-type": "application/json" },
       });
       await this.courier.drain(res);
+      if (res.status >= 500) return this.neverStarted(j);
       return res.status === 202 ? { phase: "run" } : { fail: refusalStatus(res.status) };
     } catch (e) {
       if (e instanceof ContainerFault) return { fail: e.code };
@@ -655,7 +704,6 @@ export class JobRunner {
       lengthStream: this.d.lengthStream,
       persist: (rec) => writeJob(this.d.store, rec),
       mine: (rec) => this.mine(rec),
-      pageReady: () => this.d.notify.pageReady(j.target, j.fileId, j.version),
     };
     const early = j.preview === "storing";
     try {

@@ -11,6 +11,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preload" href="/fonts/inter-latin-cc089b5d.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/components.css">
     <link rel="stylesheet" href="/css/site.css">
     <link rel="stylesheet" href="/css/legal.css">
     <script type="module" src="/js/legal.js"></script>
@@ -21,24 +22,14 @@
     <!-- /build:nav -->
     <main id="main" class="doc legal">
       <div class="doc-hero">
-        <h1>{{title}}</h1>
+        <h1 class="title">{{title}}</h1>
         {{meta}}
       </div>
 
       {{panel}}
       {{summary}}
 
-      <div class="legal-body">
-        <section class="toc" aria-labelledby="toc-h">
-          <h2 id="toc-h">On This Page</h2>
-          <ol>
-            {{toc}}
-          </ol>
-        </section>
-        <div class="legal-text">
-          {{text}}
-        </div>
-      </div>
+      {{body}}
       <p class="copied glass" id="copied" role="status"></p>
     </main>
 

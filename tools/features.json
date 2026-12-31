@@ -1,12 +1,19 @@
 {
-  "account": "audit connect-google connect-microsoft delete disconnect email-change passkey-add passkey-remove passkey-rename restore session-out signout-all",
-  "admin": "breakers-reset gate invite-copy invite-new invite-resend invite-revoke lockout member-suspend members-more mode-open mode-preview report-disable report-dismiss report-nca stop-all switch tab-invites tab-members tab-reports tab-settings tab-spend tab-status view-off view-on",
-  "ask": "cancel go",
-  "code": "cancel paste resend",
+  "account": "audit connect-google connect-microsoft delete disconnect email-change export passkey-add passkey-remove passkey-rename restore screen-end screens-again session-out signout-all",
+  "admin": "block breakers-reset fold gate hold invite-copy invite-new invite-resend invite-revoke lockout member-close member-email member-more member-storage member-suspend members-more mode-open mode-preview release report-disable report-dismiss report-enable report-enter public public-approve public-check_again public-child_abuse public-files public-find public-hide public-keep public-look public-more public-off public-on public-others public-pause public-pictures public-put_back public-refuse_name public-refuse_words public-text report-nca report-public report-undo reports-more step-day step-undo stop-all switch view-off view-on",
+  "ask": "cancel go other",
+  "code": "cancel help paste resend send",
   "email": "revert revert-skip",
-  "invite": "accept retry signout terms",
-  "passkey": "save skip",
-  "report": "link send",
-  "restricted": "signin",
-  "signin": "email in passkey up waitlist"
+  "invite": "accept help login retry signout waitlist",
+  "join": "help",
+  "large": "download",
+  "load": "again",
+  "page": "claim copy search",
+  "passkey": "continue save skip",
+  "phone": "help",
+  "report": "help link send",
+  "restricted": "help signin",
+  "sections": "side",
+  "signin": "email google help in microsoft other passkey up waitlist",
+  "step": "retry"
 }

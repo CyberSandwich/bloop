@@ -1,0 +1,26 @@
+/* The steps after Log In's form (js/auth/code-entry.js, which loads this, and offer.js): the form's own field and buttons, one
+   under the other. How they share a row in a low window is signin-low.css's, as the form's. */
+.auth #step > .code-step {
+  margin-top: 0;
+}
+.code-step > .ways {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.code-box {
+  display: flex;
+  min-width: 0;
+  > .field {
+    flex: 1 1 0;
+    height: var(--btn-h);
+    /* Its hint reads as the address's does; only the digits are set large. */
+    &:placeholder-shown {
+      font-size: var(--fs-17);
+      font-weight: 400;
+      letter-spacing: normal;
+      font-variant-numeric: normal;
+      text-transform: none;
+    }
+  }
+}

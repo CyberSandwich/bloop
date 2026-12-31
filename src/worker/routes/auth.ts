@@ -22,6 +22,7 @@ import { signupState } from "../auth/signup.ts";
 import type { Config, GraphConfig } from "../config.ts";
 import type { Env } from "../env.ts";
 import { fail, json, redirect } from "../http.ts";
+import { publicSite } from "../public/site.ts";
 import { type Route, route } from "../router.ts";
 import { auditFor } from "../stores.ts";
 import { emptyBody, limited, withConfig, write } from "./common.ts";
@@ -111,7 +112,10 @@ const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
         console.error("signup_state_failed");
         return "off" as const;
       });
-      return json({ turnstileSiteKey, providers, signup }, 200, { "Cache-Control": "max-age=60" });
+      // The report form's way back to the public page it was opened from; absent while public pages are off.
+      const publicPages = await publicSite(env)();
+      const answer = { turnstileSiteKey, providers, signup, ...(publicPages && { publicPages }) };
+      return json(answer, 200, { "Cache-Control": "max-age=60" });
     }),
   ),
   route(["GET"], "/auth/start", "api", start),
@@ -135,7 +139,8 @@ const authRoutesWith = (deps: ScreenDeps): readonly Route[] => [
       if (!userId) return fail("auth_required");
       const hadGrant = await vault.has(userId);
       await vault.delete(userId);
-      await endSessions(deps, env, userId, await sessions.destroyAll(userId));
+      await sessions.destroyAll(userId);
+      await endSessions(deps, env, userId);
       if (hadGrant) await recordBestEffort(env, accountEvent("grant.deleted", userId, Date.now()));
       return withCookies(json({ signedIn: false }), signedOutCookies({ everywhere: true }));
     }),

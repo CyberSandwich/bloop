@@ -1,0 +1,204 @@
+/* The toast (core/toast.js, which loads this): the stack in the top layer, a toast's glass parts, its words and its tones. The
+   three tones' colors are components.css's, which the message part wears too. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+/* The stack (a popover) holds the toasts: newest nearest the bottom edge, centered; --toast-lift clears the panel. A short
+   screen on its side has no room under the page's centered column, so the stack moves to its right edge and runs sideways. */
+.toast-stack {
+  /* the plain glass, kept for a tone to mix into (a toast cannot read the --glass it redefines) */
+  --glass-plain-solid: var(--glass-solid);
+  position: fixed;
+  inset: auto 0 calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
+  display: flex;
+  flex-flow: column;
+  gap: var(--space-2);
+  align-items: center;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: inherit;
+  pointer-events: none;
+}
+.toast-stack > * {
+  pointer-events: auto;
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .toast-stack {
+    flex-flow: row wrap;
+    justify-content: flex-end;
+    align-items: flex-end;
+    inset-inline: var(--pad);
+  }
+  /* Side by side they share the width: each gives way (its words ellipsize) rather than the row leaving the screen, and
+     only the newest three show. Under 720 that would cut a title: what does not fit stands on a row of its own. */
+  .toast-stack > .toast {
+    min-width: 0;
+  }
+  .toast-stack > :nth-last-child(n + 4) {
+    display: none;
+  }
+}
+@media (min-width: 720px) {
+  .toast-stack {
+    flex-wrap: nowrap;
+  }
+}
+/* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
+   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own ink glass beside the words, as tall and
+   as round as they are (.toast-act). */
+:is(.toast-face, .toast-act) {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--r-btn-bar);
+  box-shadow: var(--sh-lift);
+  color: inherit;
+}
+/* The glass parts move, never the .toast holding them: an animated opacity on a parent makes it the backdrop root, and
+   the glass inside would blur nothing. */
+.toast > * {
+  animation: toast-in var(--dur-in) var(--ease-out) both;
+}
+.toast.out > * {
+  animation: toast-out var(--dur-out) var(--ease-out) both;
+}
+.toast .thumb {
+  border-radius: calc(var(--r-bar) - 8px);
+}
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: min(calc(100% - 2 * var(--pad)), 480px);
+}
+/* A button that does not fit beside the words goes under them, as wide as they are. */
+.toast-face {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: var(--space-5);
+}
+.toast-act {
+  --glass: color-mix(in srgb, var(--ink) 70%, transparent);
+  --glass-solid: var(--ink);
+  flex: 1 1 auto;
+  min-height: 56px;
+  padding: 0 var(--space-5);
+  color: var(--surface);
+}
+/* The close button is a square beside the words at every width, never a bar under them. */
+.toast:has(> .toast-close) {
+  flex-wrap: nowrap;
+}
+.toast-close {
+  flex: 0 0 56px;
+  align-self: center;
+  padding: 0;
+}
+.toast-text {
+  display: flex;
+  flex: 1;
+  flex-flow: column;
+  justify-content: center;
+  min-width: 0;
+  line-height: 1.3;
+}
+/* A title and its line take three lines each before they are cut (320 wide); .toast-live still reads the whole. */
+.toast strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.toast-text > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.toast-text > span:empty {
+  display: none;
+}
+/* A file name gives way in the middle (core/toast.js splitName): the stem ellipsizes, the end and extension stay. */
+.toast-text > .named {
+  display: flex;
+}
+/* pre, not nowrap: a space where the name splits ("02 Quarterly |Report.pdf") ends the stem, and nowrap drops it */
+.toast-text > .named .stem {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.toast-text > .named .tail {
+  white-space: pre;
+}
+/* Tones tint the words' glass and the tile with the chip colors; the action's glass stays plain. info is the plain white
+   glass. The reduced-transparency surface keeps the tint. */
+.toast[data-tone]:not([data-tone="info"]) > .toast-face {
+  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white; a toast
+     standing in the page, not the stack, has no --glass-plain-solid and takes white */
+  --glass: color-mix(in srgb, color-mix(in srgb, var(--tone) 40%, white) 62%, transparent);
+  --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid, white));
+}
+.toast[data-tone]:not([data-tone="info"]) .thumb {
+  background: var(--tone);
+  color: var(--tone-ink);
+  box-shadow: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  /* .glass turns white there, under this button's white words */
+  .toast-act {
+    background: var(--ink);
+  }
+  .toast[data-tone]:not([data-tone="info"]) > .toast-face {
+    background: color-mix(in srgb, var(--tone) 40%, var(--surface));
+  }
+}
+/* core/toast-place.js, where a page of one card has no free place: the one toast takes a part's place and size (`over`),
+   or its button alone does (`act`). */
+.toast-stack:is([data-place="over"], [data-place="act"]) {
+  justify-content: center;
+  align-items: center;
+  > .toast {
+    flex-wrap: nowrap;
+    min-width: var(--over-w);
+    max-width: none;
+    min-height: var(--over-h);
+  }
+}
+/* As much room beside the tile as over and under it, the corner still concentric. */
+.toast-stack[data-place="over"] > .toast > .toast-face {
+  --side: max(8px, (var(--over-h) - 40px) / 2);
+  padding-left: var(--side);
+  border-radius: calc(var(--r-bar) - 8px + var(--side));
+}
+.toast-stack[data-place="act"] > .toast {
+  width: var(--over-w);
+  > .toast-face {
+    display: none;
+  }
+  > .toast-act {
+    min-height: var(--over-h);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

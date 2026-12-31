@@ -1,18 +1,18 @@
-/* The presenter's notes on /a (core/notes.js, design.md section 7, Phone page). The box shows wherever remote-ui.js's slot
-   check finds room (under the slide, over the panel); the fold of the list is for a phone held upright only. */
-/* The box: its own height where the page flows (it scrolls inside itself); the bands below let it take what is left. */
+/* The presenter's notes on /a (core/notes.js, design.md section 7, Phone page): one box that scrolls inside itself, in the
+   place css/live.css gives it. */
 .notes {
   position: relative;
-  z-index: var(--z-lift);
-  margin: var(--space-4) 0 0;
+  grid-area: notes;
+  min-height: 0;
   padding: var(--space-4) 20px;
-  height: clamp(6em, 28dvh, 14em);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: var(--r-surface);
+  border-radius: var(--r-list);
   background: var(--surface);
-  box-shadow: var(--sh-frame);
+  box-shadow: var(--sh-line);
+  /* the page's own reading size: larger is the browser's zoom */
   font-size: var(--fs-17);
+  line-height: 1.4;
   animation: notes-in var(--dur-in) var(--ease-out);
 }
 /* The box rises and fades in where it is placed; a new note fades in over the box, which never resizes. Transform and
@@ -32,57 +32,29 @@
   animation: notes-swap var(--dur-quick) var(--ease-out);
 }
 .notes-text {
-  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-/* A page with no note: the pill sits in the middle of the box, which keeps its size. */
-.notes-blank {
-  display: grid;
-  place-items: center;
-}
-.notes-none {
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--r-card);
-  box-shadow: var(--glass-edge), var(--sh-pill);
-  font-weight: 600;
-}
-@media (min-width: 900px) {
-  .column > .notes {
-    grid-area: notes;
+  > * {
+    margin: 0;
+  }
+  > * + * {
+    margin-top: 0.7em;
+  }
+  :is(ul, ol) {
+    padding-left: 1.25em;
+  }
+  :is(ul, ol) :is(ul, ol) {
+    margin: 0;
   }
 }
-@media (max-width: 639.98px) {
-  /* The list folds here: core/notes.js reads the flag, so the breakpoint is written once. */
-  .column {
-    --folds: 1;
-  }
-  /* The page is at least the window, and grows past it only where the box's minimum does not fit. */
-  .column:has(> .actions > .bubbles):has(> .notes) {
-    height: auto;
-    min-height: 100dvh;
-  }
-  /* The sticky panel covers the page's foot, so a scrolled-to box clears it (phone.js sets --panel). */
-  :root:has(.column > .notes) {
-    scroll-padding-bottom: calc(var(--panel, 68px) + var(--inset));
-  }
-  /* The list folds to the row on screen; its chevron opens it again. */
-  .column:has(> .actions > .bubbles) > .list.notes-folded {
-    min-height: 0;
-  }
-  .list.notes-folded > li:not(:has(> [aria-current])) {
-    display: none;
-  }
-  .notes-chevron {
-    flex: none;
-    margin-left: auto;
-    color: var(--muted);
-  }
-  .list.notes-folded .notes-chevron {
-    transform: rotate(180deg);
-  }
-  .column > .preview:has(+ .notes) {
-    margin-bottom: var(--space-4);
-  }
+/* While more follows, the last lines fade into the box's foot: no line is cut through, and the note is seen to go on. */
+.notes.is-more::after {
+  content: "";
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  display: block;
+  height: 3.2em;
+  margin-top: -3.2em;
+  background: linear-gradient(transparent, var(--surface) 65%);
+  pointer-events: none;
 }

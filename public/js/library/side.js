@@ -6,22 +6,34 @@
 
 import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
-import { fade, fold, slide, timing, tint, tintAt, widen } from "../core/motion.js";
+import { moduleLook } from "../core/module-look.js";
+import { fade, fold, slide, timing, tint, tintAt, turnBack, widen } from "../core/motion.js";
 import { fit } from "../core/placement.js";
 import { kindTile } from "../core/tiles.js";
 import { byId, el } from "../core/ui.js";
 import { TYPES } from "../shared/prefs.js";
+import { chosen } from "./chosen.js";
 import { CHROME_ICONS } from "./chrome-icons.js";
-import { perform, register } from "./commands.js";
+import { commandById, perform, register } from "./commands.js";
 import { device } from "./device.js";
 import { GLYPHS, glyphsOf } from "./glyph.js";
 import { createKeyed } from "./keyed.js";
+import { names } from "./list.js";
 import { savePrefs } from "./prefs.js";
-import { mountPull, searchField } from "./pull.js";
-import { insetPx, room } from "./room.js";
+import { mountPull } from "./pull.js";
+import { room } from "./room.js";
+import { searchField } from "./search-field.js";
 import { searching, sideFloating, sideShown, store } from "./state.js";
+import { onPage, PAGE, placeOf } from "./tree.js";
 
-const glyph = glyphsOf({ ...GLYPHS, ...CHROME_ICONS });
+const glyph = glyphsOf({
+  ...GLYPHS,
+  ...CHROME_ICONS,
+  // Read as it is drawn: a library that holds a module has its glyph in by then (read.js).
+  get module() {
+    return moduleLook.icon(undefined);
+  },
+});
 
 /** Each type's palette and glyph: its files' own color on a line glyph, no tile. @type {Record<string, [palette: string, glyph: string]>} */
 const TYPE_TILE = {
@@ -31,16 +43,21 @@ const TYPE_TILE = {
   images: ["image", "image"],
   videos: ["video", "film"],
   links: ["link", "link"],
+  modules: ["module", "module"],
   other: ["any", "file"],
 };
 
+// The list names itself by the same words.
+names.group = (key) => C.group[/** @type {keyof typeof C.group} */ (key)] ?? key;
+
 /** The add actions a docked sidebar can hold, in the order they leave when the window is too short (the last first). */
-const DOCKABLE = ["add-link", "new-folder", "upload"];
+const DOCKABLE = ["add-link", "new-module", "new-folder", "upload"];
 /** How the docked ones read in the card, top to bottom: id, glyph, label. */
 const ADD_ROWS = [
+  ["upload", "upload", C.addRow.upload],
   ["new-folder", "folder-plus", C.addRow.newFolder],
   ["add-link", "link", C.addRow.addLink],
-  ["upload", "upload", C.addRow.upload],
+  ["new-module", "module", C.addRow.newModule],
 ];
 
 /** The sections folded away are a device's choice, not the account's. */
@@ -63,7 +80,7 @@ export const liveItem = (s, id) => {
 };
 
 /** The item a pin command is about: the one it was pointed at, else the one selected. @param {State} s @param {string | undefined} arg */
-const pinTarget = (s, arg) => arg ?? (s.sel.size === 1 ? [...s.sel][0] : undefined);
+const pinTarget = (s, arg) => arg ?? (chosen(s).length === 1 ? chosen(s)[0] : undefined);
 
 /** The places a section's heading folds: the rows after it. @param {string} key @returns {HTMLElement[]} */
 function sectionRows(key) {
@@ -75,48 +92,66 @@ function sectionRows(key) {
   return rows;
 }
 
-let folding = false;
-/**
- * A heading folds its rows away, or opens them, and the sidebar (as wide as its widest label) glides to the width that
- * leaves: the rows go first, then the state changes and the sidebar redraws.
- * @param {string} key
- */
-async function toggleSection(key) {
-  if (folding) return;
-  const [side, shut] = [byId("side"), store.get().shut];
-  const [opening, from] = [shut.has(key), side.offsetWidth];
-  const chevron = side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`);
-  /** @type {Animation | null} */
-  let width = null;
-  /** @type {ReturnType<typeof fold> | null} */
-  let closing = null;
-  if (!opening) {
-    folding = true;
-    const rows = sectionRows(key);
-    // The width once folded, measured with the rows out of layout for this one synchronous read.
-    for (const r of rows) r.style.display = "none";
-    const to = side.offsetWidth;
-    for (const r of rows) r.style.removeProperty("display");
-    width = widen(side, from, to);
-    closing = fold(rows, false, chevron);
-    await closing.done;
-    folding = false;
-  }
-  const next = new Set(shut);
-  if (!next.delete(key)) next.add(key);
+/** @param {string} key @param {boolean} shut */
+function setShut(key, shut) {
+  const next = new Set(store.get().shut);
+  if (next.has(key) === shut) return;
+  if (shut) next.add(key);
+  else next.delete(key);
   device.set(SHUT_KEY, JSON.stringify([...next]));
   store.set({ shut: next });
   store.flush();
-  width?.cancel();
-  // The closed rows are kept by their keyed cache: a fill still held would hide them again on reopen.
-  closing?.cancel();
-  if (!opening) return;
-  width = widen(side, from, side.offsetWidth);
-  width?.finished.then(
-    () => width?.cancel(),
-    () => {},
-  );
-  void fold(sectionRows(key), true, side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`));
+}
+
+/** The section on the move: a click on its heading turns it back, one on another lands it. @type {{key: string, turn: () => void, land: () => void} | null} */
+let moving = null;
+/**
+ * A heading folds its rows away, or opens them, and the sidebar (as wide as its widest label) glides to the width that
+ * leaves. Its rows are drawn while they move: the state opens before them and shuts after.
+ * @param {string} key
+ */
+function toggleSection(key) {
+  if (moving?.key === key) return moving.turn();
+  moving?.land();
+  const side = byId("side");
+  let open = store.get().shut.has(key);
+  let from = side.offsetWidth;
+  if (open) setShut(key, false);
+  const rows = sectionRows(key);
+  let to = side.offsetWidth;
+  if (!open) {
+    // The width once folded, measured with the rows out of layout for this one synchronous read.
+    from = to;
+    for (const r of rows) r.style.display = "none";
+    to = side.offsetWidth;
+    for (const r of rows) r.style.removeProperty("display");
+  }
+  const width = widen(side, from, to);
+  const run = fold(rows, open, side.querySelector(`[data-act="sec"][data-arg="${key}"] .fm-sec-chev`));
+  let turns = 0;
+  const me = {
+    key,
+    turn() {
+      open = !open;
+      turns += 1;
+      if (width) turnBack(width);
+      follow(run.turn());
+    },
+    land() {
+      if (moving !== me) return;
+      moving = null;
+      setShut(key, !open);
+      width?.cancel();
+      // The closed rows are kept by their keyed cache: a fill still held would hide them again on reopen.
+      run.cancel();
+    },
+  };
+  const follow = (/** @type {Promise<unknown>} */ done) => {
+    const mine = turns;
+    void done.then(() => mine === turns && me.land());
+  };
+  moving = me;
+  follow(run.done);
 }
 
 register([
@@ -134,7 +169,7 @@ register([
     keys: [],
     when(s, arg) {
       const id = pinTarget(s, arg);
-      return id !== undefined && liveItem(s, id) !== undefined && !s.pins.includes(id);
+      return id !== undefined && !!liveItem(s, id) && !onPage(s.tree, id) && !s.pins.includes(id);
     },
     run(arg) {
       const s = store.get();
@@ -175,27 +210,29 @@ const label = (text) => el("span", { class: "fm-nav-t", "data-t": text }, [text]
 function current(s, place) {
   if (place === "recents" || place === "trash") return s.view === place;
   if (searching(s)) return false;
-  return s.view === "files" && s.folder === (place === "root" ? null : place);
+  return s.view === "files" && placeOf(s) === (place === "root" ? null : place);
 }
 
 /** A pin's picture: a folder's glyph, or a file's own small tile. @param {Item} it */
 const pinPic = (it) => (it.isFolder ? glyph("folder") : el("span", { class: "fm-pin-pic" }, [kindTile(it)]));
 
 /**
- * Mounts the sidebar into #side, and the phone's second search field into #pull (pull.js). The sidebar's field is built
+ * Mounts the sidebar into #side, and the search field above the list into #pull (pull.js). The sidebar's field is built
  * once and never replaced, so what is typed in it keeps its caret.
  * @param {ReturnType<typeof import("./state.js").createStore>} state
  */
 export function mountSide(state) {
-  const [side, app, files] = [byId("side"), byId("app"), byId("files")];
+  const [side, app] = [byId("side"), byId("app")];
   const field = searchField();
   const places = el("div", { class: "list" });
+  const pageCard = el("div", { class: "list fm-side-page", "data-space": PAGE });
   const addCard = el("div", { class: "list" });
   const scrim = el("div", { class: "fm-scrim", "data-act": "side-close" });
   // The strip at the sidebar's edge that resizes it (the gestures bring its work).
-  const edge = el("span", { class: "fm-edge", role: "separator", "aria-label": C.resizeSidebar });
+  const edge = el("span", { class: "fm-edge grip", role: "separator", "aria-label": C.resizeSidebar });
   side.replaceChildren(places, edge);
   const keyed = createKeyed();
+  const pageKeyed = createKeyed();
   const addKeyed = createKeyed();
 
   /** @param {string} key @param {string} text @param {boolean} open @param {string} [cls] */
@@ -272,7 +309,7 @@ export function mountSide(state) {
         for (const g of types) {
           const on = s.view === "kind" && s.group === g;
           const [palette, ic] = TYPE_TILE[g] ?? TYPE_TILE.other ?? ["any", "file"];
-          const text = C.group[/** @type {keyof typeof C.group} */ (g)] ?? g;
+          const text = names.group(g);
           nodes.push(
             place(
               `type:${g}`,
@@ -293,14 +330,36 @@ export function mountSide(state) {
     return nodes;
   }
 
-  /** The add actions this side can hold now: none in Trash's bar or while it floats. @param {State} s */
-  const dockable = (s) => (sideShown(s) && s.layout === "wide" && s.view !== "trash" ? DOCKABLE : []);
+  /** Your Page in a card of its own under the others, apart from the private places; none while public pages are off. @param {State} s */
+  function paintPage(s) {
+    if (s.answer?.switches?.public !== "on" || !s.tree) return pageCard.remove();
+    const on = current(s, PAGE);
+    const attrs = { "data-act": "nav", "data-arg": PAGE, "data-drop": PAGE, ...(on ? { "aria-current": "page" } : {}) };
+    pageKeyed.apply(pageCard, [pageKeyed.get(PAGE, [on], () => row(attrs, [glyph("globe"), label(F.ownPage)]))]);
+    pageKeyed.done();
+    if (!pageCard.isConnected) side.insertBefore(pageCard, edge);
+  }
+
+  /** The add actions this side can hold now: none in Trash's bar or while it floats, else those the page has. @param {State} s */
+  const dockable = (s) =>
+    sideShown(s) && s.layout === "wide" && s.view !== "trash"
+      ? DOCKABLE.filter((act) => commandById(act)?.when(s, undefined))
+      : [];
 
   /** The add card with the first `count` of `acts` as rows. @param {State} s @param {readonly string[]} acts */
   function paintAdd(s, acts) {
     const open = !s.shut.has("add");
     const rows = ADD_ROWS.filter(([act]) => acts.includes(String(act))).map(([act, ic, text]) =>
-      addKeyed.get(`add:${act}`, [text], () => row({ "data-act": String(act) }, [glyph(String(ic)), String(text)])),
+      addKeyed.get(`add:${act}`, [text], () => {
+        const pic = glyph(String(ic));
+        // The row stands only while modules are on: its glyph then takes the plain file's place as it comes.
+        if (ic === "module")
+          void import("../core/module-icons.js").then(
+            () => pic.replaceWith(glyph(ic)),
+            () => {},
+          );
+        return row({ "data-act": String(act) }, [pic, String(text)]);
+      }),
     );
     const head = addKeyed.get("h:add", [open], () =>
       el(
@@ -313,10 +372,11 @@ export function mountSide(state) {
     addKeyed.done();
   }
 
-  /** How many of `acts` fit `room`, from one measure of the side holding all of them: each drop frees its row and the gap above it. @param {readonly string[]} acts @param {number} space */
-  function fitCount(acts, space) {
+  /** How many of `acts` fit the window with the places at their full height, from one measure of the side holding all of them: each drop frees its row and the gap above it. @param {readonly string[]} acts */
+  function fitCount(acts) {
     const gap = Number.parseFloat(getComputedStyle(addCard).rowGap);
-    let [k, height] = [acts.length, side.offsetHeight];
+    const space = Number.parseFloat(getComputedStyle(side).maxHeight);
+    let [k, height] = [acts.length, side.offsetHeight + places.scrollHeight - places.clientHeight];
     for (; k > 0 && Math.round(height) > space; k--) {
       const rowEl = addCard.querySelector(`[data-act="${acts[k - 1]}"]`);
       height -= (rowEl?.getBoundingClientRect().height ?? 0) + gap;
@@ -324,7 +384,7 @@ export function mountSide(state) {
     return k;
   }
 
-  /** Which add actions the side holds: rows leave only while the list outgrows the side (it sticks, its foot below the window); a shut Add card holds every action in its fold. */
+  /** Which add actions the side holds: rows leave while the window is too short for them; a shut Add card holds every action in its fold. */
   function fitAdd() {
     const s = state.get();
     const acts = dockable(s);
@@ -334,11 +394,9 @@ export function mountSide(state) {
       addCard.remove();
       return dock(new Set());
     }
-    if (!addCard.isConnected) side.insertBefore(addCard, places.nextSibling);
+    if (!addCard.isConnected) places.after(addCard);
     paintAdd(s, rows);
-    const sticks = files.offsetHeight > side.offsetHeight;
-    const space = room().clientHeight - 2 * insetPx();
-    const kept = open && sticks ? fitCount(acts, space) : acts.length;
+    const kept = open ? fitCount(acts) : acts.length;
     if (!kept) addCard.remove();
     else if (open) paintAdd(s, acts.slice(0, kept));
     dock(new Set(acts.slice(0, kept)));
@@ -373,6 +431,7 @@ export function mountSide(state) {
     const nodes = placesOf(s);
     keyed.apply(places, [field, ...nodes]);
     keyed.done();
+    paintPage(s);
     if (was && sideShown(s) && current() !== held) tint(current(), was, places);
     dim(sideFloating(s));
     fitAdd();
@@ -385,6 +444,7 @@ export function mountSide(state) {
       "tree",
       "view",
       "folder",
+      "space",
       "group",
       "found",
       "pins",
@@ -406,7 +466,6 @@ export function mountSide(state) {
       if (!sideShown(state.get())) perform("side", undefined, host);
     },
   });
-  // The add rows are measured against the window's room and the list's height, so a change of either re-decides them.
+  // The add rows are measured against the window's room, so a change of it re-decides them.
   fit.add(room(), fitAdd);
-  fit.add(files, fitAdd);
 }

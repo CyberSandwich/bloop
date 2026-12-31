@@ -5,6 +5,8 @@ export type LibraryError =
   | "quota_exceeded"
   | "library_full"
   | "folder_changed"
+  | "page_full"
+  | "violence_unanswered"
   | "upload_not_found"
   | "upload_expired"
   | "part_invalid"
@@ -14,7 +16,6 @@ export type LibraryError =
   | "encrypted"
   | "upload_busy"
   | "upload_gone"
-  | "up_next_full"
   | "export_busy"
   | "export_limit"
   | "export_paused";

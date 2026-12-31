@@ -1,9 +1,13 @@
 // Due files, purged in two passes (LIB-08). The R2 prefix is listed and emptied, never read back from D1, so
 // keys nobody recorded go too. Bytes go before rows: a crash leaves a row over an empty prefix, which the next run clears.
+
+import { followLibrary } from "../public/follow.ts";
+import { keepPublic } from "../public/keep.ts";
 import { bucketOf, type LibraryBucket } from "./bucket.ts";
-import { dropDueFolders } from "./folders.ts";
 import { linkPrefix } from "./link-store.ts";
+import { mayDelete } from "./restore-guard.ts";
 import { countedFile, libDbOf, marks } from "./store.ts";
+import { dropDueFolders } from "./trash.ts";
 
 /** The longest a conversion can still write after it was cancelled: its lease plus a minute. Pass 2 waits this long. */
 export const LATE_WRITE_WINDOW_MS = 1_860_000;
@@ -59,14 +63,19 @@ export interface PurgeReport {
 const MAX_SELECTS = 5;
 const MAX_SKIPPED = 90;
 
-/** A live hold whose copy is not yet made: the bytes must stay until `copied_at` is set (OSA-02). */
-const PENDING_HOLD_SQL = "release_after > ?2 AND copied_at IS NULL";
+/**
+ * SQL true of a live hold whose copy is not yet made: the bytes must stay until `copied_at` is set (OSA-02). Takes the
+ * number of the bound parameter that holds now. Not a const: seams/guest-drop/r2.ts builds SQL with it on load.
+ */
+export function pendingHold(nowParam: number): string {
+  return `release_after > ?${nowParam} AND copied_at IS NULL`;
+}
 
 /** Whether this file, or any file of this owner, has a pending hold. */
 export async function holdPending(env: { DB: unknown }, where: "file" | "owner", id: string, now: number) {
   const row = await libDbOf(env.DB)
     .prepare(
-      `SELECT 1 AS n FROM hold WHERE ${where === "file" ? "file_id" : "owner_user_id"} = ?1 AND ${PENDING_HOLD_SQL} LIMIT 1`,
+      `SELECT 1 AS n FROM hold WHERE ${where === "file" ? "file_id" : "owner_user_id"} = ?1 AND ${pendingHold(2)} LIMIT 1`,
     )
     .bind(id, now)
     .first<{ n: number }>();
@@ -74,8 +83,9 @@ export async function holdPending(env: { DB: unknown }, where: "file" | "owner",
 }
 
 /**
- * The due rows a run may act on. An owner with a live export, or a file whose hold copy is pending, is left out of the
- * query and the window refilled, so one such owner can never fill the window and starve the rest.
+ * The due rows a run may act on. An owner with a live export or whose public page could not be brought in step, or a
+ * file whose hold copy is pending, is left out of the query and the window refilled, so one such owner can never fill
+ * the window and starve the rest.
  */
 async function dueBatch(
   env: { DB: unknown; LIBRARY: unknown },
@@ -104,7 +114,8 @@ async function dueBatch(
       .all<Due>();
     const batch: Due[] = [];
     for (const row of results) {
-      if (!cleared.has(row.user_id) && (await deps.exporting(row.user_id))) {
+      // What is still open to visitors keeps its original: nothing public outlives it.
+      if (!cleared.has(row.user_id) && ((await deps.exporting(row.user_id)) || !(await keepPublic(env, row.user_id)))) {
         skipUsers.add(row.user_id);
         continue;
       }
@@ -143,30 +154,39 @@ async function purgeDueLinks(
     .bind(now, ROW_BATCH, ...(options.userId === undefined ? [] : [options.userId]))
     .all<{ id: string; user_id: string }>();
   let purged = 0;
+  const closed = new Map<string, boolean>();
   for (const row of results) {
+    if (!closed.has(row.user_id)) closed.set(row.user_id, await keepPublic(env, row.user_id));
+    if (!closed.get(row.user_id)) continue;
     if (await deletePrefix(bucketOf(env.LIBRARY), linkPrefix(row.user_id, row.id), options.budget)) {
       return { purged, more: true };
     }
-    await db
-      .prepare("DELETE FROM library_link WHERE user_id = ?1 AND id = ?2 AND purge_after <= ?3")
-      .bind(row.user_id, row.id, now)
-      .run();
+    await db.batch([
+      db
+        .prepare("DELETE FROM library_link WHERE user_id = ?1 AND id = ?2 AND purge_after <= ?3")
+        .bind(row.user_id, row.id, now),
+      ...followLibrary(db, row.user_id, now),
+    ]);
     purged++;
   }
-  return { purged, more: results.length === ROW_BATCH };
+  // Their dead addresses. What fails here is the sweep's: nothing was open at them any more.
+  for (const [userId, ok] of closed) if (ok) await keepPublic(env, userId);
+  // A full window of owners left out is not worth coming back to at once.
+  return { purged, more: results.length === ROW_BATCH && purged > 0 };
 }
 
 /**
  * Pass 1 releases the owner's bytes once and marks the row `purged` with a later due time; pass 2, once that time
  * passes, empties the prefix again (a put already awaiting during pass 1 can still land) and deletes the rows. A racing
  * run finds the status already `purged`, so the bytes drop once (LIB-02 race). Suspended and purging owners are skipped,
- * and so is an owner with a live export, whose snapshot must stay readable.
+ * and so is an owner with a live export, whose snapshot must stay readable. After a database restore nothing is due.
  */
 export async function purgeDueFiles(
   env: { DB: unknown; LIBRARY: unknown },
   options: { userId?: string; budget: Budget },
   deps: PurgeDeps,
 ): Promise<PurgeReport> {
+  if (!(await mayDelete(env))) return { purged: 0, more: false, freed: [], nextPass2: null };
   const db = libDbOf(env.DB);
   const now = deps.now();
   const { batch, full } = await dueBatch(env, options.userId, now, deps);
@@ -177,12 +197,15 @@ export async function purgeDueFiles(
         return { ...report, more: true };
       await db.batch([
         db.prepare("DELETE FROM derived WHERE file_id = ?1 AND owner_kind = 'library'").bind(row.id),
+        db.prepare("DELETE FROM hash_job WHERE file_id = ?1").bind(row.id),
         db
           .prepare(
             "DELETE FROM library_file WHERE user_id = ?1 AND id = ?2 AND status = 'purged' AND purge_after <= ?3",
           )
           .bind(row.user_id, row.id, now),
+        ...followLibrary(db, row.user_id, now),
       ]);
+      await keepPublic(env, row.user_id);
       report.purged++;
       continue;
     }
@@ -194,13 +217,13 @@ export async function purgeDueFiles(
         .prepare(
           `UPDATE app_user SET used_bytes = MAX(used_bytes - ?1, 0) WHERE id = ?2 AND EXISTS (
              SELECT 1 FROM library_file WHERE user_id = ?2 AND id = ?3 AND ${countedFile()} AND purge_after <= ?4)
-             AND NOT EXISTS (SELECT 1 FROM hold WHERE file_id = ?3 AND release_after > ?4 AND copied_at IS NULL)`,
+             AND NOT EXISTS (SELECT 1 FROM hold WHERE file_id = ?3 AND ${pendingHold(4)})`,
         )
         .bind(row.bytes, row.user_id, row.id, now),
       db
         .prepare(
           `UPDATE library_file SET status = 'purged', purge_after = ?4 WHERE user_id = ?1 AND id = ?2 AND status != 'purged'
-             AND purge_after <= ?3 AND NOT EXISTS (SELECT 1 FROM hold WHERE file_id = ?2 AND release_after > ?3 AND copied_at IS NULL)`,
+             AND purge_after <= ?3 AND NOT EXISTS (SELECT 1 FROM hold WHERE file_id = ?2 AND ${pendingHold(3)})`,
         )
         .bind(row.user_id, row.id, now, now + LATE_WRITE_WINDOW_MS),
     ]);

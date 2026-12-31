@@ -7,7 +7,8 @@ import { ms, still, token } from "./still.js";
 
 /** A motion's clock from the page's tokens: `dur` and `ease` name custom properties, read when the motion starts. @param {string} [dur] @param {string} [ease] */
 export function timing(dur = "--dur-glide", ease = "--ease-move") {
-  return { duration: ms(dur), easing: token(ease) };
+  // A curve whose sheet is not in yet would make `animate` throw.
+  return { duration: ms(dur), easing: token(ease) || "ease" };
 }
 
 /** @typedef {{left: number, top: number, width: number, height: number}} Place */
@@ -30,6 +31,18 @@ export function glide(el, from, to, size = false, opts = timing()) {
     frames.height = [`${from.height}px`, `${to.height}px`];
   }
   return still() || !Object.keys(frames).length ? null : el.animate(frames, opts);
+}
+
+/**
+ * As `glide` with `size`, for a box that keeps its shape: drawn larger or smaller on the way and never laid out again, so what
+ * is in it costs nothing.
+ * @param {HTMLElement} el @param {Place} from @param {Place} to @returns {Animation | null} null when still, or when nothing moved
+ */
+export function grow(el, from, to) {
+  const at = [from.left - to.left, from.top - to.top];
+  if (still() || !to.width || !from.width || !(moved(from.width, to.width) || at.some((d) => moved(d, 0)))) return null;
+  const frames = { translate: [`${at[0]}px ${at[1]}px`, "0 0"], scale: [String(from.width / to.width), "1"] };
+  return el.animate({ ...frames, transformOrigin: ["0 0", "0 0"] }, timing());
 }
 
 /**
@@ -62,41 +75,80 @@ export function fly(el, dx, dy) {
   );
 }
 
+/** A motion goes back from where it is and holds where it ends: its start is an end now. @param {Animation} a */
+export function turnBack(a) {
+  a.effect?.updateTiming({ fill: "both" });
+  a.reverse();
+}
+
+/** How much of `row` is seen down to the foot of the box it scrolls in, px: the rest of a long one would take most of the motion's time out of sight. @param {HTMLElement} row */
+function seenHeight(row) {
+  let foot = innerHeight;
+  for (let box = row.parentElement; box; box = box.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) foot = Math.min(foot, box.getBoundingClientRect().bottom);
+  return Math.min(row.offsetHeight, Math.max(0, foot - row.getBoundingClientRect().top));
+}
+
 /**
  * The rows of a folded section close (`open` false: each row's height runs to 0, which carries the rows below with it) or
  * open again; `chevron` turns with them. `done` resolves when they are over; a closing fold holds its end (the rows are
  * still drawn until the caller changes what is), so the caller calls `cancel` once the state is set, or the held fill
- * outlives the rows and hides them when they return.
+ * outlives the rows and hides them when they return. `turn` sends the rows back from where they are, as often as asked, and
+ * gives the new `done`; a turned fold holds its end either way. Every way starts at once: one played backward would
+ * start as slowly as it ends.
  * @param {HTMLElement[]} rows @param {boolean} open @param {Element | null} [chevron]
- * @returns {{done: Promise<unknown>, cancel: () => void}}
+ * @returns {{done: Promise<unknown>, turn: () => Promise<unknown>, cancel: () => void}}
  */
 export function fold(rows, open, chevron) {
-  if (still()) return { done: Promise.resolve(), cancel() {} };
-  const opts = { ...timing("--dur-pop"), direction: open ? "normal" : "reverse", fill: open ? "none" : "forwards" };
-  const runs = /** @type {Animation[]} */ ([]);
-  if (chevron)
-    runs.push(chevron.animate({ rotate: ["0deg", "90deg"] }, /** @type {KeyframeAnimationOptions} */ (opts)));
-  const done = Promise.all(
-    rows.map((row) => {
-      const h = `${row.offsetHeight}px`;
-      const gap = getComputedStyle(/** @type {Element} */ (row.parentElement)).rowGap;
-      row.style.overflow = "hidden";
-      const a = row.animate(
-        { height: ["0px", h], minHeight: ["0px", h], marginTop: [`-${gap}`, "0px"], opacity: [0, 1] },
-        /** @type {KeyframeAnimationOptions} */ (opts),
-      );
-      runs.push(a);
-      const clear = () => row.style.removeProperty("overflow");
-      return a.finished.then(clear, clear);
-    }),
-  );
+  if (still()) return { done: Promise.resolve(), turn: () => Promise.resolve(), cancel() {} };
+  const clock = timing("--dur-pop", "--ease-fold");
+  /** What moves, and how it stands shut and open. @type {{el: Element, shut: Record<string, string>, full: Record<string, string>}[]} */
+  const parts = rows.map((row) => {
+    const h = `${seenHeight(row)}px`;
+    const gap = getComputedStyle(/** @type {Element} */ (row.parentElement)).rowGap;
+    return {
+      el: row,
+      shut: { height: "0px", minHeight: "0px", marginTop: `-${gap}`, opacity: "0" },
+      full: { height: h, minHeight: h, marginTop: "0px", opacity: "1" },
+    };
+  });
+  if (chevron) parts.push({ el: chevron, shut: { rotate: "0deg" }, full: { rotate: "90deg" } });
+  let runs = /** @type {Animation[]} */ ([]);
+  /** @param {FillMode} fill @param {Record<string, string>[]} [from] */
+  const go = (fill, from) => {
+    runs = parts.map(({ el, shut, full }, i) =>
+      el.animate([from?.[i] ?? (open ? shut : full), open ? full : shut], { ...clock, fill }),
+    );
+    return Promise.all(
+      rows.map((row, i) => {
+        const run = runs[i];
+        row.style.overflow = "hidden";
+        // A turn has begun the next one by the time the one before it is let go of.
+        const clear = () => run === runs[i] && row.style.removeProperty("overflow");
+        return run?.finished.then(clear, clear);
+      }),
+    );
+  };
   return {
-    done,
+    done: go(open ? "none" : "forwards"),
+    turn: () => {
+      // All are read before any is let go of, so nothing jumps between the two.
+      const at = parts.map(({ el, shut }) => {
+        const now = /** @type {Record<string, string>} */ (/** @type {unknown} */ (getComputedStyle(el)));
+        return Object.fromEntries(Object.keys(shut).map((k) => [k, now[k] ?? ""]));
+      });
+      for (const a of runs) a.cancel();
+      open = !open;
+      return go("forwards", at);
+    },
     cancel: () => {
       for (const a of runs) a.cancel();
     },
   };
 }
+
+/** Whether a running slide ends hidden. Its own playbackRate says so a frame late: a turn is applied with the next frame. @type {WeakMap<Animation, boolean>} */
+const hiding = new WeakMap();
 
 /**
  * A side panel leaves its place (`hide`) or comes back: in the row it fades, travels a step outward, and its margin
@@ -107,9 +159,11 @@ export function fold(rows, open, chevron) {
  */
 export function slide(el, hide, side) {
   const run = el.getAnimations().find((a) => a.id === "slide");
-  // A slide runs forward to hidden and backward to shown.
-  if ((run ? run.playbackRate > 0 : el.hidden) === hide) return;
-  if (run) return run.reverse();
+  if ((run ? hiding.get(run) : el.hidden) === hide) return;
+  if (run) {
+    hiding.set(run, hide);
+    return run.reverse();
+  }
   const now = still();
   el.hidden = hide && now;
   if (now) return;
@@ -123,11 +177,13 @@ export function slide(el, hide, side) {
     frames[side < 0 ? "marginInlineEnd" : "marginInlineStart"] = ["0px", `${-(el.offsetWidth + gap)}px`];
   }
   const clock = floating ? timing("--dur-float", "--ease-out") : timing("--dur-pop");
+  // It runs forward to hidden and backward to shown.
   const a = el.animate(frames, { ...clock, id: "slide", fill: "forwards" });
+  hiding.set(a, hide);
   if (!hide) a.reverse();
   a.finished.then(
     () => {
-      if (a.playbackRate > 0) el.hidden = true;
+      if (hiding.get(a)) el.hidden = true;
       a.cancel();
     },
     () => {},
@@ -148,7 +204,7 @@ export function widen(el, from, to) {
 // The tint that follows the pointer: one per box of rows, in an isolated box (z-index -1), so a selected row's own tint
 // shows over it. A selected row's tint travels the same way (`tint`).
 const ROWS =
-  ".fm-menu > .menu-item, .sheet-menu > .menu-item, .fm-side > .list > .fm-nav, #list :is(.fm-row, button.fm-add)";
+  ".fm-menu > .menu-item, .sheet-menu > .menu-item, .fm-side > .list > .fm-nav, #list :is(.fm-row, button.fm-add), #view .card .row";
 /** The box whose tint shows, and where the pointer last was. @type {HTMLElement | null} */
 let lit = null;
 let at = /** @type {[number, number]} */ ([0, 0]);
@@ -158,13 +214,18 @@ let litRow = null;
 const gliding = new WeakMap();
 
 /** The file list is one box: an open folder's rows sit in a nested block, and the tint glides in and out of it. @param {Element} row @returns {HTMLElement} */
-const boxOf = (row) => /** @type {HTMLElement} */ (row.closest("#list > .list") ?? row.parentElement);
+const boxOf = (row) =>
+  /** @type {HTMLElement} */ (
+    row.closest("#list > .list, .is-flat #view") ?? row.closest("#view .card") ?? row.parentElement
+  );
 const tintOf = (/** @type {Element | null} */ box) =>
   /** @type {HTMLElement | null} */ (box?.querySelector(":scope > .fm-glide") ?? null);
 
 /** A row's ⋯ rides on the tint, so it travels with it; the row's own stays clickable underneath. A copy: pointer events pass through. @param {HTMLElement} g @param {Element} row @param {DOMRect} r */
 function carryMore(g, row, r) {
-  const more = row.matches(".fm-row") ? row.querySelector(".fm-more") : null;
+  // None on show while picking: a row gives its ⋯ up then.
+  const own = row.matches(".fm-row") ? row.querySelector(".fm-more") : null;
+  const more = own?.getClientRects().length ? own : null;
   let copy = /** @type {HTMLElement | null} */ (g.querySelector(":scope > .fm-more"));
   if (more && !copy) {
     copy = /** @type {HTMLElement} */ (g.appendChild(more.cloneNode(true)));
@@ -174,6 +235,7 @@ function carryMore(g, row, r) {
   }
   if (!copy) return;
   copy.hidden = !more;
+  if (more) copy.className = more.className;
   if (more) copy.style.setProperty("right", `${r.right - more.getBoundingClientRect().right}px`);
 }
 
@@ -352,29 +414,4 @@ export function crossfade(into, out, way = 0) {
       () => {},
     );
   }
-}
-
-/**
- * The phone's preview: the last page stays until `pic` decodes; if the page shown then is another item's (its
- * `data-item`), `pic` cross-fades over it. The chip's `tally` changes with the page it counts.
- * @param {HTMLElement} box @param {HTMLElement} pic @param {HTMLElement} count @param {string} tally
- * @param {() => boolean} live false once a later page took its place
- * @param {Promise<unknown>} [ready] what `pic` waits on when it is no image (a page drawn on a canvas)
- * @returns {Promise<boolean>} whether `pic` landed
- */
-export function swap(box, pic, count, tally, live, ready) {
-  return (ready ?? /** @type {HTMLImageElement} */ (pic.querySelector("img")).decode().catch(() => {})).then(
-    (drawn) => {
-      if (drawn === false || !live()) return false;
-      const was = /** @type {HTMLElement | null} */ (box.querySelector("picture"));
-      const last = was && was.dataset.item !== pic.dataset.item && !still() ? was : null;
-      box.replaceChildren(pic, ...(last ? [last] : []), count);
-      count.textContent = tally;
-      if (last) {
-        last.classList.add("swap-last");
-        crossfade([pic], [last]);
-      }
-      return true;
-    },
-  );
 }
