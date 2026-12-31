@@ -1,0 +1,298 @@
+/* /signin in a low window (auth/arrange.js loads this up to 550 px high). Two questions, kept apart. What the card holds says how
+   that stands on it: arrange.js tries the ways, best first, and writes the one that fits as words on the body's `data-fit`. The
+   window alone says where the page's parts stand: level, small, upright, line. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by step, not by selector weight */
+
+/* ---- The card's ways, by what it holds. */
+/* The buttons share a row; the way that leads stands last in it. `body`: it outweighs code-step.css, which may come later. */
+body[data-fit~="row"] .ways {
+  flex-flow: row wrap;
+  > :not(.btn) {
+    flex: 1 0 100%;
+  }
+  > .btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 44px;
+    padding: 0 clamp(var(--space-2), 4vw, var(--space-4));
+    gap: var(--space-1);
+    font-size: var(--fs-15);
+  }
+  > .btn.primary {
+    order: 1;
+  }
+}
+/* The password beside the address; in Sign Up the button. */
+[data-fit~="pair"] .ways:has(> #password) > :is(#email, #password) {
+  flex: 1 0 calc((100% - var(--space-2)) / 2);
+  min-width: 0;
+}
+[data-fit~="pair"][data-side="up"] .ways {
+  > #email {
+    flex: 1 1 96px;
+    min-width: 0;
+  }
+  > #go {
+    flex: 0 0 auto;
+  }
+}
+/* The providers beside the card, two over two, at its left; or aside, while a password is typed and there is no room. */
+:is([data-fit~="left"], [data-fit~="aside"]) .column.signin {
+  --card: 480px;
+  max-width: var(--card);
+}
+[data-fit~="left"] {
+  #email-form {
+    flex-direction: row;
+  }
+  .ways {
+    flex: 1 1 0;
+  }
+}
+/* A step's two cards close up; */
+[data-fit~="close"] {
+  --pad-in: 10px;
+  --gap-in: var(--space-2);
+}
+/* it stands between Back and Help; */
+[data-fit~="between"] {
+  padding-top: var(--space-3);
+  padding-inline: calc(var(--inset) + var(--frame-h) + var(--space-2));
+}
+/* its small print comes closer; */
+[data-fit~="tight"] {
+  --print: 40px;
+  --print-gap: var(--space-2);
+  --print-line: 16px;
+}
+/* its field and its buttons share one row, the words alone: New Code first, so the field and the button that sends it stay
+   together; */
+[data-fit~="line"] {
+  padding-bottom: var(--space-3);
+  .code-step > .ways {
+    > .code-box {
+      flex: 1 1 136px;
+    }
+    > .code-box ~ .btn.btn {
+      flex: 0 0 auto;
+      padding-inline: var(--space-3);
+      > .icon {
+        display: none;
+      }
+    }
+    > .code-box ~ .btn:not(.primary) {
+      order: -1;
+    }
+  }
+}
+/* wide, its head stands at the left of its field. */
+[data-fit~="beside"] .column.signin {
+  --card: 680px;
+  display: grid;
+  grid-template-columns: minmax(0, 301fr) minmax(0, 331fr);
+  align-items: center;
+  column-gap: var(--head-gap, var(--space-3));
+  max-width: var(--card);
+  &.is-bare {
+    --head-gap: var(--space-3);
+    grid-template-columns: minmax(0, 320fr) minmax(0, 348fr);
+    align-items: stretch;
+  }
+  > #step {
+    align-content: center;
+    margin: 0;
+  }
+}
+
+/* Buttons in one row take the same face: all of it, the words alone, shorter words, the icon alone; the words stay its name. */
+.btn:is([data-face="words"], [data-face="short"]) > .icon {
+  display: none;
+}
+.btn.btn[data-face="glyph"] {
+  gap: 0;
+  > .face {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* ---- The frame, by the window alone. */
+/* No room for the mark but in the widest window. */
+@media (max-height: 299.98px) and (min-width: 480px) and (max-width: 1399.98px) {
+  body {
+    column-gap: 0;
+  }
+  #mascot#mascot {
+    display: none;
+  }
+}
+@media (max-height: 299.98px) and (min-width: 1100px) {
+  :is([data-fit~="left"], [data-fit~="aside"]) .column.signin:has(#password) {
+    --card: 640px;
+  }
+}
+/* Small: 44 px is still a full tap, and every corner follows from it. */
+@media (max-height: 239.98px) and (min-width: 480px) {
+  :root:root {
+    --btn-h: 44px;
+    --frame-h: 44px;
+    --inset: 8px;
+  }
+  body[data-step] {
+    --pad-in: var(--space-2);
+    --gap-in: var(--space-2);
+    --gap-out: var(--space-2);
+    --tile: var(--btn-h);
+    --mark: 24px;
+    --head-gap: var(--space-3);
+    --head-line: 0px;
+    --head-pad: 0px;
+    --fs-head: var(--fs-15);
+    --fs-line: var(--fs-13);
+    --lh-line: 1.35;
+    --print: 40px;
+    --print-gap: var(--space-2);
+    --print-line: 16px;
+    padding-block: var(--space-2);
+  }
+  .column.signin:not(.is-bare) {
+    padding: var(--pad-in);
+    border-radius: calc(var(--btn-h) / 2 + var(--pad-in));
+  }
+  [data-side="up"][data-step="form"] .column.signin {
+    --card: 480px;
+    max-width: var(--card);
+  }
+  [data-fit~="beside"] .column.signin {
+    grid-template-columns: minmax(0, 294fr) minmax(0, 358fr);
+    &.is-bare {
+      grid-template-columns: minmax(0, 246fr) minmax(0, 422fr);
+    }
+  }
+}
+/* Upright: the switch beside the card, its two sides over each other as the card's two rows are. */
+@media (max-height: 187.98px) and (min-width: 480px) {
+  [data-step="form"][data-side] .column.signin {
+    --card: 600px;
+    flex-direction: row;
+    align-items: stretch;
+    gap: var(--space-2);
+    max-width: var(--card);
+    margin-top: 0;
+    > #email-form {
+      flex: 1 1 0;
+      justify-content: center;
+    }
+    > .tabs {
+      position: relative;
+      inset: auto;
+      flex: none;
+      flex-direction: column;
+      justify-content: center;
+      gap: var(--space-2);
+      width: 100px;
+      margin: 0;
+      padding: var(--space-2);
+      border-radius: calc(var(--btn-h) / 2 + var(--space-2));
+      > .tab {
+        flex: 0 0 var(--btn-h);
+        min-width: 0;
+        padding: 0;
+      }
+    }
+  }
+  @media (min-width: 1100px) {
+    [data-side="in"][data-step="form"] .column.signin:has(#password) {
+      --card: 800px;
+    }
+  }
+  /* Back and Help stand over each other at the left, as two rows of their own. */
+  @media (max-width: 899.98px) {
+    body[data-step][data-side] {
+      padding-inline: calc(var(--inset) + var(--frame-h) + var(--space-2)) var(--space-2);
+    }
+    .bar {
+      top: 50%;
+      right: auto;
+      flex-direction: column;
+      gap: var(--space-2);
+      translate: 0 -50%;
+      > #help {
+        margin: 0;
+      }
+    }
+    .ways > .btn.btn {
+      padding-inline: var(--space-2);
+    }
+  }
+}
+/* Line: everything in one, the switch flat again. */
+@media (max-height: 127.98px) and (min-width: 1300px) {
+  body {
+    column-gap: 0;
+  }
+  #mascot#mascot {
+    display: none;
+  }
+  [data-step="form"][data-side] .column.signin.signin {
+    --card: 920px;
+    > .tabs {
+      flex-direction: row;
+      width: 208px;
+      > .tab {
+        flex: 1 1 0;
+      }
+    }
+    &:has(#password) {
+      --card: 1040px;
+    }
+  }
+  [data-fit] .providers {
+    grid-template-rows: auto;
+  }
+  [data-fit] .ways {
+    flex-wrap: nowrap;
+    > .field.field,
+    > .code-box.code-box {
+      flex: 1 1 140px;
+    }
+    > .closed {
+      flex: 1 1 0;
+    }
+    > .btn.btn {
+      flex: none;
+      align-self: center;
+    }
+  }
+  [data-fit~="beside"] .column.signin {
+    --card: 1000px;
+    grid-template-columns: minmax(0, 318fr) minmax(0, 654fr);
+    &.is-bare {
+      grid-template-columns: minmax(0, 328fr) minmax(0, 660fr);
+    }
+  }
+}
+/* Back and Help keep their icons alone where their words have no room: beside a switch or a step that needs it, and over each
+   other. Twice the same lines, since a window and a way cannot share one rule; the
+   selector outweighs the padding of a leading glyph (base.css .framed). */
+@media (max-height: 299.98px) and (min-width: 480px) and (max-width: 519.98px),
+  (max-height: 187.98px) and (min-width: 480px) and (max-width: 899.98px) {
+  .bar.bar > .framed:not(.square):has(> .icon) {
+    width: var(--frame-h);
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    > .icon {
+      display: block;
+    }
+  }
+}
+[data-fit~="between"] > .bar > .framed:not(.square):has(> .icon) {
+  width: var(--frame-h);
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+  > .icon {
+    display: block;
+  }
+}

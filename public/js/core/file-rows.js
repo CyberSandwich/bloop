@@ -1,7 +1,7 @@
-// The file row the library and the phone's chooser share (files.css), its tick box over its picture; apart from rows.js
-// so the pages with only the session list's rows (account, admin) carry none of it.
-import { splitName } from "../shared/formats.js";
+// The file row the library, the phone's chooser and Admin's lists share (files.css), its tick box over its picture.
+
 import { ICONS } from "./icons.js";
+import { rowText } from "./name.js";
 import { el, icon } from "./ui.js";
 
 /**
@@ -9,8 +9,8 @@ import { el, icon } from "./ui.js";
  * tick box, then the name (head and tail, for the middle ellipsis) over `line`. `lead` comes first (an indent, a loader
  * under the face), `end` after the words (columns, a more button, a row's own tools). A row that cannot be ticked
  * (`tick` false: still sending, refused) has no box.
- * @param {{tag?: "div" | "label", attrs?: Record<string, string>, cls?: (string | false)[], lead?: Node[],
- *   pic?: Record<string, string>, picture: Node[], name: string, line: Node | null, end?: Node[], tick?: boolean}} o
+ * @param {{tag?: "div" | "label" | "a" | "button", attrs?: Record<string, string>, cls?: (string | false)[], lead?: Node[],
+ *   pic?: Record<string, string>, picture: Node[], name: string, ext?: string, line: Node | null, end?: Node[], tick?: boolean}} o
  */
 export function fileRow({
   tag = "div",
@@ -20,24 +20,18 @@ export function fileRow({
   pic = {},
   picture,
   name,
+  ext,
   line,
   end = [],
   tick = true,
 }) {
-  const [head, tail] = splitName(name);
   return el(tag, { ...attrs, class: ["row fm-row", ...cls].filter(Boolean).join(" ") }, [
     ...lead,
     el("span", { ...pic, class: "fm-pic" }, [
       ...picture,
       ...(tick ? [el("span", { class: "fm-box" }, [icon(ICONS.check)])] : []),
     ]),
-    el("span", { class: "row-text" }, [
-      el("span", { class: "row-name fm-name" }, [
-        el("span", { class: "head" }, [head]),
-        el("span", { class: "tail" }, [el("bdi", { dir: "ltr" }, [tail])]),
-      ]),
-      ...(line ? [line] : []),
-    ]),
+    rowText(name, line, " fm-name", ext),
     ...end,
   ]);
 }
@@ -51,10 +45,7 @@ export const stubRow = ({ tag, attrs, glyph, label, line, lead = [] }) =>
   el(tag, { ...attrs, class: "row fm-add" }, [
     ...lead,
     el("span", { class: "fm-pic" }, [el("span", { class: "thumb fm-add-tile" }, [glyph])]),
-    el("span", { class: "row-text" }, [
-      el("span", { class: "row-name fm-name" }, [label]),
-      ...(line ? [el("span", { class: "small" }, [line])] : []),
-    ]),
+    rowText(label, line ? el("span", { class: "small" }, [line]) : null, " fm-name"),
   ]);
 
 /**

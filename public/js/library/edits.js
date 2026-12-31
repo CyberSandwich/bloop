@@ -3,12 +3,13 @@
 // server stays the authority: its answer and the read after it replace whatever is drawn here.
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
 /** @import {WireLink} from "../shared/links.js" */
+import { PAGE, placed } from "../core/place.js";
 import { copyName, freeName, nameRefusal } from "../shared/file-name.js";
 import { DAY_MS } from "../shared/units.js";
 import { dropsOn } from "./gesture.js";
 
 /**
- * @typedef {{id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number}} WireFolder
+ * @typedef {{id: string, parentId: string | null, name: string, createdAt: number, updatedAt: number, space?: "page" | null}} WireFolder
  * @typedef {{id: string, name: string, items: number, purgeAfter?: number}} TrashFolder
  * @typedef {{folders: WireFolder[], files: WireRow[], links?: WireLink[], trash: {count: number, bytes: number,
  *   files: WireRow[], links?: WireLink[], folders: TrashFolder[]}} & Record<string, unknown>} Wire
@@ -33,9 +34,25 @@ const trashLinksOf = (w) => w.trash.links ?? [];
 /** What an id is in the answer: a folder, a link, or else a file. @param {Wire} w @param {string} id @returns {"folder" | "link" | "file"} */
 const entryKind = (w, id) => (folderOf(w, id) ? "folder" : linksOf(w).some((l) => l.id === id) ? "link" : "file");
 
-/** The folder `id` sits in, null for the top or for an id the library does not hold. @param {Wire} w @param {string} id */
-const parentOf = (w, id) =>
-  folderOf(w, id)?.parentId ?? [...w.files, ...linksOf(w)].find((f) => f.id === id)?.folderId ?? null;
+/** Where a row sits, as a place (core/place.js): its folder, else the top of its space. @param {string | null | undefined} folder @param {object} row */
+const sitsIn = (folder, row) => folder ?? ("space" in row && row.space === PAGE ? PAGE : null);
+
+/** A row's own words for a place: its folder under `key`, and its space. @template {"parentId" | "folderId"} K @param {string | null} place @param {K} key */
+export function rowPlace(place, key) {
+  const { folder, space = null } = placed(place);
+  return /** @type {Record<K, K extends "parentId" ? string | null : string | undefined> & {space: "page" | null}} */ ({
+    [key]: key === "parentId" ? folder : (folder ?? undefined),
+    space,
+  });
+}
+
+/** Where `id` sits, null for the top or for an id the library does not hold. @param {Wire} w @param {string} id */
+const parentOf = (w, id) => {
+  const folder = folderOf(w, id);
+  if (folder) return sitsIn(folder.parentId, folder);
+  const row = [...w.files, ...linksOf(w)].find((f) => f.id === id);
+  return row ? sitsIn(row.folderId, row) : null;
+};
 
 /** The library's folders as gesture.js reads them: each with the folder it sits in. @param {Wire} w */
 const parents = (w) => new Map(w.folders.map((f) => [f.id, { parent: f.parentId }]));
@@ -66,6 +83,9 @@ function subtree(w, ids) {
   return { folders, files, links };
 }
 
+/** A refused upload holds no name, as on the server: the list never shows it. @param {object} row */
+const holdsName = (row) => !("status" in row && row.status === "refused");
+
 /**
  * The names `to` holds, less `except`; `kind` limits them to one kind (a move's clash is of a kind with its own: a link
  * meets links, a file files, a folder folders); without one, the folders' and the files' (a link's name is its own).
@@ -73,10 +93,10 @@ function subtree(w, ids) {
  */
 const namesIn = (w, to, except = new Set(), kind) => {
   const at = (/** @type {{id: string, folderId?: string | undefined}} */ f) =>
-    (f.folderId ?? null) === to && !except.has(f.id);
+    sitsIn(f.folderId, f) === to && !except.has(f.id);
   return [
-    ...(!kind || kind === "folder" ? w.folders.filter((f) => f.parentId === to && !except.has(f.id)) : []),
-    ...(!kind || kind === "file" ? w.files.filter(at) : []),
+    ...(!kind || kind === "folder" ? w.folders.filter((f) => sitsIn(f.parentId, f) === to && !except.has(f.id)) : []),
+    ...(!kind || kind === "file" ? w.files.filter((f) => at(f) && holdsName(f)) : []),
     ...(kind === "link" ? linksOf(w).filter(at) : []),
   ].map((r) => r.name);
 };
@@ -178,20 +198,21 @@ export function putBack(w, before, ids) {
 export function restored(w, ids) {
   const files = [...w.files];
   for (const f of w.trash.files.filter((t) => ids.includes(t.id))) {
-    const to = f.folderId && folderOf(w, f.folderId) ? f.folderId : null;
+    // Back into its own folder, else to the top of its own space.
+    const folderId = f.folderId && folderOf(w, f.folderId) ? f.folderId : undefined;
     const { trashedAt: _t, purgeAfter: _p, ...row } = f;
-    const name = freeName(
-      f.name,
-      takenBy([...namesIn(w, to), ...files.filter((x) => (x.folderId ?? null) === to).map((x) => x.name)]),
-    );
-    files.push({ ...row, name, ...(to ? { folderId: to } : { folderId: undefined }) });
+    const to = sitsIn(folderId, row);
+    const taken = files.filter((x) => sitsIn(x.folderId, x) === to).map((x) => x.name);
+    const name = freeName(f.name, takenBy([...namesIn(w, to), ...taken]));
+    files.push({ ...row, name, folderId });
   }
   const links = [...linksOf(w)];
   for (const l of trashLinksOf(w).filter((t) => ids.includes(t.id))) {
-    const to = l.folderId && folderOf(w, l.folderId) ? l.folderId : null;
+    const folderId = l.folderId && folderOf(w, l.folderId) ? l.folderId : undefined;
     const { trashedAt: _t, purgeAfter: _p, ...row } = l;
-    const name = freeName(l.name, takenBy(links.filter((x) => (x.folderId ?? null) === to).map((x) => x.name)));
-    links.push({ ...row, name, ...(to ? { folderId: to } : { folderId: undefined }) });
+    const to = sitsIn(folderId, row);
+    const name = freeName(l.name, takenBy(links.filter((x) => sitsIn(x.folderId, x) === to).map((x) => x.name)));
+    links.push({ ...row, name, folderId });
   }
   return {
     ...w,
@@ -227,15 +248,15 @@ export function moved(w, moves) {
     ...w,
     folders: w.folders.map((f) => {
       const m = by.get(f.id);
-      return m ? { ...f, parentId: m.to, name: m.name } : f;
+      return m ? { ...f, ...rowPlace(m.to, "parentId"), name: m.name } : f;
     }),
     files: w.files.map((f) => {
       const m = by.get(f.id);
-      return m ? { ...f, folderId: m.to ?? undefined, name: m.name } : f;
+      return m ? { ...f, ...rowPlace(m.to, "folderId"), name: m.name } : f;
     }),
     links: linksOf(w).map((l) => {
       const m = by.get(l.id);
-      return m ? { ...l, folderId: m.to ?? undefined, name: m.name } : l;
+      return m ? { ...l, ...rowPlace(m.to, "folderId"), name: m.name } : l;
     }),
   };
 }
@@ -243,19 +264,11 @@ export function moved(w, moves) {
 /** A new folder (New Folder, or one made for the selection). @param {Wire} w @param {WireFolder} folder @returns {Wire} */
 export const withFolder = (w, folder) => ({ ...w, folders: [...w.folders, folder] });
 
-/** An item named anew; a folder's name, and the id the server gave a folder made a moment ago. @param {Wire} w @param {string} id @param {{name?: string, id?: string}} to @returns {Wire} */
-export function renamed(w, id, to) {
-  const swap = (/** @type {string | null | undefined} */ at) => (at === id && to.id ? to.id : at);
-  return {
-    ...w,
-    folders: w.folders.map((f) => ({
-      ...f,
-      ...(f.id === id ? { id: to.id ?? f.id, name: to.name ?? f.name } : {}),
-      parentId: swap(f.parentId) ?? null,
-    })),
-    files: w.files.map((f) => (f.id === id ? { ...f, name: to.name ?? f.name } : f)),
-    links: linksOf(w).map((l) => (l.id === id ? { ...l, name: to.name ?? l.name } : l)),
-  };
+/** An item named anew. @param {Wire} w @param {string} id @param {{name: string}} to @returns {Wire} */
+export function renamed(w, id, { name }) {
+  /** @template {{id: string, name: string}} R @param {R} row */
+  const named = (row) => (row.id === id ? { ...row, name } : row);
+  return { ...w, folders: w.folders.map(named), files: w.files.map(named), links: linksOf(w).map(named) };
 }
 
 /** The name New Folder takes in `to`: `base`, else "base 2" and on. @param {Wire} w @param {string | null} to @param {string} base */
@@ -263,8 +276,7 @@ export const newName = (w, to, base) => freeName(base, takenBy(namesIn(w, to)), 
 
 /**
  * What a move or copy of `ids` into `to` (null: the top) acts on: never a folder into itself or one inside it; a move
- * leaves out what is already there, a copy keeps it (its copy is named "copy") and takes no link (an address is added, not
- * copied).
+ * leaves out what is already there, a copy keeps it (its copy is named "copy").
  * @param {Wire} w @param {readonly string[]} ids @param {string | null} to @param {boolean} copy
  */
 export const movable = (w, ids, to, copy) =>
@@ -272,9 +284,7 @@ export const movable = (w, ids, to, copy) =>
     (id) =>
       dropsOn(parents(w), [id], to ?? "") &&
       (copy || parentOf(w, id) !== to) &&
-      (folderOf(w, id) !== undefined ||
-        w.files.some((f) => f.id === id) ||
-        (!copy && linksOf(w).some((l) => l.id === id))),
+      [w.folders, w.files, linksOf(w)].some((list) => list.some((it) => it.id === id)),
   );
 
 /**
@@ -301,18 +311,26 @@ export function fullName(w, id, typed) {
 
 /**
  * The items whose name `to` already holds, as the clash dialog asks them (dialogs.js resolveClashes): `folder`, it meets a
- * folder; `merge`, both are folders and the incoming one holds a name the other lacks.
+ * folder; `merge`, both are folders and the incoming one holds a name the other lacks; `shown`, what it meets where visitors
+ * have that, or anything in it.
  * @param {Wire} w @param {readonly string[]} ids movable ones @param {string | null} to
  */
 export function clashes(w, ids, to) {
   return ids.flatMap((id) => {
-    const folder = entryKind(w, id) === "folder";
+    const kind = entryKind(w, id);
+    const folder = kind === "folder";
     const name = nameIn(w, id);
-    const meets = holderOf(w, to, name, id, entryKind(w, id));
+    const meets = holderOf(w, to, name, id, kind);
     if (!meets) return [];
     const lacks = folder && namesIn(w, id).some((n) => !takenBy(namesIn(w, meets))(n));
-    return [{ key: id, name, folder, merge: lacks }];
+    return [{ key: id, name, folder, merge: lacks, shown: hasPublic(w, meets) ? kind : "" }];
   });
+}
+
+/** Whether visitors have the item, or anything in it. @param {Wire} w @param {string} id */
+export function hasPublic(w, id) {
+  const { files, links } = subtree(w, [id]);
+  return [...w.files, ...linksOf(w)].some((f) => f.public && (files.has(f.id) || links.has(f.id)));
 }
 
 /** The item of the same kind in `to` named `name` (case ignored), other than `self`: a file never clashes with a folder or a link. @param {Wire} w @param {string | null} to @param {string} name @param {string} self @param {"folder" | "link" | "file"} kind */
@@ -320,8 +338,8 @@ function holderOf(w, to, name, self, kind) {
   const same = (/** @type {{id: string, name: string}} */ r) =>
     r.id !== self && r.name.toLowerCase() === name.toLowerCase();
   return kind === "folder"
-    ? w.folders.find((f) => f.parentId === to && same(f))?.id
-    : (kind === "link" ? linksOf(w) : w.files).find((f) => (f.folderId ?? null) === to && same(f))?.id;
+    ? w.folders.find((f) => sitsIn(f.parentId, f) === to && same(f))?.id
+    : (kind === "link" ? linksOf(w) : w.files).find((f) => sitsIn(f.folderId, f) === to && holdsName(f) && same(f))?.id;
 }
 
 /**
@@ -413,11 +431,25 @@ export function copied(w, ids, to, idOf) {
   };
   const folders = w.folders
     .filter((f) => ids.includes(f.id))
-    .map((f) => ({ ...f, id: idOf(f.id), parentId: to, name: nameOf(f.name, true) }));
+    .map((f) => ({ ...f, id: idOf(f.id), ...rowPlace(to, "parentId"), name: nameOf(f.name, true) }));
   const files = w.files
     .filter((f) => ids.includes(f.id))
-    .map((f) => ({ ...f, id: idOf(f.id), folderId: to ?? undefined, name: nameOf(f.name, false) }));
-  return { ...w, folders: [...w.folders, ...folders], files: [...w.files, ...files] };
+    .map((f) => ({ ...f, id: idOf(f.id), ...rowPlace(to, "folderId"), name: nameOf(f.name, false) }));
+  // A link's second name is a number, as the server gives it.
+  const linkNames = namesIn(w, to, new Set(), "link");
+  const links = linksOf(w)
+    .filter((l) => ids.includes(l.id))
+    .map((l) => {
+      const name = freeName(l.name, takenBy(linkNames), { folder: true });
+      linkNames.push(name);
+      return { ...l, id: idOf(l.id), ...rowPlace(to, "folderId"), name };
+    });
+  return {
+    ...w,
+    folders: [...w.folders, ...folders],
+    files: [...w.files, ...files],
+    ...(links.length ? { links: [...linksOf(w), ...links] } : {}),
+  };
 }
 
 /** A new link (Add Link). @param {Wire} w @param {WireLink} link @returns {Wire} */
@@ -436,11 +468,23 @@ export function batches({ files, folders, links }, max) {
   return out;
 }
 
+/**
+ * The same for a copy: one call copies 50 items at most, a folder's own counted, so each folder has a call of its own.
+ * @param {ReturnType<typeof itemsOf>} items
+ */
+export function copyParts({ files, folders, links }) {
+  /** @type {{files?: string[], folders?: string[], links?: string[]}[]} */
+  const out = folders.map((id) => ({ folders: [id] }));
+  for (let i = 0; i < files.length; i += 50) out.push({ files: files.slice(i, i + 50) });
+  for (let i = 0; i < links.length; i += 50) out.push({ links: links.slice(i, i + 50) });
+  return out;
+}
+
 /** Where `before` held each id and under what name: the moves that put them back (Undo of a move). @param {Wire} before @param {readonly string[]} ids @returns {Move[]} */
 export const movesBack = (before, ids) =>
   ids.flatMap((id) => {
     const f = folderOf(before, id);
     const file = [...before.files, ...linksOf(before)].find((x) => x.id === id);
-    if (f) return [{ id, to: f.parentId, name: f.name }];
-    return file ? [{ id, to: file.folderId ?? null, name: file.name }] : [];
+    if (f) return [{ id, to: sitsIn(f.parentId, f), name: f.name }];
+    return file ? [{ id, to: sitsIn(file.folderId, file), name: file.name }] : [];
   });

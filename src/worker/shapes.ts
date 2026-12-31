@@ -7,7 +7,5 @@ export const HEX64 = "[0-9a-f]{64}";
 export const SHA256_HEX = new RegExp(`^${HEX64}$`);
 export const sha = z.string().regex(SHA256_HEX);
 export const int = z.number().int().nonnegative();
-/** The id of one item in a screen's session list. */
-export const itemIdSchema = z.string().min(1).max(32);
 /** One output file the container reports: a relative path, its size and its digest. */
 export const outputFile = z.strictObject({ path: z.string().max(64), size: int, sha256: sha });

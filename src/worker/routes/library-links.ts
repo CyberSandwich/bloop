@@ -2,38 +2,37 @@
 // same batch bodies as files and folders (routes/library-write.ts, folders.ts). Every query names the owner (LIB-01), and the
 // add runs once per Idempotency-Key. The fetch of the address's title, icon and picture is library/links.ts; its
 // assets are stored under the link's own prefix and reach the page only as tokened FILE_ORIGIN urls (LINK-04).
-import { z } from "zod";
+
+import { hostName, ownHostsOf } from "../../../public/js/shared/link-guard.js";
 import { cleanLink } from "../../../public/js/shared/links.js";
+import { LINK_URL_MAX } from "../../shared/contract/requests.ts";
+import { libraryLinkBody, libraryNameBody } from "../../shared/contract/requests-library.ts";
 import { fail, json, readJson } from "../http.ts";
 import { newRef } from "../ids.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { insertLink } from "../library/link-add.ts";
-import { ownHostsOf } from "../library/link-guard.ts";
 import { describedLink, type LinkRow, linkPrefix, linkRow, renameLink } from "../library/link-store.ts";
 import { describeLink, type Image } from "../library/links.ts";
+import { folderName } from "../library/names.ts";
+import type { Space } from "../library/place.ts";
 import { mintPreview } from "../library/preview.ts";
 import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
-import { readSettings } from "../settings.ts";
-import { capOverridesOf } from "../spend/caps.ts";
-import { spendFor } from "../spend/guard.ts";
+import { shared } from "../spend/client.ts";
+import { spendWithSettings } from "../spend/guard.ts";
 import { limited } from "./common.ts";
 import {
   type Ctx,
   defaultDeps,
   fileBase,
   type Handler,
-  ID,
   type LibraryDeps,
   memberFront,
   once,
+  placeFor,
   TOKEN_STEP_MS,
+  tellRename,
 } from "./library-front.ts";
-
-/** The stored address stays within what a URL bar and a D1 row keep comfortably. */
-const URL_MAX = 2048;
-const addBody = z.strictObject({ url: z.string().min(1).max(URL_MAX), folderId: ID.nullable().default(null) });
-const renameBody = z.strictObject({ name: z.string().max(400) });
 
 export interface LinkWire {
   id: string;
@@ -42,6 +41,7 @@ export interface LinkWire {
   title?: string;
   site?: string;
   folderId?: string;
+  space: Space;
   /** Tokened FILE_ORIGIN urls of the stored icon and picture, when there are any and previews are on. */
   icon?: string;
   pic?: string;
@@ -62,6 +62,7 @@ export async function linkWires(ctx: Ctx, rows: readonly LinkRow[], previewsOn: 
         id: row.id,
         name: row.name,
         url: row.url,
+        space: row.space,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       };
@@ -81,13 +82,9 @@ export async function linkWires(ctx: Ctx, rows: readonly LinkRow[], previewsOn: 
   );
 }
 
-/** The name a link has before its site answers: its host. */
-const hostName = (url: string): string => new URL(url).hostname.replace(/^www\./, "");
-
 /** Writes what the fetch found into the bucket and the row. An asset the spend guard refuses is left out. */
 async function keepAssets(ctx: Ctx, row: LinkRow, found: Awaited<ReturnType<typeof describeLink>>): Promise<void> {
-  const caps = capOverridesOf(await readSettings(ctx.env));
-  const meter = spendFor(ctx.env, () => caps);
+  const meter = shared(await spendWithSettings(ctx.env), ctx.member.userId);
   const bucket = bucketOf(ctx.env.LIBRARY);
   const keep = async (image: Image | null, rel: "icon" | "pic"): Promise<string | null> => {
     if (!image || !(await meter.charge("A", 1)).ok) return null;
@@ -114,15 +111,19 @@ async function keepAssets(ctx: Ctx, row: LinkRow, found: Awaited<ReturnType<type
 function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
   const member = memberFront(deps);
 
-  /** Add Link: the cleaned address is stored at once, then what its site says is fetched and kept; a failed fetch leaves the host as the name. */
+  /** Add Link: the cleaned address is stored at once, then what its site says is fetched and kept; a failed fetch leaves the host as the name. A name the person gave stays. */
   const add: Handler = async (ctx) => {
-    const parsed = await readJson(ctx.request, addBody);
+    const parsed = await readJson(ctx.request, libraryLinkBody);
     if (!parsed.ok) return parsed.response;
     const url = cleanLink(parsed.value.url);
-    if (url === null || url.length > URL_MAX) return fail("bad_request");
+    const given = parsed.value.name === undefined ? undefined : folderName(parsed.value.name);
+    if (url === null || url.length > LINK_URL_MAX || given === null) return fail("bad_request");
     if ((await deps.switches(ctx.env)).uploads !== "on") return fail("service_busy");
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
+    const { folderId } = parsed.value;
+    const place = await placeFor(ctx, folderId, parsed.value.space);
+    if (!place) return fail("not_found");
     return once(ctx, "link", parsed.text, async () => {
       // Each add makes the Worker fetch a stranger's address, so it has a meter of its own, spent once per key.
       const tooMany = await limited(ctx.env, "RL_LINK", ctx.request, ctx.config, userId);
@@ -131,7 +132,7 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
       const refused = await insertLink(
         db,
         userId,
-        { id, url, name: hostName(url), folderId: parsed.value.folderId },
+        { id, url, name: given ?? hostName(url), folderId, space: place.space },
         ctx.now,
         ctx.config.library.maxFiles,
       );
@@ -140,7 +141,7 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
       const found = await describeLink({ fetch: (u, init) => fetch(u, init), own }, url);
       const stored = await linkRow(db, userId, id);
       if (!stored) return fail("internal");
-      await keepAssets(ctx, stored, found);
+      await keepAssets(ctx, stored, given === undefined ? found : { ...found, name: null });
       const row = await linkRow(db, userId, id);
       if (!row) return fail("internal");
       const previewsOn = (await deps.switches(ctx.env)).previews === "on";
@@ -149,13 +150,14 @@ function makeLinkRoutes(deps: LibraryDeps): readonly Route[] {
   };
 
   const rename: Handler = async (ctx, match) => {
-    const parsed = await readJson(ctx.request, renameBody);
+    const parsed = await readJson(ctx.request, libraryNameBody);
     if (!parsed.ok) return parsed.response;
     const { userId } = ctx.member;
     const db = libDbOf(ctx.env.DB);
     const id = match.pathname.groups.id ?? "";
-    const changed = await renameLink(db, userId, id, parsed.value.name);
+    const changed = await renameLink(db, userId, id, parsed.value.name, ctx.now);
     if (changed !== "ok") return fail(changed);
+    tellRename(ctx, id);
     const row = await linkRow(db, userId, id);
     if (!row) return fail("not_found");
     const previewsOn = (await deps.switches(ctx.env)).previews === "on";

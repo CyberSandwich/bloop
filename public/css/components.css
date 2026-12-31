@@ -1,5 +1,5 @@
-/* What the task pages share (/s, /a, /code, sign-in, account, admin, library): rows, the loader, dialogs, toasts, the phone's
-   column and panel. After base.css; screen.css and viewer.css follow it on /s. */
+/* What the task pages share (/s, /a, /code, sign-in, account, admin, library): rows, menus, the phone's column and
+   panel. The loader, a toast, a sheet and a dialog bring their own (loader.css, toast.css, sheet.css, dialog.css). After base.css; screen.css and viewer.css follow it on /s. */
 /* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
 .nojs {
@@ -21,342 +21,60 @@
   gap: var(--space-3);
   padding: var(--inset) var(--inset) 0;
 }
-.bar :is(#b-here, #b-end, #b-account) {
+.bar #b-here {
   margin-left: auto;
 }
-/* The bar's buttons are white glass, base.css's .glass recipe kept here so pages with no bar (the landing) skip it; /s
-   End (.rose) and the library's storage meter (.fm-store) keep their own look. The hover ring adds to the shadow. */
-.bar > .framed:not(.rose, .fm-store) {
-  box-shadow: var(--sh-glass);
+/* What stands in the bar is white glass, base.css's .glass recipe kept here so pages with no bar (the landing) skip it;
+   /s End (.rose) keeps its own look. :where(), so base.css's hover ring wins. */
+.bar > :where(.framed:not(.rose)) {
+  box-shadow: var(--sh-edge);
   background: var(--glass-solid);
 }
-@media (hover: hover) {
-  .bar > button.framed:not(.rose, .fm-store, :disabled):hover,
-  .bar > a.framed:not(.rose, .fm-store):hover {
-    box-shadow:
-      var(--sh-glass),
-      0 0 0 1px var(--g2);
-  }
-}
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .bar > .framed:not(.rose, .fm-store) {
-    background: var(--glass);
+  .bar > :where(.framed:not(.rose)) {
+    background: var(--glass-frost);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .bar > .framed:not(.rose, .fm-store) {
+  .bar > :where(.framed:not(.rose)) {
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
+/* A framed button off by aria-disabled looks off, under a pointer too; .is-held (loader.css) is busy instead. */
+.framed[aria-disabled="true"] {
+  opacity: 0.38;
+  pointer-events: none;
+}
 /* The bar's decorative mark, drawn only while Back is alone in it. */
 .bar > .logo[aria-hidden] {
   margin-left: auto;
 }
-.bar:has(> :is(#b-home, #b-here, #b-end, #count):not([hidden])) > .logo[aria-hidden] {
+.bar:has(> :is(#b-home, #b-here):not([hidden])) > .logo[aria-hidden] {
   display: none;
-}
-/* The anchored menu floats on this one surface, with .glass. */
-.glass-pane {
-  box-shadow: var(--glass-edge), var(--sh-pill);
 }
 /* Focus moved by a dialog's opening rings only after a key (core/ui.js sets .keyed; WCAG 2.4.7). */
 :root:not(.keyed) :is(.fm-dialog, .sheet) :focus-visible {
   outline: none;
 }
-.sheet::backdrop {
-  background: var(--scrim);
-}
-/* The one dialog (core/ask.js, core/choose.js, the code step): compact glass over the scrim; the message (icon over title
-   over line, left-aligned) in its own box tinted by its tone; then any field, list, "Apply to All" and the buttons. Box,
-   list and buttons share --r-card, 8 px in from a --r-card-lg dialog: every corner concentric. */
-.fm-dialog {
-  container-type: inline-size;
-  color: var(--ink);
-  width: min(100% - 2 * var(--pad), 400px);
-  padding: 8px;
-  border: 0;
-  border-radius: var(--r-card-lg);
-  box-shadow: var(--sh-glass);
-}
-.fm-dialog[open] {
-  display: grid;
-  gap: 8px;
-}
-.fm-dialog::backdrop {
-  background: var(--scrim);
-}
-/* under 640 a dialog stands at the foot, in the thumb's reach; from there up it is centered */
-@media (max-width: 639.98px) {
-  .fm-dialog {
-    margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
-  }
-}
-.fm-dialog {
-  --tone: var(--surface);
-  --tone-ink: var(--ink-2);
-}
-.fm-dialog:has(> .fm-msg.is-warn) {
-  --tone: var(--warn-wash);
-  --tone-ink: var(--robin-ink);
-}
-.fm-dialog:has(> .fm-msg.is-danger) {
-  --tone: color-mix(in srgb, var(--rose) 60%, var(--surface));
-  --tone-ink: var(--rose-ink);
-}
-.fm-msg {
-  display: grid;
-  gap: 8px;
-  padding: 12px 18px;
-  border-radius: var(--r-card);
-  background: var(--tone);
-}
-.fm-msg > .icon {
-  width: 44px;
-  height: 44px;
-  margin-left: -3px;
-  color: var(--tone-ink);
-}
-.fm-msg.is-danger > h2 {
-  color: var(--rose-ink);
-}
-.fm-dialog h2 {
-  font-size: var(--fs-17);
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.fm-dialog p {
-  color: var(--ink-2);
-  font-size: var(--fs-15);
-}
-/* The dialog's one text field (core/ask.js, the code step): a card's corner like every shape in the dialog. */
-.fm-dialog .field {
-  border-radius: var(--r-card);
-  text-align: center;
-}
-.fm-btns {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 8px;
-}
-/* three buttons: two rows, the choice side by side (dangerous left, primary right) and Cancel across the bottom */
-.fm-btns:has(> :nth-child(3)) {
-  grid-template-columns: 1fr 1fr;
-  grid-auto-flow: row;
-}
-.fm-btns:has(> :nth-child(3)) > [value="cancel"] {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-@container (max-width: 290px) {
-  .fm-btns {
-    display: flex;
-    flex-direction: column-reverse;
-  }
-}
-.fm-btns .framed {
-  --frame-h: 44px;
-  min-width: 0;
-  padding: 0 8px;
-  border-radius: var(--r-card);
-  box-shadow: 0 0 0 1px var(--hairline);
-  font-size: var(--fs-15);
-}
+/* The dialog of a question is dialog.css's. A dark button needs no outline, as .btn.primary. */
 .fm-ink.framed {
-  background: var(--ink);
-  color: var(--paper);
-}
-/* The sheet (core/modal.js): a modal dialog holding one .sheet-card and, under it, a .sheet-foot bar, --pad in and
-   --inset above the foot under 640, centered from 640. */
-.sheet {
-  width: min(100% - 2 * var(--pad), 432px);
-  max-width: none;
-  /* The browser's modal cap (100% - 2em - 6px) is lower than a sheet's card's own, so a long sheet overflowed past the
-     screen's foot. */
-  max-height: calc(100dvh - 2 * var(--inset));
-  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
-  padding: 0;
-  border: 0;
-  overflow: visible;
-  color: var(--ink);
-}
-/* A sheet that is itself the glass keeps base.css's fill. */
-.sheet:not(.glass) {
-  background: none;
-}
-.sheet h2:focus-visible {
-  outline: none;
+  box-shadow: none;
+  background: var(--dark);
+  color: var(--surface);
 }
 /* While any modal is open the page under it holds still: a wheel or a swipe on it never scrolls what is behind. The
    toast needs nothing here: core/toast.js lifts it into the dialog. */
 :root:has(dialog:modal) {
   overflow: hidden;
 }
-@media (max-height: 360px) {
-  .sheet {
-    overflow-y: auto;
-  }
-}
-@media (min-width: 640px) {
-  .sheet {
-    margin: auto;
-  }
-}
-
-/* the phone's menu: one glass card holding the item's name as its own card above the actions (iOS action sheets), the
-   rows inset by --list-pad so a pressed row is a tile concentric with the card; under it the foot bar */
-.sheet-card {
-  max-height: calc(100dvh - 2 * var(--inset));
-  padding: 8px;
-  border-radius: var(--r-surface);
-  box-shadow: var(--sh-glass);
-  overflow: auto;
-  transition: translate var(--dur-in) var(--ease-out);
-}
-@starting-style {
-  .sheet[open] > .sheet-card {
-    translate: 0 8px;
-  }
-}
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 10px 16px;
-  border-radius: var(--r-bar);
-  background: var(--surface);
-}
-.sheet-head h2 {
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: var(--fs-19);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-/* the sheet's foot bar (a menu's, or the pane's end bar) stands where the page's bottom bar does, so that bar steps out while
-   it shows; the sheet shrinks to leave it room and its card scrolls, so the foot never needs a scroll */
-.sheet[open]:has(> :is(.sheet-foot, .fm-controls)) {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.sheet > .sheet-card {
-  width: 100%;
-  min-height: 0;
-}
-.sheet > :is(.sheet-foot, .fm-controls) {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
-}
-.sheet-foot .btn {
-  min-height: 44px;
-  padding: 0 20px;
-}
-
-/* The one loading part (core/loader.js, design.md section 6). Under reduced transparency the glass is --surface, so
-   the fill and the sheen's band (--tint, --band) turn ink. */
-.loader {
-  --tint: var(--glass);
-  --band: var(--sheen);
-  position: relative;
-  display: block;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--g1);
-}
-@media (prefers-reduced-transparency: reduce) {
-  .loader {
-    --tint: var(--ink-a10);
-    --band: var(--ink-a08);
-  }
-}
-.loader > *,
-.loader::after {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-/* A request in flight under a panel's or a dock bar's own words (core/loader.js setBusy): under its face, over its
-   whole box. */
-:is(.panel, .fm-bar) > .loader {
-  position: absolute;
-  z-index: var(--z-under);
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-/* A held button (core/loader.js holdButton: a running retry, an Approve waiting on its uploads) is its own progress bar:
-   the black button is the track and the loader's fill, light on ink, runs left to right under its label; the loader's
-   own grey ground and glass would wash it out. Tabular figures keep the label still as the share counts. The selector
-   outweighs base.css's faded aria-disabled: busy, not unavailable. Reduced motion: base.css's net makes the fill step. */
-.is-held[aria-disabled="true"] {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  opacity: 1;
-  font-variant-numeric: tabular-nums;
-  cursor: progress;
-}
-.is-held > .loader {
-  --tint: color-mix(in srgb, var(--surface) 20%, transparent);
-  --band: color-mix(in srgb, var(--surface) 28%, transparent);
-  position: absolute;
-  z-index: var(--z-under);
-  inset: 0;
-  border-radius: inherit;
-  background: none;
-  pointer-events: none;
-}
-.is-held > .loader > .glass {
-  display: none;
-}
-.loader-thumb {
-  object-fit: cover;
-}
-.loader-fill {
-  background: var(--tint);
-  transform: scaleX(var(--progress, 0));
-  transform-origin: left;
-  transition: transform var(--dur-in) var(--ease-out);
-}
-.loader::after {
-  content: "";
-  background: linear-gradient(100deg, transparent 32%, var(--band) 50%, transparent 68%) 100% 0 / 300% 100% no-repeat;
-  animation: sheen 2.2s linear infinite;
-}
-/* A 1 s sweep, the first 45 percent of 2.2 s, then a rest (design.md section 8). */
-@keyframes sheen {
-  0% {
-    background-position: 100% 0;
-    animation-timing-function: var(--ease-out);
-  }
-  45%,
-  100% {
-    background-position: 0 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .loader::after {
-    content: none;
-  }
-}
 
 /* One list row, concentric in a --r-list box padded --list-pad (design.md section 6). The 2 px border is
    transparent until focus, so focus never moves the layout. */
 .item,
-.handle,
 .row {
   --r-row: calc(var(--r-list) - var(--list-pad));
   position: relative;
@@ -368,18 +86,14 @@
   padding: 6px;
   border: 2px solid transparent;
   border-radius: var(--r-row);
+  background: none;
   color: inherit;
   text-align: left;
   text-decoration: none;
 }
 .item,
-.handle,
 :is(label, button, a).row {
   cursor: pointer;
-}
-.item,
-.row {
-  background: none;
 }
 .item:focus-visible,
 :is(a, button).row:focus-visible {
@@ -395,7 +109,7 @@
   border-radius: calc(var(--r-row) - 8px);
   background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 0 0 1px var(--hairline);
+  box-shadow: var(--sh-edge);
   object-fit: cover;
 }
 .thumb.fit {
@@ -416,7 +130,7 @@ img.thumb.loading {
   height: 44px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--r-card);
+  border-radius: var(--r-btn);
   background: none;
   color: inherit;
   font: inherit;
@@ -441,15 +155,14 @@ img.thumb.loading {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The page a swap (core/motion.js) fades away, laid over the incoming one. */
-.swap-last {
-  position: absolute;
-  inset: 0;
+/* A link's row shows its whole host, however long (LINK-01): its end says whose site it is. */
+a > .row-text > .small {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .row-text {
   display: flex;
   flex-flow: column;
-  gap: 2px;
   flex: 1;
   min-width: 0;
 }
@@ -464,6 +177,10 @@ img.thumb.loading {
   font-weight: 600;
   line-height: 1.3;
 }
+/* a file name's extension (core/name.js), quieter than the name */
+.name-ext {
+  color: color-mix(in srgb, var(--g2) 70%, var(--surface));
+}
 .items,
 .list {
   display: grid;
@@ -471,13 +188,6 @@ img.thumb.loading {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-/* The links under one inset rule, 8 clear of the rows on both sides (the grid gap 2 + 6 above; 1 for the rule + 9
-   below). */
-.split {
-  margin-top: 6px;
-  padding-top: 9px;
-  box-shadow: inset 0 1px var(--hairline);
 }
 /* Selected and hover are a light fill, never ink: a link row is never selected, only hovered. */
 @media (hover: hover) and (pointer: fine) {
@@ -489,9 +199,13 @@ img.thumb.loading {
 :is(.item, a.row) > .icon:last-of-type {
   color: var(--muted);
 }
-/* The current item's tint, after the hover wash so it holds under a pointer. */
+/* The current item's tint, after the hover wash so it holds under a pointer. A bar at its start stands in for the
+   tint in forced colors alone (below); files.css draws it on a picked row too. */
+:root {
+  --pick-bar: none;
+}
 :is(.item, .row)[aria-current] {
-  background: var(--sel);
+  background: var(--pick-bar), var(--sel);
 }
 /* One page title step; a short window steps it down so the field and the actions keep their place. */
 .title {
@@ -504,41 +218,12 @@ img.thumb.loading {
     font-size: var(--fs-34);
   }
 }
-/* A result centers title, line and Done as one group; where the band shows, Done keeps it. */
-.is-ended .column {
-  text-align: center;
-}
-/* ---- /a and /code ---- */
-.column {
-  display: flex;
-  flex-flow: column;
-  width: 100%;
-  max-width: 480px;
-  min-height: 100vh;
-  min-height: 100dvh;
-  margin: 0 auto;
-  padding: calc(var(--inset) + var(--frame-h) + var(--space-5)) max(var(--pad), env(safe-area-inset-right))
-    calc(var(--inset) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left));
-}
-.flow {
-  display: flex;
-  flex-flow: column;
-  gap: var(--space-4);
-}
-.flow > .title + :is(.body, .sub) {
-  margin-top: -8px;
-}
 .skel {
   background: var(--g1);
   border-radius: var(--r-chip);
 }
-.skel-title {
-  height: 36px;
-  width: 70%;
-}
 .body,
-.sub,
-.scope {
+.sub {
   color: var(--muted);
 }
 .body {
@@ -548,170 +233,20 @@ img.thumb.loading {
 .body:empty {
   display: none;
 }
-.scope {
-  margin-top: var(--space-3);
-  font-size: var(--fs-14);
-}
-/* core/toast.js's stack (a popover in the top layer) holds the toasts and core/pill.js's upload pill: newest nearest the
-   bottom edge, centered; --toast-lift clears the panel. A short landscape screen has no room under the page's centered
-   column, so the stack moves to its right edge and runs sideways. */
-.toast-stack {
-  /* the plain glass, kept for a tone to mix into (a toast cannot read the --glass it redefines) */
-  --glass-plain: var(--glass);
-  --glass-plain-solid: var(--glass-solid);
-  position: fixed;
-  inset: auto 0 calc(var(--inset) + env(safe-area-inset-bottom) + var(--toast-lift, 0px));
-  display: flex;
-  flex-flow: column;
-  gap: var(--space-2);
-  align-items: center;
-  width: auto;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-  border: 0;
-  background: none;
-  color: inherit;
-  pointer-events: none;
-}
-.toast-stack > * {
-  pointer-events: auto;
-}
-@media (max-height: 500px) {
-  .toast-stack {
-    flex-flow: row;
-    justify-content: flex-end;
-    align-items: flex-end;
-    inset-inline: var(--pad);
-  }
-  /* Side by side they share the width: each gives way (its words ellipsize) rather than the row leaving the screen, and
-     only the newest three show. */
-  .toast-stack > :is(.toast, .up-pill) {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .toast-stack > :nth-last-child(n + 4) {
-    display: none;
-  }
-}
-/* A row of the library (.item): a 40 px tile, the words, every step concentric. The glass is --r-bar; the tile steps in
-   8 px, a 44 px button 6 px, so each corner follows. A toast's action is its own ink glass beside the words, as tall and
-   as round as they are (.toast-act). */
-:is(.toast-face, .toast-act, .up-pill) {
-  display: flex;
-  gap: var(--space-4);
-  align-items: center;
-  padding: 8px;
-  border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
-  color: inherit;
-}
-/* The glass parts move, never the .toast holding them: an animated opacity on a parent makes it the backdrop root, and
-   the glass inside would blur nothing. */
-:is(.toast > *, .up-pill) {
-  animation: toast-in var(--dur-in) var(--ease-out) both;
-}
-:is(.toast.out > *, .up-pill.out) {
-  animation: toast-out var(--dur-out) var(--ease-out) both;
-}
-:is(.toast, .up-pill) :is(.thumb, .up-tile) {
-  border-radius: calc(var(--r-bar) - 8px);
-}
-.toast {
-  display: flex;
-  gap: var(--space-2);
-  width: fit-content;
-  max-width: min(calc(100% - 2 * var(--pad)), 480px);
-}
-.toast-face {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-/* Words that end the glass get the toast's breathing room; a pill whose slot holds a button keeps 8 px, concentric. */
-:is(.toast-face, .up-pill:has(> .up-slot:empty)) {
-  padding-right: var(--space-5);
-}
-.toast-act {
-  --glass: color-mix(in srgb, var(--ink) 70%, transparent);
-  --glass-solid: var(--ink);
-  flex: none;
-  min-height: 56px;
-  padding: 0 var(--space-5);
-  border: 0;
-  color: var(--surface);
-  font-weight: 600;
-}
-.toast-text {
-  display: flex;
-  flex: 1;
-  flex-flow: column;
-  justify-content: center;
-  min-width: 0;
-  line-height: 1.3;
-}
-/* A long file name ends in an ellipsis; .toast-live still reads the whole line. */
-.toast strong {
-  overflow: hidden;
-  font-size: var(--fs-15);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.toast-text > span {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--fs-13);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-.toast-text > span:empty {
-  display: none;
-}
-/* A file name gives way in the middle (core/toast.js splitName): the head ellipsizes, the end and extension stay. */
-.toast-text > .named {
-  display: flex;
-}
-/* pre, not nowrap: a space where the name splits ("02 Quarterly |Report.pdf") ends the head, and nowrap drops it */
-.toast-text > .named .head {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-}
-.toast-text > .named .tail {
-  white-space: pre;
-}
-/* Tones tint the words' glass and the tile with the chip colors; the action's glass stays plain. info is the plain white
-   glass. The reduced-transparency surface keeps the tint. */
-.toast[data-tone="success"] {
+/* The three tones of a toast (toast.css), of the message part (message.css) and of a card's head (head.css). */
+:is(.toast, .msg, .head)[data-tone="success"] {
   --tone: var(--mint);
   --tone-ink: var(--mint-ink);
 }
-.toast[data-tone="warning"] {
+:is(.toast, .msg, .head)[data-tone="warning"] {
   --tone: var(--amber);
   --tone-ink: var(--amber-ink);
 }
-.toast[data-tone="error"] {
+:is(.toast, .msg, .head)[data-tone="error"] {
   --tone: var(--rose);
   --tone-ink: var(--rose-ink);
 }
-.toast[data-tone]:not([data-tone="info"]) > .toast-face {
-  /* the tint at the plain glass's own see-through (0.62, --glass), so a tone never reads more solid than white; a toast
-     standing in the page, not the stack, has no --glass-plain-solid and takes white */
-  --glass: color-mix(in srgb, color-mix(in srgb, var(--tone) 40%, white) 62%, transparent);
-  --glass-solid: color-mix(in srgb, var(--tone) 40%, var(--glass-plain-solid, white));
-}
-.toast[data-tone]:not([data-tone="info"]) .thumb {
-  background: var(--tone);
-  color: var(--tone-ink);
-  box-shadow: none;
-}
-@media (prefers-reduced-transparency: reduce) {
-  .toast[data-tone]:not([data-tone="info"]) > .toast-face {
-    background: color-mix(in srgb, var(--tone) 40%, var(--surface));
-  }
-}
+/* What a screen reader hears of a toast (core/toast.js): in the page, unseen, from the script's start. */
 .toast-live {
   position: fixed;
   width: 1px;
@@ -719,18 +254,6 @@ img.thumb.loading {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 /* The card's width, so a long name ellipsizes. */
 .list {
@@ -756,101 +279,9 @@ img.thumb.loading {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
-/* Side by side the primary is last; stacked, first. */
-.actions,
-.buttons {
-  display: flex;
-  flex-flow: column-reverse;
-  gap: var(--space-2);
-}
-.actions {
-  flex: none;
-  flex-flow: column;
-  margin-top: var(--space-5);
-}
-/* A page's action bar, the .fm-bar shape (library-chrome.css): glass, 6 in, concentric buttons. The DOM has the primary
-   first, so a reversed row puts it last (right); where both cannot hold their words in one row it wraps, the primary
-   above. The words are never cut. */
-:is(form, #step) > .actions {
-  flex-flow: row-reverse wrap;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-bar);
-  background: var(--bar-glass);
-  -webkit-backdrop-filter: var(--glass-soft-filter);
-  backdrop-filter: var(--glass-soft-filter);
-  box-shadow: var(--sh-glass);
-}
-:is(form, #step) > .actions > .btn {
-  flex: 1 1 0;
-  min-width: max-content;
-}
-/* The band, written here once for every file (base.css lists the breakpoints): /a's buttons stay in reach, a result
-   above Done is centered; the remote's list scrolls inside itself, held at two rows, with the spacer keeping the section
-   gap under it, the preview --inset over the panel, and the notes box taking what is left above the panel (16 above it,
-   the gap the slide leaves; the slide's shadow falls on the page, so the box stacks over it). */
-@media (max-width: 639.98px), (max-height: 599.98px) and (max-width: 899.98px) {
-  .column:has(> .actions > .bubbles) {
-    height: 100dvh;
-  }
-  .column:has(> .actions > .bubbles) > .list {
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .column:has(> .actions > .bubbles) > .list:has(> li + li) {
-    min-height: calc(var(--row) * 2 + var(--list-pad) * 2);
-  }
-  .column:has(> .actions > .bubbles)::after {
-    margin-top: auto;
-  }
-  .column > .actions:has(> .bubbles) {
-    margin-top: 0;
-  }
-  .column > .preview {
-    order: 2;
-    margin: 0 0 var(--inset);
-  }
-  .column > .notes {
-    order: 2;
-    flex: 1 1 0;
-    min-height: 6em;
-    height: auto;
-    margin: 0 0 var(--space-4);
-  }
-  .is-ended .flow {
-    position: fixed;
-    inset: 0;
-    display: grid;
-    place-content: center;
-    padding: var(--pad);
-  }
-  /* The floating glass panel (.panel). The spacer keeps it 24 under the content once the page is scrolled to the end. */
-  .page-phone .panel {
-    order: 2;
-  }
-  .page-phone .panel:not(:has(> :not([hidden]))) {
-    display: none;
-  }
-  .page-phone .column::after {
-    content: "";
-    order: 1;
-    flex: none;
-    height: 24px;
-  }
-  /* Just above the panel, whatever it holds: phone.js measures it. */
-  .page-phone:has(.actions > :not([hidden])) {
-    --toast-lift: calc(var(--panel, 68px) + 8px);
-  }
-}
-/* The number tile, the room screen's and the phone's: the screen's rounded white card, lifted, its number centered at
-   0.4 of the tile's side (--num-side; the screen sets it from the card, fitQr's --qr), in the page's own face with
+/* The number to tap, the room screen's and the phone's: centered at 0.4 of its tile's side (--num-side; the screen sets it from the code's --qr), in the page's own face with
    tabular figures, so the room and the phone read the same digits. It lands with match-in; reduced motion: base.css's
    net stills it. */
-.num-tile {
-  border-radius: var(--r-stage);
-  background: var(--surface);
-  box-shadow: var(--sh-frame);
-}
 .num {
   font-size: calc(var(--num-side) * 0.4);
   font-weight: 600;
@@ -864,140 +295,23 @@ img.thumb.loading {
     transform: scale(0.8);
   }
 }
-/* Approved hides Back: its first content at --inset, mirroring the panel. */
-@media (max-width: 899.98px) {
-  .page-phone:not(.is-ended):has(#back[hidden]) .column {
-    justify-content: flex-start;
-    padding-top: var(--inset);
-  }
-}
-/* Its complement: buttons on the page, no fill, the column centered (in a short window that would push them past the fold). */
-@media (min-width: 640px) and (min-height: 600px), (min-width: 900px) {
-  .page-phone .column {
-    justify-content: center;
-    padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
-  }
-  .page-phone .panel {
-    position: relative;
-    bottom: auto;
-    margin-top: var(--space-5);
-    padding: 0;
-    background: none;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-/* A page action is .btn's 52, a text one .btn.text's 44; nothing here sets a height, so the pick's choices keep theirs. */
-.actions .btn {
-  flex: 1;
-}
-@media (min-width: 640px) {
-  /* Wraps: four overflow the 480 column in one row, so the text pair takes a row over the buttons. */
-  .buttons {
-    flex-flow: wrap;
-    align-items: center;
-  }
-  .actions .text {
-    flex: none;
-  }
-  .buttons > .text:first-child {
-    margin-left: -12px;
-  }
-}
-@media (min-width: 900px) {
-  .column:has(> .list:not([hidden])) {
-    display: grid;
-    height: 100vh;
-    height: 100dvh;
-    max-width: 1040px;
-    padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
-    grid-template: 1fr auto auto auto 1fr / minmax(0, 400px) minmax(0, 1fr);
-    grid-template-areas: ". list" "flow list" "scope list" "actions list" ". list";
-    column-gap: 64px;
-  }
-  .column:has(> .list:not([hidden])) .title {
-    font-size: var(--fs-48);
-  }
-  .column > .flow {
-    grid-area: flow;
-  }
-  .column > .list {
-    grid-area: list;
-    align-self: center;
-    max-height: 100%;
-    margin: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .column > .scope {
-    grid-area: scope;
-  }
-  .column > .actions {
-    grid-area: actions;
-  }
-}
-/* A short window spends no bar-height of paper under the list, so it shows more rows. */
-@media (min-width: 900px) and (max-height: 599.98px) {
-  .column:has(> .list:not([hidden])) {
-    padding-bottom: var(--inset);
-  }
-}
-/* The block sits in the middle of the viewport: the bottom pad is made the top's, which clears the bar. */
-.column:is(.auth, :has(> .code-form)) {
-  justify-content: center;
-  padding-bottom: calc(var(--inset) + var(--frame-h) + var(--space-5));
-}
-.code-form {
-  margin-top: var(--space-4);
-}
-.paste-row {
-  display: flex;
-  gap: var(--space-2);
-}
-.field,
-.paste {
+.field {
   height: 56px;
   border: 0;
   border-radius: var(--r-field);
   background: var(--surface);
-  box-shadow: inset 0 0 0 1.5px var(--g2);
+  box-shadow: inset 0 0 0 1px var(--field-line);
 }
-.paste {
-  flex: none;
-  order: -1;
-  display: grid;
-  place-items: center;
-  width: 56px;
-}
-/* The one text field: neutral, as typed. `.code` is the access code's, set large in upper-case digits. */
+/* The one text field: neutral, as typed. The access code's is column.css's. */
 .field {
   width: 100%;
   min-width: 0;
   padding: 0 var(--space-4);
   font-size: var(--fs-17);
 }
-.field.code {
-  font-size: var(--fs-22);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-  text-transform: uppercase;
-}
 .field:focus {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--ink);
-}
-.field-error:not(.is-on) {
-  visibility: hidden;
-}
-.field-error {
-  display: flex;
-  line-height: 24px;
-  gap: var(--space-2);
-  /* 8 under the field; the bottom pulls Continue's own 24 up to the 8 the design gives it. */
-  margin: var(--space-2) 0 -16px;
-  font-weight: 600;
 }
 
 /* ---- Shared owners. Each concern has one rule here; the older class beside it is a surface still to move onto the new one. ---- */
@@ -1016,16 +330,12 @@ img.thumb.loading {
   color: var(--ink);
   cursor: pointer;
 }
-/* In a foot bar the close is a tile concentric with it: --r-card in --r-bar, 6 px in. */
-.sheet-foot .close {
-  border-radius: var(--r-card);
-}
-:is(.close, .up-press):focus-visible {
+.close:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
 
-/* The one controls bar: glass, a button's radius plus its padding. The phone's panel, the room screen's #controls and
+/* The one controls bar: glass, a button's radius plus its padding. The site's panels, the room screen's #stops and
    the Large View's .fm-controls are it; each page places its own. In order: count, primary, secondaries. */
 :is(.panel, .fm-controls) {
   display: flex;
@@ -1035,7 +345,16 @@ img.thumb.loading {
 }
 .fm-controls {
   align-items: center;
-  box-shadow: var(--sh-glass);
+}
+/* The shape of every bar of buttons: 6 in, its buttons concentric. The dock's (dock.css) and a sheet's foot (sheet.css) add
+   their own glass and place. */
+.fm-controls,
+.fm-bar,
+.sheet-foot {
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-btn-bar);
+  box-shadow: var(--sh-lift);
 }
 /* The page count: one line that keeps its width. */
 .dots {
@@ -1048,108 +367,43 @@ img.thumb.loading {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-/* The bottom panel floats --inset above the bottom and the safe area. */
-.panel {
-  position: sticky;
-  z-index: var(--z-panel);
-  bottom: calc(var(--inset) + env(safe-area-inset-bottom));
-  margin-top: auto;
-  box-shadow:
-    var(--glass-edge),
-    0 0 0 1px var(--hairline);
-}
 
-/* The one status chip: amber is not yet, mint is available, rose is stop (design.md, Ground and surfaces). */
-
-/* The one anchored menu (core/menu.js): clear glass in the list's shape, its rows concentric with it, placed by --left,
-   --top and --max-h from the slot's measure. A popover is `inset: 0; margin: auto` until it says otherwise. It rises in
-   and sinks out: the popover stays in the top layer until the transition ends (ui.js linger holds its node). */
-.menu {
-  position: fixed;
-  inset: auto;
-  left: var(--left, 0);
-  top: var(--top, 0);
-  display: grid;
-  width: max-content;
-  min-width: 240px;
-  max-height: var(--max-h, none);
-  margin: 0;
-  padding: var(--list-pad);
-  overflow: auto;
-  border: 0;
-  border-radius: var(--r-bar);
-  box-shadow: var(--sh-glass);
-  color: var(--ink);
-  transform-origin: top left;
-  opacity: 0;
-  translate: 0 8px;
-  transition:
-    opacity var(--dur-out) var(--ease-out),
-    translate var(--dur-out) var(--ease-out),
-    overlay var(--dur-out) allow-discrete,
-    display var(--dur-out) allow-discrete;
-}
-.menu:popover-open {
-  opacity: 1;
-  translate: 0 0;
-  transition-duration: var(--dur-enter);
-}
-@starting-style {
-  .menu:popover-open {
-    opacity: 0;
-    translate: 0 8px;
-  }
-}
-/* a group divider, inset to the rows' text so it reads as a pause, not a box edge; every menu, on every page */
-.menu hr {
-  margin: 4px 10px;
-  border: 0;
-  border-top: 1px solid var(--hairline);
-}
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--r-field);
-  background: none;
-  font-size: var(--fs-16);
-  text-align: left;
-  cursor: pointer;
-  /* One resting offset: a focus ring appearing never moves it. */
-  outline-offset: -2px;
-}
-.menu-item .icon {
-  color: var(--muted);
-}
-.menu-item.danger {
-  color: var(--rose-ink);
-}
-.menu-item[aria-disabled="true"] {
-  opacity: 0.38;
-  cursor: default;
-}
-.menu-item[aria-checked="false"]:not(.has-glyph) .icon,
-.menu-item.has-glyph[aria-checked="false"] .icon:last-child {
-  visibility: hidden;
-}
-/* a glyph leads, so the tick is the last icon, at the end */
-.menu-item.has-glyph[aria-checked] .icon:last-child {
-  margin-left: auto;
-}
-.menu-item:focus-visible {
-  outline: 2px solid var(--ink);
-}
-@media (hover: hover) and (pointer: fine) {
-  .menu-item:not([aria-disabled="true"]):hover {
-    background: var(--wash);
-  }
-}
 /* Forced colors drop shadows and fills: what stood on its shadow gets an edge (the site's pages: site.css). */
 @media (forced-colors: active) {
-  :is(.glass, .btn, .chip, .framed, .num-tile) {
+  :is(.glass, .btn, .chip, .framed, .num-tile, .field, .fm-search, .msg, .plate),
+  .fm-box::after {
     border: 1px solid;
+  }
+  /* weighs more than its own sheet's border: 0, which loads later */
+  :root .fm-dialog .fm-field {
+    border: 1px solid;
+  }
+  /* A clear border is drawn here too: a row at rest hides its own, so a ring shows, and a picked one takes Highlight. */
+  .item,
+  .row {
+    border-color: Canvas;
+  }
+  :is(.item, .row)[aria-current],
+  .fm-row.is-sel {
+    border-color: Highlight;
+  }
+  :root {
+    --pick-bar: linear-gradient(Highlight 0 0) left / 6px 100% no-repeat border-box;
+  }
+  /* Focus shown by a shadow or a border's color is lost: a ring. (0,5,0), so it beats the unkeyed dialog's outline: none
+     above (0,4,0) and those of later sheets (0,3,0 at most). */
+  :root:root
+    :is(
+      .field:focus,
+      .fm-field:focus,
+      .fm-search:focus-within,
+      .fm-rename:focus,
+      .menu-item:focus-visible,
+      .item:focus-visible,
+      :is(a, button).row:focus-visible,
+      .keyed .fm-row:focus-visible
+    ) {
+    outline: 2px solid;
+    outline-offset: -2px;
   }
 }

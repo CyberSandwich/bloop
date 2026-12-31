@@ -4,9 +4,13 @@
 /** Most pinned items, and longest id. */
 const PINS_MAX = 100;
 const ID_MAX = 64;
+/** Preselected marks have no limit a person meets; this only bounds what is stored (a folder is one mark). */
+const PRESELECTED_MAX = 1000;
+/** The longest save in bytes: every mark at the longest id, and room for the rest. */
+export const PREFS_BYTES = 80 * 1024;
 
 /** The sidebar's types (`formats.group`, and "links"), in the order a new account lists them: what bloop is for first. */
-export const TYPES = ["presentations", "links", "images", "videos", "documents", "spreadsheets", "other"];
+export const TYPES = ["presentations", "modules", "links", "images", "videos", "documents", "spreadsheets", "other"];
 
 const COLUMNS = ["mod", "size", "kind", "created", "presented", "slides"];
 const SORTS = {
@@ -34,18 +38,24 @@ const isSort = (value, keys) => {
   return typeof key === "string" && keys.includes(key) && (dir === 1 || dir === -1);
 };
 
+const isId = (/** @type {string} */ id) => id.length >= 1 && id.length <= ID_MAX;
+
 /** @type {Record<string, (value: unknown) => boolean>} */
 const CHECKS = {
   sort: (v) => isSort(v, SORTS.sort),
   trashSort: (v) => isSort(v, SORTS.trashSort),
   cols: (v) => listOf(v, (c) => COLUMNS.includes(c), COLUMNS.length),
   types: (v) => listOf(v, (t) => TYPES.includes(t), TYPES.length),
-  pins: (v) => listOf(v, (id) => id.length >= 1 && id.length <= ID_MAX, PINS_MAX),
+  pins: (v) => listOf(v, isId, PINS_MAX),
+  // Files, links and folders that come ticked when the phone chooses what to show.
+  preselected: (v) => listOf(v, isId, PRESELECTED_MAX),
+  // The card that says what Your Page is, dismissed for good.
+  pageIntro: (v) => v === "dismissed",
 };
 
 /**
- * Whether `raw` is a preferences object: sort, trashSort, cols, types and pins, any of them, each within its caps and
- * nothing else. A page's save may carry only what changed.
+ * Whether `raw` is a preferences object: sort, trashSort, cols, types, pins, preselected and pageIntro, any of them, each
+ * within its caps and nothing else. A page's save may carry only what changed.
  * @param {unknown} raw
  */
 export const isPrefs = (raw) =>

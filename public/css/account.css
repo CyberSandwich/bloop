@@ -1,0 +1,333 @@
+/* What Settings and Admin share, after base.css, components.css and auth.css: the white card, one row for every list, and the
+   fields a card or a question holds. Where they stand is sections.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+.bar > #help {
+  margin-left: auto;
+}
+
+/* While a toast with a button waits, the page's last card can scroll clear over it: it is two buttons high on a phone. */
+body:has(> .toast-stack .toast-act) > .fm-app {
+  padding-bottom: calc(2 * var(--inset) + 128px + env(safe-area-inset-bottom));
+}
+
+/* ---- The card: the shared card's room and corner (head.css `.plate`), the rows' concentric in it ---- */
+.card,
+#view:empty::before {
+  --r-plate: calc(var(--btn-h) / 2 + var(--space-3));
+  border-radius: var(--r-plate);
+  background: var(--surface);
+  box-shadow: var(--sh-line);
+}
+.card {
+  container-type: inline-size;
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+}
+.card > .small {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  font-size: var(--fs-15);
+}
+/* Buttons stand flat on a card, as on the log-in card: full on a phone, their own width beside it. */
+.card > .actions {
+  flex-flow: row wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+}
+.card > .actions > .btn {
+  flex: 0 1 auto;
+}
+/* What a field or a look leads to is at the right, the lesser one far left; it comes first in the page, as in every bar
+   (column.css). */
+.card > .actions:has(> .primary),
+.owner-looks .owner-acts {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+@container (max-width: 420px) {
+  .card > .actions > .btn {
+    flex: 1 1 0;
+    min-width: max-content;
+  }
+}
+/* Still loading: a card's box that breathes, as the Library's rows do. */
+#view:empty::before {
+  content: "";
+  display: block;
+  height: 280px;
+  margin-top: var(--space-4);
+  animation: card-pulse 1600ms ease-in-out infinite;
+}
+@keyframes card-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #view:empty::before {
+    animation: none;
+  }
+}
+
+/* ---- The row: words, then what acts on them. Nothing is cut: a line wraps, and an action that does not fit beside the words
+   stands under them, at the row's end as beside them ---- */
+.card .row {
+  --r-row: calc(var(--r-plate) - var(--space-3));
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-3);
+  padding: 6px;
+}
+.card .row-text {
+  flex: 1 1 116px;
+}
+.card .row-name {
+  display: block;
+  overflow: visible;
+}
+.card .row-text > .small {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.card .row > .chip {
+  flex: none;
+  padding-block: var(--space-1);
+  font-size: var(--fs-14);
+}
+.card .row-text .chip {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding-block: 1px;
+  overflow-wrap: normal;
+}
+:is(.card .row, .card-head) > .btn {
+  flex: none;
+}
+/* The column's own gap parts every line of a row alike. */
+.row-text > :is(.owner-words, .owner-stops) {
+  margin-top: 0;
+}
+.card .row:has(> .select) > .row-text {
+  flex-basis: 64px;
+}
+.row-end {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* A report's own words: ink, at reading size, whole. */
+.row-detail {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.card .row:has(.row-detail) {
+  padding-block: var(--space-2);
+}
+/* Where only the menu stands beside the words, it stays there at every width. */
+.card .row:has(> .row-act):not(:has(> :is(.btn, .select, .toggle))) > .row-text {
+  --room: calc(100% - var(--tile, 0px) - 44px - 2 * var(--space-3) - 1px);
+  flex-basis: 0;
+}
+/* One short button and nothing else stays beside them too. */
+.card > .owner-at.row:not(:has(> .row-act)) > .row-text {
+  flex-basis: 116px;
+}
+@container (max-width: 420px) {
+  .card
+    .row:is(.is-long, :has(> .btn ~ .btn), :has(> .select):has(> .row-text > .small)):has(> :is(.btn, .select, .toggle))
+    > .row-text {
+    flex-basis: 100%;
+  }
+  .card .row:has(> .btn) + .row {
+    margin-top: var(--space-2);
+  }
+  /* The words stay beside their tile. */
+  .card .row:is(.is-long, :has(> .btn ~ .btn)):has(> .thumb):has(> .btn) > .row-text {
+    flex-basis: calc(100% - 40px - var(--space-3) - 1px);
+  }
+}
+/* On the narrowest the words have the tile's room, and an address the whole row, so it breaks once at most. */
+@container (max-width: 270px) {
+  .card .row:has(> .btn ~ .row-act) > .row-text {
+    flex-basis: 100%;
+  }
+  .card .row > .thumb {
+    display: none;
+  }
+}
+/* On a phone a switch stands beside its name, as the menus do; the name's longest word (Downloads) stays whole. */
+@container (max-width: 306px) {
+  .card .row:has(> .toggle) > .row-text {
+    flex-basis: 86px;
+  }
+}
+/* A report is read whole before it is answered: its words have the row, the answers the next. */
+@container (max-width: 640px) {
+  .card .row:has(.row-detail):has(> .btn) > .row-text,
+  .card > .owner-at.row:not(:has(> .row-act)):has(> .owner-either) > .row-text {
+    flex-basis: 100%;
+  }
+  .card .row:is(:has(.row-detail):has(> .btn), :has(> .owner-either)) + .row {
+    margin-top: var(--space-2);
+  }
+}
+/* What is seldom needed, folded under one row: its sign points right while shut and down while open (admin/kit.js). */
+.fold {
+  display: grid;
+  row-gap: 0;
+}
+.card .row.fold-head {
+  flex-wrap: nowrap;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.fold-head > .icon {
+  flex: none;
+  margin-inline: 10px;
+  color: var(--ink-2);
+}
+.fold-head[aria-expanded="true"] > .icon {
+  rotate: 90deg;
+}
+.more {
+  display: grid;
+  margin-top: var(--space-4);
+}
+@media (min-width: 640px) {
+  .more {
+    justify-content: center;
+  }
+}
+
+/* ---- Fields in a card and in a question ---- */
+/* Its field and button stand level with those over them. */
+.card > .copy-frame {
+  padding-top: var(--space-3);
+  & > .small {
+    margin: 0;
+    padding-inline: var(--space-3);
+  }
+}
+/* One field and the button that uses it, right beside it; under it where the field would lose its words. */
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  & > .field {
+    flex: 999 1 220px;
+    width: auto;
+    min-width: 0;
+  }
+  & > .btn {
+    flex: 1 0 auto;
+  }
+}
+.card-head > .small {
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+/* A field under its own words, which stay while it is filled in. */
+.labeled {
+  display: grid;
+  gap: var(--space-1);
+}
+.labeled > span:first-child {
+  padding-inline: var(--space-3);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.45;
+}
+/* As on the log-in card: as high and as round as the button beside or under it. */
+.card .field {
+  height: var(--btn-h);
+  border-radius: calc(var(--r-btn-bar) - 6px);
+}
+.copy-frame .paste-row {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: var(--space-2);
+}
+/* The link takes the room, as an address does in `.field-row`. */
+.copy-frame .field {
+  flex: 999 1 200px;
+}
+.copy-frame .btn {
+  flex: 1 0 auto;
+}
+.card .row > .select {
+  flex: none;
+  width: clamp(140px, 50cqw, 168px);
+}
+.row .field {
+  width: 100%;
+  font-size: var(--fs-15);
+  text-overflow: ellipsis;
+}
+/* Every field of a question reads from the left, a code's too, as on Log In (`body`: over dialog.css, which comes later). */
+body .fm-dialog .field {
+  text-align: left;
+}
+
+/* On or off (js/auth/sides.js). */
+.toggle {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--ink) 18%, var(--surface));
+  cursor: pointer;
+  transition: background-color var(--dur-in) var(--ease-out);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: var(--sh-tile);
+    transition: translate var(--dur-in) var(--ease-out);
+  }
+  &[aria-checked="true"] {
+    background: var(--mint-ink);
+    &::after {
+      translate: 20px 0;
+    }
+  }
+  &:disabled:not([aria-busy]) {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+/* Forced colors drop shadows and fills: the card keeps an edge, a switch its knob. */
+@media (forced-colors: active) {
+  .card {
+    border: 1px solid;
+  }
+  .toggle {
+    border: 1px solid ButtonText;
+    &::after {
+      background: ButtonText;
+    }
+    &[aria-checked="true"] {
+      background: Highlight;
+    }
+  }
+}

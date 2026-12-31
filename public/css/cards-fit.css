@@ -1,0 +1,86 @@
+/* A page of cards in a window too low for all of it: core/card-fit.js tries the ways and adds one word after another. After
+   mark.css and code.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by word, not by selector weight */
+@media (min-width: 900px) {
+  /* side by side the cards take the mark's room (mark.css) themselves */
+  body[data-fit~="beside"] {
+    column-gap: 0;
+    > #mascot {
+      display: none;
+    }
+    > .column.auth-card.auth-card {
+      width: 680px;
+    }
+  }
+}
+@media (max-height: 539.98px) and (min-width: 660px) {
+  /* the cards fit between Back and Help, so they keep the window's middle */
+  body[data-fit] {
+    padding-block: var(--space-3);
+  }
+}
+/* `between`: the cards stand between Back and Help, which are their icons there. */
+body[data-fit~="between"] {
+  padding: var(--space-3) calc(var(--inset) + var(--frame-h) + var(--space-2));
+  > .column.auth-card.auth-card {
+    align-self: center;
+  }
+  > .bar > .framed:not(.square):has(> .icon) {
+    width: var(--frame-h);
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    > .icon {
+      display: block;
+    }
+  }
+}
+/* `line`: the field and its button share a row. */
+[data-fit~="line"] .code-step > .ways {
+  flex-direction: row;
+  > .code-box {
+    flex: 1 1 0;
+  }
+  > .btn {
+    flex: none;
+    padding-inline: var(--space-4);
+    > .icon {
+      display: none;
+    }
+  }
+}
+/* `aside`: the head and its button share a row. */
+[data-fit~="aside"] #card {
+  flex-direction: row;
+  align-items: center;
+  > .head {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  > #step {
+    flex: none;
+  }
+}
+[data-fit~="aside"][data-fit~="beside"] .ground {
+  align-self: center;
+}
+/* `beside`: the head at the left of the field. */
+[data-fit~="beside"] > .column.auth-card.auth-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  max-width: 680px;
+}
+/* `small`: controls as small as a tap allows. */
+[data-fit~="small"] {
+  --btn-h: 44px;
+  --frame-h: 44px;
+  --inset: 8px;
+  --r-btn-bar: calc(var(--btn-h) / 2 + 6px);
+  --pad-in: var(--space-2);
+  --tile: var(--btn-h);
+  --mark: 24px;
+  --head-line: 0px;
+  --fs-head: var(--fs-15);
+  --fs-line: var(--fs-13);
+  --lh-line: 1.35;
+}

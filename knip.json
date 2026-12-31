@@ -2,12 +2,18 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
     "public/js/*.js",
-    "public/dev/{states,stage,frame,fit}.js",
+    "public/dev/{states,stage,frame,fit,module,drag,smooth,sweep,tick}.js",
+    "public/dev/homepage/home.js",
     "public/js/player/frame.js",
     "public/js/core/{animated,steps}.js",
+    "public/js/modules/{index,rules,game}.js",
+    "public/js/modules/kit/*.js",
+    "public/js/modules/charts/index.js",
     "tools/*.mjs",
     "tools/smoke-live.js",
-    "test/**/*.test.ts"
+    "test/**/*.test.ts",
+    "test/browser/*.mjs",
+    "src/shared/contract/*.ts"
   ],
   "ignore": ["container/**", "public/js/vendor/**"],
   "tags": ["-@public"]

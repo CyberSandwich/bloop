@@ -36,6 +36,8 @@ addEventListener(
     if (shut.matches(":popover-open")) shut.hidePopover();
     shut = undefined;
     quiet = e.timeStamp + QUIET_MS;
+    // Eaten here, it does not reach the listener below: a right click over an open menu closes that and opens its own.
+    release();
   },
   true,
 );

@@ -5,6 +5,7 @@
 /** @import {Deps} from "./upload/deps.js" */
 /** @import {Batch, Rec, State} from "./upload/rec.js" */
 import { createApi } from "./api.js";
+import { placeBody } from "./place.js";
 import { browserDeps } from "./upload/deps.js";
 import { createEffects } from "./upload/effects.js";
 import { etaLeft, etaOf, etaStart } from "./upload/eta.js";
@@ -53,7 +54,7 @@ export function createUploader({ onChange, deps, guest = null }) {
   };
   /** @param {Rec} r the fill: confirmed plus in flight, never going back (UP-11) */
   const bump = (r) => {
-    let raw = r.rider ? r.rider.bytes : 0;
+    let raw = 0;
     for (const n of r.done) raw += span(r, n);
     for (const bytes of r.inflight.values()) raw += bytes;
     r.shown = Math.max(r.shown, Math.min(raw, r.size));
@@ -120,14 +121,11 @@ export function createUploader({ onChange, deps, guest = null }) {
     const began = d.now();
     const lost = r.lost;
     for (let again = 0; ; again++) {
-      const body = {
-        ...(r.rider ? { n: r.rider.n, etag: r.rider.etag, bytes: r.rider.bytes } : {}),
-        ...(r.onClash ? { onClash: r.onClash } : {}),
-      };
+      const body = r.onClash ? { onClash: r.onClash } : {};
       const res = await ask(r, () => call("POST", `${wire.base(r)}/complete`, body, {}, COMPLETE_MS));
       if (res.status === 400) {
-        // The server does not hold the parts the page counted: forget the rider and let the gaps be sent.
-        r.rider = null;
+        // The server does not hold the parts the page counted: ask which it has and let the gaps be sent.
+        r.done.clear();
         if (!(await sync(r))) await outage(r);
         return false;
       }
@@ -183,7 +181,8 @@ export function createUploader({ onChange, deps, guest = null }) {
             name: r.name,
             bytes: r.size,
             fingerprint: r.fp,
-            ...(r.folder ? { folderId: r.folder } : {}),
+            // "picture" is no folder: the page's own picture, in no list.
+            ...(r.folder === "picture" ? { space: "picture" } : placeBody(r.folder || null, "folderId", true)),
             ...(r.keepBoth ? { allowDuplicate: true } : {}),
           },
           { "Idempotency-Key": r.key },
@@ -207,13 +206,12 @@ export function createUploader({ onChange, deps, guest = null }) {
     const plan = planParts(r.size, b);
     if (!plan) return refuse(r, "service_down");
     r.plan = plan;
-    r.mode = b.mode === "proxy" ? "proxy" : "direct";
     for (const n of Array.isArray(b.done) ? b.done : [])
       if (Number.isInteger(n) && n >= 1 && n <= plan.length) r.done.add(n);
     // The page listed this upload as a paused row before the file was chosen again: that row is this file now.
     records = records.filter((x) => x === r || x.state !== "paused" || x.uploadId !== r.uploadId);
     if (typeof b.fileId === "string") r.fileId = b.fileId;
-    wire.keepUrls(r, b.urls, b.ttlMs);
+    wire.keepUrls(r, b.urls);
     // A different file chosen over a paused row: that row is closed, which frees its reserved bytes.
     if (r.pausedId && r.pausedId !== r.uploadId) void close(r.pausedId);
     bump(r);
@@ -255,10 +253,8 @@ export function createUploader({ onChange, deps, guest = null }) {
       id: nextId++,
       file: null,
       key: d.uuid(),
-      mode: "direct",
       plan: [],
       done: new Set(),
-      rider: null,
       urls: new Map(),
       inflight: new Map(),
       sending: new Set(),
@@ -274,7 +270,6 @@ export function createUploader({ onChange, deps, guest = null }) {
       nudges: new Set(),
       ends: new Set(),
       before: "queued",
-      rejected: 0,
       minting: null,
       lost: 0,
       eta: etaStart(),
@@ -308,9 +303,10 @@ export function createUploader({ onChange, deps, guest = null }) {
      * @param {string} [folder] the library folder they are added to
      * @param {ReadonlySet<object>} [replacing] the files the person chose to Replace over a file of the same name (the
      *   page asked, with the library's clash dialog; a file it skipped is not passed)
+     * @param {boolean} [twice] stored even where the owner already has these bytes, with no question
      * @returns {number[]} their ids
      */
-    add(files, folder, replacing) {
+    add(files, folder, replacing, twice) {
       // A batch that has ended is replaced by the new one; paused rows stay.
       if (records.every(ended)) {
         records = records.filter((r) => r.state === "paused" || r.state === "unsettled" || r.state === "duplicate");
@@ -325,6 +321,7 @@ export function createUploader({ onChange, deps, guest = null }) {
           state: "queued",
           ...(folder ? { folder } : {}),
           ...(replacing?.has(file) ? { onClash: /** @type {const} */ ("replace") } : {}),
+          ...(twice ? { keepBoth: true } : {}),
         }),
       );
       records.push(...made);
@@ -407,7 +404,7 @@ export function createUploader({ onChange, deps, guest = null }) {
     },
     /**
      * Keep Both on a duplicate: the file goes through the whole run once more, with the server told to store a second
-     * file (named " (2)" like any twin).
+     * file (named " (2)" like any twin, unless it was to Replace one).
      * @param {number} id
      */
     keepBoth(id) {
@@ -421,6 +418,8 @@ export function createUploader({ onChange, deps, guest = null }) {
         size,
         state: "queued",
         keepBoth: true,
+        ...(r.folder ? { folder: r.folder } : {}),
+        ...(r.onClash ? { onClash: r.onClash } : {}),
         ...(fp ? { fp } : {}),
       });
       emit();

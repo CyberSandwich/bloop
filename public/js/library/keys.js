@@ -7,11 +7,15 @@ import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { typeahead } from "../core/menu-keys.js";
-import { chordLabel, isMac } from "./chords.js";
-import { commandById, extendTo, go, perform, register, select } from "./commands.js";
+import { chordLabel } from "./chords.js";
+import { commandById, go, mayRun, perform, register } from "./commands.js";
+import { rowOf } from "./drawn.js";
 import { ready } from "./pending.js";
+import { extendTo, select } from "./picks.js";
+import { isTop } from "./places.js";
+import { isMac } from "./platform.js";
 import { store } from "./state.js";
-import { orderOf } from "./tree.js";
+import { orderOf, placeOf } from "./tree.js";
 
 /**
  * The shortcuts list in the order it reads: groups of rows, each a name and the commands whose keys it shows (every chord
@@ -50,13 +54,17 @@ const HELP = [
     { name: M.cmd.undo, ids: ["undo"] },
     { name: M.cmd.redo, ids: ["redo"] },
   ],
+  [
+    { name: C.preselect, ids: ["preselect"] },
+    { name: C.unpreselect, ids: ["unpreselect"] },
+  ],
   [{ name: C.act.moveToTrash, ids: ["trash"] }],
   [{ name: M.help.thisList, ids: ["help"] }],
 ];
 
 /** @param {string} id @param {boolean} mac @returns {string[]} the chords the command has on this platform */
 const chordsOf = (id, mac) =>
-  (commandById(id)?.keys ?? [])
+  ((mayRun(store.get(), id) && commandById(id)?.keys) || [])
     .filter((chord) => chord.only === undefined || chord.only === (mac ? "mac" : "other"))
     .map((chord) => chordLabel(chord, mac));
 
@@ -83,7 +91,7 @@ const focused = (s) => (s.focus !== null && orderOf(s).includes(s.focus) ? s.foc
 function focusRow(id) {
   store.set({ focus: id });
   store.flush();
-  /** @type {HTMLElement | null} */ (document.querySelector(`.fm-row[data-id="${CSS.escape(id)}"]`))?.focus();
+  rowOf(id)?.focus();
 }
 
 /** The row `dir` away from the focused one, the first when none has focus, never past either end. @param {State} s @param {1 | -1} dir */
@@ -164,7 +172,7 @@ register([
       { key: "ArrowUp", mod: true, only: "mac" },
       { key: "ArrowUp", alt: true, only: "other" },
     ],
-    when: (s) => s.view === "files" && s.folder !== null,
+    when: (s) => s.view === "files" && !isTop(placeOf(s)),
     run: () => go("files", store.get().tree?.byId.get(store.get().folder ?? "")?.parent ?? null),
   },
   {

@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "bloop",
   "main": "src/worker/index.ts",
+  // Uploaded either way by this wrangler; `true` fails the deploy when a map is missing, so the stack of an uncaught error names its source lines.
+  "upload_source_maps": true,
   // The demo account's sample files are bundled as raw bytes (src/worker/seams/file-source/demo.ts).
   "rules": [{ "type": "Data", "globs": ["**/*.pptx", "**/*.pdf", "**/*.jpg"], "fallthrough": true }],
   "compatibility_date": "2026-11-22",
@@ -51,7 +53,8 @@
       { "name": "DIRECTORY", "class_name": "Directory" },
       { "name": "USER_LIBRARY", "class_name": "UserLibrary" },
       { "name": "CONVERTER", "class_name": "Converter" },
-      { "name": "SPEND_GUARD", "class_name": "SpendGuard" }
+      { "name": "SPEND_GUARD", "class_name": "SpendGuard" },
+      { "name": "CROWD", "class_name": "Crowd" }
     ]
   },
   // The Converter's container (ADR 0019). The Object picks the image and the size when it starts one. The image is a
@@ -72,7 +75,8 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Screen", "Directory"] },
     { "tag": "v2", "new_sqlite_classes": ["UserLibrary", "Converter"] },
-    { "tag": "v3", "new_sqlite_classes": ["SpendGuard"] }
+    { "tag": "v3", "new_sqlite_classes": ["SpendGuard"] },
+    { "tag": "v4", "new_sqlite_classes": ["Crowd"] }
   ],
   // Created with `wrangler d1 create bloop --jurisdiction eu`; a new account prints a new id.
   "d1_databases": [
@@ -87,42 +91,77 @@
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hi@bloop.here"] }],
   "r2_buckets": [
     { "binding": "GUEST_FILES", "bucket_name": "bloop-guest-files", "jurisdiction": "eu" },
-    { "binding": "LIBRARY", "bucket_name": "bloop-library", "jurisdiction": "eu" }
+    { "binding": "LIBRARY", "bucket_name": "bloop-library", "jurisdiction": "eu" },
+    // The daily database copy (src/worker/library/db-copy.ts). Its lock and its deletion, 28 days each, are rules of the bucket.
+    { "binding": "DB_COPY", "bucket_name": "bloop-db-copy", "jurisdiction": "eu" },
+    { "binding": "PUBLIC_PAGES", "bucket_name": "bloop-public", "jurisdiction": "eu" }
   ],
+  // Answers visitors of public pages at this address (src/worker/public/forward.ts, wrangler.public.jsonc). It must be
+  // deployed before a version that binds it.
+  "services": [{ "binding": "PUBLIC_SITE", "service": "bloop-public" }],
+  // Per minute. Most are keyed by client address, and one address can be a whole campus: those a room or a sign-in needs
+  // are sized for a building whose rooms start together and for thirty people signing in together. What one account, session, link or code
+  // may do has its own bound (src/worker/spend/caps.ts for the daily ones).
   "ratelimits": [
-    { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RL_CLAIM", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
-    { "name": "RL_FETCH", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_UPLOAD", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } },
-    { "name": "RL_AUTH", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } },
+    // Screens one address may open a minute: a whole building can start on the same minute and reload.
+    { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_CLAIM", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+    // File reads behind one address: 30 rooms may open a photo, a video or a file at the start of a lesson.
+    { "name": "RL_FETCH", "namespace_id": "1003", "simple": { "limit": 900, "period": 60 } },
+    // A building behind one address: 30 rooms add a file, or 30 lecturers sign in (two calls each), in one minute.
+    // Guests' other numbers, which this count goes with: src/worker/spend/guest-limits.ts.
+    { "name": "RL_UPLOAD", "namespace_id": "1004", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_AUTH", "namespace_id": "1005", "simple": { "limit": 40, "period": 60 } },
     { "name": "RL_EXPORT", "namespace_id": "1006", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RL_DEMO_CREATE", "namespace_id": "1007", "simple": { "limit": 12, "period": 60 } },
-    { "name": "RL_DEMO_CLAIM", "namespace_id": "1008", "simple": { "limit": 20, "period": 60 } },
+    // A class behind one address tries the demo together; the day's caps still bound it.
+    { "name": "RL_DEMO_CREATE", "namespace_id": "1007", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_DEMO_CLAIM", "namespace_id": "1008", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_FILES", "namespace_id": "1009", "simple": { "limit": 20, "period": 60 } },
-    { "name": "RL_CONTROL", "namespace_id": "1010", "simple": { "limit": 120, "period": 60 } },
+    // The remote, per pairing or screen.
+    { "name": "RL_CONTROL", "namespace_id": "1010", "simple": { "limit": 300, "period": 60 } },
+    // The same calls per address, counted first: 30 rooms at 15 turns a minute, each a tap and a report, make 900.
+    { "name": "RL_CONTROL_IP", "namespace_id": "1032", "simple": { "limit": 1200, "period": 60 } },
+    // Acts in a module (a chess move, a point): apart from the remote, so one room's game never spends a campus's Next.
+    { "name": "RL_MODULE", "namespace_id": "1027", "simple": { "limit": 600, "period": 60 } },
     { "name": "RL_UPGRADE", "namespace_id": "1011", "simple": { "limit": 30, "period": 60 } },
-    { "name": "RL_CODE", "namespace_id": "1012", "simple": { "limit": 5, "period": 60 } },
-    { "name": "RL_INVITE", "namespace_id": "1013", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RL_PASSKEY", "namespace_id": "1014", "simple": { "limit": 20, "period": 60 } },
+    // A pairing's reads and ends, before its key is looked at: 30 rooms behind one address whose sockets are blocked,
+    // screen and phone each reading every 3 s, make 1,200.
+    { "name": "RL_PAIRING", "namespace_id": "1031", "simple": { "limit": 3000, "period": 60 } },
+    { "name": "RL_CODE", "namespace_id": "1012", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_INVITE", "namespace_id": "1013", "simple": { "limit": 40, "period": 60 } },
+    { "name": "RL_PASSKEY", "namespace_id": "1014", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_UPLOAD_PART", "namespace_id": "1015", "simple": { "limit": 240, "period": 60 } },
     { "name": "RL_LIBRARY", "namespace_id": "1016", "simple": { "limit": 120, "period": 60 } },
     { "name": "RL_ADMIN", "namespace_id": "1017", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_REPORT", "namespace_id": "1018", "simple": { "limit": 5, "period": 60 } },
+    // The report form asks what it is about once, when it opens.
+    { "name": "RL_NAMED", "namespace_id": "1026", "simple": { "limit": 40, "period": 60 } },
+    { "name": "RL_HEALTH", "namespace_id": "1024", "simple": { "limit": 30, "period": 60 } },
     { "name": "RL_MEMBER_IP", "namespace_id": "1019", "simple": { "limit": 300, "period": 60 } },
+    // An upload already begun: its sends are bounded by its own parts, so this only bounds the session reads of one address.
+    { "name": "RL_UPLOAD_IP", "namespace_id": "1025", "simple": { "limit": 3000, "period": 60 } },
     { "name": "RL_MEMBER", "namespace_id": "1020", "simple": { "limit": 120, "period": 60 } },
-    { "name": "RL_BUNDLE", "namespace_id": "1021", "simple": { "limit": 600, "period": 60 } },
-    { "name": "RL_LINK", "namespace_id": "1022", "simple": { "limit": 10, "period": 60 } }
+    // A deck's pages: 30 rooms behind one address each open a deck of 40 pages at the start of a lesson.
+    { "name": "RL_BUNDLE", "namespace_id": "1021", "simple": { "limit": 1800, "period": 60 } },
+    { "name": "RL_LINK", "namespace_id": "1022", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_PREVIEW", "namespace_id": "1023", "simple": { "limit": 600, "period": 60 } },
+    // Everything an audience asks under /j/: ten halls of 300 behind one address, each phone twice.
+    { "name": "RL_JOIN", "namespace_id": "1028", "simple": { "limit": 6000, "period": 60 } },
+    // One audience phone without a socket: two tabs that poll every 15 s, its tap, reloads and returns to the tab.
+    { "name": "RL_SEAT", "namespace_id": "1029", "simple": { "limit": 12, "period": 60 } },
+    // One player's phone: two tabs that poll every 3 s without a socket, and a move a second with it.
+    { "name": "RL_PLAY", "namespace_id": "1030", "simple": { "limit": 90, "period": 60 } }
   ],
   "triggers": { "crons": ["*/5 * * * *", "0 * * * *", "30 3 * * *"] },
   "vars": {
     "PUBLIC_ORIGIN": "https://bloop.here",
     // The workers.dev host is a separate site, so a file served there never shares an origin or a cookie with the app (ADR 0018).
     "FILE_ORIGIN": "https://bloop.dsap.workers.dev",
-    // proxy until the direct-upload change lands; convert runs the real converter. Both are read per request.
-    "UPLOAD_MODE": "proxy",
+    // The app's own address: for the admins' pages alone (src/worker/public/gate.ts). Same in wrangler.public.jsonc.
+    "PUBLIC_PAGES_ORIGIN": "https://bloop.here",
+    // Runs the real converter; read per request.
     "CONVERT_MODE": "on",
     "UPLOAD_PART_BYTES": "16777216",
-    "UPLOAD_URL_TTL_SECONDS": "300",
     "LIBRARY_QUOTA_BYTES": "5368709120",
     "LIBRARY_MAX_FILE_BYTES": "524288000",
     "LIBRARY_MAX_FILES": "2000",
@@ -142,13 +181,13 @@
     "FILE_SOURCE": "library",
     "OPEN_PATH_MODE": "redirect",
     "TOKEN_MODE": "refresh",
-    "CODE_LENGTH": "6",
     "CODE_TTL_SECONDS": "60",
-    "CODE_GRACE_SECONDS": "10",
+    "CODE_GRACE_SECONDS": "40",
     "CLAIM_TIMEOUT_SECONDS": "300",
     "UPLOAD_TIMEOUT_SECONDS": "900",
     "SESSION_MAX_MINUTES": "720",
-    "SESSION_DEFAULT_MINUTES": "60",
+    "SESSION_IDLE_MINUTES": "30",
+    "SESSION_APART_MINUTES": "120",
     "LINK_FIRST_FETCH_SECONDS": "600",
     "LINK_FETCH_WINDOW_SECONDS": "120",
     "LINK_MAX_FETCHES": "10",
@@ -157,18 +196,11 @@
     "GRAPH_DOWNLOAD_HOSTS": "*.sharepoint.com,*.files.1drv.com,my.microsoftpersonalcontent.com",
     // Open: with no accounts yet, a guest send is how a real deck reaches a live screen.
     "GUEST_DROP": "open",
-    // 25 MB: a single streamed PUT past it is not served reliably; larger guest files wait for the multipart pipeline.
-    "GUEST_MAX_BYTES": "26214400",
-    "GUEST_STORAGE_BUDGET_BYTES": "5368709120",
-    "GUEST_SESSION_MAX_BYTES": "104857600",
-    // R2 has no platform spending cap: these stop bloop at 50% of the free tier per UTC calendar month (1M class A, 10M class B), since the billing period may not align with calendar months.
-    "R2_CLASS_A_MONTHLY_CAP": "500000",
-    "R2_CLASS_B_MONTHLY_CAP": "5000000",
+    "GUEST_STORAGE_BUDGET_BYTES": "53687091200",
     "DEMO_ENABLED": "true",
     "DEMO_MAX_MINUTES": "120",
-    "DEMO_GUEST_MAX_BYTES": "26214400",
-    "DEMO_MAX_CONCURRENT": "100",
-    "DEMO_MAX_PER_IP": "12",
+    "DEMO_MAX_CONCURRENT": "300",
+    "DEMO_MAX_PER_IP": "60",
     "AUDIT_RETENTION_DAYS": "180",
     "METRICS_RETENTION_DAYS": "90",
     "DEMO_RETENTION_DAYS": "7",

@@ -41,7 +41,32 @@ export interface LinkRecord {
   refused: boolean;
   /** The session that minted it: a refusal is audited against that session, even after the screen paired again. Optional, so a record stored without it still loads. */
   sessionId?: string;
+  /** Minted for the phone that drives, to save the original itself (PAIR-17); absent: the screen's. */
+  phone?: true;
 }
+
+/** A link as it is minted: never fetched. */
+export const newRecord = (
+  { tokenHash, purpose }: Pick<MintedLink, "tokenHash" | "purpose">,
+  itemId: string,
+  mintedAt: number,
+  sessionId: string,
+): LinkRecord => ({
+  tokenHash,
+  purpose,
+  itemId,
+  item: -1,
+  mintedAt,
+  firstFetchAt: null,
+  fetches: 0,
+  revoked: false,
+  ips: [],
+  refused: false,
+  sessionId,
+});
+
+/** The page fetches its link at once; one that is not used is gone within the minute. */
+const PHONE_FIRST_FETCH_SECONDS = 60;
 
 /**
  * The session a refusal of `record` is audited against: its own; for a record stored without one, the current
@@ -98,7 +123,8 @@ export function findLink(records: readonly LinkRecord[], tokenHash: string): Lin
 /** Why a link cannot be used at `now`, or null. The caller has already checked the session is live. */
 export function refusal(rec: LinkRecord, now: number, limits: LinkConfig): OpenError | null {
   if (rec.revoked) return "link_revoked";
-  if (rec.firstFetchAt === null) return now >= rec.mintedAt + secToMs(limits.firstFetchSeconds) ? "link_expired" : null;
+  const first = rec.phone ? Math.min(PHONE_FIRST_FETCH_SECONDS, limits.firstFetchSeconds) : limits.firstFetchSeconds;
+  if (rec.firstFetchAt === null) return now >= rec.mintedAt + secToMs(first) ? "link_expired" : null;
   // A view link feeds an <img> or a <video>, and a bundle link a viewer, which read in ranges and seek back at any
   // point of the talk: once fetched it has no count and no window, and dies with the session (revoked at end); its own
   // rate limit bounds it.

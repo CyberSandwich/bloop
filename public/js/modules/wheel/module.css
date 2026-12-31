@@ -1,0 +1,189 @@
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: the first of two is for a browser without container units
+   (Safari before 16), where the second does not parse. */
+/* The wheel's two views. Sizes of the big screen follow the box it stands in, so it fills any shape. */
+
+.wheel-stage,
+.wheel-remote {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.wheel-room,
+.wheel-remote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+.wheel-name {
+  font-size: var(--fs-28);
+  font-weight: 600;
+  line-height: 1.15;
+}
+/* The longest word of a name (--word) is never broken. */
+.wheel-card {
+  container-type: inline-size;
+  > .wheel-name {
+    font-size: min(var(--fs-28), 165cqw / var(--word, 1));
+  }
+}
+
+.wheel-stage {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+/* A box of its own: a container query cannot lay out the one it measures. The wheel as large as the room allows, the
+   name's card under it or beside it; with nobody on the wheel the card has the whole room. */
+.wheel-room {
+  /* The card's share, and in it a name's size: at most this tall, and this much for its letters to share, which makes
+     its lines. */
+  --share: 1;
+  --tall: 28cqh;
+  --fold: 260cqw;
+  height: 100%;
+}
+@container (orientation: landscape) {
+  .wheel-room {
+    --share: 2;
+    --tall: 18cqh;
+    --fold: 600cqw;
+    flex-direction: row;
+  }
+}
+/* What does not fit in either is a fault the gallery's sweep must see. */
+.wheel-area,
+.wheel-result {
+  container-type: size;
+  flex: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.wheel-area:empty {
+  display: none;
+}
+/* The rim: white and lifted; its shadow and the pointer keep to the area. */
+.wheel-box {
+  position: relative;
+  width: 60vh;
+  width: min(90cqw, 97cqh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+}
+/* The drawing turns within a box of its own: the corners it swings out, where nothing is drawn, end there. */
+.wheel-turn {
+  contain: paint;
+}
+.wheel-box svg {
+  display: block;
+  width: 100%;
+}
+.wheel-disc {
+  stroke: var(--surface);
+  stroke-width: 1.2;
+  will-change: transform;
+}
+.wheel-disc text {
+  dominant-baseline: central;
+  font-weight: 600;
+  stroke: none;
+  text-anchor: end;
+}
+.wheel-front {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--ink);
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+/* Who was drawn: the pointer and a line round the slice, a tinted row, and the name coming up large on the card, which has
+   no frame. The line stands outside the slice's white one, so that it shows on a dark slice and never covers the name. */
+.wheel-room:not([data-won]) .wheel-front :first-child {
+  opacity: 0;
+}
+[data-won] .wheel-name {
+  animation: wheel-name var(--dur-enter) var(--ease-out);
+}
+@keyframes wheel-name {
+  from {
+    opacity: 0;
+    transform: translateY(20%);
+  }
+}
+
+/* The list, on a card as the name's: five rows of one height. */
+.wheel-area:has(> .wheel-reel) {
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--sh-line);
+}
+.wheel-reel {
+  --row: 1.8em;
+  position: relative;
+  width: 100%;
+  height: calc(5 * var(--row));
+  overflow: hidden;
+  font-size: min(5vw, 6vh);
+  font-size: min(10cqh, 7cqw);
+}
+.wheel-drawn::before {
+  content: "";
+  position: absolute;
+  inset: calc(2 * var(--row)) var(--space-2);
+  border-radius: var(--r-field);
+  background: var(--amber);
+}
+/* The strip's transform (stage.js) lifts its rows over the mark. */
+.wheel-strip div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: var(--row);
+  padding: 0 var(--space-3);
+}
+
+.wheel-result {
+  flex: var(--share);
+  padding: var(--space-2);
+}
+/* --len: the letters of what stands there, --word: of its longest word (stage.js), so that the longest name is whole. */
+.wheel-result > .wheel-name {
+  font-size: max(15px, min(var(--tall), 24cqw, 160cqw / var(--word), var(--fold) / var(--len)));
+}
+.wheel-result > .wheel-note {
+  font-size: max(13px, min(7cqh, 5.5cqw));
+}
+
+.wheel-card :is(li, summary) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--btn-h);
+  text-align: start;
+}
+.wheel-card :is(li, summary, .wheel-wrong) {
+  padding-inline-start: var(--space-3);
+}
+.wheel-card li {
+  padding-block: var(--space-1);
+}
+.wheel-card summary {
+  padding-inline-end: var(--space-3);
+}
+/* On its side a phone shows the whole field. */
+.wheel-card > textarea {
+  max-height: calc(100vh - 12rem);
+}
+.wheel-wrong {
+  color: var(--rose-ink);
+}
+.wheel-card ul {
+  margin: 0;
+  padding: 0;
+}

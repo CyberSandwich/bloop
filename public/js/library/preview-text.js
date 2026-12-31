@@ -115,6 +115,16 @@ export async function pageView(ext, { text, cut }) {
     const csv = csvTable(text, cut);
     body = [el("div", { class: "fm-text-table" }, [csv.table])];
     more = csv.more;
-  } else body = [el("pre", {}, [text])];
+  } else {
+    // By paragraphs, so that a scroll has starts to come to rest at.
+    const pars = text.match(/[^\n][\s\S]*?(?:\n(?:[ \t]*\n)+|$)|\n+/g) ?? [text];
+    body = [
+      el(
+        "pre",
+        {},
+        pars.map((par) => el("span", { class: "fm-text-par" }, [par])),
+      ),
+    ];
+  }
   return [...body, ...(more || cut ? [el("p", { class: "fm-text-cut" }, [more ? rowsCut(MAX_ROWS) : P.textCut])] : [])];
 }

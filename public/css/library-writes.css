@@ -20,8 +20,12 @@
   caret-color: var(--robin-deep);
   cursor: text;
 }
-.row .fm-rename.is-bad,
-.fm-dialog .fm-field.is-bad {
+@media (pointer: coarse), (max-width: 1023.98px) {
+  .row .fm-rename {
+    height: 44px;
+  }
+}
+.row .fm-rename.is-bad {
   box-shadow: inset 0 0 0 var(--r-2xs) var(--rose-ink);
 }
 :root.keyed .fm-row:has(.fm-rename) {
@@ -45,21 +49,4 @@
 }
 .fm-n:first-child {
   padding-left: var(--space-3);
-}
-
-/* the rename dialog's field: the dialog's card corners, the accent ring while typing */
-.fm-dialog .fm-field {
-  width: 100%;
-  height: var(--field-h);
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  font-size: var(--fs-16);
-}
-.fm-dialog .fm-field:focus {
-  outline: none;
-  box-shadow: inset 0 0 0 var(--r-2xs) var(--robin-deep);
-  caret-color: var(--robin-deep);
 }

@@ -1,19 +1,15 @@
 /* The file manager's parts that the phone's chooser shares (/library and /a link this after components.css): the file
    row with its tile, tick box, ring and failed tile (core/file-rows.js, core/tiles.js), and the dock's tokens (its rules
-   are dock.css). The library's own (columns, folders, the path strip, the fit steps) stay in its sheets. */
+   are dock.css). The library's own (columns, the path strip, the fit steps) stay in its sheets. */
 :root {
   /* The file row (core/file-rows.js), drawn by the library and the phone alike. Color: the ticked box (bar glass,
      deeper), a failed file's tile (solid full red, never the pastel rose), a kind tile with no palette. */
   --tick-glass: color-mix(in srgb, var(--robin) 60%, transparent);
   --kind-tile: #f8d5b8;
   --alert: #ff3b30;
-  --sh-glass-nav: var(--glass-edge), var(--sh-nav);
-  /* a row's 40 px tile: a hairline with a lift scaled to the tile */
-  --sh-tile: 0 0 0 0.5px var(--hairline), 0 2px 6px var(--hairline);
-  /* a row's tile sits the same distance in on every side, so its corner is concentric with the row's */
   --row-inset: 10px;
-  --r-pic: calc(var(--r-list) - var(--list-pad) - var(--row-inset));
-  --r-tick: 7px;
+  /* the same corner as a share of the tile (12 of 40), for a tile of another size that stands in no corner */
+  --r-pic-share: 30%;
   --tile: 40px;
   --box: 22px;
   --tick-glyph: 14px;
@@ -27,86 +23,87 @@
   --dock-h: var(--inset);
   --dock-pad: 60px;
   --toast-gap: 8px;
-  /* kind palettes: deep, mid, pale, ink */
+  /* kind palettes: deep, pale, ink */
   --k-pptx-1: #d9573f;
-  --k-pptx-2: #ea8f7f;
   --k-pptx-3: #f6cec6;
   --k-pptx-i: #5a170c;
   --k-xlsx-1: #4fa36c;
-  --k-xlsx-2: #8fcaa0;
   --k-xlsx-3: #cfe9d6;
   --k-xlsx-i: #123d22;
   --k-docx-1: #4f7fd4;
-  --k-docx-2: #8fb0e8;
   --k-docx-3: #d2e0f7;
   --k-docx-i: #10295a;
   --k-image-1: #2a9aa8;
-  --k-image-2: #74c3cc;
   --k-image-3: #c7e8ec;
   --k-image-i: #0b3a40;
   --k-video-1: #7d5bc9;
-  --k-video-2: #ad95e2;
   --k-video-3: #ddd2f4;
   --k-video-i: #2b1660;
   --k-pdf-1: #c23a63;
-  --k-pdf-2: #e27d9b;
   --k-pdf-3: #f5c9d6;
   --k-pdf-i: #4d0a20;
   --k-link-1: #b8860f;
-  --k-link-2: #dcb75a;
   --k-link-3: #f3e3b5;
   --k-link-i: #47330a;
+  /* a module: a white glyph on dark gray, the one dark tile */
+  --k-module-1: #3a3a36;
+  --k-module-3: #1e1e1c;
+  --k-module-i: #ffffff;
+}
+/* A row's tile sits the same distance in on every side (--row-inset), so its corner is concentric with the row's. Worked
+   out again in a session on the phone, whose boxes have the bar's corner (live.css). */
+:root,
+.is-live {
+  --r-pic: calc(var(--r-list) - var(--list-pad) - var(--row-inset));
 }
 /* The file row (core/file-rows.js), the library's and the phone's: the tile in its picture slot with the tick box
    over it, the converting or sending ring, the failed tile, the kind palettes, the name's middle ellipsis and the runs
    of selected or sending rows. The library's own (columns, folders, the more button) are library.css's. */
 /* The card the rows stand in, the library's and the phone's: lifted as the library's panels are. */
 .fm-card {
-  box-shadow: var(--sh-nav);
+  box-shadow: var(--sh-edge);
 }
-/* Kind palettes for a file's tile: --k1 deep, --k2 mid, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
+/* Kind palettes for a file's tile: --k1 deep, --k3 pale, --ki ink; PDF a crimson apart from the failed red. A
    kind with no palette takes the fallbacks below. */
 .fm-k-pptx {
   --k1: var(--k-pptx-1);
-  --k2: var(--k-pptx-2);
   --k3: var(--k-pptx-3);
   --ki: var(--k-pptx-i);
 }
 .fm-k-xlsx {
   --k1: var(--k-xlsx-1);
-  --k2: var(--k-xlsx-2);
   --k3: var(--k-xlsx-3);
   --ki: var(--k-xlsx-i);
 }
 .fm-k-docx {
   --k1: var(--k-docx-1);
-  --k2: var(--k-docx-2);
   --k3: var(--k-docx-3);
   --ki: var(--k-docx-i);
 }
 .fm-k-image {
   --k1: var(--k-image-1);
-  --k2: var(--k-image-2);
   --k3: var(--k-image-3);
   --ki: var(--k-image-i);
 }
 .fm-k-video {
   --k1: var(--k-video-1);
-  --k2: var(--k-video-2);
   --k3: var(--k-video-3);
   --ki: var(--k-video-i);
 }
 .fm-k-pdf {
   --k1: var(--k-pdf-1);
-  --k2: var(--k-pdf-2);
   --k3: var(--k-pdf-3);
   --ki: var(--k-pdf-i);
 }
 .fm-k-link {
   --k1: var(--k-link-1);
-  --k2: var(--k-link-2);
   --k3: var(--k-link-3);
   --ki: var(--k-link-i);
+}
+.fm-k-module {
+  --k1: var(--k-module-1);
+  --k3: var(--k-module-3);
+  --ki: var(--k-module-i);
 }
 /* The left inset matches the top and bottom (--row-inset, less the row's 2 px border). */
 :is(.fm-row, .fm-add) {
@@ -116,11 +113,17 @@
 .fm-pic .thumb {
   border-radius: var(--r-pic);
 }
+/* what stands for an item, a picture, a kind's tile or a failed one, lies on one light shadow with no edge; a folder casts
+   the same (library.css) */
+.thumb.fm-k,
+.fm-pic .thumb:not(.fm-add-tile) {
+  box-shadow: var(--sh-tile);
+}
 /* a run of selected rows reads as one rounded block: inner corners square, the 2 px gap filled; the run
    is the rows' order on screen, into and out of an open folder (core/file-rows.js joinRuns sets the joins) */
 .fm-row.is-sel,
 .fm-row.is-sel:hover {
-  background: var(--sel);
+  background: var(--pick-bar), var(--sel);
 }
 .fm-row.is-join-down {
   border-bottom-left-radius: 0;
@@ -154,6 +157,10 @@
 .fm-pic > * {
   grid-area: 1 / 1;
 }
+/* A picture on its way fades in over this, so its place is never empty. */
+.fm-pic:has(> img.thumb.loading) {
+  background: var(--paper);
+}
 /* the tick box sits over the thumbnail, which stays visible; ticking fills only the box. The tick is drawn in from its
    left, as a clip opens */
 .fm-box {
@@ -172,9 +179,10 @@
   height: var(--box);
   border-radius: var(--r-tick);
   background: var(--glass-solid);
-  box-shadow:
-    inset 0 0 0 1.5px var(--g2),
-    var(--sh-nav);
+  box-shadow: inset 0 0 0 1.5px var(--g2);
+}
+[type="radio"] ~ .fm-pic .fm-box::after {
+  border-radius: 50%;
 }
 .fm-box svg {
   position: relative;
@@ -185,16 +193,24 @@
   transition: clip-path var(--dur-pop) var(--ease-out) var(--delay-tick);
 }
 /* ticked (the library's picture is the checkbox; the phone's row holds an input): the bar's orange liquid glass, a deeper tint so it reads as on, a dark tick */
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box::after {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box::after {
   background: var(--tick-glass);
   -webkit-backdrop-filter: var(--glass-soft-filter);
   backdrop-filter: var(--glass-soft-filter);
-  box-shadow: var(--sh-glass-nav);
+  box-shadow: var(--sh-edge);
   animation: fm-pop var(--dur-pop) var(--ease-out);
 }
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box svg {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box svg {
   color: var(--robin-ink);
   clip-path: inset(0);
+}
+/* a chooser folder with only some of its files ticked: the tick's box, with the bar in the tick's place */
+.fm-box > svg + svg,
+.fm-pic[aria-checked="mixed"] .fm-box > svg:first-child {
+  display: none;
+}
+.fm-pic[aria-checked="mixed"] .fm-box > svg + svg {
+  display: block;
 }
 @keyframes fm-pop {
   50% {
@@ -202,7 +218,7 @@
   }
 }
 .fm-picking .fm-box,
-:is(.fm-pic[aria-checked="true"], :checked ~ .fm-pic) .fm-box {
+:is(.fm-pic:is([aria-checked="true"], [aria-checked="mixed"]), :checked ~ .fm-pic) .fm-box {
   visibility: visible;
 }
 @media (hover: hover) {
@@ -218,7 +234,7 @@
   align-items: center;
   min-width: 0;
 }
-.fm-name .head {
+.fm-name .stem {
   flex-shrink: 1000;
   min-width: 4ch;
   overflow: hidden;
@@ -270,22 +286,14 @@
   place-items: center;
   background: var(--alert);
   color: var(--surface);
-  box-shadow: var(--sh-tile);
 }
-/* a row's tile: one pastel per kind as liquid glass (tint, top highlight, hairline), no gradient */
+/* a kind's tile, a row's and the preview's: one flat color per kind */
 .thumb.fm-k {
-  background: color-mix(in srgb, var(--k3, var(--kind-tile)) 78%, transparent);
-  -webkit-backdrop-filter: var(--glass-soft-filter);
-  backdrop-filter: var(--glass-soft-filter);
-  box-shadow:
-    var(--glass-edge),
-    inset 0 0 0 1px color-mix(in srgb, var(--k1, var(--robin-deep)) 18%, transparent),
-    var(--sh-tile);
+  background: color-mix(in srgb, var(--k3, var(--kind-tile)) 78%, var(--surface));
   color: var(--ki, var(--ink));
 }
 .fm-row img.thumb {
   background: var(--surface);
-  box-shadow: var(--sh-tile);
 }
 /* A row shaped as a file's with a glyph in an outlined tile (core/file-rows.js stubRow): Add Files, a failed load. */
 .fm-add {
@@ -303,15 +311,68 @@ button.fm-add {
   box-shadow: inset 0 0 0 1.5px var(--hairline);
   color: var(--ink-2);
 }
-/* a chooser folder's chevron, in the ⋯ column on the phone only: decorative, the row's tap opens; down while open */
-[aria-expanded="true"] .fm-act > .icon {
+/* ---- Folders: the Library's, the chooser's and a session's. Sizes: library-tokens.css ---- */
+.fm-indent {
+  flex: none;
+  width: calc(var(--depth) * var(--indent));
+  margin-right: calc(-1 * var(--space-3));
+}
+[aria-expanded="true"] .fm-fold .icon {
   rotate: 90deg;
 }
-.fm-main:not([data-layout="phone"]) .fm-act > .icon {
-  display: none;
+/* the folder's item count (capped at 99+, inside the folder's body) */
+.fm-fc {
+  position: relative;
+  z-index: var(--z-lift);
+  margin-top: 5px;
+  font-size: var(--fs-count-folder);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  pointer-events: none;
 }
-.fm-main[data-layout="phone"] .fm-act:has(> .icon) {
-  display: flex;
-  justify-content: center;
-  color: var(--ink-2);
+.fm-folder {
+  color: var(--robin-ink);
+}
+.fm-folder.icon {
+  width: var(--tile);
+  height: var(--tile);
+  fill: var(--robin-fill);
+  stroke-width: var(--folder-stroke);
+  /* --sh-tile along the folder's outline: a filter's blur counts double, and --folder-fit enlarges it */
+  filter: drop-shadow(0 0.8px 1.25px var(--tile-shade));
+}
+.fm-pic > .fm-folder.icon {
+  scale: var(--folder-fit);
+}
+/* kids open and close in place */
+.fm-kids {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.fm-kids > :is(div, ul) {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+.fm-kids > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* a thread line in the gutter, nearer the folder's edge than its rows' tiles; 8 px is a row's inner start (6 padding, 2
+   border); --depth is the folder's */
+.fm-kids > :is(div, ul)::before {
+  content: "";
+  position: absolute;
+  z-index: var(--z-lift); /* over the rows' hover and selection tints */
+  inset-block: 8px; /* from the first row's tile to the last one's foot */
+  left: calc(8px + var(--depth) * var(--indent) + var(--indent) / 2 - 3px);
+  width: 2px;
+  border-radius: var(--r-pill);
+  background: var(--hairline);
+  pointer-events: none;
 }

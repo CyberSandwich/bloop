@@ -2,44 +2,64 @@
 // key travels as `?k=`. A fresh export needs the session's recent proof (C+R); resuming one the server issued within a day
 // needs only the session (C). The per-IP meter and the session read come first (AUTH-19); then every check that costs
 // nothing, before the member's own limit and any file or Durable Object.
-import { z } from "zod";
+
 import { fresh } from "../../../public/js/shared/units.js";
+import { exportKey } from "../../shared/contract/requests.ts";
 import { userScope } from "../audit.ts";
 import { readCookie, SESSION_COOKIE } from "../auth/cookies.ts";
 import { dbOf } from "../auth/db.ts";
 import { Sessions } from "../auth/sessions.ts";
 import type { Config } from "../config.ts";
+import { errorName } from "../cron.ts";
 import type { Env } from "../env.ts";
 import { auditRecord } from "../export-format.ts";
-import { fail } from "../http.ts";
+import { attachment, fail, redirect } from "../http.ts";
 import { newRef, safeEqual } from "../ids.ts";
 import { bucketOf } from "../library/bucket.ts";
 import {
   buildExport,
   exportFilename,
   exportStream,
-  leaseTakenAt,
+  resumeMoment,
   type Snapshot,
   takeSnapshot,
 } from "../library/export.ts";
 import { libDbOf } from "../library/store.ts";
-import { type Route, route } from "../router.ts";
+import { type Route, type Handler as RouteHandler, route } from "../router.ts";
 import { parseRange } from "../seams/open-path/range.ts";
 import { auditFor } from "../stores.ts";
 import { userLibraryStub } from "../stubs.ts";
 import { limited, withConfig } from "./common.ts";
 
-import { attachment } from "./fileorigin.ts";
 import type { LibraryDeps } from "./library-front.ts";
 
 declare const FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
 
-const KEY = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const AUDIT_PAGE = 200;
 /** The audit trail in the archive stops here; a user with more reads the rest from the page. */
 const AUDIT_PAGES_MAX = 50;
-const ETAG_LEASE_PREFIX = "export-etag:";
+const RESUME_PREFIX = "export-etag:";
 const KEY_PREFIX = "export-k:";
+
+/** The refusals Account words apart, as its `#export=` words; every other one is `failed`. */
+const REFUSAL_WORDS: Record<string, string> = { export_limit: "limit", export_busy: "busy", export_paused: "paused" };
+
+const toAccount = (code: string): Response => redirect(`/settings#export=${REFUSAL_WORDS[code] ?? "failed"}`);
+
+/** Opened as a page, no refusal or fault is shown as JSON: it goes back to Account. Any other caller keeps the answer. */
+const asPage =
+  (handler: RouteHandler): RouteHandler =>
+  async (request, env, match, execution) => {
+    if (request.headers.get("Sec-Fetch-Mode") !== "navigate") return handler(request, env, match, execution);
+    try {
+      const answer = await handler(request, env, match, execution);
+      if (answer.status < 400) return answer;
+      return toAccount(((await answer.json()) as { code: string }).code);
+    } catch (error) {
+      console.error(JSON.stringify({ evt: "export_failed", error: errorName(error) }));
+      return toAccount("internal");
+    }
+  };
 
 /** The day's cap on starts is G's exact `take("export", 1, uid)`; until it lands, `take` allows. */
 export interface ExportDeps extends LibraryDeps {
@@ -51,24 +71,26 @@ export function makeExportRoute(deps: ExportDeps): Route {
     ["GET"],
     "/api/me/export.zip",
     "api",
-    withConfig(async (request, env, config) => {
-      const now = deps.now();
-      const flood = await limited(env, "RL_MEMBER_IP", request, config);
-      if (flood) return flood;
-      const who = await deps.resolve(request, env, config, now);
-      if (!who.ok) return who.response;
-      const { userId } = who.member;
-      // Cross-site navigations are refused before the member's own limit is spent and before any file or Durable Object
-      // is read (LIB-10): a hostile page cannot drain the limit of a member it sends here.
-      if (request.headers.get("Sec-Fetch-Site") !== "same-origin") return fail("forbidden_origin");
-      const key = KEY.safeParse(new URL(request.url).searchParams.get("k"));
-      if (!key.success) return fail("bad_request");
-      const tooMany = await limited(env, "RL_LIBRARY", request, config, userId);
-      if (tooMany) return tooMany;
-      const tokenKey = config.secrets.fileTokenKey;
-      if (!tokenKey || (await deps.switches(env)).export !== "on") return fail("export_paused");
-      return start({ request, env, config, userId, now, k: key.data, tokenKey, take: deps.take });
-    }),
+    asPage(
+      withConfig(async (request, env, config) => {
+        const now = deps.now();
+        const flood = await limited(env, "RL_MEMBER_IP", request, config);
+        if (flood) return flood;
+        const who = await deps.resolve(request, env, config, now);
+        if (!who.ok) return who.response;
+        const { userId } = who.member;
+        // Cross-site navigations are refused before the member's own limit is spent and before any file or Durable Object
+        // is read (LIB-10): a hostile page cannot drain the limit of a member it sends here.
+        if (request.headers.get("Sec-Fetch-Site") !== "same-origin") return fail("forbidden_origin");
+        const key = exportKey.safeParse(new URL(request.url).searchParams.get("k"));
+        if (!key.success) return fail("bad_request");
+        const tooMany = await limited(env, "RL_LIBRARY", request, config, userId);
+        if (tooMany) return tooMany;
+        const tokenKey = config.secrets.fileTokenKey;
+        if (!tokenKey || (await deps.switches(env)).export !== "on") return fail("export_paused");
+        return start({ request, env, config, userId, now, k: key.data, tokenKey, take: deps.take });
+      }),
+    ),
   );
 }
 
@@ -97,8 +119,8 @@ async function start(s: Start): Promise<Response> {
   const ifRange = request.headers.get("If-Range");
   // A resume names an ETag the server issued in the last day. The first run stored its snapshot moment with it, so the
   // same archive is laid out again however long the client was away; a resume from offset 0 is a new download below.
-  const issued = rangeHeader !== null && ifRange !== null ? await stub.idemGet(`${ETAG_LEASE_PREFIX}${ifRange}`) : null;
-  const issuedAt = leaseTakenAt(issued?.answer, now);
+  const issued = rangeHeader !== null && ifRange !== null ? await stub.idemGet(`${RESUME_PREFIX}${ifRange}`) : null;
+  const issuedAt = resumeMoment(issued?.answer, now);
   const resumes = issuedAt !== null;
   let takenAt = issuedAt ?? now;
   if (!resumes) {
@@ -119,7 +141,7 @@ async function start(s: Start): Promise<Response> {
       // An export's own row is left out: it is written after the snapshot, so a resume would never match the first run.
       audit.push(...rows.filter((r) => r.type !== "library.export").map((r) => ({ at: r.at, record: auditRecord(r) })));
       if (rows.length < AUDIT_PAGE) break;
-      before = rows.at(-1)?.at;
+      before = rows.at(-1)?.id;
     }
     const build = async (at: number) =>
       buildExport(await takeSnapshot(db, userId, audit, config.library.quotaBytes, at), s.tokenKey);
@@ -152,7 +174,7 @@ async function start(s: Start): Promise<Response> {
       return fail("internal");
     }
     await stub.idemPut(`${KEY_PREFIX}${s.k}`, "", etag);
-    await stub.idemPut(`${ETAG_LEASE_PREFIX}${etag}`, "", String(takenAt));
+    await stub.idemPut(`${RESUME_PREFIX}${etag}`, "", String(takenAt));
     const [start, end] = range ? [range.offset, range.offset + range.length - 1] : [0, archive.length - 1];
     const length = end - start + 1;
     const body = exportStream(

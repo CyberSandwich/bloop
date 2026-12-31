@@ -2,9 +2,8 @@
 // large view opens on it, so no request goes to the site before. Also the one place a link's site is opened in a tab.
 /** @import {Item} from "./tree.js" */
 import { M } from "../core/copy-library-menus.js";
-import { loader } from "../core/loader.js";
+import { sitePlayer } from "../core/site-player.js";
 import { el } from "../core/ui.js";
-import { playerOf } from "../shared/links.js";
 import { register } from "./commands.js";
 import { store } from "./state.js";
 
@@ -16,27 +15,8 @@ const linkOf = (id) => {
   return it?.url ? it : undefined;
 };
 
-/**
- * The player in a box: the loader stands over it (a site's player is blank until its page loads, TED's takes seconds)
- * until the frame has loaded. Nothing for a link that has no player.
- * @param {Item} it @returns {Node[]}
- */
-function frame(it) {
-  const src = playerOf(it.url ?? "");
-  if (!src) return [];
-  const cover = loader(it.name, it.pic ?? null);
-  const player = el("iframe", {
-    src,
-    title: M.link.play,
-    allow: "fullscreen",
-    allowfullscreen: "",
-    // No allow-top-navigation: a hijacked player cannot send bloop's tab away.
-    sandbox: "allow-scripts allow-same-origin allow-popups allow-presentation",
-    referrerpolicy: "strict-origin-when-cross-origin",
-  });
-  player.addEventListener("load", () => cover.remove(), { once: true });
-  return [cover, player];
-}
+/** The player in a box. @param {Item} it @param {boolean} [pressed] Play was pressed on its picture @returns {Node[]} */
+const frame = (it, pressed = false) => sitePlayer({ ...it, url: it.url ?? "" }, { title: M.link.play, pressed });
 
 /** Opens a link's site in a tab: a link clicked, never `window.open`. @param {string} href */
 function openTab(href) {
@@ -57,7 +37,7 @@ export function start() {
       run(arg) {
         const it = linkOf(arg ?? "");
         const box = document.querySelector(`.fm-yt-play[data-arg="${CSS.escape(arg ?? "")}"]`)?.closest(".fm-media");
-        if (it && box) box.replaceChildren(...frame(it));
+        if (it && box) box.replaceChildren(...frame(it, true));
       },
     },
     {

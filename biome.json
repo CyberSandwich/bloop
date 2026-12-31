@@ -7,8 +7,10 @@
       "!!node_modules",
       "!!.wrangler",
       "!!dist",
+      "!!dist-public",
       "!!coverage",
       "!!test-results",
+      "!!public/proto",
       "!public/js/vendor",
       "!public/_launch.json",
       "!package-lock.json",
@@ -25,6 +27,54 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": { "rules": { "suspicious": { "noImportCycles": "error" } } }
+    },
+    {
+      "includes": ["public/js/**", "!public/js/types.d.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/src/**"],
+                    "message": "Browser code never imports the Worker: move what both need to public/js/shared/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["public/js/core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/src/**"],
+                    "message": "Browser code never imports the Worker: move what both need to public/js/shared/."
+                  },
+                  {
+                    "group": ["**/auth/**", "**/viewer*"],
+                    "message": "core/ imports no page code: pass it in, or move the part to core/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "includes": ["public/css/base.css"],
       "linter": { "rules": { "style": { "noHexColors": "off" } } }

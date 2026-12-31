@@ -1,32 +1,28 @@
-// The account page (/account): the email, the sessions, the passkeys, the audit log and deletion. Cheap changes run at
-// once (sign out one device); destructive ones ask first; a sensitive one answered `reauth_required` shows the one
-// step-up pill and then runs by itself (auth/net.js withProof).
+// The account page (/account): the screens that show the member's files now, the email, their public page, the passkeys, the connected
+// accounts, the devices, the export, the account activity and deletion. Cheap changes run at once (log out one device); destructive ones ask
+// first; a sensitive one answered `reauth_required` shows the one step-up pill and then runs by itself (auth/net.js withProof).
 
-import { action, card } from "./auth/cards.js";
-import {
-  api,
-  connections,
-  connectStart,
-  disconnect,
-  me,
-  registerOptions,
-  registerPasskey,
-  signOut,
-  withProof,
-} from "./auth/net.js";
-import { failed } from "./auth/notify.js";
+import { action, card, chip, fault, gauge, listRow, message, more, row } from "./auth/cards.js";
+import { api, connections } from "./auth/net.js";
+import { mountSections } from "./auth/sections.js";
+import { deviceIcon, SET } from "./auth/setting-icons.js";
+import { FINGERPRINT, MAIL } from "./auth/way.js";
+import { afterPaint } from "./core/after-paint.js";
+import { ago } from "./core/ago.js";
 import { PROVIDER, ACCOUNT as T } from "./core/copy-account.js";
-import { COPY } from "./core/copy-auth.js";
-import { ago } from "./core/format.js";
-import { textRow } from "./core/rows.js";
-import { toast } from "./core/toast.js";
-import { byId, el, focusTitle, setText } from "./core/ui.js";
-import { dateLabel } from "./shared/date.js";
-
-/** The question dialog loads on the first tap that needs it: the first load carries only the first paint. @param {Parameters<typeof import("./core/ask.js").ask>[0]} question */
-const ask = async (question) => (await import("./core/ask.js")).ask(question);
+import { byId, el, focusTitle } from "./core/ui.js";
+import { CHROME_ICONS } from "./library/chrome-icons.js";
+import { clockLabel, dateLabel } from "./shared/date.js";
+import { SUPPORT } from "./shared/lines.js";
+import { sizeLabel } from "./shared/units.js";
 
 const view = byId("view");
+const sections = mountSections([
+  ["/help", SET.help, T.help],
+  [`mailto:${SUPPORT}`, MAIL, T.mail],
+  ["/privacy", SET.lock, T.privacy],
+  ["/terms", SET.file, T.terms],
+]);
 const day = (/** @type {number} */ ms) => dateLabel(ms, { year: true });
 
 /** Whether this browser can make a passkey, asked while the first answers load. */
@@ -35,244 +31,309 @@ let canPasskey = false;
 /** The days between asking for a deletion and its purge, as the server reports them. */
 let graceDays = 0;
 
+/** What a press does, with its words and its toasts (auth/account-acts.js): asked for once the page is idle, or by the
+ * first press, which is then carried out.
+ * @type {Promise<typeof import("./auth/account-acts.js")> | undefined} */
+let parts;
+const acts = () =>
+  (parts ??= Promise.all([
+    import("./auth/account-acts.js"),
+    // Named here so that they come beside it, not after it.
+    import("./core/copy-account-acts.js"),
+    import("./core/toast.js"),
+    import("./auth/notify.js"),
+  ]).then(
+    ([m]) => {
+      m.reloadsWith(load);
+      return m;
+    },
+    (failed) => {
+      parts = undefined;
+      throw failed;
+    },
+  ));
+afterPaint(() => acts().catch(() => {}));
+
 const sessionRow = (/** @type {any} */ s) =>
-  textRow(
-    s.label ?? T.sessionUnknown,
-    `${s.current ? `${T.sessionHere} · ` : ""}${T.sessionLine(T.sessionMethod(s.method), ago(Date.now(), s.lastSeenAt))}`,
-    [action(T.sessionOut, "account-session-out", () => (s.current ? leave() : endSession(s.id)))],
-  );
+  row({
+    key: s.id,
+    mark: deviceIcon(s.label ?? ""),
+    name: s.label ?? T.sessionUnknown,
+    line: T.sessionLine(T.sessionMethod(s.method), ago(Date.now(), s.lastSeenAt)),
+    chips: [s.current && chip(T.sessionHere, "mint")],
+    end: [
+      action(T.sessionOut, "account-session-out", () =>
+        acts().then((m) => (s.current ? m.leave() : m.endSession(s.id))),
+      ),
+    ],
+  });
 
 const passkeyRow = (/** @type {any} */ p) =>
-  textRow(p.name, T.passkeyLine(day(p.createdAt), p.lastUsedAt ? ago(Date.now(), p.lastUsedAt) : null), [
-    action(T.passkeyRename, "account-passkey-rename", () => rename(p)),
-    action(T.passkeyRemove, "account-passkey-remove", () => remove(p)),
-  ]);
+  row({
+    key: p.id,
+    mark: deviceIcon(p.name, FINGERPRINT),
+    name: p.name,
+    line: T.passkeyLine(day(p.createdAt), p.lastUsedAt ? ago(Date.now(), p.lastUsedAt) : null),
+    end: [
+      more(T.more, p.name, [
+        {
+          label: T.passkeyRename,
+          feature: "account-passkey-rename",
+          icon: "pencil",
+          run: () => acts().then((m) => m.rename(p)),
+        },
+        {
+          label: T.passkeyRemove,
+          feature: "account-passkey-remove",
+          icon: "trash-2",
+          danger: true,
+          run: () => acts().then((m) => m.remove(p)),
+        },
+      ]),
+    ],
+  });
 
+/** @param {string} provider */
+const logo = (provider) => el("img", { src: `/img/${provider}.svg`, alt: "", width: "20", height: "20" });
 const connectionRow = (/** @type {any} */ c) =>
-  textRow(
-    PROVIDER[c.provider] ?? c.provider,
-    T.connectionLine(c.email, day(c.createdAt), c.lastUsedAt ? ago(Date.now(), c.lastUsedAt) : null),
-    [action(T.disconnect, "account-disconnect", () => unlink(c))],
-  );
+  row({
+    key: c.id,
+    mark: logo(c.provider),
+    name: PROVIDER[c.provider] ?? c.provider,
+    line: T.connectionLine(c.email, day(c.createdAt), c.lastUsedAt ? ago(Date.now(), c.lastUsedAt) : null),
+    end: [action(T.disconnect, "account-disconnect", () => acts().then((m) => m.unlink(c)))],
+  });
 
-/** The card exists only where a provider is set up or a link remains, so a site with none looks as it did. @param {{connections: any[], available: string[]}} links */
-function connectionsCard(links) {
-  if (links.available.length === 0 && links.connections.length === 0) return [];
+/** The screens that show the member's files; none is no card. @returns {Promise<Node[]>} */
+async function screens() {
+  const res = await api.get("/api/me/screens");
+  if (res.ok && res.value.screens.length === 0) return [];
+  const part = await import("./auth/screens.js").catch(() => null);
+  return part ? [await part.screensCard(res.ok ? res.value.screens : null, showScreens)] : [];
+}
+
+let asked = 0;
+/** The card of the screens that show their files now; none is no section. @type {Node[]} */
+let live = [];
+/** Only the newest answer is drawn: a slow older one could show a screen that has ended. */
+async function showScreens() {
+  const mine = ++asked;
+  const cards = await screens();
+  if (mine !== asked) return;
+  live = cards;
+  again();
+}
+/** Draws the sections from what was read last. */
+let again = () => {};
+
+/** The accounts that are connected, then those that can be: none where the site has no provider. @param {{connections: any[], available: string[]}} links */
+function connectionRows(links) {
   const linked = new Set(links.connections.map((/** @type {any} */ c) => c.provider));
   return [
-    card("c-connections", T.connectionsTitle, [
-      ...(links.connections.length > 0
-        ? links.connections.map(connectionRow)
-        : [el("p", { class: "small" }, [T.connectionsNone])]),
-      el(
-        "div",
-        { class: "actions" },
-        links.available
-          .filter((p) => !linked.has(p))
-          .map((p) => action(T.connect(PROVIDER[p] ?? p), `account-connect-${p}`, () => connect(p), "secondary")),
+    ...links.connections.map(connectionRow),
+    ...links.available
+      .filter((p) => !linked.has(p))
+      .map((p) =>
+        row({
+          key: p,
+          mark: logo(p),
+          name: PROVIDER[p] ?? p,
+          end: [action(T.connect, `account-connect-${p}`, () => acts().then((m) => m.connect(p)))],
+        }),
       ),
-    ]),
   ];
+}
+
+/** Every way to log in: the address, the passkeys, the connected accounts. @param {any} account @param {any[]} passkeys @param {{connections: any[], available: string[]}} links */
+const wayRows = (account, passkeys, links) => [
+  row({
+    key: "email",
+    mark: MAIL,
+    name: account.email,
+    end: [action(T.change, "account-email-change", () => acts().then((m) => m.changeEmail()))],
+  }),
+  ...passkeys.map(passkeyRow),
+  // The first one says what it is; a browser that can't make one is offered none.
+  ...(canPasskey && passkeys.length === 0
+    ? [row({ key: "passkey", mark: FINGERPRINT, name: T.passkey, line: T.passkeysNone })]
+    : []),
+  ...connectionRows(links),
+];
+
+/** @type {HTMLElement | null} */
+let pageHost = null;
+/** Your Page's card, which draws itself (page/settings.js); no section while public pages are off. */
+function pageSettings() {
+  if (pageHost) return pageHost;
+  const host = el("div", {});
+  host.hidden = true;
+  pageHost = host;
+  // A card that can't be loaded is left out; the rest of Settings stands.
+  void import("./page/settings.js")
+    .then((m) => m.mountSettings(host))
+    .then(() => host.hidden || again())
+    .catch(() => {});
+  return host;
 }
 
 /** @param {any} account @param {any[]} sessions @param {any[]} passkeys @param {{connections: any[], available: string[]}} links */
 function render(account, sessions, passkeys, links) {
-  view.replaceChildren(
-    card("c-email", T.emailTitle, [
-      textRow(account.email, "", [action(T.emailChange, "account-email-change", changeEmail)]),
-    ]),
-    card("c-sessions", T.sessionsTitle, [
-      ...sessions.map(sessionRow),
-      el("div", { class: "actions" }, [action(T.sessionOutAll, "account-signout-all", signOutAll, "secondary")]),
-    ]),
-    card("c-passkeys", T.passkeysTitle, [
-      ...(passkeys.length > 0 ? passkeys.map(passkeyRow) : [el("p", { class: "small" }, [T.passkeysNone])]),
-      ...(canPasskey
-        ? [el("div", { class: "actions" }, [action(T.passkeyAdd, "account-passkey-add", addPasskey, "secondary")])]
-        : []),
-    ]),
-    ...connectionsCard(links),
-    card("c-data", T.dataTitle, [
-      textRow(T.auditTitle, T.auditLine, [action(T.auditDownload, "account-audit", downloadAudit)]),
-    ]),
-    card("c-delete", T.deleteTitle, [
-      el("p", { class: "small" }, [T.deleteLine(graceDays)]),
-      el("div", { class: "actions" }, [action(T.deleteTitle, "account-delete", deleteAccount, "rose")]),
-    ]),
-  );
+  // What the library holds is what the archive carries.
+  const used = account.quota?.used ?? 0;
+  const { fileBytes, decksDay, decksUsed } = account.limits ?? {};
+  const total = account.quota?.total ?? 0;
+  const page = pageSettings();
+  if (account.quota)
+    void import("./library/storage.js").then((m) => m.showUsed({ used, reserved: 0, limit: account.quota.total }));
+  again = () =>
+    sections.draw([
+      ...(live.length ? [{ id: "screens", name: T.screens, mark: SET.screen, kids: live }] : []),
+      {
+        id: "login",
+        name: T.waysTitle,
+        mark: FINGERPRINT,
+        kids: [
+          card("c-email", "", [
+            ...wayRows(account, passkeys, links),
+            ...(canPasskey
+              ? [listRow(T.passkeyAdd, "account-passkey-add", () => acts().then((m) => m.addPasskey()))]
+              : []),
+          ]),
+        ],
+      },
+      {
+        id: "devices",
+        name: T.sessionsTitle,
+        mark: SET.laptop,
+        kids: [
+          card("c-sessions", "", [
+            ...[...sessions].sort((a, b) => Number(b.current) - Number(a.current)).map(sessionRow),
+            // Of one device its own Log Out is all of them.
+            ...(sessions.length > 1
+              ? [listRow(T.sessionOutAll, "account-signout-all", () => acts().then((m) => m.signOutAll()), SET.logOut)]
+              : []),
+          ]),
+        ],
+      },
+      ...(page.hidden ? [] : [{ id: "page", name: T.page, mark: CHROME_ICONS.globe, kids: [page] }]),
+      {
+        id: "limits",
+        name: T.storageTitle,
+        mark: SET.disk,
+        kids: [
+          card("c-storage", "", [
+            row({
+              mark: SET.disk,
+              name: T.storage,
+              line: T.storageLine(sizeLabel(used), sizeLabel(total)),
+              end: [total > 0 && gauge(used / total)],
+            }),
+            // The server counts from midnight UTC; the page says when that is here.
+            ...(decksDay
+              ? [
+                  row({
+                    mark: SET.deck,
+                    name: T.decks,
+                    line: T.decksLine(decksUsed, decksDay, clockLabel(new Date().setUTCHours(24, 0, 0, 0))),
+                    end: [decksUsed !== undefined && gauge(decksUsed / decksDay)],
+                  }),
+                ]
+              : []),
+            ...(fileBytes
+              ? [
+                  row({
+                    mark: SET.file,
+                    name: T.fileMax,
+                    end: [el("span", { class: "row-end" }, [sizeLabel(fileBytes)])],
+                  }),
+                ]
+              : []),
+          ]),
+        ],
+      },
+      {
+        id: "account",
+        name: T.dataTitle,
+        mark: SET.user,
+        kids: [
+          card("c-data", "", [
+            row({
+              mark: SET.download,
+              name: T.exportTitle,
+              line: T.exportLine(used ? sizeLabel(used) : ""),
+              end: [action(T.download, "account-export", () => acts().then((m) => m.exportAll()))],
+            }),
+            row({
+              mark: SET.history,
+              name: T.auditTitle,
+              line: T.auditLine,
+              end: [action(T.download, "account-audit", () => acts().then((m) => m.downloadAudit()))],
+            }),
+            row({
+              mark: SET.trash,
+              name: T.deleteTitle,
+              line: T.deleteDays(graceDays),
+              end: [
+                action(T.deleteGo, "account-delete", () => acts().then((m) => m.deleteAccount(graceDays)), "slim rose"),
+              ],
+            }),
+          ]),
+        ],
+      },
+    ]);
+  again();
 }
 
 /** A member in the deletion grace sees only this, and can cancel it. @param {any} account */
 function renderDeleting(account) {
-  view.replaceChildren(
-    card("c-deleting", T.deletingTitle, [
-      el("p", { class: "small" }, [T.deletingLine(day(account.deleteAfter))]),
-      el("div", { class: "actions" }, [
-        action(T.deletingCancel, "account-restore", restore, "primary"),
-        action(T.sessionOut, "account-session-out", leave, "secondary"),
-      ]),
-    ]),
-  );
+  sections.draw([]);
+  return message(view, T.deletingTitle, T.deletingLine(day(account.deleteAfter)), [
+    action(T.deletingCancel, "account-restore", () => acts().then((m) => m.restore()), "primary"),
+    action(T.sessionOut, "account-session-out", () => acts().then((m) => m.leave()), "secondary"),
+  ]);
 }
 
+/** A slower, older load draws nothing: it could bring back what was just removed. */
+let loads = 0;
+/** @returns {Promise<unknown>} */
 async function load() {
-  const [account, sessions, passkeys, links] = await Promise.all([
-    me(),
+  const [turn, mine] = [++loads, ++asked];
+  const [account, sessions, passkeys, links, shown] = await Promise.all([
+    // With the day's count of slides made, which this page alone asks for.
+    api.get("/api/me?today"),
     api.get("/api/me/sessions"),
     api.get("/api/me/passkeys"),
     connections(),
+    screens(),
   ]);
-  if (!account.ok) return setText(byId("line"), T.loadFailed);
+  if (turn !== loads) return;
+  if (!account.ok) return fault(view, account, load, T.title);
   if (!account.value.signedIn) return location.replace("/signin");
-  // A member in the deletion grace is refused the other two, and needs only the first.
+  // A member in the deletion grace is refused the others, and needs only the first.
   const deleting = account.value.status === "deleting";
-  if (!deleting && !(sessions.ok && passkeys.ok && links.ok)) return setText(byId("line"), T.loadFailed);
+  // The library is shut to them, and opens again with Cancel Deletion.
+  byId("back").hidden = deleting;
+  graceDays = account.value.deleteGraceDays ?? 0;
+  if (deleting) return renderDeleting(account.value);
+  if (!(sessions.ok && passkeys.ok && links.ok))
+    return fault(view, [sessions, passkeys, links].find((r) => !r.ok) ?? account, load, T.title);
   canPasskey = await probe;
-  graceDays = account.value.deleteGraceDays;
-  setText(byId("line"), T.signedInAs(account.value.email ?? ""));
-  if (deleting) renderDeleting(account.value);
-  else if (sessions.ok && passkeys.ok && links.ok) render(account.value, sessions.value, passkeys.value, links.value);
+  if (turn !== loads) return;
+  if (mine === asked) live = shown;
+  render(account.value, sessions.value, passkeys.value, links.value);
 }
 
-/** Goes to the provider to prove the account; it comes back to /account#connect=ok or =failed. @param {string} provider */
-async function connect(provider) {
-  const started = await withProof(() => connectStart(provider));
-  if (started.ok) location.assign(started.value.url);
-  else failed(started);
-}
-
-/** @param {any} c */
-async function unlink(c) {
-  const name = PROVIDER[c.provider] ?? c.provider;
-  const answer = await ask({
-    title: T.disconnectTitle(name),
-    line: T.disconnectLine,
-    action: T.disconnect,
-    rose: true,
-  });
-  if (answer !== null) await settle(await withProof(() => disconnect(c.id)));
-}
-
-/** Whatever a refused change said, then the page as it now is. @param {{ok: boolean, error?: string}} res */
-async function settle(res) {
-  if (!res.ok) failed(res);
-  await load();
-}
-
-async function leave() {
-  await signOut();
-  location.replace("/signin");
-}
-const endSession = async (/** @type {string} */ id) => settle(await api.call("DELETE", `/api/me/sessions/${id}`));
-
-async function signOutAll() {
-  if ((await ask({ title: T.sessionOutAll, line: T.sessionOutAllLine, action: T.sessionOutAll })) === null) return;
-  const res = await api.post("/api/me/signout-all", {});
-  if (res.ok) location.replace("/signin");
-  else failed(res);
-}
-
-async function addPasskey() {
-  const webauthn = await import("./core/webauthn.js");
-  const options = await withProof(registerOptions);
-  if (!options.ok) return failed(options);
-  const credential = await webauthn.create(options.value.options);
-  // A canceled sheet changes nothing and says nothing.
-  if (credential) await settle(await registerPasskey(options.value.challengeId, credential));
-}
-
-/** @param {any} p */
-async function rename(p) {
-  const name = await ask({
-    title: T.passkeyRenameTitle,
-    action: T.save,
-    field: { label: T.passkeyNameLabel, value: p.name, max: 40 },
-  });
-  if (name !== null) {
-    await settle(await api.call("PATCH", `/api/me/passkeys/${encodeURIComponent(p.id)}`, { body: { name } }));
-  }
-}
-
-/** @param {any} p */
-async function remove(p) {
-  const answer = await ask({
-    title: T.passkeyRemoveTitle,
-    line: T.passkeyRemoveLine,
-    action: T.passkeyRemove,
-    rose: true,
-  });
-  if (answer === null) return;
-  await settle(await withProof(() => api.call("DELETE", `/api/me/passkeys/${encodeURIComponent(p.id)}`)));
-}
-
-async function changeEmail() {
-  const address = await ask({
-    title: T.emailChange,
-    line: T.emailNewLine,
-    action: T.emailSend,
-    field: { label: T.emailLabel, max: 320, email: true },
-  });
-  if (address === null) return;
-  const send = () => withProof(() => api.post("/api/me/email/request", { email: address }));
-  const sent = await send();
-  if (!sent.ok) return failed(sent);
-  let id = sent.value.challengeId;
-  const { codeDialog } = await import("./auth/code-entry.js");
-  codeDialog({
-    title: T.emailChange,
-    submit: (code) => api.post("/api/me/email/verify", { challengeId: id, code }),
-    resend: async () => {
-      const again = await send();
-      if (again.ok) id = again.value.challengeId;
-      return again;
-    },
-    done: () => {
-      toast({ title: T.emailChanged, body: T.emailChangedLine, tone: "success" });
-      load();
-    },
-  });
-}
-
-/** The whole audit log as one JSON file, a page of rows at a time (DATA-05). */
-async function downloadAudit() {
-  /** @type {unknown[]} */
-  const rows = [];
-  let before = "";
-  do {
-    const page = await api.get(`/api/me/audit?limit=200${before}`);
-    if (!page.ok) return failed(page);
-    rows.push(...page.value.rows);
-    before = page.value.nextId ? `&beforeId=${page.value.nextId}` : "";
-  } while (before);
-  if (rows.length === 0) return toast({ title: T.auditEmpty, body: "" });
-  const link = el("a", {
-    href: URL.createObjectURL(new Blob([JSON.stringify({ rows }, null, 2)], { type: "application/json" })),
-    download: `bloop-audit-${new Date().toISOString().slice(0, 10)}.json`,
-  });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-}
-
-async function deleteAccount() {
-  const answer = await ask({ title: T.deleteAsk, line: T.deleteLine(graceDays), action: T.deleteGo, rose: true });
-  if (answer !== null) await settle(await withProof(() => api.call("DELETE", "/api/me", { body: {} })));
-}
-
-async function restore() {
-  const res = await api.post("/api/me/restore", {});
-  if (res.ok) await load();
-  else if (/** @type {string} */ (res.error) === "restore_too_late")
-    toast({ title: T.restoreLate, body: T.restoreLateLine, tone: "error" });
-  else failed(res);
-}
-
-// Back from a provider: one toast, and the hash is cleared so a reload does not repeat it.
-const connected = /^#connect=(ok|failed)$/.exec(location.hash)?.[1];
-if (connected) {
+// Back from a provider or a refused export: the hash is cleared so a reload does not repeat its toast.
+const [, from, how = ""] = /^#(connect|export)=(\w+)$/.exec(location.hash) ?? [];
+if (from) {
   history.replaceState(null, "", location.pathname + location.search);
-  if (connected === "ok") toast({ title: T.connected, body: T.connectedLine, tone: "success" });
-  else toast({ title: T.connectFailed, body: COPY.tryLine, tone: "error" });
+  void acts().then((m) => m.cameBack(from, how));
 }
+
+// A page left open is behind the room: it asks again when it is looked at.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !byId("side").hidden) showScreens();
+});
 
 focusTitle(byId("title"));
 load();

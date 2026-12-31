@@ -40,9 +40,8 @@ export const W = {
   undone: "Undone",
   redone: "Redone",
   notALink: "Not a Link",
+  linkName: "Name (Optional)",
   linkAdded: "Link Added",
-  noLinkCopy: "Links Can't Be Copied",
-  noLinkCopyLine: "Add its address again",
   emptyTrashTitle: "Empty Trash?",
   deleteTitle: (/** @type {string} */ what) => `Delete ${what} Now?`,
   cantUndo: "This can't be undone",
@@ -63,6 +62,9 @@ export const W = {
   notSaved: "Not Saved",
   notSavedLine: TRY_LATER,
   gone: "Moved or Deleted Elsewhere",
+  /** An Undo or Redo of a rename that another tab or device has renamed since: it keeps that name. */
+  keptName: "Name Not Changed",
+  keptNameLine: "It was renamed elsewhere",
   /** Items a write left as they were, then why where every refusal says the same. */
   unchanged: (/** @type {number} */ n) => `${n} Unchanged`,
   unchangedWhy: (/** @type {readonly (string | undefined)[]} */ codes) =>
@@ -76,4 +78,19 @@ export const W = {
   noSpace: NO_SPACE_TITLE,
   noSpaceLine: NO_SPACE_LINE,
   tooDeep: "Folders Can't Go Any Deeper",
+  /** Save to Library (library/save-from-page.js): the question, then what was refused, as a whole or in part. */
+  saveAsk: (/** @type {number} */ n) => `Save ${plural(n, "Item")} to Library?`,
+  saveFrom: (/** @type {string} */ page) => `From ${quote(page)}`,
+  saveRefused: {
+    wrong_state: { title: "This Is Your Page", body: "Its items are in your library already" },
+    not_found: { title: "Page Not Found", body: "It may have been taken down" },
+  },
+  unsaved: (/** @type {number} */ n) => `${n} Not Saved`,
+  unsavedWhy: (/** @type {readonly string[]} */ codes) => {
+    const all = (/** @type {string[]} */ ...these) => codes.every((c) => these.includes(c));
+    if (all("wrong_state")) return codes.length > 1 ? "They can't be downloaded" : "It can't be downloaded";
+    if (all("not_found")) return "No longer on the page";
+    if (all("library_full", "quota_exceeded")) return NO_SPACE_TITLE;
+    return all("service_busy", "rate_limited") ? TRY_LATER : "";
+  },
 };

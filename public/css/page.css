@@ -1,0 +1,223 @@
+/* What an admin's look at a public page adds to components.css, files.css, auth.css and message.css: where things stand.
+   What the sheets add is page-sheets.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+.owner-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--r-list);
+  background: var(--paper);
+  box-shadow: var(--sh-lift);
+}
+
+/* ---- A list of items ---- */
+.card:has(> .items:first-child) {
+  padding-top: var(--space-3);
+}
+.card > .items {
+  grid-template-columns: minmax(0, 1fr);
+}
+.items .fm-row {
+  flex-wrap: nowrap;
+  padding-right: 0;
+}
+/* The Library's one-line name, over the plain rows' of account.css. */
+@media (min-width: 480px) {
+  .items .fm-name {
+    display: flex;
+    overflow: hidden;
+  }
+}
+/* On a phone nothing of a row is cut: the picture, the name and the menu, under them the facts to the row's end, and under
+   those a look's button. */
+@media (max-width: 479.98px) {
+  .items .fm-name {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .items .fm-name > span {
+    display: inline;
+    direction: ltr;
+    white-space: pre-wrap;
+  }
+  .column .items .fm-row:has(> .row-act) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0;
+    & > .row-text {
+      display: contents;
+    }
+    /* beside the name and its line, so these stand as close as in any row */
+    & > :is(.fm-pic, .thumb) {
+      grid-row: 1 / span 2;
+      align-self: start;
+    }
+    & > .row-act {
+      grid-area: 1 / 3 / span 2;
+      align-self: start;
+    }
+    & .owner-line {
+      grid-area: 2 / 2;
+    }
+    & > .btn {
+      grid-area: 3 / 2 / auto / -1;
+      justify-self: end;
+      margin-top: var(--space-1);
+    }
+  }
+}
+/* On the narrowest the name has the picture's room too: a member's shows only their first letter. */
+@container (max-width: 270px) {
+  .column .items .fm-row:has(> .row-act) {
+    grid-template-columns: 0 minmax(0, 1fr) auto;
+    column-gap: 0;
+    padding-left: var(--space-2);
+    & > .fm-pic {
+      visibility: hidden;
+      width: 0;
+    }
+  }
+}
+.items .thumb {
+  font-size: var(--fs-16);
+  font-weight: 600;
+}
+/* A row's chips and its words: what does not fit beside them takes the next line, whole. */
+.owner-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+}
+.owner-line > .chip {
+  flex: none;
+  line-height: 20px;
+}
+.owner-line > span:last-child {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A chip with nothing to say of a state: private is the resting one. */
+.chip.plain {
+  background: var(--paper);
+  color: var(--ink-2);
+}
+/* A name is read whole by who decides on it: it wraps at its words, never in two halves. So is a member's address. */
+.owner-looks .fm-name {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.owner-looks .items .fm-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* Icon and name share the first line, whatever basis account.css gives the words; buttons that find no room take the next. */
+.owner-looks .fm-row > .row-text {
+  --room: calc(100% - var(--tile) - var(--space-3) - 1px);
+  flex: 1 1 min(260px, var(--room));
+  max-width: var(--room);
+}
+.owner-looks .fm-name > span {
+  display: inline;
+  direction: ltr;
+  white-space: pre-wrap;
+}
+@media (max-width: 479.98px) {
+  /* An address or a page's name is read before it is acted on: it has the line, its two actions the next. */
+  .card > .owner-at.row > .row-text {
+    flex-basis: 100%;
+  }
+}
+/* Two answers of one weight: as wide as each other, beside each other or one over the other. */
+.owner-either {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: var(--space-2);
+  & > .btn {
+    padding: 0 var(--space-4);
+    font-size: var(--fs-15);
+  }
+}
+@container (max-width: 420px) {
+  .owner-either {
+    grid-auto-flow: row;
+    width: 100%;
+  }
+}
+/* ---- The admin's look: the page itself beside what stands on it ---- */
+.owner-looks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.owner-see {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: var(--space-3);
+}
+.owner-see > .owner-note {
+  width: 100%;
+}
+/* A hidden item's pictures, whole, in a list of their own that scrolls. */
+.owner-pictures {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  width: 100%;
+  max-height: 70dvh;
+  overflow-y: auto;
+}
+.owner-pictures img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-pic);
+}
+/* From a report: no color until the admin asks for it. */
+.is-gray :is(.owner-frame, .owner-pictures) {
+  filter: grayscale(1);
+}
+.owner-see > .owner-frame {
+  height: 70dvh;
+  min-height: 320px;
+}
+@media (min-width: 900px) {
+  .owner-looks {
+    grid-template-columns: 390px minmax(0, 1fr);
+  }
+  .owner-looks .card:first-child {
+    margin-top: 0;
+  }
+}
+.owner-acts {
+  flex-flow: row wrap;
+  margin-top: var(--space-4);
+}
+
+/* What an admin must read whole: a reporter's words and a link's address wrap, as text. */
+.owner-words {
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* What still stops the switch, one thing a line. */
+.owner-stops {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 var(--space-4);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,91 @@
+/* A module played in the large view (module-view.js), after module-box.css: the big screen's view, what the phone's adds to
+   it, and the phone's row of buttons. Each thing stands there once (modules/view.d.ts, `data-shows`); the box scrolls whole. */
+.fm-slide:has(> .fm-module) {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+.fm-module {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* One dark button, as on the phone (module-box.css): Present is white while the module holds the act of the moment. */
+.fm-large:has(.fm-module .btn.primary:not([hidden], [hidden] *, [data-rare], details:not([open]) *))
+  .fm-controls
+  > .btn.primary {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-line);
+}
+/* The views fill their box and size by it: it takes all that the rest leaves. */
+.fm-module-stage {
+  position: relative;
+  flex: 1 0 14rem;
+}
+.fm-module-stage .module {
+  position: absolute;
+  inset: 0;
+}
+/* Play on Two Phones stands above the boards. */
+.fm-module > :is(.btn, .module-area, .module-bar) {
+  flex: none;
+  width: min(100%, 30rem);
+  margin-inline: auto;
+}
+/* It scrolls with the box, never within: as high as what is in it. */
+.fm-module > .module-area {
+  min-height: max-content;
+  overflow: visible;
+}
+.fm-module > .module-area:has([data-shows="all"]) {
+  flex: 1 0 20rem;
+  width: 100%;
+}
+.fm-module > .module-bar > .btn {
+  flex: 1 1 auto;
+}
+.fm-module [data-shows="face"],
+body:not(.is-presenting) .fm-module:has([data-shows="all"]) > .fm-module-stage {
+  display: none;
+}
+/* A short, wide window: the view has the whole height, the rest stands beside it. */
+@media (max-height: 639.98px) and (min-width: 680px) {
+  body:not(.is-presenting) .fm-module {
+    display: grid;
+    grid-template: "view two" auto "view more" minmax(0, 1fr) "view bar" auto / minmax(0, 1fr) 16rem;
+    gap: var(--space-2) var(--space-3);
+  }
+  .fm-module > .btn {
+    grid-area: two;
+  }
+  .fm-module > .fm-module-stage,
+  .fm-module > .module-area:has([data-shows="all"]) {
+    grid-area: view;
+  }
+  .fm-module > .module-area {
+    grid-area: more;
+    overflow: auto;
+  }
+  .fm-module > .module-bar {
+    flex-wrap: wrap;
+  }
+}
+.fm-module-failed {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin: auto;
+}
+/* Presenting shows the big screen alone, on the page's light ground: its glass sides turn gray on the stage's black. */
+.is-presenting .fm-module {
+  padding: 0;
+  background: var(--paper);
+}
+.is-presenting .fm-module > :is(.btn, .module-area, .module-bar) {
+  display: none;
+}

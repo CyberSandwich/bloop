@@ -4,22 +4,25 @@
 import { HOUR_MS } from "../../../public/js/shared/units.js";
 import type { AppError, ErrorCode, FileType } from "../../shared/protocol.ts";
 import { newRef } from "../ids.ts";
+import { kindOf } from "../items.ts";
 import type { FormatType } from "../seams/guest-drop/formats.ts";
+import type { TakeTicket } from "../spend/client.ts";
 import { checkStored } from "./check.ts";
-import { type GuestCaps, readyFile, reserveGuest, settleGuest } from "./guest.ts";
+import { type GuestCaps, guestFull, readyFile, reserveGuest, settleGuest } from "./guest.ts";
 import {
-  answerFor,
   CHECK_WALL_MS,
   type Created,
   type CreateRequest,
   type Deps,
   type FileState,
+  joinParts,
   MAX_PARTS,
   no,
   type Out,
-  partSize,
+  openUpload,
   resume,
   spendFailure,
+  wholeParts,
   yes,
 } from "./pipeline.ts";
 import { reclaim } from "./reclaim.ts";
@@ -32,6 +35,24 @@ export type GuestOwner = Extract<store.Owner, { kind: "guest" }>;
 export interface GuestLimits extends GuestCaps {
   /** The screen's largest file (GUEST_MAX_BYTES, or the demo cap). */
   maxFileBytes: number;
+  /** The network hash a guest's new file and its bytes count against; null where guests' use must not stop the caller. */
+  network: string | null;
+  /** Refuse a deck whose conversion the day of `network` has no room for, before a byte of it is sent. */
+  decks?: boolean;
+}
+
+/**
+ * Whether the day's conversions, or the seconds they run on, are spent for this network or for all guests: a take of
+ * one handed straight back, since the guard has no other read. A day that only running work fills (`held`), and the
+ * month's share, are not the day spent.
+ */
+async function decksSpent(spend: Deps["spend"], network: string): Promise<boolean> {
+  for (const meter of ["convert_guest", "guest_container_seconds"] as const) {
+    const probe = await spend.take(meter, 1, network);
+    if (probe.ok) await spend.refund(probe.ticket);
+    else if (probe.reason === "cap_hit" && probe.meter === meter && !probe.held) return true;
+  }
+  return false;
 }
 
 /** Creates a guest upload, or resumes the live one of the same file (UP-09). `req.ext` is the type the name declares. */
@@ -47,6 +68,8 @@ export async function createGuest(
   if (parts > MAX_PARTS) return no("too_large");
   const resumed = await resume(d, owner, req);
   if (resumed) return resumed;
+  const full = await guestFull(d.db, owner.sessionId, req.bytes, limits);
+  if (full) return no(full);
 
   const now = d.now();
   const row: store.NewUpload = {
@@ -65,37 +88,48 @@ export async function createGuest(
     expiresAt: now + GUEST_EXPIRY_MS,
     idemKey: null,
   };
+  // The network's day is asked before any row is written. A create a spent limit refuses stays counted as one file (its
+  // bytes only when storage's own day is spent, which takes no file until it ends too), so the count bounds what such
+  // creates write; any other failure gives both back.
+  const [count, size] = takesOf(row);
+  const counted = async ({ id, meter, n }: TakeTicket) =>
+    limits.network === null ? null : d.spend.take(meter, n, limits.network, false, id);
+  const first = await counted(count);
+  if (first && !first.ok) return spendFailure(first);
+  if (limits.decks && limits.network !== null && kindOf(req.ext) === "deck") {
+    if (await decksSpent(d.spend, limits.network)) return no("decks_spent");
+  }
+  const second = await counted(size);
+  if (second && !second.ok) return spendFailure(second);
+  const giveBack = async () => {
+    if (limits.network !== null) await uncount(d, row);
+  };
+
   let refused: Awaited<ReturnType<typeof reserveGuest>>;
   try {
     refused = await reserveGuest(d.db, row, limits);
   } catch {
+    await giveBack();
     return no("internal");
   }
-  if (refused === "twin") return (await resume(d, owner, req)) ?? no("upload_busy");
+  if (refused) await giveBack();
+  if (refused === "twin") return (await resume(d, owner, req)) ?? no("service_busy");
   if (refused) return no(refused);
-  const release = () => store.closeGuest(d.db, row.id, d.now());
+  return openUpload(d, row, req, async (spent) => {
+    if (!spent) await giveBack();
+    await store.closeGuest(d.db, row.id, d.now());
+  });
+}
 
-  const classA = await d.spend.charge("A", 1);
-  if (!classA.ok) {
-    await release();
-    return spendFailure(classA);
-  }
-  let r2UploadId: string;
-  try {
-    r2UploadId = await d.guestMp.create(row.r2Key);
-  } catch {
-    await release();
-    return no("internal");
-  }
-  if (!(await store.setUploadId(d.db, row.id, r2UploadId))) {
-    // No row names this multipart (it was closed meanwhile), so the ordering rule has nothing to guard.
-    await d.guestMp.abort(row.r2Key, r2UploadId);
-    return no("upload_gone");
-  }
-  const created = await store.get(d.db, row.id);
-  if (!created) return no("internal");
-  const answer = await answerFor(d, created);
-  return answer.ok ? yes({ created: true, answer: answer.value }) : answer;
+/** What a new file counts on its network, under ids made of the upload's own, so that its abort can give them back. */
+const takesOf = (row: { id: string; bytes: number }): [TakeTicket, TakeTicket] => [
+  { id: `${row.id}:n`, meter: "guest_drop", n: 1 },
+  { id: `${row.id}:b`, meter: "guest_drop_bytes", n: row.bytes },
+];
+
+/** Gives both back; the guard does nothing for one it never took, or gave back before. */
+async function uncount(d: Deps, row: { id: string; bytes: number }): Promise<void> {
+  for (const ticket of takesOf(row)) await d.spend.refund(ticket);
 }
 
 export type GuestAnswer =
@@ -120,6 +154,7 @@ async function settledGuest(d: Deps, row: store.UploadRow): Promise<Out<GuestAns
  * whole, so the client's retry goes straight to the check.
  */
 export async function completeGuest(d: Deps, row: store.UploadRow): Promise<Out<GuestAnswer>> {
+  if (store.isOpen(row) && !(await wholeParts(d, row))) return no("bad_request");
   const claimToken = d.now();
   if (!(await store.claim(d.db, row.id, claimToken))) {
     const current = await store.get(d.db, row.id);
@@ -129,30 +164,10 @@ export async function completeGuest(d: Deps, row: store.UploadRow): Promise<Out<
   const close = () => reclaim(d.guestMp, row, () => store.closeGuest(d.db, row.id, d.now(), claimToken));
   const give = async (error: ErrorCode | AppError) => ((await close()) ? no(error) : no("upload_gone"));
 
-  let head = await d.guestMp.head(row.r2Key);
-  if (!head || head.size !== row.bytes) {
-    const done = await store.doneParts(d.db, row.id);
-    const whole = done.length === row.parts && done.every((p, i) => p.n === i + 1 && p.bytes === partSize(row, p.n));
-    if (!whole) {
-      await store.unclaim(d.db, row.id, claimToken);
-      return no("bad_request");
-    }
-    const classA = await d.spend.charge("A", 1);
-    if (!classA.ok) {
-      await store.unclaim(d.db, row.id, claimToken);
-      return spendFailure(classA);
-    }
-    try {
-      await d.guestMp.complete(
-        row.r2Key,
-        row.r2UploadId,
-        done.map((p) => ({ n: p.n, etag: p.etag })),
-      );
-    } catch {
-      return give("size_mismatch");
-    }
-    head = await d.guestMp.head(row.r2Key);
-    if (!head || head.size !== row.bytes) return give("size_mismatch");
+  // Whole already: an earlier complete joined it and could not finish the check.
+  if ((await d.guestMp.head(row.r2Key))?.size !== row.bytes) {
+    const refused = await joinParts(d, row, claimToken);
+    if (refused) return refused === "size_mismatch" ? give(refused) : refused;
   }
 
   const checked = await checkStored(d.guestMp, row.r2Key, row.bytes, row.ext as FormatType, {
@@ -182,10 +197,17 @@ export async function completeGuest(d: Deps, row: store.UploadRow): Promise<Out<
   });
 }
 
-/** Cancels an open upload: the row closes and its reserved bytes return, then R2's multipart and object go. Idempotent. */
+/**
+ * Cancels an open upload: the row closes and its reserved bytes return, then R2's multipart and object go. One with no
+ * part stored also counts no more on its network's day. Idempotent.
+ */
 export async function abortGuest(d: Deps, row: store.UploadRow): Promise<Out<null>> {
   if (!store.isOpen(row)) return yes(null);
-  if (await reclaim(d.guestMp, row, () => store.closeGuest(d.db, row.id, d.now()))) return yes(null);
+  if (await reclaim(d.guestMp, row, () => store.closeGuest(d.db, row.id, d.now()))) {
+    // Read once it is closed, when no part can be added.
+    if ((await store.doneParts(d.db, row.id)).length === 0) await uncount(d, row);
+    return yes(null);
+  }
   const now = await store.get(d.db, row.id);
   return now && store.isOpen(now) ? no("upload_busy") : yes(null);
 }

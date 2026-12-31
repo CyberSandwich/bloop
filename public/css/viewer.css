@@ -1,359 +1,105 @@
-/* The room screen's viewer and its list rail, /s (viewer.js). After base.css and components.css. */
-/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* What stands on the room screen's page, /s, for an item that cannot fill it (viewer.js): its card, the file's Download under
+   it. What fills the screen is stage.css's. After base.css, components.css and screen.css. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-/* /s?mode=demo, the viewer */
-/* Outranks `.page-screen main`'s padding, so the stage ends --inset above the bottom with no page scroll. */
+/* The window, never the item, sets the height: a card taller than its room scrolls in it, and the page never does. */
 .page-screen main[data-mode="viewer"] {
-  --pill: 60px;
-  --stack: 140px;
-  /* One inset all round: the bar's corner, the list's edge, the stage's edges, and the gaps between them. */
-  --top: calc(var(--inset) * 2 + env(safe-area-inset-top) + var(--frame-h));
-  padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom));
-  /* A glide past the window's edge never scrolls the page. */
   overflow: clip;
+  grid-template-rows: minmax(0, 1fr);
 }
-/* The stage takes the whole room beside the rail. */
 [data-mode="viewer"] .pane {
-  max-width: none;
-  height: calc(100dvh - var(--top) - var(--inset) - env(safe-area-inset-bottom));
-}
-[data-mode="viewer"] .pane h1 {
-  max-width: 100%;
-  font-size: var(--fs-22);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.view {
-  position: relative;
-  flex: 1 1 0;
-  min-height: 0;
-  width: 100%;
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-}
-/* At its own ratio, as large as fits, clear of the control pill: never cut. */
-.frame {
-  min-height: 0;
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-}
-/* While a swipe moves the page, its neighbour waits outside the stage (core/swipe.js). */
-.frame.swiping {
-  overflow: clip;
-}
-.pane.is-under .frame {
-  padding-bottom: calc(var(--pill) + var(--inset));
-}
-/* A portrait document scrolls as one column at a readable width. */
-.frame.is-scroll {
-  display: flex;
-  flex-flow: column;
-  align-items: center;
-  gap: var(--space-5);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.frame.is-scroll img {
-  width: min(100%, 860px);
-  max-height: none;
-}
-/* Invisible halves of the slide's box (viewer.js places them) that page the slides; a fine pointer sees which way. */
-.zone {
-  position: absolute;
-  border: 0;
-  background: none;
-  cursor: w-resize;
-}
-#next {
-  cursor: e-resize;
-}
-/* The outer 20% of the slide's width (40% of a half): the only part that shows the arrow. The rest of the half still pages. */
-.zone .edge {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 40%;
-  display: grid;
-  align-items: center;
-  justify-items: start;
-  padding: 0 var(--space-4);
-}
-#next .edge {
-  inset: 0 0 0 auto;
-  justify-items: end;
-}
-/* The disc's fill is the one glass recipe (.glass in the markup), so reduced transparency reaches it. */
-.zone .icon {
-  box-sizing: content-box;
-  padding: var(--space-2);
-  border-radius: 50%;
-  box-shadow: var(--glass-edge), var(--sh-pill);
-  opacity: 0;
-  transition: opacity var(--dur-quick) var(--ease-ui);
-}
-.zone:disabled {
-  visibility: hidden;
-  cursor: default;
-}
-@media (hover: hover) and (pointer: fine) {
-  .zone .edge:hover .icon {
-    opacity: 1;
-  }
-}
-.frame picture {
-  display: contents;
-}
-/* A slide, a photo or video and its loader: one box, as large as fits at --ratio (viewer.js), past its natural size
-   too, so nothing jumps. */
-.frame:not(.is-scroll):has(> :is(.stand-in, picture, canvas, video)) {
-  container-type: size;
-}
-.frame:not(.is-scroll) :is(.stand-in, picture > img, canvas, video, iframe) {
-  width: min(100cqw, 100cqh * var(--ratio, 1.5));
-  aspect-ratio: var(--ratio, 1.5);
-}
-.frame > .stand-in,
-.frame :is(picture img, canvas, video, iframe) {
-  grid-area: 1 / 1;
-  border-radius: var(--r-list);
-  box-shadow: var(--sh-frame);
-}
-.frame :is(picture img, canvas, video, iframe) {
-  max-width: 100%;
   max-height: 100%;
-  width: auto;
-  height: auto;
-  background: var(--surface);
 }
-/* The animated player (viewer-animated.js) sits over the page image in its box; it needs layout, so it is clear until it takes the stage. */
-.frame > iframe {
-  z-index: 1;
-  border: 0;
+/* The view is the last in the page, and its Download under it. */
+[data-mode="viewer"] #controls {
+  order: 1;
+  flex: none;
 }
-/* Also clear while a drag moves the page image under it. */
-.frame > iframe:not(.is-live),
-.frame.swiping > iframe {
-  opacity: 0;
-}
-/* Presenting (viewer.js present): the item on pure black (the body too, for the strip a phone tints) in the safe area. */
-.is-presenting :is(.bar, .side, .handle, #controls) {
-  display: none;
-}
-.is-presenting {
-  background: var(--black);
-}
-.is-presenting .view {
-  background: var(--black);
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-present);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  touch-action: pan-y;
-}
-.is-presenting .view .frame {
-  padding: 0;
-}
-/* Contained in the whole window, so a small picture grows to two opposite edges; a scrolling document keeps its column. */
-.is-presenting .view .frame:not(.is-scroll) :is(picture img, canvas, video, iframe) {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  object-fit: contain;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-#b-stop,
-#b-link {
-  position: absolute;
-  top: calc(16px + env(safe-area-inset-top));
-  left: 50%;
-  /* Over the bar (20): its full-width box covers the stage's top, where the pill sits. */
-  z-index: calc(var(--z-bar) + 1);
-  min-height: 44px;
-  translate: -50%;
-  /* Neutral over any slide: the saturating blur would tint it with the picture. */
-  background: var(--glass-solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: var(--sh-glass);
-  /* --stop-o: viewer.js sets it from the pointer's distance to the top. */
-  opacity: var(--stop-o, 0);
-  pointer-events: none;
-  transition: opacity var(--dur-fade) var(--ease-ui);
-}
-#b-stop:not([hidden]) ~ #b-link {
-  margin-top: 52px;
-}
-.is-reach #b-stop {
-  pointer-events: auto;
-  transition-duration: var(--dur-out);
-}
-.is-awake #b-stop,
-#b-stop:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-/* Absolute: a placed grid item would push the frame to an empty row. */
-#b-sound {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: var(--z-over);
-  translate: -50% -50%;
-  min-height: 44px;
-  white-space: nowrap;
-}
-/* viewer.js swaps the label for the glyph when the label is wider than the clip. */
-#b-sound .icon {
-  display: none;
-}
-#b-sound.is-icon {
-  width: 44px;
-  padding: 0;
-}
-#b-sound.is-icon .label {
-  display: none;
-}
-#b-sound.is-icon .icon {
-  display: block;
-}
-.is-presenting .view.is-idle {
-  cursor: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  #b-stop {
-    transition: none;
+/* A low window: the card has the foot too. */
+@media (max-height: 500px) {
+  .page-screen main[data-mode="viewer"] {
+    padding-bottom: calc(var(--inset) + env(safe-area-inset-bottom));
   }
 }
-.parked {
-  place-self: center;
-  font-size: var(--fs-22);
-  font-weight: 600;
-  color: var(--surface);
-}
+/* A link, or a file with nothing to draw: the message card (message.css), which says the name itself. */
 .view.is-card {
-  flex: none;
-  margin: auto 0;
-  width: min(100%, 440px);
+  overflow-y: auto;
+  width: fit-content;
+  max-width: 100%;
 }
-.item-card {
-  display: flex;
-  flex-flow: column;
-  align-items: center;
-  gap: var(--space-1);
-  width: 100%;
-  padding: var(--space-6);
-  border-radius: var(--r-card);
-  background: var(--surface);
+/* Taller than its room it scrolls from its top, which centering would cut off. */
+.view.is-card,
+.is-card > .frame {
+  grid-template-rows: auto;
+  min-height: auto;
 }
-.item-title {
-  margin-top: var(--space-3);
-  font-size: var(--fs-22);
-  font-weight: 600;
+/* The phone asks to open this very card's link: its own Open answers, so the pill (link-pill.css) that asks for another
+   link by its whole host is not needed. */
+.view.is-asked.is-card > #b-link {
+  display: none;
+}
+/* A name or an address as long as they come fits a low window, with that pill too. */
+.item-card.msg.is-long {
+  --t: clamp(18px, min(2.6vw, 3.2vh), 72px);
+  --tile: max(40px, var(--t) * 1.6);
+  max-width: max(900px, 44vw);
+}
+.item-card.msg.msg > .head > * {
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
-.item-card .btn {
-  margin-top: 20px;
+.item-card.msg > .actions-row > .btn {
+  min-width: 0;
+  padding-block: var(--space-2);
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-/* The shared bar (.fm-controls, set by screen-paint.js) `--inset` under the item (viewer.js sets its top). */
-[data-mode="viewer"] #controls {
-  position: absolute;
-  width: max-content;
-  bottom: 0;
-  left: 50%;
-  z-index: var(--z-panel);
-  flex-wrap: nowrap;
-  height: var(--pill);
-  /* The centering, never animated: viewer.js glides the pill with `transform` (fit), so it is always this. */
-  translate: -50% 0;
-}
-/* A --stack wide column (viewer.js fit): at the stage's bottom right, or under the side list. */
-.pane.is-stacked #controls {
-  bottom: auto;
-  flex-direction: column;
-  align-items: stretch;
-  width: var(--stack);
-  height: auto;
-  translate: none;
-}
-.side {
-  z-index: var(--z-rail);
-  inset: var(--top) auto auto var(--inset);
-  width: var(--side);
-  height: auto;
-  max-height: calc(100dvh - var(--top) - var(--inset));
-  margin: 0;
-  padding: var(--list-pad);
-  border: 0;
-  border-radius: var(--r-list);
-  box-shadow: var(--sh-pill);
-  color: inherit;
-}
-.side:not(:popover-open) {
-  position: fixed;
-  display: block;
-  overflow: auto;
-}
-.handle {
+/* A video that can't play and a deck still preparing have Download on their card, not under it as well; with none to be
+   had the card has no button, and the video's no word of one. */
+.pane:has([data-download]) #b-download,
+.pane:has(#b-download[hidden]) .actions-row:has(> [data-download]),
+.pane:has(#b-download[hidden]) [role="alert"] .msg-face:has(+ .actions-row > [data-download]) > .line {
   display: none;
-  order: 9;
-  box-shadow: 0 0 0 1px var(--hairline);
 }
-/* Wide, with the list a side panel: a left rail (logo, list, End at the foot) beside the stage. */
-@media (min-width: 768px) {
-  .page-screen main[data-mode="viewer"]:has(> .side:not([hidden])) {
-    padding: var(--inset) var(--inset) var(--inset) calc(var(--side) + var(--inset) * 2);
-  }
-  .page-screen main[data-mode="viewer"]:has(> .side:not([hidden])) .pane {
-    height: calc(100dvh - var(--inset) * 2);
-  }
-  .page-screen:has(main[data-mode="viewer"] > .side:not([hidden])) #b-end {
-    position: fixed;
-    bottom: var(--inset);
-    left: var(--inset);
-    margin: 0;
-  }
-  /* --reserve: the rail's stack (viewer.js fit). */
-  .side {
-    max-height: calc(100dvh - var(--top) - var(--inset) * 2 - max(var(--frame-h), var(--reserve, 0px)));
-  }
-}
-@media (max-width: 767.98px) {
-  .side:not(:popover-open) {
-    display: none;
-  }
-  .side {
-    inset: auto 0 0;
-    width: 100%;
-    max-height: min(72dvh, 600px);
-    padding: 20px var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
-    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-    transition: transform var(--dur-slide) var(--ease-out);
-  }
-  @starting-style {
-    .side:popover-open {
-      transform: translateY(100%);
+/* The end's warning is read from the seats: its title is half a message's (message.css), its parts follow. While it stands
+   the card gives it the foot of the window; presenting, the slide keeps the whole. */
+@media (min-height: 500.02px) and (min-width: 640px) {
+  body:has(> main[data-mode="viewer"]) {
+    --notice: clamp(20px, min(2.6vw, 4vh), 88px);
+    --notice-h: calc(var(--notice) * 3.2);
+    & > .toast-stack > .toast[data-tone="warning"] {
+      max-width: calc(100% - 2 * var(--inset));
+      > .toast-face {
+        gap: calc(var(--notice) * 0.5);
+        min-height: var(--notice-h);
+        padding: 0 calc(var(--notice) * 0.9) 0 calc(var(--notice) * 0.5);
+        border-radius: calc(var(--notice-h) / 2);
+      }
+      .thumb {
+        width: calc(var(--notice) * 2.2);
+        height: calc(var(--notice) * 2.2);
+        border-radius: 50%;
+      }
+      .thumb > .icon {
+        width: calc(var(--notice) * 1.3);
+        height: calc(var(--notice) * 1.3);
+      }
+      strong {
+        font-size: var(--notice);
+      }
+      .toast-text > span {
+        color: var(--ink-2);
+        font-size: calc(var(--notice) * 0.68);
+      }
+    }
+    &:not(.is-presenting):has(> .toast-stack > .toast[data-tone="warning"]:not(.out)) > main {
+      padding-bottom: calc(var(--notice-h) + 2 * var(--inset) + env(safe-area-inset-bottom));
     }
   }
-  .side::before {
-    content: "";
-    position: absolute;
-    top: 8px;
-    left: calc(50% - 18px);
-    width: 36px;
-    height: 4px;
-    border-radius: var(--r-2xs);
-    background: var(--g1);
-  }
-  .side::backdrop {
-    background: var(--scrim);
-  }
-  .handle:not([hidden]) {
-    display: flex;
+}
+/* A phone sideways: the plain toast (60px), and the card gives it the foot all the same, so it covers no button. */
+@media (max-height: 500px) {
+  body:not(.is-presenting):has(> .toast-stack > .toast[data-tone="warning"]:not(.out)) > main[data-mode="viewer"] {
+    padding-bottom: calc(60px + 2 * var(--inset) + env(safe-area-inset-bottom));
   }
 }

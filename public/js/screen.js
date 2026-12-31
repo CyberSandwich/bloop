@@ -6,23 +6,29 @@ import { createLauncher } from "./launcher.js";
 import { createResidue } from "./residue.js";
 import { createBoot } from "./screen-boot.js";
 import { createPaint } from "./screen-paint.js";
-import { api, DEMO, s, shownHere, store } from "./screen-state.js";
-import { createLazyViewer } from "./viewer-lazy.js";
-import { fetchOpen } from "./viewer-media.js";
+import { api, DEMO, s, serverNow, shownHere, store } from "./screen-state.js";
+import { createLazyViewer, fetchOpen } from "./viewer-lazy.js";
 
 const viewer = createLazyViewer({
   relink: (item) => launcher.relink(item),
   bundle: (item) => launcher.bundle(item),
   onChange: () => paint.render(),
   tapped: () => boot.report(),
+  drawn: (view) => boot.drawn(view),
   busy: () => boot.reporting(),
+  now: serverNow,
 });
 
 const launcher = createLauncher({
   api,
   sid: () => s.sid,
   assign: (url) => (DEMO ? fetchOpen(url) : location.assign(url)),
-  openWindow: (url, item, mode) => (DEMO || shownHere() ? viewer.take(url, item, mode) : window.open(url, "bloop-pdf")),
+  openWindow(url, item, mode) {
+    if (DEMO || shownHere(item)) return viewer.take(url, item, mode);
+    const win = window.open(url, "bloop-pdf");
+    if (win) import("./screen-watch.js").then((m) => m.watchWindow(launcher.pdfWindow)).catch(() => {});
+    return win;
+  },
   startDownload(url) {
     const a = el("a", { href: url, download: "" });
     document.body.append(a);

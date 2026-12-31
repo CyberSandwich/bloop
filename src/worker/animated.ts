@@ -18,7 +18,7 @@ import type { Asset } from "./seams/open-path/bundle.ts";
 import { readSettings, type Settings } from "./settings.ts";
 
 /** The vendored converter and player's folder under public/js/vendor, named once here; `tools/rehash-immutable.mjs` renames it. */
-export const PLAYER_UNIT = "pptx2html-2223bf7d";
+export const PLAYER_UNIT = "pptx2html-1eb0b518";
 
 /** What serves a type: the original file itself, or the pptx LibreOffice wrote from it (`deck.pptx`, stored by the conversion). */
 const SOURCE: Readonly<Record<string, "original" | "rendition">> = {

@@ -13,11 +13,10 @@ import { deckAsset, PLAYER_UNIT } from "../animated.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
 import { withPlayerSources, withPolicy } from "../headers.ts";
-import { fail, noContent } from "../http.ts";
+import { attachment, fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { assetOf, guestBundle, storedBundle } from "../library/bundle.ts";
-import { linkAssetKey } from "../library/link-store.ts";
-import { IMAGE_TYPES } from "../library/links.ts";
+import { linkAsset } from "../library/link-asset.ts";
 import { type Claims, previewKeys, verifyPreview } from "../library/preview.ts";
 import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
@@ -96,16 +95,9 @@ async function servePlayerAsset(request: Request, env: Env, config: Config, name
   return withPolicy(out, "file-player-asset");
 }
 
-/** RFC 6266: an ASCII fallback and the UTF-8 name, so a navigation to the original saves it under its own name. */
-export function attachment(name: string): string {
-  const ascii = name.replace(/[^\x20-\x7e]|["\\%]/g, "_");
-  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
-}
-
 /**
  * A link's icon or picture: stored raster bytes under the owner's prefix, served only to the minting session while the
- * link is live (LINK-04). The type comes from the stored key's extension, which the fetch set from the bytes' magic.
+ * link is live (LINK-04, `linkAsset`).
  */
 async function serveLinkAsset(
   request: Request,
@@ -115,18 +107,14 @@ async function serveLinkAsset(
   rel: string | undefined,
 ): Promise<Response> {
   if (rel !== "icon" && rel !== "pic") return gone();
-  const key = await linkAssetKey(libDbOf(env.DB), claims.f, rel, { publicId: claims.s, now: Date.now() });
-  const type = key && IMAGE_TYPES[key.slice(key.lastIndexOf(".") + 1)];
-  const object = key && type ? await bucketOf(env.LIBRARY).get(key) : null;
-  if (!object || !type) return gone();
-  const answer = new Response(request.method === "HEAD" ? null : object.body, {
-    headers: { "Content-Type": type, "Content-Length": String(object.size) },
-  });
-  return withPolicy(forApp(answer, config), "file-bundle");
+  const pinned = { publicId: claims.s, now: Date.now() };
+  const answer = await linkAsset(env, claims.f, rel, pinned, request.method === "HEAD");
+  return answer ? withPolicy(forApp(answer, config), "file-bundle") : gone();
 }
 
 async function servePreview(request: Request, env: Env, config: Config, match: URLPatternResult): Promise<Response> {
-  const tooMany = await limited(env, "RL_FETCH", request, config);
+  // Its own binding: colleagues scrolling their libraries never spend what a room behind the same address reads on `/f/`.
+  const tooMany = await limited(env, "RL_PREVIEW", request, config);
   if (tooMany) return tooMany;
   // With a file origin configured, previews are its alone: the app's own origin never serves a member's file (LIB-05).
   const { fileOrigin } = config.library;
@@ -145,7 +133,13 @@ async function servePreview(request: Request, env: Env, config: Config, match: U
   const { rel } = match.pathname.groups;
   if (claims.a === "bundle") {
     const stored = await storedBundle(env, owner.user_id, claims.f, claims.v, pinned);
-    const asset = stored && rel !== undefined ? assetOf(env, stored, rel) : null;
+    // Presented in the Library a deck moves as on a room's screen, by the same predicate.
+    const asset =
+      stored && rel !== undefined
+        ? rel === "deck"
+          ? await deckAsset(env, config, owner.user_id, stored)
+          : assetOf(env, stored, rel)
+        : null;
     return asset ? forApp(await serveAsset(request, asset), config) : gone();
   }
   if (rel !== undefined) return gone();

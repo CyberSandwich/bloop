@@ -8,17 +8,24 @@
     "test/setup.ts",
     "test/env.d.ts",
     "test/*.test.ts",
+    "test/modules/*.ts",
+    "test/public/*.test.ts",
     "vitest.config.ts",
     "src/worker/seams/file-source/assets.d.ts"
   ],
   "exclude": [
+    "test/ask.test.ts",
     "test/upload-engine.test.ts",
     "test/machine.property.test.ts",
     "test/viewer-client.test.ts",
+    "test/viewer-film.test.ts",
+    "test/site-player.test.ts",
+    "test/module-client.test.ts",
     "test/remote-command.test.ts",
     "test/client-data.test.ts",
     "test/library-client.test.ts",
     "test/library-lazy.test.ts",
+    "test/session-library-client.test.ts",
     "test/ui-primitives.test.ts"
   ]
 }

@@ -3,7 +3,7 @@ kind: legal
 order: 4
 title: Accessibility
 description: How accessible Bloop is, the problems we know about, and how to report one.
-effective: 2026-11-25
+effective: {{releaseDay}}
 version: 1.0
 ---
 
@@ -27,11 +27,10 @@ Bloop aims to meet the Web Content Accessibility Guidelines (WCAG) version 2.2 a
 
 ## Known Problems {#problems}
 
-- **Accessibility is checked by hand, not on every change.** Bloop does not run automated accessibility checks each time a page changes, so a state such as the Session Expiry sheet or a message that appears and fades can be missed. *Way around:* if something does not work with your setup, tell us (below). *Plan:* add automated checks for every page and every state.
-- **Windows contrast themes are untested on the QR code.** In a Windows contrast theme the Screen's QR code may show in reversed colors, which some phone cameras cannot read. *Way around:* type the code the Screen shows at [bloop.here/code](/code) on your phone. *Plan:* keep the QR code's own colors in contrast themes, and test it in each Windows theme.
-- **Small Screen text at 125 or 150 percent scaling.** When a room PC scales its display, or the browser is zoomed, the Screen page can fall back to a narrower layout whose hint and code text are small. Below 600 pixels wide it asks for a larger window instead of showing a code. *Way around:* zoom the browser back to 100 percent or make the window full screen; the number to match also shows on your phone. *Plan:* size the Screen's text with its QR code, and make the message say what to change.
-- **The countdown on the phone changes every second.** The "Ends in" button names the time left to the second, so a screen reader can read it again each time it changes. *Way around:* open it to hear the end time once, as a clock time. *Plan:* give the button a name that changes only each minute.
-- **Older browsers on the room PC.** The Screen's End confirmation and its file list need Chrome or Edge 114, Safari 17, Firefox 125 or later. In an older browser they may not open, or may stay open. *Way around:* end the Session from your phone; it also ends by itself when its time runs out. *Plan:* check the browser when the Screen opens and say which version it needs, and use a standard dialog for End.
+- **Accessibility is checked by hand, not on every change.** Bloop does not run automated accessibility checks each time a page changes, so a state such as the Ending Soon warning or a message that appears and fades can be missed. *Way around:* if something does not work with your setup, tell us (below). *Plan:* add automated checks for every page and every state.
+- **Windows contrast themes are untested on the QR code.** The Screen keeps its QR code dark on white in a contrast theme, but this has not been tried on a Windows PC. *Way around:* type the code the Screen shows at [bloop.here/code](/code) on your phone. *Plan:* test it in each Windows theme.
+- **Small Screen text at 125 or 150 percent scaling.** When a room PC scales its display, or the browser is zoomed, the Screen page can fall back to a narrower layout whose address and code are small. *Way around:* zoom the browser back to 100 percent or make the window full screen. *Plan:* try it on more room PCs.
+- **The moving shine on the home page.** An orange shine moves through the word "Anywhere" in the heading of [the home page](/about), and the letters it passes have too little contrast with the page. *Way around:* set reduced motion on your device; the word is then plain dark text. *Plan:* look at a darker orange when this page is next reviewed.
 
 ## Report a Problem {#report}
 
@@ -43,8 +42,9 @@ The Equality and Human Rights Commission (EHRC) enforces the Equality Act 2010 i
 
 ## How This Was Prepared {#prepared}
 
-This statement was prepared on 2026-11-25, the effective date above, from Bloop's own testing: checks by hand on phones and desktop browsers. No external audit has been done yet. Bloop will review it when the pages change, and at least once a year.
+This statement was prepared on 2026-11-25 from Bloop's own testing: checks by hand on phones and desktop browsers. No external audit has been done yet. Bloop will review it when the pages change, and at least once a year.
 
 ## What Changed {#changes}
 
+- {{releaseDay}}: the list of known problems changed. The QR code keeps its colors in a contrast theme, the Screen has no file list any more, so the problem with older browsers is gone, the phone shows no countdown any more, and the moving shine on the home page is new.
 - Version 1.0, 2026-11-25: first published version.

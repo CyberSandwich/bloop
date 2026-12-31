@@ -1,0 +1,97 @@
+/* The one switch of a few sides (Log In and Sign Up, View and Select, Private and Public; core/switch.js): the shape of the file
+   manager's bar, --r-btn items in a --r-btn-bar bar, as high as a button with 4 px of padding. White glass, not the bar's
+   peach, with a hairline as the card's; the chosen side is dark gray glass a little smaller than the bar, with white words. Loaded by the pages and parts that have one. */
+.tabs {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-4);
+  padding: 4px;
+  border-radius: var(--r-btn-bar);
+  background: var(--glass);
+  box-shadow:
+    var(--glass-edge),
+    0 0 0 1px var(--hairline);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  position: relative;
+  flex: none;
+  min-height: calc(var(--btn-h) - 8px);
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* A press just over or under a side still counts: 44 px in all. */
+.tab::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+}
+/* The ink let through until it is the gray of the buttons beside it (--dark), flat, as it slides too. */
+.tabs {
+  --chosen: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.tab:is([aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--chosen);
+  color: var(--surface);
+}
+/* over the ground core/motion.js reads off the side */
+.tabs > .fm-cur-glide {
+  background: var(--chosen) !important;
+}
+/* The ring stands inside the side, since the switch scrolls and would cut it; only after a key (.keyed, core/ui.js). */
+.tab:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -5px;
+}
+:root:not(.keyed) .tab:focus-visible {
+  outline: none;
+}
+/* While the fill slides (core/switch.js) the tabs' own words are ink on the bar; the fill, over them, carries white ones
+   cut to its shape. Never a color transition on a tab: its words would pass through shades their ground does not fit. */
+.tab[aria-pressed="true"].is-arriving {
+  background: none;
+  color: var(--ink);
+}
+/* The fill lies over the sides, its layer the switch's own (core/motion.js tint adds the classes). */
+.tabs.fm-glide-box {
+  isolation: isolate;
+}
+.tabs > .fm-cur-glide {
+  position: absolute;
+  border-radius: var(--r-btn);
+  pointer-events: none;
+  z-index: 1;
+  overflow: clip;
+  color: var(--surface);
+}
+/* The words' box moves against the fill, and a transform needs a block. */
+.tabs > .fm-cur-glide > span {
+  display: block;
+}
+.tabs > .fm-cur-glide .tab {
+  position: absolute;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tabs {
+    --chosen: var(--dark);
+    background: var(--surface);
+  }
+}
+/* Forced colors drop fills: the chosen side keeps an edge. */
+@media (forced-colors: active) {
+  .tab:is([aria-selected="true"], [aria-pressed="true"]) {
+    border: 2px solid;
+  }
+}

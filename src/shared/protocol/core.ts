@@ -11,7 +11,8 @@ export type FileType = Ext;
 export const OPEN_MODES = ["protocol", "download", "pdf", "view"] as const;
 export type OpenMode = (typeof OPEN_MODES)[number];
 /** `account`: the owner's account action ended it (endFromOwner); `auto`: its time ran out. */
-export type EndReason = "phone" | "screen" | "auto" | "canceled" | "claim_timeout" | "error" | "account";
+export const END_REASONS = ["phone", "screen", "auto", "canceled", "claim_timeout", "error", "account"] as const;
+export type EndReason = (typeof END_REASONS)[number];
 export type Actor = "screen" | "phone" | "system" | "host" | "it";
 
 type PairError =
@@ -20,10 +21,12 @@ type PairError =
   | "code_expired"
   | "code_taken"
   | "rate_limited"
+  | "guests_paused"
   | "pairing_invalid"
   | "screen_gone"
   | "wrong_state"
-  | "session_ended";
+  | "session_ended"
+  | "name_refused";
 export type SourceError =
   | "auth_required"
   | "admin_consent_required"
@@ -45,6 +48,8 @@ export type OpenError =
   | "mint_limit";
 export type DropError =
   | "drop_disabled"
+  | "mp4_only"
+  | "decks_spent"
   | "pass_required"
   | "length_required"
   | "too_large"
@@ -80,8 +85,6 @@ export type PhoneStateKey =
   | "match"
   | "choose"
   | "approve"
-  | "approve_demo"
-  | "unregistered"
   | "first_use"
   | "needs_admin"
   | "empty"
@@ -97,13 +100,13 @@ export type PhoneStateKey =
   | "taken"
   | "offline"
   | "error"
-  | "guest_add"
   | "typed_wrong"
   | "framed"
   | "rate_limited"
   | "guest_pass_needed"
   | "guest_off"
   | "busy" // the three above: new strings, section 9
+  | "guests_paused"
   | "service_down"
   | "network_blocked";
 export type ScreenStateKey =

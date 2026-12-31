@@ -1,0 +1,103 @@
+/* The sheets of a public page: the claim of its link, and a file's words as an admin reads them. Loaded with them, never
+   before first paint. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+
+/* ---- The claim: what is typed can be had, or can't, and the dialog itself says it ---- */
+/* Where library-motion.css is loaded, its list has this one in it. */
+:where(.owner-sheet) {
+  transition: background-color var(--dur-in) var(--ease-out);
+}
+.fm-dialog.is-good {
+  background: var(--mint);
+  & .fm-field:focus-within {
+    box-shadow: inset 0 0 0 var(--r-2xs) var(--mint-ink);
+  }
+}
+.fm-dialog.is-bad {
+  background: var(--rose);
+  & .fm-field:focus-within {
+    box-shadow: inset 0 0 0 var(--r-2xs) var(--rose-ink);
+  }
+}
+label.fm-field {
+  display: flex;
+  align-items: center;
+  cursor: text;
+  & > input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+  }
+  /* faint: beside bloop.here/ in ink, anything stronger reads as typed */
+  & > input::placeholder {
+    color: color-mix(in srgb, var(--muted) 50%, var(--surface));
+  }
+}
+
+/* ---- The sheets: the dialog's own box, its middle scrolling so the answer stays in reach ---- */
+.owner-sheet {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(100dvh - 2 * var(--inset));
+}
+.owner-sheet:has(> .owner-scroll) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(100% - 2 * var(--space-4), 432px);
+}
+.owner-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-card);
+}
+
+/* ---- The text of a file, page by page, read before it goes out ---- */
+.owner-sheet.owner-text {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100% - 2 * var(--space-4), 640px);
+}
+.owner-text > .owner-scroll {
+  gap: 0;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  background: var(--surface);
+}
+.owner-text > .owner-scroll:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.owner-words-page {
+  padding-block: var(--space-3);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+.owner-words-page + .owner-words-page {
+  border-top: 1px solid var(--hairline);
+}
+.owner-words-page h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.owner-words-page p {
+  margin: 0;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.owner-words-page .small {
+  color: var(--muted);
+}
+.owner-sheet form:not(.fm-btns) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}

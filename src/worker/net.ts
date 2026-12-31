@@ -11,8 +11,8 @@ function groups(ip: string): number[] {
 const DOTTED_TAIL = /:(\d{1,3}(?:\.\d{1,3}){3})$/;
 
 /**
- * The network a client address belongs to: an IPv6 host rotates through its whole /64, so that prefix stands for it.
- * An IPv4-mapped address (`::ffff:a.b.c.d`, or its hex form `::ffff:cb00:7109`) is its IPv4 address: as a /64 every
+ * The network a client address belongs to: an IPv6 line is commonly given a /56 or a /48, so the /48 stands for it.
+ * An IPv4-mapped address (`::ffff:a.b.c.d`, or its hex form `::ffff:cb00:7109`) is its IPv4 address: as an IPv6 prefix every
  * mapped client would share the key `0:0:0:0`. A zone id (`%eth0`) names an interface, not a host, and is dropped.
  */
 export function network(address: string): string {
@@ -27,7 +27,7 @@ export function network(address: string): string {
     return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
   }
   return g
-    .slice(0, 4)
+    .slice(0, 3)
     .map((n) => n.toString(16))
     .join(":");
 }

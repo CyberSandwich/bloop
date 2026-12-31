@@ -3,17 +3,11 @@
 // stays the authority, LIB-02). library/upload.js runs them on the page.
 import { fileProblem } from "../core/drop.js";
 import { codeToast } from "../core/refusal.js";
-import { FORMATS } from "../shared/formats.js";
-
-/** Every type the library takes: what a pick offers and what a drop is screened against. */
-export const ACCEPT = Object.keys(FORMATS)
-  .map((ext) => `.${ext}`)
-  .join(",");
 
 /** A file system entry the browser hands over on a drop (webkitGetAsEntry). @typedef {{isFile: boolean, isDirectory: boolean, name: string, file?: (ok: (f: File) => void, no: (e: unknown) => void) => void, createReader?: () => {readEntries: (ok: (e: any[]) => void, no: (e: unknown) => void) => void}}} Entry */
 
 /** What the pre-flight's reasons are called as refusal codes. @type {Record<string, string>} */
-const CODE_OF = { type: "bad_type", empty: "empty", large: "too_large" };
+export const CODE_OF = { type: "bad_type", empty: "empty", large: "too_large" };
 
 /** The folders a walked file sat in, outermost first: what `add` recreates under the open folder. @type {WeakMap<File, string[]>} */
 const dirsOf = new WeakMap();
@@ -100,7 +94,7 @@ export function screen(files, { accept, free, maxFileBytes }) {
  * @param {{name: string, code: string}[]} refused @param {number} maxMB
  * @returns {import("../core/toast.js").Toast}
  */
-export function refusedToast(refused, maxMB) {
+export function filesRefusedToast(refused, maxMB) {
   const said = refused.map((r) => codeToast(r.name, r.code, maxMB));
   const [first] = said;
   if (refused.length === 1 && first) return { ...first, tone: "error" };

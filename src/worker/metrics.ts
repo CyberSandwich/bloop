@@ -2,24 +2,29 @@
 // that carry a measurement; the D1 implementation is metrics-d1.ts, picked in stores.ts.
 
 import { DAY_MS, dayStart } from "../../public/js/shared/units.js";
-import type { ErrorCode, Kind, Mode } from "../shared/protocol.ts";
-import type { MetricName } from "./machine.ts";
+import type { AppError, ErrorCode, Kind, Mode } from "../shared/protocol.ts";
+import type { MetricName, StartCause } from "./machine.ts";
 
-type FailureCause = ErrorCode | "screen_offline" | "phone_offline";
+export type FileCategory = "pdf" | "picture" | "powerpoint" | "video" | "other";
+/** The machine's own names, and the counts taken beside it: codes drawn, files approved, limits reached. */
+type CountName = MetricName | "code_shown" | "file_brought" | "limit";
+type Cause = ErrorCode | AppError | StartCause | FileCategory | "screen_offline" | "phone_offline";
 export interface MetricEvent {
   at: number;
-  mode: Mode;
-  kind: Kind;
+  /** "" where nothing says which: a `limit` is counted where the answer leaves, which knows neither. */
+  mode: Mode | "";
+  /** "" also for `code_shown`: no phone has claimed yet. */
+  kind: Kind | "";
   roomId: string | null;
-  name: MetricName;
+  name: CountName;
   ms?: number;
-  cause?: FailureCause;
+  cause?: Cause;
 }
 
 /** One line of the aggregate: a measurement or a failure cause over a range. `cause` is "" when there is none. */
 export interface MetricSummary {
-  mode: Mode;
-  name: MetricName;
+  mode: Mode | "";
+  name: CountName;
   cause: string;
   n: number;
   p50Ms: number | null;
@@ -27,7 +32,8 @@ export interface MetricSummary {
 }
 
 export interface Metrics {
-  record(e: MetricEvent): Promise<void>;
+  /** `again` as for AuditLog. `ceiling`: the most rows of this name and cause in `e.at`'s minute. */
+  record(e: MetricEvent, again?: boolean, ceiling?: number): Promise<void>;
   /** Week-3 return: one row per pseudonymous user per ISO week. */
   activeWeek(userId: string, now: number): Promise<void>;
   /** Counts and percentiles per mode, name and cause over `[from, to)`: time to first open, failures by cause. */
@@ -45,15 +51,15 @@ function percentile(sorted: readonly number[], p: number): number | null {
 }
 
 export interface MetricRow {
-  mode: Mode;
-  name: MetricName;
+  mode: Mode | "";
+  name: CountName;
   cause: string;
   ms: number | null;
 }
 
 /** Groups rows by mode, name and cause. Percentiles come from the rows that carry a duration. */
 export function summarize(rows: readonly MetricRow[]): MetricSummary[] {
-  const groups = new Map<string, { mode: Mode; name: MetricName; cause: string; ms: number[]; n: number }>();
+  const groups = new Map<string, { mode: Mode | ""; name: CountName; cause: string; ms: number[]; n: number }>();
   for (const r of rows) {
     const key = `${r.mode}|${r.name}|${r.cause}`;
     const g = groups.get(key) ?? { mode: r.mode, name: r.name, cause: r.cause, ms: [], n: 0 };

@@ -4,14 +4,14 @@
 
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { BatchDb } from "../auth/db.ts";
-import { checkFile, type Deps, mpOf, settleAndCheck } from "./pipeline.ts";
+import { Tally } from "../cron.ts";
+import { checkFile, closeRow, type Deps, mpOf, settleAndCheck } from "./pipeline.ts";
 import {
   type CheckingFile,
   claimCheck,
   type Drift,
   reconcileUser,
   refuseLibrary,
-  releaseLibrary,
   staleChecking,
   strandedKeys,
   unconverted,
@@ -41,13 +41,9 @@ export interface SweepReport {
 
 type Counted = "finished" | "released" | "rechecked" | "refused" | "converted";
 
-/** Closes one open upload and returns what it held: the reservation (library) or the guest row, the multipart and any object. */
-const giveUp = (d: Deps, row: store.UploadRow, claimToken = -1): Promise<boolean> =>
-  reclaim(mpOf(d, row), row, () =>
-    row.ownerKind === "library"
-      ? releaseLibrary(d.db, { id: row.id, userId: row.userId as string, bytes: row.bytes }, d.now(), claimToken)
-      : store.closeGuest(d.db, row.id, d.now(), claimToken),
-  );
+/** Closes one open upload and returns what it held: what it reserved, the multipart and any object. */
+const giveUp = (d: Deps, row: store.UploadRow, claimToken?: number): Promise<boolean> =>
+  reclaim(mpOf(d, row), row, () => closeRow(d, row, claimToken));
 
 /** A complete that died after its claim: the object is whole (settle and check) or it is not (release). */
 async function recover(d: Deps, row: store.UploadRow): Promise<"finished" | "released" | "skipped"> {
@@ -75,22 +71,28 @@ async function recheck(d: Deps, f: CheckingFile): Promise<"rechecked" | "refused
 }
 
 /** Deletes objects a crash stranded between a won release or refusal and its delete (see reclaim.ts). */
-async function strandStep(d: Deps, allotment: number, report: SweepReport, start: number): Promise<void> {
+async function strandStep(d: Deps, allotment: number, report: SweepReport, tally: Tally, start: number): Promise<void> {
   const keys = await strandedKeys(d.db, d.now() - CLOSED_KEEP_MS, allotment);
   for (const { key, bucket } of keys) {
     if (d.now() - start >= SWEEP_WALL_MS) {
       report.more = true;
       return;
     }
-    await mpOf(d, { bucket })
-      .delete(key)
-      .catch(() => console.error(JSON.stringify({ evt: "upload_sweep_failed", step: "stranded" })));
+    try {
+      await mpOf(d, { bucket }).delete(key);
+    } catch {
+      // Only a failure counts: these deletes repeat all day, mostly of keys already gone, so one that works says nothing
+      // about the rows above. The list drops a key after a day, so none is ever stuck.
+      tally.fail(start, start);
+      console.error(JSON.stringify({ evt: "upload_sweep_failed", step: "stranded" }));
+    }
   }
 }
 
 /**
  * Hourly. At most `allotment` rows of each kind (stale completes, uploads nobody can finish, files left checking),
- * within `SWEEP_WALL_MS`; closed rows past the keep window go too. A row that throws is logged by id and skipped.
+ * within `SWEEP_WALL_MS`, and none after a database restore; closed rows past the keep window go too. A row that throws is logged by id and
+ * skipped; when every row does, so does the run, at its end (cron.ts `Tally`).
  */
 export async function sweepUploads(d: Deps, allotment: number): Promise<SweepReport> {
   const report: SweepReport = {
@@ -102,10 +104,13 @@ export async function sweepUploads(d: Deps, allotment: number): Promise<SweepRep
     converted: 0,
     more: false,
   };
+  if (!(await d.mayDelete())) return report;
   const start = d.now();
+  const tally = new Tally();
   const each = async <T extends { id: string }>(
     step: string,
     rows: T[],
+    due: (row: T) => number,
     run: (row: T) => Promise<Counted | "skipped">,
   ): Promise<void> => {
     if (rows.length >= allotment) report.more = true;
@@ -116,28 +121,35 @@ export async function sweepUploads(d: Deps, allotment: number): Promise<SweepRep
       }
       try {
         const outcome = await run(row);
-        if (outcome !== "skipped") report[outcome] += 1;
+        if (outcome === "skipped") continue;
+        tally.ok();
+        report[outcome] += 1;
       } catch {
+        const stuck = tally.fail(due(row), d.now());
         // The id only: an error's message can carry a key or a name.
-        console.error(JSON.stringify({ evt: "upload_sweep_failed", step, id: row.id }));
+        console.error(JSON.stringify({ evt: "upload_sweep_failed", step, id: row.id, ...(stuck ? { stuck } : {}) }));
       }
     }
   };
-  await each("stale_complete", await store.staleCompletes(d.db, d.now(), allotment), (row) => recover(d, row));
-  await each("expired", await store.expiredOpen(d.db, d.now(), allotment), async (row) =>
+  const expiry = (row: store.UploadRow) => row.expiresAt;
+  await each("stale_complete", await store.staleCompletes(d.db, d.now(), allotment), expiry, (row) => recover(d, row));
+  await each("expired", await store.expiredOpen(d.db, d.now(), allotment), expiry, async (row) =>
     (await giveUp(d, row)) ? "released" : "skipped",
   );
-  await each("checking", await staleChecking(d.db, d.now(), allotment), (f) => recheck(d, f));
+  const made = (f: CheckingFile) => f.createdAt;
+  await each("checking", await staleChecking(d.db, d.now(), allotment), made, (f) => recheck(d, f));
   const convert = d.afterReady;
   if (convert && d.config.library.convertMode !== "off") {
-    await each("convert", await unconverted(d.db, allotment), async (f) => {
+    // A start catches what is wrong with its file, so what it throws is never the row's own fault: always due now.
+    await each("convert", await unconverted(d.db, allotment), d.now, async (f) => {
       await convert(f);
       return "converted";
     });
   }
-  await strandStep(d, allotment, report, start);
+  await strandStep(d, allotment, report, tally, start);
   report.deleted = await store.deleteClosed(d.db, d.now() - CLOSED_KEEP_MS, allotment);
   if (report.deleted >= allotment) report.more = true;
+  tally.end();
   return report;
 }
 

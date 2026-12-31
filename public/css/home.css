@@ -1,0 +1,317 @@
+/* The homepage (/home): only what it uses beyond base.css and site.css. */
+
+.features,
+.connect {
+  width: min(100% - 2 * var(--pad), 1136px);
+  margin: 0 auto;
+  padding-top: var(--section);
+}
+.connect {
+  max-width: 760px;
+}
+/* One card in the panel, so one column at every width. */
+.connect .panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+.features {
+  padding-bottom: var(--section);
+  margin-top: var(--section);
+  background: var(--surface);
+  box-shadow: 0 0 0 100vmax var(--surface);
+  clip-path: inset(0 -100vmax);
+}
+:is(.features, .connect) > h2 {
+  font-size: var(--fs-30);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-align: center;
+}
+
+.why .sr {
+  user-select: none;
+}
+@property --why {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@keyframes why {
+  to {
+    --why: 1;
+  }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .why p {
+      view-timeline: --why-view;
+      view-timeline-inset: 50% 10%;
+    }
+    .why-words {
+      animation: why linear both;
+      animation-timeline: --why-view;
+      animation-range: cover;
+    }
+    .why-words > * {
+      display: inline-block;
+      margin-inline: -0.025em;
+      padding-inline: 0.025em;
+      background:
+        linear-gradient(90deg, currentColor 50%, color-mix(in srgb, var(--ink) 50%, var(--paper)) 0) 0 0 / 200% 100%;
+      background-position-x: calc(100% - 100% * clamp(0, var(--why) * var(--n) - var(--i), 1));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+}
+
+.frag,
+.band {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--paper);
+}
+.frag::before,
+.band::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -25%;
+  background:
+    radial-gradient(ellipse at 25% 25%, color-mix(in srgb, var(--robin-deep) 70%, transparent), transparent 58%),
+    radial-gradient(ellipse at 80% 20%, var(--robin), transparent 62%),
+    radial-gradient(ellipse at 70% 85%, color-mix(in srgb, var(--amber) 70%, var(--robin)), transparent 60%),
+    radial-gradient(ellipse at 15% 80%, color-mix(in srgb, var(--rose) 70%, var(--robin-deep)), transparent 58%),
+    var(--warn-wash);
+}
+.step:nth-child(2) .frag::before {
+  scale: -1 1;
+}
+.step:nth-child(3) .frag::before {
+  scale: 1 -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .frag::before {
+    animation: drift 40s ease-in-out infinite alternate;
+  }
+}
+:is(.frag, .band) .glass {
+  position: relative;
+  box-shadow:
+    inset 0 -1px 3px var(--edge-shade),
+    var(--sh-lift);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :is(.frag, .band) .glass {
+    background: var(--glass-clear);
+    -webkit-backdrop-filter: var(--glass-clear-filter);
+    backdrop-filter: var(--glass-clear-filter);
+  }
+}
+:is(.frag, .band) .glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--rim), var(--rim-fade) 40%, transparent 70%);
+  mask:
+    linear-gradient(var(--black) 0 0) content-box,
+    linear-gradient(var(--black) 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.step {
+  padding-bottom: 12px;
+}
+.step h2 + p {
+  margin-bottom: 24px;
+}
+@media (min-width: 1024px) {
+  .step {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+.frag {
+  container-type: inline-size;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  margin: 0 -12px;
+  padding: 20px 12px;
+  border-radius: calc(var(--r-content) - 12px);
+  user-select: none;
+}
+.frag-qr-tile {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  padding: 20px;
+  border-radius: var(--r-field);
+}
+.frag-qr {
+  scale: 1;
+}
+.frag-list {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2);
+  border-radius: var(--r-field);
+}
+.frag-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: 6px;
+  border-radius: var(--r-chip);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.frag-row.is-sel {
+  background: var(--sel);
+}
+.frag-row.is-sel:has(+ .is-sel) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  box-shadow: 0 2px var(--sel);
+}
+.frag-row.is-sel + .is-sel {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 -2px var(--sel);
+}
+.frag-tile {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--r-chip);
+  background: var(--surface);
+}
+.frag-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.frag-tile .fit {
+  object-fit: contain;
+}
+.frag-row > .frag-tick {
+  position: absolute;
+  left: 24px;
+  top: calc(50% - 4px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--glass-solid);
+  box-shadow: var(--sh-lift);
+}
+.frag-row > .frag-tick .icon {
+  width: 14px;
+  height: 14px;
+}
+.frag-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--r-panel);
+  justify-self: center;
+}
+.frag-controls .btn {
+  padding: 0 var(--space-4);
+}
+.frag-count {
+  padding: 0 var(--space-2);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container (max-width: 300px) {
+  .frag-count {
+    display: none;
+  }
+}
+
+.band {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  margin: -24px -24px 0;
+  padding-inline: 24px;
+  border-radius: var(--r-content) var(--r-content) 0 0;
+}
+.cell:nth-child(2n) .band::before {
+  scale: -1 1;
+}
+.cell:nth-child(n + 4) .band::before {
+  rotate: 180deg;
+}
+.cell:nth-child(3n) .band::before {
+  translate: 12%;
+}
+.band-tile {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-field);
+}
+@media (max-width: 767.98px) {
+  .band {
+    height: 80px;
+  }
+}
+.band + h3 {
+  margin-top: 16px;
+}
+
+.group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.group h3 {
+  margin: 0;
+  font-size: var(--fs-17);
+  line-height: 1.3;
+  letter-spacing: -0.011em;
+}
+.group-head .chip {
+  flex: none;
+  margin-left: auto;
+  padding-block: 6px;
+  font-size: var(--fs-14);
+}
+
+@media (min-width: 640px) {
+  :is(.features, .connect) > h2 {
+    font-size: var(--fs-38);
+  }
+}
+@media (min-width: 768px) {
+  :is(.features, .connect) > h2 {
+    font-size: var(--fs-54);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :is(.frag, .band) .glass {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -1,0 +1,215 @@
+/* Your Page, its owner's side: the top bar, Undo All and Confirm, the card's fields and picture, and the card that says what
+   it is. Loaded with page-card.css when the space is first opened (library/your-page.js). */
+
+/* The top bar (library/page-bar.js): the logo, the meter, the page's own parts, Settings. */
+.fm-top.is-page {
+  & > :is(#fm-admin, #fm-mode) {
+    display: none;
+  }
+  & > * {
+    flex: none;
+  }
+  & > #store {
+    flex: 1 1 0;
+    min-width: 120px;
+  }
+  .fm-lbl {
+    white-space: nowrap;
+  }
+}
+/* Where files are chosen the top row may have no room for them: they stand in a second one over the list, the same bar. */
+.fm-page-row {
+  position: static;
+  margin-bottom: var(--space-3);
+  padding: 0;
+  /* Centered by margins, which give way: what does not fit then runs over the end, where `fitSteps` looks. */
+  & > :first-child {
+    margin-inline-start: auto;
+  }
+  & > :last-child {
+    margin-inline-end: auto;
+  }
+}
+/* Their glyphs stand beside their words, in every top row. */
+.fm-top > :is(.fm-page-qr, .fm-page-link) > .icon {
+  display: block;
+}
+/* What gives way, one at a time and only when the bar no longer fits (page-bar.js `refit`): Settings, Download QR and the
+   address to their icons, then the logo and the meter (it stands in All Files), and on the narrowest phone Download QR. The
+   switch never gives way: it keeps the width of its words, so the bar's own width says when they no longer fit. */
+.fm-top.is-page[data-fit~="home"] > #b-home {
+  display: none;
+}
+.fm-top.is-page[data-fit~="settings"] > #fm-account,
+.fm-top.is-page[data-fit~="link"] > .fm-page-link,
+.fm-top.is-page[data-fit~="qr"] > .fm-page-qr {
+  width: var(--frame-h);
+  padding: 0 var(--icon-pad);
+  & > .fm-lbl {
+    display: none;
+  }
+  & > .icon {
+    display: block;
+  }
+}
+.fm-top.is-page[data-fit~="store"] {
+  & > #store {
+    display: none;
+  }
+  & > .tabs {
+    flex: 1 0 auto;
+  }
+  & > .tabs > .tab {
+    padding: 0 10px;
+  }
+}
+.fm-top.is-page[data-fit~="code"] > .fm-page-qr {
+  display: none;
+}
+
+/* Undo All and Confirm (library/page-confirm.js): one more of the dock's bars, its buttons in the toast's red and green. */
+.fm-page-waits {
+  animation: toast-in var(--dur-in) var(--ease-out) both;
+  & > .fm-page-undo {
+    background: var(--rose);
+    color: var(--rose-ink);
+  }
+  & > .fm-page-confirm {
+    background: var(--mint);
+    color: var(--mint-ink);
+  }
+}
+/* A short window has few rows to see: that bar stands beside the dock's own, and a toast on the empty end of the name card. */
+@media (max-height: 639.98px) and (min-width: 680px) {
+  .fm-dock:has(.fm-page-waits) {
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: end;
+  }
+  body:has(.fm-top.is-page) > .toast-stack {
+    inset: calc(2 * var(--inset) + var(--frame-h) + 6px) calc(var(--inset) + var(--space-3)) auto;
+    flex-flow: column;
+    align-items: flex-end;
+  }
+}
+
+/* The card's words look like words until the pointer or the focus is on them; a field hangs out by its padding, so they keep
+   the edge. */
+.fm-page h2 {
+  display: flex;
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--fs-21);
+}
+.fm-page textarea {
+  display: block;
+  field-sizing: content;
+  min-width: 6em;
+  max-width: calc(100% + 2 * var(--space-2));
+  margin: 0 calc(-1 * var(--space-2));
+  /* the lines lie as close as on the visitor's card (visit.css) */
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--r-chip);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  resize: none;
+  outline: none;
+  caret-color: var(--robin-deep);
+  &::placeholder {
+    color: var(--muted);
+  }
+  &:hover {
+    background: color-mix(in srgb, var(--paper) 55%, var(--surface));
+  }
+  &:focus {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 var(--r-2xs) var(--robin-deep);
+  }
+}
+.fm-page .fm-page-about {
+  color: var(--muted);
+  font-size: var(--fs-14);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+/* The picture, or a person where there is none yet, and the pencil on it. */
+.fm-page-pic {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-mark);
+  background: none;
+  cursor: pointer;
+}
+.fm-page .mark.is-new {
+  background: var(--paper);
+  color: var(--muted);
+  & svg {
+    width: 64%;
+    height: 64%;
+  }
+}
+/* The tile, or the picture, has an edge to see, so the card is round it. */
+.fm-page:has(textarea) {
+  border-radius: calc(var(--r-mark) + var(--list-pad) + var(--row-inset));
+}
+.fm-page-pen {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--sh-edge);
+  color: var(--ink);
+  & svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+@media (hover: hover) {
+  .fm-page-pic:not(:hover, :focus-visible, [aria-expanded="true"]) > .fm-page-pen {
+    opacity: 0;
+  }
+}
+
+/* While the page can't be read, the message card (message.css) stands where the name card would, over the files. */
+.fm-page-lost > .card.msg {
+  margin: 0 auto var(--space-2);
+}
+
+/* What Your Page is, before its link is claimed (library/page-intro.js): the dialog's card, in the middle of what the list
+   leaves free. */
+.fm-files:has(> .fm-page-intro) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--top-room) - var(--dock-h) - var(--inset));
+}
+.fm-dialog.fm-page-intro {
+  position: static;
+  margin: auto;
+  box-shadow: var(--sh-edge);
+}
+/* the glyph is smaller than its box: with two lines under the title the room under it shows */
+.fm-page-intro .fm-msg > .icon {
+  margin-bottom: -4px;
+}
+/* the part of a link that is the reader's to fill in */
+.fm-page-intro .fm-blank {
+  color: var(--robin-ink);
+}
+:root:has(dialog:modal) .fm-page-intro {
+  visibility: hidden;
+}

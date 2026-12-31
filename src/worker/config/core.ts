@@ -1,6 +1,7 @@
 // Shared helpers and the variables every stream reads: pairing, sessions, sources, retention and the test switch.
 import { z } from "zod";
 import { MIB } from "../../../public/js/shared/units.js";
+import { GUEST_LIMITS } from "../spend/guest-limits.ts";
 
 export const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -39,9 +40,7 @@ export const coreVars = {
     .describe(
       "mock: the bundled demo account. graph: Microsoft Graph, which needs the Entra settings. library: the signed-in member's own library files.",
     ),
-  FILE_LIST_LIMIT: int(1, 200)
-    .default(50)
-    .describe("The most entries the phone lists: Up Next first, then the newest."),
+  FILE_LIST_LIMIT: int(1, 200).default(50).describe("The most entries the phone lists, the newest first."),
   OPEN_PATH_MODE: z
     .enum(["redirect", "stream"])
     .default("redirect")
@@ -104,7 +103,6 @@ export const coreVars = {
   COOKIE_KEY: optional(key32).describe(
     "Secret. Base64 32-byte key that seals the OAuth state cookies; required when FILE_SOURCE=graph or a sign-in provider is set.",
   ),
-  CODE_LENGTH: int(6, 7).describe("Characters in a pairing code."),
   CODE_TTL_SECONDS: z.coerce.number().min(1).describe("A pairing code lives this long; production floor 30."),
   CODE_GRACE_SECONDS: z.coerce
     .number()
@@ -115,7 +113,9 @@ export const coreVars = {
   CLAIM_TIMEOUT_SECONDS: z.coerce
     .number()
     .min(1)
-    .describe("A claimed screen waits this long for approval before it starts over; production floor 60."),
+    .describe(
+      "A claimed screen that hears nothing from its phone for this long starts over, and after three times this whatever it hears; production floor 60.",
+    ),
   UPLOAD_TIMEOUT_SECONDS: z.coerce
     .number()
     .min(1)
@@ -124,55 +124,54 @@ export const coreVars = {
     .number()
     .positive()
     .describe(
-      "The latest a live session may end, counted from approval, whatever length the phone sets; production range 2 to 720.",
+      "The longest a live session stays open by the big screen's keys, its audience, a film or a clock alone, counted from the phone's last press, and the most the phone may set at once (POST /api/session/length); production range 2 to 720.",
     ),
   DEMO_MAX_MINUTES: z.coerce
     .number()
     .positive()
-    .describe("SESSION_MAX_MINUTES for a demo session; production range 2 to SESSION_MAX_MINUTES."),
-  SESSION_DEFAULT_MINUTES: z.coerce
+    .describe("The latest a demo session may end, counted from approval; production range 2 to SESSION_MAX_MINUTES."),
+  SESSION_IDLE_MINUTES: z.coerce
     .number()
     .positive()
-    .default(60)
+    .default(30)
     .describe(
-      "The length every session starts with until the phone changes it (POST /api/session/length), never past the mode's cap; production range 2 to SESSION_MAX_MINUTES.",
+      "A session ends this long after the last act in it (machine/idle.ts), a demo never past DEMO_MAX_MINUTES; production range 10 to SESSION_MAX_MINUTES.",
     ),
-  DEMO_ENABLED: z.enum(["true", "false"]).describe("false refuses every demo create and every claim of a demo code."),
+  SESSION_APART_MINUTES: z.coerce
+    .number()
+    .positive()
+    .default(120)
+    .describe(
+      "The same for a live session while the PDF or deck it shows is open in a window or an app of its own, where its use is not seen; production range SESSION_IDLE_MINUTES to SESSION_MAX_MINUTES.",
+    ),
+  DEMO_ENABLED: z
+    .enum(["true", "false"])
+    .describe(
+      "false refuses every demo create and every claim of a demo code; the stricter of this and the demo switch applies.",
+    ),
   GUEST_DROP: z
     .enum(["off", "open", "pass"])
     .describe(
-      "Guest policy for live rooms: off, open (no host, no pass) or pass (a pass is required). Every drop waits for the Open click on the screen.",
+      "Guest policy for live rooms: off, open (no host, no pass) or pass (a pass is required). A guest's file opens when the phone that sent it presents it.The stricter of this and the guest_drop switch applies.",
     ),
   GUEST_MAX_BYTES: int(1, PLATFORM_BODY_CAP)
-    .default(26_214_400)
-    .describe(
-      "Largest guest upload in bytes as one request body: 25 MB, past which a long streamed PUT is not served.",
-    ),
+    .default(GUEST_LIMITS.fileBytes)
+    .describe("Largest guest upload in bytes; past one part it is sent in parts."),
   DEMO_GUEST_MAX_BYTES: int(1, PLATFORM_BODY_CAP)
-    .default(26_214_400)
+    .default(GUEST_LIMITS.fileBytes)
     .describe("Largest guest upload in a demo room, in bytes."),
-  DEMO_MAX_CONCURRENT: int(1, 10_000).default(100).describe("Demo screens alive at once, across all visitors."),
+  DEMO_MAX_CONCURRENT: int(1, 10_000).default(300).describe("Demo screens alive at once, across all visitors."),
   DEMO_MAX_PER_IP: int(1, 10_000)
-    .default(12)
-    .describe("Demo screens one IP hash may hold at once, so one address cannot fill the cap."),
+    .default(60)
+    .describe("Demo screens one IP hash may hold at once: a class behind one address, and still not the whole cap."),
   GUEST_SESSION_MAX_BYTES: int(1, Number.MAX_SAFE_INTEGER)
-    .default(104_857_600)
+    .default(GUEST_LIMITS.sessionBytes)
     .describe(
       "Live guest bytes one session may hold at once, staged files included; past it an add gets session_full.",
     ),
   GUEST_STORAGE_BUDGET_BYTES: int(1, Number.MAX_SAFE_INTEGER)
     .default(5_368_709_120)
     .describe("Live guest bytes allowed in R2 at once; past it a drop gets storage_full."),
-  R2_CLASS_A_MONTHLY_CAP: int(1, Number.MAX_SAFE_INTEGER)
-    .default(500_000)
-    .describe(
-      "R2 puts and lists bloop may perform per UTC calendar month: 50% of the free tier's 1M, because the billing period may not align with calendar months and any 30 days span two. At the cap drops get storage_full.",
-    ),
-  R2_CLASS_B_MONTHLY_CAP: int(1, Number.MAX_SAFE_INTEGER)
-    .default(5_000_000)
-    .describe(
-      "R2 gets and heads per UTC calendar month: 50% of the free tier's 10M. At the cap /f/ reads of guest files answer upstream_failed (502).",
-    ),
   YT_THUMB_ORIGIN: optional(z.url().max(MAX_ORIGIN_CHARS)).describe(
     "Test only. The origin of a local stand-in for i.ytimg.com that the thumbnail route fetches from; refused unless PUBLIC_ORIGIN is a local address, so it is never set in a deployment.",
   ),

@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex">
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light">
-    <title>Bloop: Files</title>
+    <title>Bloop: Library</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
@@ -19,10 +19,10 @@
     <a class="skip" href="#list">Skip to Files</a>
     <div class="fm-app" id="app">
       <header class="bar fm-top">
-        <a class="framed logo" id="b-home" href="/" aria-label="Bloop"><img src="/favicon.svg" width="32" height="32" alt="Bloop"></a>
-        <a class="framed" href="/admin">Admin</a>
+        <a class="logo" id="b-home" href="/about" aria-label="Bloop"><img src="/favicon.svg" width="32" height="32" alt="Bloop"></a>
+        <a class="framed" id="fm-admin" href="/admin" hidden>Admin</a>
         <div class="framed fm-store" id="store"></div>
-        <a class="framed" id="fm-account" href="/account" aria-label="Account"><span class="fm-lbl">Account</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></a>
+        <a class="framed" id="fm-account" href="/settings" aria-label="Settings"><span class="fm-lbl">Settings</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></a>
       </header>
       <div class="fm-main" id="fm-main">
         <nav class="fm-side" id="side" aria-label="Sidebar"></nav>
@@ -32,10 +32,10 @@
         </section>
         <div class="fm-right" hidden><aside class="list fm-pane" id="pane" aria-label="Preview" tabindex="-1"></aside></div>
       </div>
-      <div class="fm-dock" id="dock" hidden></div>
+      <div class="fm-dock" id="dock" hidden><div class="fm-slot" id="dock-slot"></div></div>
     </div>
-    <input class="sr" id="pick" type="file" tabindex="-1" aria-label="Choose Files" multiple>
+    <input class="sr" id="pick-files" type="file" tabindex="-1" aria-label="Choose Files" multiple>
     <input class="sr" id="pick-dir" type="file" tabindex="-1" aria-label="Choose a Folder" webkitdirectory>
-    <noscript><p class="nojs">The file manager needs JavaScript, turn it on, then reload the page</p></noscript>
+    <noscript><p class="nojs">The library needs JavaScript, turn it on, then reload the page</p></noscript>
   </body>
 </html>

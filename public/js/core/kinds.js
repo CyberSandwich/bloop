@@ -12,7 +12,8 @@ const TILE = {
   video: ["videos", "video"],
 };
 /** @param {string} ext @returns {[group: string, palette: string]} */
-const tile = (ext) => (isFormat(ext) ? TILE[FORMATS[ext].glyph] : ["other", "any"]);
+const tile = (ext) =>
+  ext === "bloop" ? ["modules", "module"] : isFormat(ext) ? TILE[FORMATS[ext].glyph] : ["other", "any"];
 
 /** The type a lower-case extension lists under; any other is "other". @param {string} ext */
 export const group = (ext) => tile(ext)[0];

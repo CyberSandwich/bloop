@@ -3,6 +3,9 @@ export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
 
+/** A page's waits between the tries of one upload request. The Worker's bound on part sends follows their number. */
+export const UPLOAD_RETRY_MS = [1000, 3000, 9000];
+
 /** UTC midnight at or before `ms`. @param {number} ms @returns {number} */
 export const dayStart = (ms) => Math.floor(ms / DAY_MS) * DAY_MS;
 /** @param {number} seconds @returns {number} */
@@ -21,7 +24,7 @@ export const shortNumber = (n) => (n < 10 ? String(Math.round(n * 10) / 10) : St
 
 /** The one size label: "340 KB", "2 MB", "3.4 MB", "1.2 GB" (1024 steps, as the caps count). @param {number} bytes @returns {string} */
 export function sizeLabel(bytes) {
-  if (bytes < MIB) return `${Math.max(1, Math.round(bytes / KIB))} KB`;
+  if (bytes < MIB) return `${bytes && Math.max(1, Math.round(bytes / KIB))} KB`;
   if (bytes < GIB) return `${shortNumber(bytes / MIB)} MB`;
   return `${shortNumber(bytes / GIB)} GB`;
 }

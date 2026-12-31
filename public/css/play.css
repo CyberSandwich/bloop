@@ -1,0 +1,135 @@
+/* A game on a player's phone (join/play.js), or a question to everybody (join/ask.js), in the place of the join page's
+   card: the whole window is its own, and its box and row of buttons are the ones of the owner's phone (module-box.css). */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+/* `#game` is on nothing: it gives these the weight of an id, so no rule of the cards (one-card.css, cards-fit.css) is left. */
+body:is(.is-playing, .is-asked, #game) {
+  display: block;
+  padding: 0;
+  > :is(.bar:not(:has(~ #main .join-card)), #mascot) {
+    display: none;
+  }
+}
+:is(.is-playing, .is-asked, #game) > .column.auth-card {
+  display: flex;
+  align-self: start;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:is(.is-playing, .is-asked, #game) > main > :not(.play) {
+  display: none;
+}
+.play {
+  flex: 1;
+  display: grid;
+  grid-template: "slide" minmax(0, 1fr) "line" auto "bar" var(--btn-h) / minmax(0, 1fr);
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 0;
+  padding: var(--inset);
+}
+.play-line {
+  grid-area: line;
+  min-height: 1.3em;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.3;
+  text-align: center;
+}
+/* In the module's own words (join/play.js), and while a side is on (module-box.css `data-wait`) in place of their headline,
+   so nothing moves as it comes and goes. */
+[data-line] > .play-line {
+  min-height: 0;
+  color: inherit;
+  font-size: max(var(--fs-17), var(--by, 0px) * 0.035);
+  &:empty {
+    position: absolute;
+  }
+}
+:has(> [data-wait]) > [data-line] > .play-line:not(:empty) + * {
+  display: none;
+}
+/* Nobody plays while the owner's phone shows the code (join/host.js): it stands in the board's place. */
+.play:has(.join-card) .module {
+  visibility: hidden;
+}
+.play:has(.join-card) [data-often] {
+  display: none;
+}
+/* It is a page of a card then, so the page's bar is back, with the way to the Library (join/host.js); the game waits there. */
+.play:has(.join-card) {
+  padding-top: calc(2 * var(--inset) + var(--frame-h));
+}
+/* Too low for the bar over the card: Back alone, its arrow, beside the card. */
+@media (max-width: 559.98px) and (max-height: 379.98px) {
+  .play:has(.join-card) {
+    padding-top: var(--inset);
+    > .module-area {
+      margin-left: calc(var(--frame-h) + var(--inset));
+    }
+  }
+  .is-playing:has(.join-card) {
+    #help {
+      display: none;
+    }
+    #back {
+      gap: 0;
+      width: var(--frame-h);
+      padding: 0;
+      font-size: 0;
+    }
+  }
+}
+/* A window with room both ways, as a laptop's: one column in the middle, and a question's Send right under its answers. */
+@media (min-width: 560px) and (min-height: 560px) {
+  .play {
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  /* The card stays in the window's middle. */
+  .play:has(.join-card) {
+    padding-bottom: calc(2 * var(--inset) + var(--frame-h));
+  }
+  /* The buttons are the code's while it stands alone: as wide as its card, and right under it (join-card.js). */
+  .play:has(.join-card) > :is(.play-line, .module-bar) {
+    z-index: calc(var(--z-over) + 1);
+    justify-self: center;
+    width: var(--card-w);
+    translate: 0 calc(-1 * var(--card-under, 0px));
+  }
+  .is-asked .play {
+    grid-template-rows: minmax(0, auto) auto var(--btn-h);
+    /* from one height, so the question stays where it is when its answers open */
+    align-content: start;
+    max-width: 560px;
+    padding-top: 12vh;
+  }
+}
+/* A phone on its side: the game has the full height, as on the owner's phone (live.css). */
+@media (min-width: 560px) and (max-height: 559.98px) and (orientation: landscape) {
+  .play {
+    grid-template: "slide line" minmax(0, 1fr) "slide bar" auto / minmax(0, 1fr) clamp(200px, 30vw, 360px);
+    column-gap: var(--space-4);
+  }
+  /* The bar stands over the buttons, so the code has the height. */
+  .play:has(.join-card) {
+    padding-top: var(--inset);
+  }
+  .is-playing:has(.join-card) > .bar {
+    left: auto;
+    width: calc(clamp(200px, 30vw, 360px) + var(--inset));
+    padding-left: 0;
+  }
+  .play-line {
+    align-self: end;
+  }
+  /* This column may be too narrow for "Accept Draw" beside another: a second line if need be. */
+  .play > .module-bar {
+    flex-wrap: wrap;
+  }
+}

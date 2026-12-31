@@ -67,8 +67,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: converter-image
-          path: ${{ runner.temp }}
-      - run: gzip -dc "$RUNNER_TEMP/image.tar.gz" | docker load
+          path: ${{ runner.temp }}/converter-image
+      - run: gzip -dc "$RUNNER_TEMP/converter-image/image.tar.gz" | docker load
       # The only step with the token: push, then prune, which always keeps the image just pushed.
       - env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

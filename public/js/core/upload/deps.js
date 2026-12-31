@@ -3,8 +3,6 @@
 /** @import {Xhr} from "../../types.js" */
 
 /**
- * @typedef {{request: (type: "screen") => Promise<{release: () => Promise<void>,
- *   addEventListener: (type: "release", fn: () => void) => void}>}} WakeLock
  * @typedef {{addEventListener: (type: string, fn: (e: any) => void) => void,
  *   removeEventListener: (type: string, fn: (e: any) => void) => void}} Events
  * @typedef {object} Deps
@@ -17,7 +15,7 @@
  * @property {Pick<SubtleCrypto, "digest">} subtle
  * @property {Events & {location?: {origin: string}}} win online, offline, beforeunload; the page's origin
  * @property {Events & {visibilityState: string}} doc visibilitychange
- * @property {WakeLock | undefined} wakeLock
+ * @property {import("../awake.js").WakeLock | undefined} wakeLock
  * @property {((ms: number) => unknown) | undefined} vibrate
  */
 

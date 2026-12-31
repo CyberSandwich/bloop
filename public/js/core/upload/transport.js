@@ -1,9 +1,9 @@
 // The wire: calls to bloop with their retries, the connection's outages, and the parts (their URLs, the XHR that sends
 // each, the pace and the abort). XMLHttpRequest sends the parts because only it reports upload progress in every phone
 // browser. It decides nothing about a file's place in a batch: a refusal or an end goes through `flow`.
-/** @import {Answer, PartUrl, Pace, Put, Rec} from "./rec.js" */
+/** @import {Answer, Pace, Put, Rec} from "./rec.js" */
 /** @import {Deps} from "./deps.js" */
-import { MINUTE_MS } from "../../shared/units.js";
+import { UPLOAD_RETRY_MS } from "../../shared/units.js";
 import { etaStart } from "./eta.js";
 import { END } from "./rec.js";
 
@@ -12,16 +12,9 @@ const MAX_CONCURRENT = 4;
 const FAST_MS = 10_000;
 const STALL_MS = 30_000;
 const PROBE_MS = 15_000;
-// A direct URL is minted again this long before it ends, but never sooner than half its life.
-const REMINT_MS = MINUTE_MS;
-// Direct URLs are the R2 EU endpoint's, nobody else's.
-const DIRECT_HOST = /\.eu\.r2\.cloudflarestorage\.com$/;
-const DEFAULT_TTL_MS = 300_000;
-const RETRY_MS = [1000, 3000, 9000];
 // A Retry-After beyond this is a limit to report, not to wait out; no long timers (a hidden tab throttles them).
 const MAX_WAIT_S = 120;
 const MAX_429 = 5;
-const MAX_REJECTED = 3;
 // A request with no answer by then is the network.
 const CALL_MS = 30_000;
 
@@ -65,7 +58,10 @@ export const codeOf = (res) => (typeof res.body?.code === "string" ? res.body.co
  * @param {() => void} args.outageBegan the batch's time left is estimated afresh
  */
 export function createTransport({ d, api, guest, root, flow, set, bump, outageBegan }) {
-  const { pause, park, finishRec, refuse, gone } = flow;
+  const { pause, park, finishRec, refuse } = flow;
+  // The library keeps a lost upload's place to choose the file again. A phone's row has no such place: it fails with the
+  // file still held, so Try Again opens a new upload.
+  const gone = guest ? (/** @type {Rec} */ r) => refuse(r, "upload_gone") : flow.gone;
 
   /**
    * @param {"GET" | "POST" | "DELETE"} method @param {string} path @param {unknown} [body]
@@ -85,12 +81,16 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
   /** @param {Rec} r @returns {string} */
   const base = (r) => pathOf(/** @type {string} */ (r.uploadId));
   /** @param {Rec} r @param {number} n */
-  const proxyPath = (r, n) => `${base(r)}/parts/${n}`;
+  const partPath = (r, n) => `${base(r)}/parts/${n}`;
 
   /** A 429: wait out its Retry-After, or refuse when it asks for too long or comes too often. @param {Rec} r @param {Answer} res @param {number} times 429s so far in this request */
   async function wait429(r, res, times) {
     const wait = res.retryAfter && res.retryAfter > 0 ? res.retryAfter : 5;
-    if (wait > MAX_WAIT_S || times > MAX_429) refuse(r, res.body?.code ?? "rate_limited");
+    // The guests' month is spent: no wait of a day helps.
+    if (res.body?.code === "guests_paused") refuse(r, "guests_paused");
+    // A long wait is a day's count or share: the row says so, and its code is in NOT_AGAIN.
+    if (wait > MAX_WAIT_S) refuse(r, "limit_reached");
+    if (times > MAX_429) refuse(r, res.body?.code ?? "rate_limited");
     await pause(r, wait * 1000);
     if (r.stopped) throw END;
   }
@@ -110,8 +110,8 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
         continue;
       }
       if (res.status !== 0 && (res.status < 500 || isFinal(res))) return res;
-      if (tries >= RETRY_MS.length) return res.status ? refuse(r, "service_busy") : null;
-      await pause(r, backoff(res, RETRY_MS[tries++] ?? 0));
+      if (tries >= UPLOAD_RETRY_MS.length) return res.status ? refuse(r, "service_busy") : null;
+      await pause(r, backoff(res, UPLOAD_RETRY_MS[tries++] ?? 0));
       if (r.stopped) throw END;
     }
   }
@@ -165,54 +165,34 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
   }
 
   /** @param {Rec} r @returns {number[]} the parts still to send, in order */
-  const gaps = (r) => r.plan.flatMap((_, i) => (r.done.has(i + 1) || r.rider?.n === i + 1 ? [] : [i + 1]));
+  const gaps = (r) => r.plan.flatMap((_, i) => (r.done.has(i + 1) ? [] : [i + 1]));
 
   /**
-   * Keeps a part's URL for the next send. A direct URL must be https; a proxy URL is the one path the part has, so
-   * what the server sent is checked against it and never used as given.
-   * @param {Rec} r @param {unknown} list @param {unknown} ttl
+   * Keeps a part's URL for the next send. It is the one path the part has, so what the server sent is checked against
+   * it and never used as given.
+   * @param {Rec} r @param {unknown} list
    */
-  function keepUrls(r, list, ttl) {
-    const at = d.now();
-    const life = typeof ttl === "number" && ttl > 0 ? ttl : DEFAULT_TTL_MS;
+  function keepUrls(r, list) {
     for (const item of Array.isArray(list) ? list : []) {
       const n = item?.n;
-      if (!Number.isInteger(n) || n < 1 || n > r.plan.length || typeof item.url !== "string") continue;
-      if (r.mode === "proxy") {
-        if (item.url === proxyPath(r, n))
-          r.urls.set(n, { url: item.url, direct: false, expires: Number.POSITIVE_INFINITY });
-        continue;
-      }
-      try {
-        // The storage host's, never bloop's or another's: this page's cookies must not ride on a part.
-        const { protocol, hostname, username, password } = new URL(item.url);
-        if (protocol === "https:" && DIRECT_HOST.test(hostname) && !username && !password)
-          r.urls.set(n, { url: item.url, direct: true, expires: at + Math.max(life - REMINT_MS, life / 2) });
-      } catch {
-        // not a URL: never used
-      }
+      if (Number.isInteger(n) && n >= 1 && n <= r.plan.length && item.url === partPath(r, n)) r.urls.set(n, item.url);
     }
   }
 
-  /** @param {Rec} r @param {number} n @returns {boolean} */
-  const fresh = (r, n) => {
-    const u = r.urls.get(n);
-    return !!u && d.now() < u.expires;
-  };
-
-  /** Mints the next batch of up to 8 pending parts, the wanted one first. @param {Rec} r @param {number} n */
+  /** Asks for the next batch of up to 8 pending parts' URLs, the wanted one first. @param {Rec} r @param {number} n */
   async function mint(r, n) {
     const want = [n];
-    for (const m of gaps(r)) if (want.length < MAX_URLS && m !== n && !fresh(r, m) && !r.sending.has(m)) want.push(m);
+    for (const m of gaps(r)) if (want.length < MAX_URLS && m !== n && !r.urls.has(m) && !r.sending.has(m)) want.push(m);
     const res = await ask(r, () => call("POST", `${base(r)}/urls`, { parts: want }));
     if (res.status !== 200) return failed(r, res);
-    keepUrls(r, res.body?.urls, res.body?.ttlMs);
+    keepUrls(r, res.body?.urls);
     if (!r.urls.has(n)) refuse(r, "service_down");
   }
-  /** @param {Rec} r @param {number} n @returns {Promise<PartUrl>} */
+  /** @param {Rec} r @param {number} n @returns {Promise<string>} */
   async function urlFor(r, n) {
     for (;;) {
-      if (fresh(r, n)) return /** @type {PartUrl} */ (r.urls.get(n));
+      const url = r.urls.get(n);
+      if (url) return url;
       if (r.minting) {
         await r.minting;
         continue;
@@ -224,8 +204,8 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
     }
   }
 
-  /** @param {Rec} r @param {number} n @param {PartUrl} u @param {Blob} blob @returns {Promise<Put>} */
-  function put(r, n, u, blob) {
+  /** @param {Rec} r @param {number} n @param {string} url @param {Blob} blob @returns {Promise<Put>} */
+  function put(r, n, url, blob) {
     return new Promise((resolve) => {
       const x = d.xhr();
       /** @type {unknown} */
@@ -244,12 +224,9 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
         r.xhrs.delete(x);
         resolve(out);
       };
-      x.open("PUT", u.url);
-      // A direct URL is another host and carries its own signature: only bloop's gets a header.
-      if (!u.direct) {
-        x.setRequestHeader("Content-Type", "application/octet-stream");
-        if (guest) x.setRequestHeader("Authorization", `Bearer ${guest.pid}`);
-      }
+      x.open("PUT", url);
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      if (guest) x.setRequestHeader("Authorization", `Bearer ${guest.pid}`);
       x.upload.onprogress = (e) => {
         arm();
         r.inflight.set(n, Math.min(e.loaded, blob.size));
@@ -264,11 +241,10 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
         try {
           body = JSON.parse(x.responseText);
         } catch {
-          // storage answers XML: only the status and the ETag matter
+          // not bloop's answer: only the status matters
         }
         end({
           status: x.status,
-          etag: x.getResponseHeader("ETag"),
           ours: x.getResponseHeader("X-Bloop") === "1",
           body,
           ...(retryAfter ? { retryAfter } : {}),
@@ -280,78 +256,48 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
     });
   }
 
-  /** A direct part is the server's once it says so. @param {Rec} r @param {number} n @param {string} etag @param {number} bytes */
-  async function confirm(r, n, etag, bytes) {
-    const res = await ask(r, () => call("POST", `${base(r)}/parts/${n}/done`, { etag, bytes }));
-    if (res.status !== 200) return failed(r, res);
-    r.done.add(n);
-  }
-
-  /** One part to its end: sent, confirmed, or the loop halted. @param {Rec} r @param {number} n */
+  /** One part to its end: stored, or the loop halted. @param {Rec} r @param {number} n */
   async function sendPart(r, n) {
     const [start, end] = /** @type {[number, number]} */ (r.plan[n - 1]);
     let tries = 0;
     let limited = 0;
-    let reminted = false;
     for (;;) {
       if (r.stopped) throw END;
       if (r.halted) return;
-      const u = await urlFor(r, n);
+      const url = await urlFor(r, n);
       if (r.halted) return;
       const began = d.now();
-      const res = await put(r, n, u, /** @type {NonNullable<Rec["file"]>} */ (r.file).slice(start, end));
+      const res = await put(r, n, url, /** @type {NonNullable<Rec["file"]>} */ (r.file).slice(start, end));
       r.inflight.delete(n);
       if (r.stopped) throw END;
       if (res.aborted) {
         r.halted = true;
         return;
       }
-      // A direct part is proven by the ETag the storage host exposes (CORS), a proxied one by bloop's marked JSON;
-      // a 2xx without it is the network (a filter's page, or a host that does not answer as ours).
+      // A stored part is proven by bloop's mark on the answer; a 2xx without it is the network (a filter's page).
       const ok = res.status >= 200 && res.status < 300;
-      const etag = res.etag ?? "";
-      const status = ok && !(u.direct ? etag : res.ours) ? 0 : res.status;
+      const status = ok && !res.ours ? 0 : res.status;
       if (ok && status !== 0) {
-        if (!u.direct) r.done.add(n);
-        // The last part, once every other is done, is confirmed by complete itself.
-        else if (n === r.plan.length && r.done.size === n - 1) r.rider = { n, etag, bytes: end - start };
-        else await confirm(r, n, etag, end - start);
-        if (u.direct) r.rejected = 0;
+        r.done.add(n);
         r.pace = nextConcurrency(r.pace, { ok: true, ms: d.now() - began });
         bump(r);
         return;
       }
       bump(r);
-      if (status === 404 || status === 410) {
-        if (!u.direct) return gone(r);
-        // A storage host's 404 is not bloop's word that the upload is gone: bloop is asked, which ends it if so.
-        await sync(r);
-        r.urls.delete(n);
-      }
+      if (status === 404 || status === 410) return gone(r);
       if (status === 429) {
         await wait429(r, res, ++limited);
         continue;
       }
-      if (!reminted && u.direct && (status === 403 || (status === 0 && d.now() >= u.expires))) {
-        // An expired or badly signed URL is minted again once, and is not a failure.
-        reminted = true;
-        r.urls.delete(n);
-        continue;
-      }
-      // bloop's own answer to a part is final; a storage host's 4xx is retried a few times, then it is refused.
-      if (
-        (status >= 400 && status < 500 && (!u.direct || ++r.rejected > MAX_REJECTED)) ||
-        (status >= 500 && isFinal(res))
-      )
-        return refuse(r, codeOf(res));
+      if ((status >= 400 && status < 500) || (status >= 500 && isFinal(res))) return refuse(r, codeOf(res));
       r.pace = nextConcurrency(r.pace, { ok: false, ms: 0 });
-      if (tries >= RETRY_MS.length) {
+      if (tries >= UPLOAD_RETRY_MS.length) {
         // The network is out (wait for it), or the service keeps failing (a refusal).
         if (status >= 500) refuse(r, "service_busy");
         r.halted = true;
         return;
       }
-      await pause(r, backoff(res, RETRY_MS[tries++] ?? 0));
+      await pause(r, backoff(res, UPLOAD_RETRY_MS[tries++] ?? 0));
     }
   }
 
@@ -431,7 +377,7 @@ export function createTransport({ d, api, guest, root, flow, set, bump, outageBe
       for (let i = 0; i < 2; i++) {
         const res = await call("DELETE", pathOf(id));
         if (res.status && res.status < 500) return;
-        await new Promise((resolve) => d.setTimeout(() => resolve(undefined), RETRY_MS[0] ?? 0));
+        await new Promise((resolve) => d.setTimeout(() => resolve(undefined), UPLOAD_RETRY_MS[0] ?? 0));
       }
     },
   };

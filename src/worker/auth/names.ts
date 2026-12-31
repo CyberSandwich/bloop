@@ -1,13 +1,14 @@
-// The one rule for a name a member types and others may see: a passkey's name today. TRANSITIONAL(L): the
+// The one rule for a name a person types: a passkey's, and the nickname of whoever joins a session. TRANSITIONAL(L): the
 // library's own names take `displayName` too. Letters, marks, digits, space, hyphen, apostrophe and whole emoji (ZWJ
-// sequences, skin tones, keycaps, flags, subdivision flags), at most 40 code points after NFC and trimming. Every
-// other format character is refused, bidi controls and the zero-width space included: ZWJ stands only inside an emoji
+// sequences, skin tones, keycaps, flags, subdivision flags), at most 40 code points (a nickname 20) after NFC and
+// trimming. Every other format character is refused, bidi controls and the zero-width space included: ZWJ stands only inside an emoji
 // sequence and ZWNJ only between letters (Persian). No ASCII punctuation but the apostrophe and hyphen, nor the
 // lookalike letters below, so the plain forms of a URL are refused; a confusable this list lacks is not, so the rule
 // does not promise that no name can look like a link.
 import { z } from "zod";
 
 const NAME_MAX_CHARS = 40;
+const NICKNAME_MAX_CHARS = 20;
 
 /**
  * Trap: each piece below can match a character in one way only. FE0F is a mark, so the top-level mark excludes it and
@@ -41,13 +42,17 @@ const REFUSED = /[\u115F\u1160\u3164\uFFA0\uA4F8-\uA4FD\u141F\u1420\u1427\u02D0\
 const VISIBLE = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 
 /** True when the NFC-normalized, trimmed value is a valid display name. A lone surrogate matches no class above. */
-function isDisplayName(value: string): boolean {
+function isDisplayName(value: string, most = NAME_MAX_CHARS): boolean {
   const name = value.normalize("NFC").trim();
-  return [...name].length <= NAME_MAX_CHARS && ALLOWED.test(name) && !REFUSED.test(name) && VISIBLE.test(name);
+  return [...name].length <= most && ALLOWED.test(name) && !REFUSED.test(name) && VISIBLE.test(name);
 }
 
 /** The schema form: trims and NFC-normalizes, then applies the rule. */
 export const displayName = z
   .string()
   .transform((v) => v.normalize("NFC").trim())
-  .refine(isDisplayName, { message: "invalid name" });
+  .refine((v) => isDisplayName(v), { message: "invalid name" });
+
+/** A nickname as it is kept, or null where the rule does not take it. Whether its words may stand is do/name-words.ts's. */
+export const nickname = (value: string): string | null =>
+  isDisplayName(value, NICKNAME_MAX_CHARS) ? value.normalize("NFC").trim() : null;

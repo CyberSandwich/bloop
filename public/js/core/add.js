@@ -1,13 +1,13 @@
 // Add a File on the phone (lazy: phone.js asks for it at the first tap of Add a File). Checks each picked file, makes
 // its own preview, prepares it (a photo compressed, a video's location blanked) and stages it through the upload
 // engine in guest mode. Every file is an `AddRec` on the page; the server's staged rows (the phone's view) say which
-// are ready, and a pick over a cap or a type is a row shown disabled with its reason, never dropped (D9).
+// are ready. What is not taken is no row: one toast says it, as the Library's own upload does (library/preflight.js).
 /** @import {AddRec, PhonePage} from "../types.js" */
+import { CODE_OF, filesRefusedToast } from "../library/preflight.js";
 import { typeOfName } from "../shared/names.js";
 import { MAX_ITEMS } from "../shared/session.js";
-import { MIB } from "../shared/units.js";
 import { createApi } from "./api.js";
-import { bytesOver, itemsFull, reasonOf } from "./copy-add.js";
+import { reasonOf } from "./copy-add.js";
 import { CHOOSER } from "./copy-chooser.js";
 import { fileProblem, kindOf, wholeMB } from "./drop.js";
 import { prepareFile } from "./prepare.js";
@@ -28,6 +28,15 @@ const SHOWN = {
   unsettled: "checking",
   saved: "ready",
   refused: "failed",
+};
+
+/** The server's refusals a guest is also told by a toast, as the toast's problem. @type {Record<string, import("./refusal.js").Problem>} */
+const GUEST_LIMIT = {
+  limit_reached: "day",
+  storage_full: "full",
+  drop_disabled: "off",
+  decks_spent: "decks",
+  guests_paused: "paused",
 };
 
 /**
@@ -53,6 +62,10 @@ export function mount(c, io) {
         }
         a.fileId = snap.fileId ?? a.fileId;
         a.fraction = snap.fraction;
+        // Once, as the row turns failed: the engine reports the same file again with every later change.
+        if (SHOWN[snap.state] === "failed" && a.state !== "failed" && c.info?.kind === "guest") {
+          limitSaid(a.name, snap.error ?? "");
+        }
         a.state = SHOWN[snap.state] ?? a.state;
         a.retry = !!snap.retry;
         if (a.state === "failed") {
@@ -70,6 +83,14 @@ export function mount(c, io) {
   /** The staged file leaves the pairing and its bytes are deleted. @param {string} id the staged file's id */
   const unstage = (id) => api.call("DELETE", `/api/stage/${encodeURIComponent(id)}`, { auth: c.pid });
 
+  /** A limit the server answered: the row has room for a few words, the toast says which. @param {string} name @param {string} code */
+  function limitSaid(name, code) {
+    const maxMB = wholeMB(c.maxBytes);
+    if (code === "session_full") return toast(filesRefusedToast([{ name, code }], maxMB));
+    const problem = GUEST_LIMIT[code];
+    if (problem) toast(refusalToast(problem, { maxMB }));
+  }
+
   /** @param {AddRec} a */
   function untick(a) {
     c.selected = c.selected.filter((id) => id !== a.fileId);
@@ -85,7 +106,7 @@ export function mount(c, io) {
   function taken() {
     const own = new Set(c.adds.map((a) => a.fileId));
     const held = (c.view?.staged ?? []).filter((r) => !own.has(r.id));
-    const mine = c.adds.filter((a) => a.state !== "refused" && a.state !== "failed");
+    const mine = c.adds.filter((a) => a.state !== "failed");
     const listed = c.selected.filter((id) => !(c.view?.staged ?? []).some((r) => r.id === id) && !own.has(id));
     return {
       count: listed.length + held.length + mine.length,
@@ -93,9 +114,10 @@ export function mount(c, io) {
     };
   }
 
-  /** @param {File} file @returns {AddRec} */
-  function made(file) {
+  /** @param {File} file @param {string | null} folderId @returns {AddRec} */
+  function made(file, folderId) {
     return {
+      ...(folderId && { folderId }),
       key: crypto.randomUUID(),
       name: file.name,
       size: file.size,
@@ -111,30 +133,18 @@ export function mount(c, io) {
     };
   }
 
-  /** @param {AddRec} a @param {string} reason */
-  function refused(a, reason) {
-    a.state = "refused";
-    a.reason = reason;
-  }
-
-  /** The words for what the phone can tell before a byte moves: the type, the size, then the session's caps. */
-  function precheck(
-    /** @type {File} */ file,
-    /** @type {AddRec} */ a,
-    /** @type {{count: number, bytes: number}} */ so,
-  ) {
-    const maxMB = wholeMB(c.maxBytes);
+  /**
+   * What the phone can tell before a byte moves, as the code the server would answer: the type, the size, then the
+   * session's caps; "" for a file that goes.
+   * @param {File} file @param {{count: number, bytes: number}} so
+   */
+  function precheck(file, so) {
     // A photo's size is checked once it is compressed.
-    const problem = fileProblem(file, {
-      maxBytes: a.kind === "photo" ? Number.POSITIVE_INFINITY : c.maxBytes,
-    });
-    if (problem) {
-      return refusalToast(problem, { maxMB, video: a.kind === "video" }).reason;
-    }
-    if (so.count >= MAX_ITEMS) return itemsFull;
+    const maxBytes = kindOf(file.name) === "photo" ? Number.POSITIVE_INFINITY : c.maxBytes;
+    const problem = fileProblem(file, { maxBytes });
+    if (problem) return CODE_OF[problem] ?? "";
     const cap = c.view?.sessionMaxBytes ?? 0;
-    if (cap && so.bytes + file.size > cap) return bytesOver(Math.floor(cap / MIB));
-    return "";
+    return so.count >= MAX_ITEMS || (cap && so.bytes + file.size > cap) ? "session_full" : "";
   }
 
   /** One picked file on its way: its preview, then its preparation, then the engine. */
@@ -147,7 +157,9 @@ export function mount(c, io) {
     const out = await prepareFile(file, c.maxBytes);
     if (!c.adds.includes(a)) return;
     if (!out.ok) {
-      refused(a, refusalToast(out.problem, { maxMB: wholeMB(c.maxBytes) }).reason);
+      drop(a);
+      const { title, body, tone } = refusalToast(out.problem, { maxMB: wholeMB(c.maxBytes) });
+      toast({ title, body: file.name, named: true, tone, label: `${file.name}: ${title}. ${body}` });
       return io.render();
     }
     a.name = out.file.name;
@@ -159,22 +171,27 @@ export function mount(c, io) {
   }
 
   return {
-    /** The files picked or dropped: each a row at once, the allowed ones staged in order. @param {ArrayLike<File>} list */
+    /** The files picked or dropped: each that goes is a row at once, staged in order. @param {ArrayLike<File>} list */
     async choose(list) {
       const so = taken();
+      const to = c.into?.() ?? null;
       /** @type {[File, AddRec][]} */
       const go = [];
+      /** @type {{name: string, code: string}[]} */
+      const refused = [];
       for (const file of Array.from(list)) {
-        const a = made(file);
-        c.adds.push(a);
-        const why = precheck(file, a, so);
-        if (why) refused(a, why);
-        else {
-          go.push([file, a]);
-          so.count += 1;
-          so.bytes += file.size;
+        const code = precheck(file, so);
+        if (code) {
+          refused.push({ name: file.name, code });
+          continue;
         }
+        const a = made(file, to);
+        c.adds.push(a);
+        go.push([file, a]);
+        so.count += 1;
+        so.bytes += file.size;
       }
+      if (refused.length) toast(filesRefusedToast(refused, wholeMB(c.maxBytes)));
       io.render();
       for (const [file, a] of go) await start(file, a);
     },

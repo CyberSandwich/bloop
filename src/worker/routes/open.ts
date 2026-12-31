@@ -4,25 +4,26 @@
 // per-view-link rate limit, the counted fetch (useLink), the source, the answer. `/b/` (routes/fileorigin.ts) shares
 // the first six steps through `acceptLink`.
 // Every refusal before the Screen object is the same 404 as an unknown token (OPEN-01).
-import { z } from "zod";
-import { LINK_PURPOSES } from "../../shared/protocol.ts";
+
+import { linkBody } from "../../shared/contract/requests.ts";
 import type { Config } from "../config.ts";
 import type { Env } from "../env.ts";
-import { fail, json } from "../http.ts";
+import { withPolicy } from "../headers.ts";
+import { attachment, bearer, fail, json } from "../http.ts";
 import { sha256Hex } from "../ids.ts";
-import { MAX_ITEMS } from "../items.ts";
 import { type Route, route } from "../router.ts";
 import type { Resolved } from "../seams/file-source/index.ts";
 import type { GuestDrop } from "../seams/guest-drop/index.ts";
 import { QuotaExhausted } from "../seams/guest-drop/index.ts";
 import { guestDropFor } from "../seams/guest-drop/select.ts";
+import { serveOriginal } from "../seams/open-path/bundle.ts";
 import { sourceFailure } from "../seams/open-path/index.ts";
 import { clientClass, parseToken, readsInRanges } from "../seams/open-path/links.ts";
 import { openPathFor } from "../seams/open-path/select.ts";
 import type { UsedLink } from "../seams/pairing.ts";
 import { accessForUser } from "../source-access.ts";
 import { screenStub } from "../stubs.ts";
-import { ipHash, limited, withConfig, withScreen, write } from "./common.ts";
+import { ipHash, limited, netHash, withConfig, withScreen, write } from "./common.ts";
 
 /**
  * One log line per /f/ request, for field test T3 (`wrangler tail`): what Office sends, not who. No token, no IP,
@@ -40,20 +41,6 @@ export function logFetch(request: Request, response: Response): void {
     }),
   );
 }
-
-const linkBody = z
-  .object({
-    purpose: z.enum(LINK_PURPOSES),
-    item: z
-      .number()
-      .int()
-      .min(0)
-      .max(MAX_ITEMS - 1)
-      .optional(),
-    /** The `approvedAt` of the view the request is for. */
-    approvedAt: z.number().int(),
-  })
-  .strict();
 
 /** A guest upload as a Resolved, read from the bucket. The reference is the object key. */
 function guestResolved(used: UsedLink, drop: GuestDrop): Resolved {
@@ -79,11 +66,11 @@ function guestResolved(used: UsedLink, drop: GuestDrop): Resolved {
 }
 
 /** The file the link is for, resolved now (never at approve time: download URLs expire in minutes). */
-async function resolveFor(env: Env, config: Config, used: UsedLink): Promise<Resolved | Response> {
+async function resolveFor(env: Env, config: Config, used: UsedLink, request: Request): Promise<Resolved | Response> {
   if (used.file.source === "guest") {
     return used.purpose === "pdf" && used.file.type !== "pdf"
       ? fail("pdf_unavailable")
-      : guestResolved(used, guestDropFor(env, config));
+      : guestResolved(used, guestDropFor(env, used.userId === null ? await netHash(request, config) : undefined));
   }
   const access = await accessForUser(
     env,
@@ -146,9 +133,14 @@ async function serveLink(request: Request, env: Env, config: Config, match: URLP
   const { used } = accepted;
   // Narrows the type: acceptLink already refused a bundle link on this path.
   if (used.purpose === "bundle") return fail("link_unknown");
-  const file = await resolveFor(env, config, used);
+  const file = await resolveFor(env, config, used, request);
   if (file instanceof Response) return file;
-  return openPathFor(config.openPathMode, config.downloadHosts).serve(request, file, used.purpose);
+  if (!used.phone) return openPathFor(config.openPathMode, config.downloadHosts).serve(request, file, used.purpose);
+  // Its page reads the start of a text file through the same link, hence in ranges whatever the type.
+  const answer = await serveOriginal(request, file);
+  if (!answer.ok) return answer;
+  answer.headers.set("Content-Disposition", attachment(used.file.name));
+  return withPolicy(answer, "file-original");
 }
 
 export const openRoutes: readonly Route[] = [
@@ -164,10 +156,15 @@ export const openRoutes: readonly Route[] = [
     withConfig(async (request, env, config) => {
       const body = await write(request, config, linkBody);
       if (!body.ok) return body.response;
+      // Per screen: a session needs 84 links at most (12 items, a bundle and 6 others each), far under 300 a minute.
+      const cred = bearer(request);
+      const tooMany = cred ? await limited(env, "RL_CONTROL", request, config, `link:${await sha256Hex(cred)}`) : null;
+      if (tooMany) return tooMany;
+      const { purpose, item, id, approvedAt } = body.value;
       return withScreen(
         request,
         env,
-        (stub, sid) => stub.mintFallback(sid, body.value.purpose, body.value.item ?? null, body.value.approvedAt),
+        (stub, sid) => stub.mintFallback(sid, purpose, item ?? null, approvedAt, id),
         (minted) => json(minted),
       );
     }),

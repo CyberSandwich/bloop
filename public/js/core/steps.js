@@ -5,8 +5,12 @@
 
 /** A step that asks for the last build of its page. */
 export const END = -1;
-/** The most builds a page carries: the pairing's `shown.step` bound (src/shared/protocol/pairing.ts). */
+/** The most builds a page carries: the pairing's `shown.step` bound (src/shared/contract/pairing.ts). */
 export const MAX_STEPS = 99;
+
+/** The page after a step, held at either end; pages from 0. */
+export const stepPage = (/** @type {number} */ at, /** @type {number} */ by, /** @type {number} */ count) =>
+  Math.min(count - 1, Math.max(0, at + by));
 
 /**
  * One slide of the stored `slides.json` `timing`, in presentation order, hidden slides included.

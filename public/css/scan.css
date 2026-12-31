@@ -1,0 +1,83 @@
+/* The live picture on the card that scans a code (phone/scan.js), after message.css: under the words, as wide as the card and
+   square where the window is high enough; in a low window beside them. */
+.scan {
+  /* the room over the picture is inside what folds */
+  display: flex;
+  flex: none;
+  > .skel {
+    flex: 1;
+    aspect-ratio: 1;
+    /* what the bar, the words, the button and the room round them leave */
+    max-height: max(120px, 100dvh - 250px);
+    margin-top: var(--pad-in);
+    overflow: clip;
+    border-radius: calc(var(--btn-h) / 2);
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+/* The mark over the card (mark-over.css) gives way to the picture. */
+:has(> .column.msg > .scan) {
+  --mark-room: 620px;
+}
+@media (min-width: 640px) {
+  :has(> .column.msg > .scan) {
+    --mark-room: 380px;
+  }
+}
+@media (max-height: 479.98px) and (min-width: 480px), (max-height: 367.98px) {
+  .column.msg.msg:has(> .scan) {
+    --side: clamp(120px, 100dvh - 2 * var(--space-3) - 2 * var(--pad-in), 300px);
+    display: grid;
+    /* words and button together at the picture's middle */
+    grid-template: 1fr auto auto 1fr / minmax(0, 1fr) var(--side);
+    column-gap: var(--pad-in);
+    /* its width beside the mark too (mark.css) */
+    --card: calc(340px + var(--side));
+    max-width: var(--card);
+    /* the picture stands where the row between Back and Help would be */
+    > .scan {
+      grid-area: 1 / 2 / 5;
+      > .skel {
+        max-height: none;
+        margin: 0;
+      }
+    }
+    > .head {
+      grid-row: 2;
+      padding-inline-end: 0;
+    }
+    > .actions {
+      grid-row: 3;
+    }
+    /* A window both low and narrow has room for the words without their icon. */
+    @media (max-width: 479.98px) {
+      grid-template-columns: minmax(0, 1fr) min(var(--side), 45vw);
+      > .head {
+        column-gap: 0;
+        > .thumb {
+          display: none;
+        }
+      }
+    }
+  }
+  /* Too narrow to pass between Back and Help, or for the mark beside it: under them, down to the window's foot. */
+  @media (max-width: 1239.98px) {
+    :has(> #mascot):has(> .column.msg > .scan) {
+      column-gap: 0;
+      > #mascot {
+        display: none;
+      }
+    }
+    :has(> .column.msg > .scan) {
+      padding-block: calc(var(--inset) + var(--frame-h) + var(--space-2)) var(--space-2);
+      > .column.msg.msg {
+        --side: clamp(96px, 100dvh - var(--inset) - var(--frame-h) - 2 * var(--space-2) - 2 * var(--pad-in), 300px);
+      }
+    }
+  }
+}

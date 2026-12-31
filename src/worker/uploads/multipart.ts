@@ -1,5 +1,5 @@
 // The R2 slice uploads use: a multipart upload, a head, a range read and a delete, over the platform binding. The one
-// cast from the binding is `bucketFor` (deps.ts). Callers charge the spend meter (class A per mint request, class B per
+// cast from the binding is `bucketFor` (deps.ts). Callers charge the spend meter (class A per create, part and complete, class B per
 // validation); nothing here counts. An upload id only ever comes from D1, never from a client.
 interface PartRef {
   n: number;

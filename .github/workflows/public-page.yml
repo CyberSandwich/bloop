@@ -1,0 +1,35 @@
+name: public-page
+
+# Fails when a made-up public page does not open, once a UTC day, so that it is seen by mail. Apart from uptime.yml and
+# jobs.yml, so that public pages switched off or busy never hide what members have to know. It asks nothing until the
+# repository variable PUBLIC_PAGE_URL holds that page's address; delete the variable when pages are off for longer.
+on:
+  schedule:
+    - cron: "40 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+concurrency:
+  group: public-page
+
+jobs:
+  health:
+    if: vars.PUBLIC_PAGE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HEALTH_URL: ${{ vars.PUBLIC_PAGE_URL }}
+      WAIT_SECONDS: "30"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Prints the status alone (000: no answer in 10 seconds), never the body: the log is public.
+      - run: |
+          status=$(curl --silent --output /dev/null --max-time 10 --retry 1 --retry-delay "$WAIT_SECONDS" --write-out '%{http_code}' "$HEALTH_URL") || true
+          echo "page: $status"
+          if [ "$status" = 200 ]; then exit 0; fi
+          told=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow public-page.yml --status failure --created ">=$(date -u +%F)" --json databaseId --jq length)
+          if [ "$told" != 0 ]; then echo "::warning::still not open; already mailed today"; exit 0; fi
+          echo "::error::the public page does not open: 503 is back soon or a fault, 404 is switched off or gone"
+          exit 1

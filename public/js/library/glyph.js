@@ -1,6 +1,6 @@
 // The file manager's glyphs: a name in a set of icon parts drawn as an svg (a kind's tile is core/tiles.js's).
 import { ICONS } from "../core/icons.js";
-import { icon } from "../core/ui.js";
+import { icon } from "../core/svg.js";
 import { LIBRARY_ICONS } from "./icons.js";
 
 /** @import {IconPart} from "../types.js" */

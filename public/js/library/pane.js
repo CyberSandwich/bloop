@@ -5,7 +5,6 @@
 /** @import {createStore} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 
-import { F } from "../core/copy-library.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
@@ -14,76 +13,85 @@ import { swipe } from "../core/swipe.js";
 import { byId, el } from "../core/ui.js";
 import { playerOf } from "../shared/links.js";
 import { keyLabel } from "./chords.js";
+import { shownOf } from "./chosen.js";
 import { commandById, perform, register } from "./commands.js";
-import { detail, failCard, failing } from "./detail.js";
+import { detail, failCard, warning } from "./detail.js";
 import { glyph } from "./glyph.js";
+import { actsOf, failing } from "./item-acts.js";
 import { paintUp } from "./list.js";
 import { copyOf, dropDecks, settled, shotAt, showPage } from "./media.js";
-import { downloadable, viewable } from "./source.js";
+import { downloadable } from "./source.js";
 import { isLink } from "./tree.js";
 
 /** A button of the card under the pane. @param {"primary" | "secondary"} kind @param {string} act @param {string} label @param {string} title */
 const cardButton = (kind, act, label, title) =>
   el("button", { class: `btn ${kind}`, type: "button", "data-act": act, title }, [label]);
 
-/**
- * A link's card. A video opens in bloop (white), and leaving for its site is the black icon beside it; any other link
- * only opens its site (Open Link).
- * @param {Item} it @param {string} openKey
- */
-function linkCard(it, openKey) {
-  const plays = playerOf(it.url ?? "") !== null;
-  const label = plays ? F.cmd.open : M.cmd.openLink;
-  const open = cardButton(plays ? "secondary" : "primary", "open", label, C.tip(label, openKey));
-  const tab = el(
+/** An act's button with its key in the tooltip. @param {"primary" | "secondary"} kind @param {string} id @param {string} label */
+const actButton = (kind, id, label) => cardButton(kind, id, label, C.tip(label, keyLabel(commandById(id))));
+
+/** The square icon beside a video's Open: leaving for its site. @param {Item} it @param {string} label */
+const tabButton = (it, label) =>
+  el(
     "button",
     {
       class: "btn primary fm-tab",
       type: "button",
       "data-act": "open-tab",
       "data-arg": it.id,
-      "aria-label": M.cmd.openTab,
-      title: M.cmd.openTab,
+      "aria-label": label,
+      title: label,
     },
     [glyph("arrow-up-right")],
   );
-  return el("div", { class: "fm-fix glass" }, [
-    el("div", { class: `fm-fixb ${plays ? "fm-tabbed" : "fm-halves"}` }, plays ? [open, tab] : [open]),
-  ]);
-}
 
-/** The card: Open where it opens something, Download, New Folder with Selection for several. None in Trash. */
-function card(/** @type {import("./state.js").State} */ s, /** @type {Item[]} */ items) {
-  const [one] = items;
-  if (!one || s.view === "trash") return [];
-  if (items.length === 1 && failing(one)) return [failCard(one)];
-  if (items.length === 1 && one.paused)
-    return [
-      el("div", { class: "fm-fix glass" }, [
-        el("div", { class: "fm-fixb" }, [cardButton("primary", "resume", V.resume, V.resume)]),
-      ]),
-    ];
-  const key = (/** @type {string} */ id) => keyLabel(commandById(id));
-  if (items.length === 1 && isLink(one)) return one.url ? [linkCard(one, key("open"))] : [];
-  const halves = [
-    items.length > 1 && commandById("folder-with")?.when(s, undefined)
-      ? cardButton("secondary", "folder-with", V.newFolderWith, M.cmd.folderWith(items.length))
-      : null,
-    items.length === 1 && (one.isFolder || viewable(one))
-      ? cardButton("secondary", "open", F.cmd.open, C.tip(F.cmd.open, key("open")))
-      : null,
-    items.some(downloadable) ? cardButton("primary", "download", V.download, C.tip(V.download, key("download"))) : null,
-  ].filter((b) => b !== null);
-  return halves.length
-    ? [el("div", { class: "fm-fix glass" }, [el("div", { class: "fm-fixb fm-halves" }, halves)])]
-    : [];
-}
+/** The card's one row. @param {string} shape @param {HTMLElement[]} buttons */
+const row = (shape, buttons) => (buttons.length ? [el("div", { class: `fm-fixb ${shape}` }, buttons)] : []);
 
 /**
- * The ids the pane shows: the selection, or in a chooser (where the selection is its ticks) the previewed row alone.
- * @param {import("./state.js").State} s @returns {string[]}
+ * A link's row. A video opens in Bloop (white) with its site as the black icon beside it; any other link only opens its
+ * site. @param {Item} it @param {import("./item-acts.js").Act[]} acts
  */
-const shownOf = (s) => (s.chooser ? (s.peek && s.tree?.byId.has(s.peek) ? [s.peek] : []) : [...s.sel]);
+function linkRow(it, [open, tab]) {
+  if (!open) return [];
+  if (tab && playerOf(it.url ?? ""))
+    return row("fm-tabbed", [actButton("secondary", open.id, open.label), tabButton(it, tab.label)]);
+  return row("fm-halves", [actButton("primary", open.id, open.label)]);
+}
+
+/** One item's row: what can be done with it but Present, which is the large view's. @param {Item} it */
+function itemRow(it) {
+  const acts = actsOf(it, { trash: false, bare: false }).filter((a) => a.id !== "present");
+  if (it.paused)
+    return row(
+      "",
+      acts.map((a) => cardButton("primary", a.id, a.label, a.label)),
+    );
+  if (isLink(it)) return linkRow(it, acts);
+  return row(
+    "fm-halves",
+    acts.map((a) => actButton(a.id === "open" ? "secondary" : "primary", a.id, a.label)),
+  );
+}
+
+/** Several items' row: a folder of them, their Download. @param {import("./state.js").State} s @param {Item[]} items */
+function selectionRow(s, items) {
+  const folder = commandById("folder-with")?.when(s, undefined)
+    ? [cardButton("secondary", "folder-with", V.newFolderWith, M.cmd.folderWith(items.length))]
+    : [];
+  const save = items.some(downloadable) ? [actButton("primary", "download", V.download)] : [];
+  return row("fm-halves", [...folder, ...save]);
+}
+
+/** The card under the pane: none in Trash. @param {import("./state.js").State} s @param {Item[]} items */
+function card(s, items) {
+  const [one] = items;
+  if (!one || s.view === "trash") return [];
+  const alone = items.length === 1;
+  if (alone && failing(one)) return [failCard(one)];
+  const parts = alone ? [...warning(one, s), ...itemRow(one)] : selectionRow(s, items);
+  return parts.length ? [el("div", { class: "fm-fix glass" }, parts)] : [];
+}
 
 /** The newest swap: one that finds another took the pane over leaves it be. */
 let swaps = 0;
@@ -155,7 +163,7 @@ export function mountPane(store, host) {
   const fix = el("div", { id: "fix" });
   // The divider is drawn so the column's place is its own; dragging it to resize is the resize owner's (S5).
   const divide = el("div", {
-    class: "fm-divide",
+    class: "fm-divide grip",
     id: "divide",
     role: "separator",
     "aria-orientation": "vertical",
@@ -183,17 +191,10 @@ export function mountPane(store, host) {
   function draw(force = false) {
     const s = store.get();
     const ids = shownOf(s);
-    // A chooser's pane holds its column over the dock with nothing previewed too (an empty list), and says so.
-    const hide = !s.paneOn || (ids.length === 0 && !s.chooser) || s.layout === "phone";
+    const hide = !s.paneOn || ids.length === 0 || s.layout === "phone";
     divide.hidden = hide;
     slideOut(right, hide, 1);
     if (hide) return;
-    if (ids.length === 0) {
-      shown = shownSel = "";
-      pane.replaceChildren(el("p", { class: "fm-pane-none" }, [V.noneSelected]));
-      fix.replaceChildren();
-      return;
-    }
     const items = ids.flatMap((id) => s.tree?.byId.get(id) ?? []);
     dropDecks("pane", new Set(ids));
     const [one] = items;
@@ -215,6 +216,7 @@ export function mountPane(store, host) {
         i.code,
         i.url,
         i.pic,
+        s.waits?.get(i.id),
       ]),
     ]);
     if (!force && key === shown && paged === slide) return;
@@ -232,13 +234,13 @@ export function mountPane(store, host) {
     const old =
       picked !== shownSel ? box : /** @type {HTMLElement | null} */ (box?.querySelector(":scope > .is-ghost") ?? null);
     [shown, slide, shownSel] = [key, paged, picked];
-    // detail.js draws the selection: a chooser's preview stands in for it. A chooser has no card: its page holds the actions.
+    // detail.js draws the selection: a chooser's preview stands in for it. With no library behind the list there is nothing to do with it here: no card.
     pane.replaceChildren(...detail(s.chooser ? { ...s, sel: new Set(ids) } : s, { repaint: () => draw(true) }));
     paintUp(pane, s.sent);
-    fix.replaceChildren(...(s.chooser ? [] : card(s, items)));
+    fix.replaceChildren(...(s.bare ? [] : card(s, items)));
     morph(/** @type {HTMLElement | null} */ (pane.querySelector(":scope > .fm-media")), from, old);
   }
-  store.on(["sel", "tree", "paneOn", "layout", "view", "slide", "chooser", "peek"], () => draw());
+  store.on(["sel", "tree", "paneOn", "layout", "view", "slide", "chooser", "peek", "waits"], () => draw());
 
   /** Steps a deck's page; the pane draws it from the store. @param {Item} it @param {number} d */
   function step(it, d) {

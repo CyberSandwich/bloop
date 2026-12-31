@@ -10,13 +10,14 @@ const RAMP = 96;
 
 /**
  * @param {object} parts
- * @param {HTMLElement} parts.view @param {HTMLElement} parts.frame @param {HTMLElement} parts.stop
+ * @param {HTMLElement} parts.view @param {HTMLElement} parts.frame
+ * @param {HTMLElement} parts.stops the pill at the top @param {HTMLElement} parts.stop its Stop Presenting
  * @param {(on: boolean) => void} parts.ask what Escape, full screen's exit and Stop ask of the viewer
  * @param {() => boolean} parts.parked
  * @param {() => void} parts.hide
  * @param {() => boolean} parts.dragged a swipe is under way
  */
-export function createPresenter({ view, frame, stop, ask, parked, hide, dragged }) {
+export function createPresenter({ view, frame, stops, stop, ask, parked, hide, dragged }) {
   const body = document.body;
   const presenting = () => body.classList.contains("is-presenting");
   let band = BAND;
@@ -58,7 +59,7 @@ export function createPresenter({ view, frame, stop, ask, parked, hide, dragged 
     if (on === presenting()) return;
     if (on) opener = /** @type {HTMLElement | null} */ (document.activeElement);
     body.classList.toggle("is-presenting", on);
-    show(stop, on);
+    show(stops, on);
     // Focus follows the layout, and on a video so Space plays it; not for the phone's command (focus-visible would pin
     // Stop over the slide).
     if (!on) opener?.focus?.({ preventScroll: true });
@@ -68,7 +69,7 @@ export function createPresenter({ view, frame, stop, ask, parked, hide, dragged 
       (video ?? stop).focus?.({ preventScroll: true });
     }
     if (on) {
-      band = Math.max(BAND, stop.offsetHeight + 32);
+      band = Math.max(BAND, stops.offsetHeight + 32);
       // A Stop that lands before the browser grants it must still leave full screen.
       if (document.fullscreenEnabled)
         view
@@ -102,7 +103,7 @@ export function createPresenter({ view, frame, stop, ask, parked, hide, dragged 
       !dragged() &&
       presenting() &&
       e.pointerType === "touch" &&
-      !(/** @type {Element} */ (e.target).closest?.("#prev, #next, #b-stop"))
+      !(/** @type {Element} */ (e.target).closest?.("#prev, #next, #stops"))
     )
       awake();
   });

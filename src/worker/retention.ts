@@ -13,7 +13,6 @@ import { D1Metrics } from "./metrics-d1.ts";
 const STALE_SLACK_MS = 5 * MINUTE_MS;
 const GUEST_ROW_DAYS = 30;
 const USER_ROW_DAYS = 30;
-const R2_OPS_MONTHS = 13;
 
 /**
  * The records the privacy notice gives a period (section 5.1), each deleted once its clock passes. The clock of an
@@ -35,18 +34,10 @@ const RECORD_SWEEPS: readonly (readonly [sql: string, days: number])[] = [
   ["DELETE FROM webhook_event WHERE at < ?1", 3],
 ];
 
-/** The 'YYYY-MM' that is `n` calendar months before `now` (UTC); r2_ops rows older than it are dropped. */
-const monthsBefore = (now: number, n: number): string => {
-  const d = new Date(now);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 7);
-};
-
 export interface RetentionReport {
   auditRows: number;
   metricEvents: number;
   guestFileRows: number;
-  guestPasses: number;
-  r2OpRows: number;
   userRows: number;
   records: number;
   auth: MaintenanceReport;
@@ -60,22 +51,46 @@ const changes = async (db: Db, sql: string, ...values: unknown[]): Promise<numbe
       .run()
   ).meta.changes;
 
+/** Old rows asked after in one run, and Screens asked at the same time. */
+const STALE_ROWS = 200;
+const AT_ONCE = 10;
+
 /**
- * Hourly: ends session rows whose end event never arrived (a crashed Screen object). A row is stale only once it is
- * older than the longest session (`longestSessionMs`), so a session the phone made longer is never marked ended.
+ * Hourly: ends session rows whose end event never arrived (a crashed Screen object). One in use may be of any age, so past
+ * `longestSessionMs` its Screen says whether it runs; one that cannot answer is let be for as long again, then closed.
  */
-export const closeStaleSessions = (
+export async function closeStaleSessions(
   env: { DB: unknown },
   config: Pick<Config, "longestSessionMs">,
   now: number,
-): Promise<number> =>
-  changes(
-    dbOf(env.DB),
+  runs: (screenRef: string, sessionId: string) => Promise<boolean>,
+): Promise<number> {
+  const db = dbOf(env.DB);
+  const before = now - config.longestSessionMs - STALE_SLACK_MS;
+  const { results } = await db
+    .prepare(
+      `SELECT id, screen_ref, COALESCE(approved_at, claimed_at) AS at FROM session
+       WHERE ended_at IS NULL AND COALESCE(approved_at, claimed_at) < ?1 ORDER BY random() LIMIT ?2`,
+    )
+    .bind(before, STALE_ROWS)
+    .all<{ id: string; screen_ref: string; at: number }>();
+  const over: string[] = [];
+  for (let i = 0; i < results.length; i += AT_ONCE) {
+    const batch = results.slice(i, i + AT_ONCE).map(async ({ id, screen_ref, at }) => {
+      const on = await runs(screen_ref, id).catch(() => at >= before - config.longestSessionMs);
+      if (!on) over.push(id);
+    });
+    await Promise.all(batch);
+  }
+  if (over.length === 0) return 0;
+  return changes(
+    db,
     `UPDATE session SET ended_at = ?1, end_reason = 'auto'
-     WHERE ended_at IS NULL AND COALESCE(approved_at, claimed_at) < ?2`,
+     WHERE ended_at IS NULL AND id IN (SELECT value FROM json_each(?2))`,
     now,
-    now - config.longestSessionMs - STALE_SLACK_MS,
+    JSON.stringify(over),
   );
+}
 
 /** Daily: every period in section 10, then the auth maintenance (idle grants, expired phone sessions, KEK re-wrap). */
 export async function runRetention(
@@ -97,11 +112,10 @@ export async function runRetention(
      WHERE owner_kind = 'guest' AND guest_scope IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM guest_item i WHERE i.id = derived.file_id AND i.deleted_at IS NULL)`,
   );
+  // guest_file: no longer written; its last rows go like the others.
   const guestFileRows =
     (await changes(db, "DELETE FROM guest_file WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore)) +
     (await changes(db, "DELETE FROM guest_item WHERE deleted_at IS NOT NULL AND deleted_at < ?", guestBefore));
-  const guestPasses = await changes(db, "DELETE FROM guest_pass WHERE expires_at < ?", now);
-  const r2OpRows = await changes(db, "DELETE FROM r2_ops WHERE month < ?", monthsBefore(now, R2_OPS_MONTHS));
   let records = 0;
   for (const [sql, days] of RECORD_SWEEPS) records += await changes(db, sql, now - days * DAY_MS);
   const auth = await authMaintenance(env, config, () => now);
@@ -114,5 +128,5 @@ export async function runRetention(
        AND NOT EXISTS (SELECT 1 FROM phone_session p WHERE p.user_id = app_user.id)`,
     now - USER_ROW_DAYS * DAY_MS,
   );
-  return { auditRows, metricEvents, guestFileRows, guestPasses, r2OpRows, userRows, records, auth };
+  return { auditRows, metricEvents, guestFileRows, userRows, records, auth };
 }

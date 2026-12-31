@@ -1,0 +1,122 @@
+/* The message part (core/message.js): what every dead end is drawn by, a card at a page's middle whose words are the shared
+   head (head.css), then the ways on. Here only what differs, and where the card stands. The box is the page's own (.msg on its
+   column, pane, card or words), .msg-face its words, which core/message.js makes a .head. After base.css, components.css and
+   head.css; /a, /invite, /j and /s load it lazily, /s with the size a card in a file's place has (message-wall.css). */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+:is(.column, .pane, .narrow, .card, .item-card).msg {
+  display: flex;
+  flex-flow: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  width: 100%;
+  max-width: 400px;
+  min-height: 0;
+  margin: 0;
+}
+/* One red on a page: with a red button there, on the card or in the bar, what went wrong is amber. */
+body:has(.rose:not([hidden])) .msg[data-tone="error"] {
+  --tone: var(--amber);
+  --tone-ink: var(--amber-ink);
+}
+/* The card, as head.css's .plate on a box that has its own room elsewhere; or the words alone, where the buttons stand in the
+   page's bar: a phone in a session (live.css places it). */
+:is(.column, .pane, .narrow, .card, .item-card, .msg-face).msg {
+  --tile: 56px;
+  --pad-in: var(--space-3);
+  padding: var(--pad-in);
+  border-radius: calc(var(--btn-h) / 2 + var(--pad-in));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+  text-align: start;
+}
+/* In a list's place: the same card, from the left as the page's title over it. */
+.card.msg {
+  margin-top: var(--space-4);
+}
+.page-phone .column.msg::after {
+  content: none;
+}
+/* Help stands where the other pages of cards have it (card.css). */
+:where(.bar) > #help {
+  margin-left: auto;
+}
+.msg-face a {
+  font-weight: 600;
+  text-underline-offset: 2px;
+}
+/* The ways on: the page's own row of buttons, without the panel or bar it stands in elsewhere. */
+:is(.column, .pane, .narrow, .card, .item-card).msg > :is(.actions, .actions-row, #step),
+:is(.column, .pane, .narrow, .card, .item-card).msg > #step > .actions {
+  position: static;
+  display: block;
+  margin: var(--pad-in) 0 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:is(.column, .pane, .narrow, .card, .item-card).msg > #step > .actions {
+  margin: 0;
+}
+:is(.column, .pane, .narrow, .card, .item-card).msg > :is(.actions, .actions-row, #step):not(:has(.btn:not([hidden]))) {
+  display: none;
+}
+/* Two share the row in equal halves, the dark one at the right; words that cannot take a row each, the dark one on top.
+   #step in the list on purpose: it lends the weight that beats the block above. */
+:is(.column, .pane, .narrow, .card, .item-card).msg :is(.buttons, #step > .actions):not([hidden]),
+:is(.column, .pane, .narrow, .card, .item-card).msg > :is(.actions, .actions-row, #step):has(> .btn:not([hidden])) {
+  display: flex;
+  flex-flow: row wrap-reverse;
+  gap: var(--space-2);
+}
+:is(.column, .pane, .narrow, .card, .item-card).msg :is(.buttons, .actions, .actions-row) > .btn {
+  flex: 1 1 0;
+  min-width: max-content;
+  min-height: var(--btn-h);
+  margin: 0;
+}
+:is(.column, .pane, .narrow, .card, .item-card).msg :is(.buttons, .actions, .actions-row) > .btn.primary {
+  order: 1;
+}
+/* Where it stands on a page that scrolls: the middle of the window, clear of the bar; the same air over and under. Beside or
+   under the mark it is mark.css's. */
+:has(> .column.msg) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100dvh;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-3)) var(--space-4);
+}
+/* At a phone's foot, under the mark (mark.css): as far from it as the other cards (card.css). */
+@media (min-width: 320px) and (max-width: 639.98px) and (min-height: 660px) {
+  :has(> #mascot):has(> .column.msg) {
+    padding-bottom: calc(clamp(var(--space-4), (100vw - 400px) / 2, var(--space-6)) + env(safe-area-inset-bottom));
+  }
+}
+/* Short and wide, as on the log-in card (signin.css): it passes between Back and the corner mark, so it takes their height. */
+@media (max-height: 469.98px) and (min-width: 680px) {
+  :has(> .column.msg) {
+    padding-block: var(--space-3);
+  }
+}
+@media (max-height: 299.98px) and (max-width: 679.98px) {
+  :has(> .column.msg) {
+    padding-block: calc(var(--inset) + var(--frame-h) + var(--space-2)) var(--space-2);
+  }
+}
+/* The narrowest phones: a smaller tile beside the smaller words (head.css). */
+@media (max-width: 359.98px) {
+  :is(.column, .narrow, .card, .msg-face).msg {
+    --tile: 48px;
+  }
+}
+/* The lowest windows: as small as a tap allows. */
+@media (max-height: 199.98px) {
+  :is(.column, .narrow, .card, .msg-face).msg {
+    --tile: 44px;
+    --btn-h: 44px;
+    --pad-in: var(--space-2);
+  }
+}

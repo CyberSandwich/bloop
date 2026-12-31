@@ -3,6 +3,9 @@
 /** @import {Item} from "./tree.js" */
 /** @import {Source} from "./source.js" */
 import { createApi } from "../core/api.js";
+import { V } from "../core/copy-library-pane.js";
+import { refusedToast } from "../core/lazy.js";
+import { toast } from "../core/toast.js";
 import { el } from "../core/ui.js";
 import { need } from "./regions.js";
 
@@ -17,12 +20,13 @@ const EARLY_MS = 15_000;
 const links = new Map();
 
 /** @type {Mint} the Library's own: the owner's preview link */
-let mint = (id, asset) =>
+export const ownLink = (id, asset) =>
   api
-    .call("POST", `/api/library/${id}/preview`, { body: { asset } })
+    .call("POST", `/api/library/${id}/preview`, { body: { asset }, timeout: true })
     .then((a) => (a.ok ? { base: String(a.value.base), exp: Number(a.value.exp) } : null));
+let mint = ownLink;
 
-/** Where links come from on a page that is not the Library (the phone's chooser mints its own); the links held go with the old source. @param {Mint} source */
+/** Where links come from on a page that is not the Library (the phone's list mints its own); the links held go with the old source. @param {Mint} source */
 export function setLinkSource(source) {
   mint = source;
   links.clear();
@@ -55,13 +59,18 @@ export async function textOf(it, base) {
   }
 }
 
-/** The original as the browser's own download. @param {string} id */
+/** The original as the browser's own download; a toast when its link did not come. @param {string} id */
 export async function download(id) {
   const link = await linkOf(id, "original");
-  if (!link) return;
+  if (!link) return void toast(refusedToast(V.downloadFailed, navigator.onLine ? "internal" : "offline"));
+  save(link.base);
+}
+
+/** Saves what a link leads to. @param {string} href */
+export function save(href) {
   // The link is on FILE_ORIGIN, where `download` is ignored until its handler answers an original as an attachment: an
   // inline PDF or picture opens in a new tab, never over this page.
-  const a = el("a", { href: link.base, download: "", target: "_blank", rel: "noopener" });
+  const a = el("a", { href, download: "", target: "_blank", rel: "noopener" });
   document.body.append(a);
   a.click();
   a.remove();

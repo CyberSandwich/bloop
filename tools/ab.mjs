@@ -269,7 +269,7 @@ else {
     const at = args.indexOf(name);
     return at >= 0 ? (args.splice(at, 2)[1] ?? "") : null;
   };
-  const pages = option("--pages")?.split(",").filter(Boolean) ?? ["/", "/a", "/s", "/demo"];
+  const pages = option("--pages")?.split(",").filter(Boolean) ?? ["/", "/about", "/a", "/s", "/demo"];
   const ports = option("--ports")?.split(",").map(Number);
   if (ports)
     SLOTS = SLOTS.map((slot, i) => {

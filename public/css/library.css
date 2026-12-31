@@ -2,9 +2,12 @@
    What those have is never written again. Set per element by script: --depth (a row's level), --w (a column's
    width, from --w-<column> on #files), --spread. The fit steps read the app's width (@container app) and the list's own
    (@container files): a container query cannot read a variable, so the steps' widths are written here, once each. */
+.fm-top :is(.logo, .framed) {
+  --frame-h: var(--top-h);
+}
 /* An icon-only button: equal padding on both sides, or the leading-glyph padding pushes the icon off center. */
 .fm-top .framed {
-  --frame-h: var(--top-h);
+  border-radius: var(--r-top);
   --icon-pad: calc((var(--frame-h) - var(--icon-box)) / 2);
 }
 
@@ -38,6 +41,29 @@
 .fm-side:empty {
   width: var(--side-first);
 }
+/* --lift is how much of the top bar is still on screen above a sticky column, the sidebar or the pane's: it falls to 0 as the
+   page scrolls the bar away, so the column's room grows into the space it rises into; without scroll timelines the room
+   stays the unscrolled one */
+@property --lift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@keyframes fm-lift {
+  to {
+    --lift: 0px;
+  }
+}
+.fm-main > :is(.fm-side, .fm-right) {
+  --lift: var(--top-room);
+}
+@supports (animation-timeline: scroll()) {
+  .fm-main > :is(.fm-side, .fm-right) {
+    animation: fm-lift linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 var(--top-room);
+  }
+}
 .fm-main > .fm-files {
   margin-bottom: calc(var(--dock-h) - var(--inset));
 }
@@ -47,13 +73,14 @@
   align-content: center;
   justify-content: stretch;
   gap: 6px;
-  padding: 0 14px;
+  /* the meter starts and ends where the round ends do */
+  padding: 0 var(--r-top);
   text-align: center;
   cursor: default;
 }
 
 /* The list: one .list, folders on top, as wide as the window allows. A row is bloop's .row; the thumbnail is the tick box
-   (and a folder's chevron). */
+   (and carries a folder's arrow). */
 .fm-files {
   container: files / inline-size;
   flex: 1 1 0;
@@ -84,6 +111,8 @@
    through its words or above it (a card that scrolls itself, the chooser's, sticks it a padding in); once the Library's
    page scroll has it stuck to the window (stuck.js), its glass cover draws it instead (library-chrome.css) */
 .fm-files:not(.is-stuck) .fm-head {
+  /* the strip over it is a shadow, so it takes these corners: inside the card's */
+  border-radius: var(--r-inner) var(--r-inner) 0 0;
   background: var(--surface);
   box-shadow:
     inset 0 -1px var(--hairline),
@@ -142,8 +171,16 @@
 .fm-head .fm-hl {
   font-size: var(--fs-13);
 }
+/* No column is measured before the rows are in (columns.js): a title keeps a finger's width till then. */
+[aria-busy] > .fm-head .fm-c {
+  min-width: 44px;
+}
 
 .fm-row {
+  /* a row off screen is neither styled nor laid out until it nears the window, its height kept (until it was drawn once,
+     its tallest part's: the more button's, on the phone the tile); Find in Page and focus still reach it */
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--act-w);
   padding-right: 0;
   cursor: default;
   outline: none;
@@ -158,106 +195,97 @@
 .fm-row.is-off .fm-c {
   color: var(--muted);
 }
-.fm-indent {
-  flex: none;
-  width: calc(var(--depth) * var(--indent));
-  margin-right: calc(-1 * var(--space-3));
+/* preselected for approval: a bar midway between the card's edge and the tile, one to a row; the whole gap takes the
+   pointer for its words. It reaches past the row's own edge, which a row that skips its contents off screen would clip */
+.fm-row:has(> .fm-pic > .fm-pre) {
+  content-visibility: visible;
 }
-/* an open or hovered folder keeps its icon; the chevron takes the count's place inside its body, in the count's ink and
-   lift (.fm-fc) */
-.fm-chev {
-  position: relative;
-  z-index: var(--z-lift);
-  width: var(--fs-count-folder);
-  height: var(--fs-count-folder);
-  margin-top: 5px;
-  visibility: hidden;
-  color: var(--robin-ink);
-  stroke-width: 3;
-  pointer-events: none;
+.fm-pre {
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: calc(var(--list-pad) + var(--row-inset));
 }
-[aria-expanded="true"] .fm-chev {
-  rotate: 90deg;
+.fm-pre::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  inset-inline: 7.5px;
+  border-radius: var(--r-pill);
+  background: var(--robin-deep);
 }
-[aria-expanded="true"] .fm-chev,
-.fm-pic:hover .fm-chev {
-  visibility: visible;
-}
-[aria-expanded="true"] .fm-fc,
-.fm-pic:hover .fm-fc {
-  visibility: hidden;
-}
-/* while picking, a folder keeps its icon behind the tick box (as a file keeps its thumbnail); only count and chevron go */
-.fm-picking .fm-pic > :is(.fm-fc, .fm-chev) {
+/* while picking, a folder keeps its icon behind the tick box (as a file keeps its thumbnail); only its count and arrow go */
+.fm-picking .fm-pic > .fm-fc {
   visibility: hidden;
 }
 .fm-picking .fm-pic > .fm-folder.icon {
   visibility: visible;
 }
+/* and where a folder does not open (Trash), under the mouse too, as its tick box shows then */
+@media (hover: hover) {
+  .fm-row:not([aria-expanded]):hover .fm-pic > .fm-fc:not(.icon) {
+    visibility: hidden;
+  }
+}
+/* a folder's arrow, a badge on its picture: a press there opens it in place, as anywhere on the picture does */
 .fm-mark {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: var(--r-thumb);
+  background: var(--surface);
+  box-shadow: var(--sh-edge);
+  color: var(--ink-2);
+}
+/* square: the svg's own height attribute (24) would overflow the badge downward, off center */
+.fm-mark .icon {
+  width: var(--tick-glyph);
+  height: var(--tick-glyph);
+}
+[aria-expanded="true"] .fm-mark .icon {
+  rotate: 90deg;
+}
+.fm-picking .fm-mark {
   display: none;
 }
-/* the folder's item count (capped at 99+, inside the folder's body) */
-.fm-fc {
-  position: relative;
-  font-size: var(--fs-count);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+/* While picking, a folder's picture ticks it, so its arrow stands at the row's end, in the place of the ⋯, which every row
+   gives up then (its menu is a right click or a long press). A row the phone added keeps its ⋯: it has the reason and Cancel. */
+.fm-fold {
+  display: none;
+  color: var(--ink-2);
 }
-.fm-fc {
-  z-index: var(--z-lift);
-  margin-top: 5px;
-  font-size: var(--fs-count-folder);
-  pointer-events: none;
+.fm-picking .fm-fold {
+  display: grid;
+  & + .fm-more {
+    display: none;
+  }
 }
-.fm-folder {
-  color: var(--robin-ink);
+/* unseen, not gone: it keeps the row's height */
+.fm-files.fm-picking .fm-more:not(.is-mine) {
+  visibility: hidden;
 }
-.fm-folder.icon {
-  width: var(--tile);
-  height: var(--tile);
-  fill: var(--robin-fill);
-  stroke-width: var(--folder-stroke);
-}
-.fm-pic > .fm-folder.icon {
-  scale: var(--folder-fit);
+/* a finger's size for the picture off the phone, as the phone has it below */
+@media (pointer: coarse) {
+  .fm-main:not([data-layout="phone"]) .fm-pic::after {
+    content: "";
+    position: absolute;
+    inset: -8px -2px;
+    min-width: 44px;
+  }
 }
 .fm-line2 {
   display: none;
 }
-/* a link's address and a failed row's reason show on every layout: neither is in a column */
-.is-link .fm-line2,
-.fm-line2.fm-reason {
+/* a link's address, what a module is, a broken-off upload and a failed row's reason (at the end of this file) show on
+   every layout: none needs a column */
+:is(.is-link, .is-told) .fm-line2 {
   display: block;
 }
-
-/* kids open and close in place */
-.fm-kids {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-.fm-kids > div {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  min-height: 0;
-  overflow: hidden;
-}
-/* a thread line in the gutter, nearer the folder's edge than its rows' tiles; 8 px is a row's inner start (6 padding, 2
-   border); --depth is the folder's */
-.fm-kids > div::before {
-  content: "";
-  position: absolute;
-  z-index: calc(var(--z-under) - 1); /* under the hover and selection tints (z-under) */
-  top: 2px;
-  bottom: 6px;
-  left: calc(8px + var(--depth) * var(--indent) + var(--indent) / 2 - 3px);
-  width: 2px;
-  border-radius: var(--r-pill);
-  background: var(--hairline);
-  pointer-events: none;
+.fm-main:not([data-layout="phone"]) .fm-line2-rest {
+  display: none;
 }
 
 /* columns: --w is the column's fit (columns.js), --spread what each gets of the room the longest name leaves, the same in
@@ -274,6 +302,11 @@
 }
 .fm-row .row-text {
   min-width: var(--name-min);
+}
+/* The name gives way once no second column is left to hide (columns.js keeps the last one), so a deep row is never cut. */
+.fm-main[data-layout="phone"] .fm-row .row-text,
+.fm-row:not(:has(.fm-c:not(.is-fit-off) ~ .fm-c:not(.is-fit-off))) .row-text {
+  min-width: 0;
 }
 .fm-c.is-fit-off {
   display: none;
@@ -312,7 +345,7 @@
   padding: 0 var(--space-2);
 }
 .fm-skel > span {
-  flex: 0 1 40%;
+  flex: 1;
   height: 14px;
   animation: fm-pulse var(--dur-pulse) ease-in-out infinite;
 }
@@ -352,14 +385,15 @@
 #fm-account > .icon {
   display: none;
 }
+/* Your Page's bar measures itself instead (page-bar.js) */
 @container app (max-width: 860px) {
-  #fm-account > .icon {
+  .fm-top:not(.is-page) > #fm-account > .icon {
     display: block;
   }
-  #fm-account .fm-lbl {
+  .fm-top:not(.is-page) > #fm-account .fm-lbl {
     display: none;
   }
-  #fm-account {
+  .fm-top:not(.is-page) > #fm-account {
     width: var(--frame-h);
     padding: 0 var(--icon-pad);
   }
@@ -371,15 +405,17 @@
   .fm-top {
     gap: var(--space-2);
   }
-  .fm-top,
-  .fm-main {
-    --top-h: 48px;
-  }
   .fm-top .framed {
     padding: 0 14px;
   }
   .fm-top .fm-store {
-    padding: 0 var(--inset);
+    padding: 0 var(--r-top);
+  }
+}
+/* on the narrowest window the meter's figure needs some of that room */
+@container app (max-width: 340px) {
+  .fm-top .fm-store {
+    padding: 0 14px;
   }
 }
 /* phone: no header or columns; a second line per row; the corner badge is the folder's only chevron (hover included) */
@@ -391,7 +427,15 @@
   }
   /* with no more button the name ends the row: it stops the left inset short of the edge */
   #list .row {
+    contain-intrinsic-height: auto var(--tile);
     padding-right: calc(var(--row-inset) - 2px);
+  }
+  .fm-picking .fm-act:has(> .fm-fold) {
+    display: flex;
+  }
+  /* a finger's size, in a row as tall as its tile */
+  .fm-fold {
+    margin-block: -2px;
   }
   .fm-line2 {
     display: block;
@@ -403,42 +447,22 @@
   .fm-selmode .fm-box {
     visibility: visible;
   }
-  .fm-picking .fm-mark {
-    display: none;
-  }
   .fm-pic::after {
     content: "";
     position: absolute;
     inset: -8px -2px;
     min-width: 44px;
   }
-  .fm-mark {
-    display: grid;
-    place-items: center;
-    position: absolute;
-    right: -4px;
-    bottom: -2px;
-    width: var(--badge);
-    height: var(--badge);
-    border-radius: var(--r-thumb);
-    background: var(--surface);
-    box-shadow: var(--sh-nav);
-    color: var(--ink-2);
-  }
-  /* square: the svg's own height attribute (24) would overflow the badge downward, off center */
-  .fm-mark .icon {
-    width: var(--tick-glyph);
-    height: var(--tick-glyph);
-  }
-  [aria-expanded="true"] .fm-mark .icon {
-    rotate: 90deg;
-  }
-  .fm-pic .fm-chev,
-  .fm-pic:hover .fm-chev,
-  [aria-expanded="true"] .fm-chev {
-    visibility: hidden;
-  }
-  .fm-files:not(.fm-picking) :is([aria-expanded="true"], .fm-pic:hover) .fm-folder {
-    visibility: visible;
-  }
+}
+/* a failed row's reason takes a second line before it is cut, on the phone too */
+.fm-main .fm-line2.fm-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* Add Files says what comes next whole, on two lines if it must */
+.fm-add .small {
+  white-space: normal;
 }

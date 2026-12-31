@@ -1,9 +1,10 @@
 // Whether an open socket is still alive, loaded once one opens (the first ping is PING_MS away, so it is not in the
 // first load).
+import { PING } from "../shared/frame.js";
 import { SILENCE_MS } from "./timing.js";
 
 const PING_MS = 25_000;
-/** A socket quiet for longer than PING_MS when the tab shows again is asked; no frame back in this long replaces it. */
+/** The socket is asked when the tab shows again or the network changes; no frame back in this long replaces it. */
 const PROBE_MS = 3000;
 /** This many pings in a row with no frame back drop a visible tab's socket. */
 const MISSED_PINGS = 2;
@@ -21,7 +22,7 @@ const MISSED_PINGS = 2;
  * }} h `heard`: when a frame last came; `replace`: drop it and reconnect now
  */
 export function watch(h) {
-  const ping = () => h.ws.send('{"v":1,"t":"ping"}');
+  const ping = () => h.ws.send(PING);
   let pingedAt = 0;
   let missed = 0;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -45,9 +46,9 @@ export function watch(h) {
       clearInterval(every);
       if (probing) clearTimeout(probing);
     },
-    /** A socket that reports open after a long quiet may be dead (a suspended tab): ask, and replace it if nothing answers. */
+    /** A socket that reports open may be dead (a suspended tab, another network): ask, and replace it if nothing answers. */
     probe() {
-      if (probing || Date.now() - h.heard() <= PING_MS) return;
+      if (probing) return;
       const asked = Date.now();
       ping();
       probing = setTimeout(() => {

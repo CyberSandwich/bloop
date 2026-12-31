@@ -5,12 +5,14 @@
 /** @import {Command} from "./commands.js" */
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
+import { V } from "../core/copy-library-pane.js";
 import { didntLoad } from "../core/did-not-load.js";
 import { toast } from "../core/toast.js";
+import { chosen } from "./chosen.js";
 import { commandById, perform, register } from "./commands.js";
 import { dropsOn } from "./gesture.js";
 import { need } from "./regions.js";
-import { isLink } from "./tree.js";
+import { isLink, onPage, placeOf } from "./tree.js";
 
 /**
  * The region, or null after the toast that says it did not load.
@@ -42,10 +44,10 @@ function loads(id, label, when, keys, part) {
 }
 
 /** The row a menu points at, the focused row or the selection. @param {State} s @param {string | undefined} arg */
-const target = (s, arg) => arg !== undefined || s.focus !== null || s.sel.size > 0;
+const target = (s, arg) => arg !== undefined || s.focus !== null || chosen(s).length > 0;
 
 /** Applies to the row a menu points at, else the selection. @param {State} s @param {string | undefined} arg */
-const hasSel = (s, arg) => arg !== undefined || s.sel.size > 0;
+const hasSel = (s, arg) => arg !== undefined || chosen(s).length > 0;
 /** Out of Trash and out of Move's choosing: where the selection's writes apply. @param {State} s @param {string | undefined} arg */
 const live = (s, arg) => s.view !== "trash" && !s.moving && hasSel(s, arg);
 /** In Trash, on the row pointed at or the selection. @param {State} s @param {string | undefined} arg */
@@ -55,14 +57,20 @@ const movesHere = (s) =>
   !!s.moving &&
   s.view === "files" &&
   s.found === null &&
-  s.folder !== s.moving.from &&
-  dropsOn(s.tree?.byId ?? new Map(), s.moving.ids, s.folder ?? "");
+  placeOf(s) !== s.moving.from &&
+  dropsOn(s.tree?.byId ?? new Map(), s.moving.ids, placeOf(s) ?? "");
+
+/** Private items can be copied to Your Page, once there is one. @param {State} s @param {string | undefined} arg */
+const toPage = (s, arg) =>
+  s.answer?.switches?.public === "on" &&
+  live(s, arg) &&
+  targets(s, arg).every((it) => it.status !== "uploading" && !onPage(s.tree, it.id));
 
 /** A write: its work is the writes region's (writes.js), loaded on first use and warmed on intent. @param {string} id @param {string} label @param {Command["when"]} when @param {Command["keys"]} [keys] */
 const writes = (id, label, when, keys = []) => loads(id, label, when, keys, "writes");
 
 /** The items a command acts on: the one it points at, else the selection. @param {State} s @param {string | undefined} arg */
-const targets = (s, arg) => (arg ? [arg] : [...s.sel]).flatMap((id) => s.tree?.byId.get(id) ?? []);
+const targets = (s, arg) => (arg ? [arg] : chosen(s)).flatMap((id) => s.tree?.byId.get(id) ?? []);
 const failed = (/** @type {State} */ s, /** @type {string | undefined} */ arg) =>
   targets(s, arg).every((it) => it.status === "failed");
 
@@ -80,13 +88,14 @@ register(
     // The selection dropped on a folder (the id, or "root" for the top): moved, or with Alt copied.
     writes("move-to", C.act.move, hasSel),
     writes("copy-to", M.cmd.copy, hasSel),
+    writes("to-page", M.cmd.toPage, toPage, [{ key: "y", alt: true }]),
     writes("restore", C.act.restore, inTrash),
     writes("delete-now", C.act.deleteNow, inTrash),
     writes("empty-trash", C.act.emptyTrash, (s) => (s.tree?.trash.length ?? 0) > 0),
     writes(
       "rename",
       M.cmd.rename,
-      (s, arg) => s.view !== "trash" && !s.moving && (arg !== undefined || s.sel.size === 1),
+      (s, arg) => s.view !== "trash" && !s.moving && (arg !== undefined || chosen(s).length === 1),
       [{ key: "Enter", only: "mac" }, { key: "F2" }],
     ),
     loads(
@@ -108,11 +117,12 @@ register(
       { key: "y", mod: true, only: "other" },
     ]),
     loads("large", M.cmd.large, target, [{ key: " " }], "large"),
-    // Everything but a file still uploading.
+    loads("present", V.present, (_s, arg) => arg !== undefined, [], "large"),
+    // Everything but a file still uploading, and a visitor's file with no bytes to give.
     loads(
       "download",
       M.cmd.download,
-      (s, arg) => targets(s, arg).some((it) => it.status !== "uploading" && !isLink(it)),
+      (s, arg) => targets(s, arg).some((it) => it.status !== "uploading" && !isLink(it) && !(s.guest && !it.bytes)),
       [{ key: "s", mod: true }],
       "download",
     ),
@@ -122,6 +132,6 @@ register(
     loads("retry", M.cmd.retry, failed, [], "fix"),
     loads("support", M.cmd.support, failed, [], "fix"),
     // New Folder with Selection: two or more items of a folder's own list.
-    writes("folder-with", M.cmd.folderWith(0), (s) => s.sel.size > 1 && s.view === "files" && s.found === null),
+    writes("folder-with", M.cmd.folderWith(0), (s) => chosen(s).length > 1 && s.view === "files" && s.found === null),
   ].filter((c) => !commandById(c.id)),
 );

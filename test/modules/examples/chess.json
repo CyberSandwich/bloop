@@ -1,0 +1,92 @@
+{
+  "files": [
+    {
+      "bloop": 1,
+      "module": "chess",
+      "version": 1,
+      "setup": {
+        "time": [600, 600],
+        "add": [5, 5]
+      },
+      "saved": null
+    },
+    {
+      "bloop": 1,
+      "module": "chess",
+      "version": 1,
+      "setup": {
+        "time": null,
+        "add": [0, 0]
+      },
+      "saved": null
+    },
+    {
+      "bloop": 1,
+      "module": "chess",
+      "version": 1,
+      "setup": {
+        "time": [600, 600],
+        "add": [5, 5]
+      },
+      "saved": {
+        "moves": "e4 c5 Nf3 d6 d4 cxd4",
+        "end": "",
+        "clock": {
+          "left": [601000, 593500],
+          "on": null,
+          "since": 0
+        },
+        "add": [5, 5]
+      }
+    },
+    {
+      "bloop": 1,
+      "module": "chess",
+      "version": 1,
+      "setup": {
+        "time": null,
+        "add": [0, 0]
+      },
+      "saved": {
+        "moves": "f3 e5 g4 Qh4#",
+        "end": "mate",
+        "clock": null,
+        "add": [0, 0]
+      }
+    },
+    {
+      "bloop": 1,
+      "module": "chess",
+      "version": 1,
+      "setup": {
+        "time": null,
+        "add": [0, 0]
+      },
+      "saved": {
+        "moves": "e4",
+        "end": "resigned",
+        "clock": null,
+        "add": [0, 0]
+      }
+    }
+  ],
+  "states": [
+    {
+      "version": 1,
+      "setup": {
+        "time": [600, 600],
+        "add": [5, 5]
+      },
+      "state": {
+        "moves": "e4 c5 Nf3",
+        "end": "",
+        "clock": {
+          "left": [601000, 593500],
+          "on": 1,
+          "since": 1000000
+        },
+        "add": [5, 5]
+      }
+    }
+  ]
+}

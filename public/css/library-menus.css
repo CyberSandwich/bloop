@@ -1,10 +1,109 @@
-/* The file manager's menus, sheets and dialogs (/library only), loaded after first paint with the sidebar and bars. The
-   menu, its phone sheet and the dialog are components.css's; what is here is the file manager's own rows, items, list and
-   "Apply to All". Lengths here are the ones the menus and dialogs alone use. */
+/* The one anchored menu (core/menu.js), its phone sheet and the file manager's dialogs: every page that opens a menu loads
+   this with it, after its first paint. Lengths here are the ones the menus and dialogs alone use. */
 :root {
   /* the phone's menu sheet: its rows' icons, labels and dividers this far in from the card's edge; the shortcuts list's column */
   --sheet-row-x: 24px;
   --keys-col: 300px;
+}
+/* The anchored menu floats on this one surface, with .glass. */
+.glass-pane {
+  box-shadow: var(--sh-lift);
+}
+/* The one anchored menu (core/menu.js): clear glass in the list's shape, its rows concentric with it, placed by --left,
+   --top and --max-h from the slot's measure. A popover is `inset: 0; margin: auto` until it says otherwise. It rises in
+   and sinks out: the popover stays in the top layer until the transition ends (ui.js linger holds its node). */
+.menu {
+  position: fixed;
+  inset: auto;
+  left: var(--left, 0);
+  top: var(--top, 0);
+  display: grid;
+  width: max-content;
+  min-width: 240px;
+  max-height: var(--max-h, none);
+  margin: 0;
+  padding: var(--list-pad);
+  overflow: auto;
+  border: 0;
+  border-radius: var(--r-bar);
+  box-shadow: var(--sh-lift);
+  color: var(--ink);
+  transform-origin: top left;
+  opacity: 0;
+  translate: 0 8px;
+  transition:
+    opacity var(--dur-out) var(--ease-out),
+    translate var(--dur-out) var(--ease-out),
+    overlay var(--dur-out) allow-discrete,
+    display var(--dur-out) allow-discrete;
+}
+.menu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--dur-enter);
+}
+@starting-style {
+  .menu:popover-open {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+/* a group divider, inset to the rows' text so it reads as a pause, not a box edge; every menu, on every page */
+.menu hr {
+  margin: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--r-field);
+  background: none;
+  font-size: var(--fs-16);
+  text-align: left;
+  cursor: pointer;
+  /* One resting offset: a focus ring appearing never moves it. */
+  outline-offset: -2px;
+}
+.menu-item .icon {
+  color: var(--muted);
+}
+.menu-item.danger {
+  color: var(--rose-ink);
+}
+.menu-item[aria-disabled="true"] {
+  opacity: 0.38;
+  cursor: default;
+}
+.menu-item[aria-checked="false"]:not(.has-glyph) .icon,
+.menu-item.has-glyph[aria-checked="false"] .icon:last-child {
+  visibility: hidden;
+}
+/* a glyph leads, so the tick is the last icon, at the end */
+.menu-item.has-glyph[aria-checked] .icon:last-child {
+  margin-left: auto;
+}
+.menu-item:focus-visible {
+  outline: 2px solid var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu-item:where(:not([aria-disabled="true"])):hover {
+    background: var(--wash);
+  }
+}
+/* the item whose own menu stands open beside it; and no ring while a mouse moves through (menu.js) */
+.menu-item[aria-expanded="true"] {
+  background: var(--wash);
+}
+.menu[data-mouse] .menu-item:focus-visible {
+  outline: none;
+}
+.menu[data-mouse] .menu-item:focus-visible:not(:hover, [aria-expanded="true"]) {
+  background: none;
 }
 /* A row the menu is about when the pane would have moved it (a menu on an unselected row): ringed, its ⋯ shown. */
 .fm-row.is-menu {
@@ -20,6 +119,22 @@
   background: var(--sel);
 }
 
+/* the words that float over a preselected row's mark (preselect.js), a small menu's glass and corner */
+.fm-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-field);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: fm-fade var(--dur-quick) var(--ease-out);
+}
+
 :is(.fm-menu, .sheet-menu) .menu-item {
   font-size: var(--fs-17);
 }
@@ -29,8 +144,12 @@
   border-radius: var(--r-inner);
 }
 :is(.fm-menu, .sheet-menu) .menu-item:focus-visible {
-  outline: none;
+  outline-offset: -2px;
   background: var(--wash);
+}
+/* a row that leads on: its chevron trails, as a tick does */
+:is(.fm-menu, .sheet-menu) .menu-item.has-glyph:not([aria-checked]) .icon:last-child {
+  margin-left: auto;
 }
 :is(.fm-menu, .sheet-menu, .fm-rows) kbd {
   margin-left: auto;
@@ -39,7 +158,7 @@
   font: inherit;
   font-size: var(--fs-13);
 }
-/* a group divider, inset to the rows' text so it reads as a pause, not a box edge (a popover menu's is components.css) */
+/* a group divider, inset to the rows' text so it reads as a pause, not a box edge */
 :is(.sheet-menu, .fm-rows) hr {
   margin: 4px 10px;
   border: 0;
@@ -48,7 +167,7 @@
 /* a folded folder's level in the path, in the icon's box and ink */
 .menu-level {
   flex: none;
-  width: var(--icon-size, 20px);
+  width: 20px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -79,56 +198,14 @@
 .sheet-menu .menu-item:active {
   background: var(--wash);
 }
-:root:has(.sheet[open] > :is(.sheet-foot, .fm-controls)) #dock {
+/* a sheet's foot stands where the page's bottom bar does, the large view's and a module's on the phone: they step out */
+:root:has(.sheet[open] > :is(.sheet-foot, .fm-controls)) :is(#dock, .fm-large > .fm-controls, .module-bar) {
   visibility: hidden;
 }
 
+/* the box stands as far in from the side as from the top and foot */
 .fm-dialog .fm-all {
-  padding: 0 18px;
-}
-/* "Apply to All": its own box in the message's tone, all of it the hit area; the tick a rounded square that fills with the
-   tone's ink (the real checkbox stays for keys and readers) */
-.fm-all {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  border-radius: var(--r-card);
-  background: var(--tone);
-  font-size: var(--fs-15);
-  cursor: pointer;
-}
-.fm-all input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.fm-tickbox {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r-tick);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1.5px var(--tone-ink);
-  color: var(--surface);
-}
-.fm-tickbox .icon {
-  width: 14px;
-  height: 14px;
-  stroke-width: 3;
-  visibility: hidden;
-}
-.fm-all input:checked + .fm-tickbox {
-  background: var(--tone-ink);
-}
-.fm-all input:checked + .fm-tickbox .icon {
-  visibility: visible;
-}
-.fm-all input:focus-visible + .fm-tickbox {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  padding: 0 18px 0 13px;
 }
 /* Keyboard Shortcuts: one list in a single column that scrolls inside the window, the dialog as narrow as its rows. From
    720 px it stands at the window's right edge, as the preview pane. */

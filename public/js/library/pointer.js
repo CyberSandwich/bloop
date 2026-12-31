@@ -1,18 +1,17 @@
 // The pointer's gestures on the page, loaded on the first press of one (regions.js): the sidebar's and the pane's resize,
 // a column's drag by its heading, a long press on the phone and the marquee over the list's free room. A gesture holds
 // the pointer on the page, so it follows the pointer across what the page redraws under it, and ends with the button.
+import { follow } from "../core/follow.js";
 import { glide, timing } from "../core/motion.js";
 import { byId, el } from "../core/ui.js";
 import { movable, moved, placed } from "./col-order.js";
 import { spreadColumns } from "./columns.js";
-import { perform, pressArg, select } from "./commands.js";
-import { columnAt, covered, gestureOf, paneSize, sideSize } from "./gesture.js";
+import { perform } from "./commands.js";
+import { columnAt, covered, gestureOf, paneSize, pressArg, sideSize } from "./gesture.js";
+import { band, select } from "./picks.js";
 import { savePrefs } from "./prefs.js";
-import { keepWidth, setWidth } from "./sizes.js";
-import { store } from "./state.js";
-
-/** What `row-press` is run with: what it does (the row menu, menus.js) asks nothing of the page. */
-const host = { load() {}, ready: Promise.resolve() };
+import { keepWidth, railDrag, setWidth } from "./sizes.js";
+import { choosing, store } from "./state.js";
 
 const LONG_PRESS_MS = 500;
 const PRESS_SLOP = 8;
@@ -28,49 +27,11 @@ export function consumeLongPress() {
   return was;
 }
 
-/**
- * Follows one press until its button is up (or a move finds none). `onMove` runs for each move once the pointer is
- * `slop` px from where it went down, `first` on the first; the pointer is held on the page from then, so a press that
- * never moves stays a click. `onUp` is told whether it ever moved.
- * @param {PointerEvent} e @param {number} slop @param {(m: PointerEvent, first: boolean) => void} onMove @param {(moved: boolean) => void} [onUp]
- */
-function drag(e, slop, onMove, onUp) {
-  const root = document.documentElement;
-  const stop = new AbortController();
-  let began = false;
-  const end = () => {
-    stop.abort();
-    if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
-    onUp?.(began);
-  };
-  addEventListener(
-    "pointermove",
-    (m) => {
-      if (!m.buttons) return end();
-      if (!began && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < slop) return;
-      if (!began) {
-        // The pointer may already be up (the module came in late): there is nothing to hold then.
-        try {
-          root.setPointerCapture(e.pointerId);
-        } catch {
-          return end();
-        }
-        getSelection()?.removeAllRanges();
-      }
-      onMove(m, !began);
-      began = true;
-    },
-    { signal: stop.signal },
-  );
-  addEventListener("pointerup", end, { signal: stop.signal });
-  addEventListener("pointercancel", end, { signal: stop.signal });
-}
-
 /** The sidebar follows the edge; dragged under the collapse it hides, and the width kept is the one it had. @param {PointerEvent} e */
 function dragSide(e) {
   const left = byId("side").getBoundingClientRect().left;
   let size = sideSize(Number.POSITIVE_INFINITY);
-  drag(
+  follow(
     e,
     0,
     (m) => {
@@ -82,12 +43,23 @@ function dragSide(e) {
   );
 }
 
+/** The large view's rail is wider by as much as its edge is dragged. @param {PointerEvent} e @param {HTMLElement} edge */
+function dragRail(e, edge) {
+  const to = railDrag(edge, e.clientX);
+  follow(
+    e,
+    0,
+    (m) => to(m.clientX),
+    () => {},
+  );
+}
+
 /** The pane as the sidebar: dragged under the collapse it closes, and dragged back out in the same drag it returns. @param {PointerEvent} e */
 function dragPane(e) {
   const app = byId("app");
   const right = byId("files").parentElement?.getBoundingClientRect().right ?? 0;
   const min = Number.parseFloat(getComputedStyle(app).getPropertyValue("--pane-min"));
-  drag(
+  follow(
     e,
     0,
     (m) => {
@@ -164,7 +136,7 @@ function dragHead(e, cell) {
     left: (h.offsetParent?.getBoundingClientRect().left ?? 0) + h.offsetLeft,
     width: h.offsetWidth,
   });
-  drag(
+  follow(
     e,
     HEAD_SLOP,
     (m) => {
@@ -226,9 +198,6 @@ function dragHead(e, cell) {
  * @param {PointerEvent} e @param {HTMLElement} row
  */
 function longPress(e, row) {
-  const target = /** @type {Element} */ (e.target);
-  // The module may have come in after the finger lifted: a touch no longer held is no press.
-  if (e.pointerType === "touch" && !target.hasPointerCapture(e.pointerId)) return;
   const [x, y, stop] = [e.clientX, e.clientY, new AbortController()];
   const on = { capture: true, signal: stop.signal };
   let fired = false;
@@ -239,7 +208,7 @@ function longPress(e, row) {
   const timer = setTimeout(
     () => {
       fired = pressed = true;
-      perform("row-press", pressArg(row.dataset.id ?? "", { x, y }), host);
+      perform("row-press", pressArg(row.dataset.id ?? "", { x, y }));
     },
     Math.max(0, LONG_PRESS_MS - (performance.now() - e.timeStamp)),
   );
@@ -268,17 +237,17 @@ function longPress(e, row) {
 function marquee(e) {
   const files = byId("files");
   const add = e.metaKey || e.ctrlKey || e.shiftKey;
-  const base = add ? [...store.get().sel] : [];
-  const band = el("div", { class: "fm-marquee" });
+  const base = add || choosing(store.get()) ? [...store.get().sel] : [];
+  const frame = el("div", { class: "fm-marquee" });
   /** @type {{id: string, rect: DOMRect}[]} */
   let rows = [];
   let from = [0, 0];
-  drag(
+  follow(
     e,
     MARQUEE_SLOP,
     (m, first) => {
       if (first) {
-        files.append(band);
+        files.append(frame);
         rows = [...files.querySelectorAll(".fm-row")].map((r) => ({
           id: /** @type {HTMLElement} */ (r).dataset.id ?? "",
           rect: r.getBoundingClientRect(),
@@ -294,12 +263,12 @@ function marquee(e) {
       ];
       const area = files.getBoundingClientRect();
       const put = { left: box[0] - area.left, top: box[1] - area.top, width: box[2] - box[0], height: box[3] - box[1] };
-      for (const [k, v] of Object.entries(put)) band.style.setProperty(k, `${v}px`);
+      for (const [k, v] of Object.entries(put)) frame.style.setProperty(k, `${v}px`);
       const ids = covered(rows, box, [scrollX - (from[0] ?? 0), scrollY - (from[1] ?? 0)]);
-      store.set({ sel: new Set([...base, ...ids]), multi: true });
+      band([...base], ids);
     },
     (went) => {
-      band.remove();
+      frame.remove();
       if (!went && !add) select([]);
     },
   );
@@ -321,6 +290,7 @@ export function start() {
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest(".fm-edge")) keepWidth("side", null);
     if (target?.closest("#divide")) keepWidth("pane", null);
+    if (target?.closest(".fm-rail-edge")) setWidth("rail", null);
   });
   return {
     /** The gesture a press starts, if it starts one. @param {PointerEvent} e */
@@ -328,11 +298,10 @@ export function start() {
       const s = store.get();
       const target = e.target instanceof Element ? e.target : null;
       const gesture =
-        target && !e.button
-          ? gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash", chooser: s.chooser })
-          : null;
-      if (gesture === "side" || gesture === "pane" || gesture === "head") e.preventDefault();
-      if (gesture === "side") dragSide(e);
+        target && !e.button ? gestureOf(target, { phone: s.layout === "phone", trash: s.view === "trash" }) : null;
+      if (gesture === "rail" || gesture === "side" || gesture === "pane" || gesture === "head") e.preventDefault();
+      if (gesture === "rail") dragRail(e, /** @type {HTMLElement} */ (target?.closest(".fm-rail-edge")));
+      else if (gesture === "side") dragSide(e);
       else if (gesture === "pane") dragPane(e);
       else if (gesture === "head") dragHead(e, /** @type {HTMLElement} */ (target?.closest("[data-c]")));
       else if (gesture === "press") longPress(e, /** @type {HTMLElement} */ (target?.closest(".fm-row")));

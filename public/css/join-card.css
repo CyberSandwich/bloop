@@ -1,0 +1,46 @@
+/* The join code on the big screen (join-card.js): the room screen's two ways in (qr-card.css), over the module or beside it. */
+.join-card {
+  position: absolute;
+  z-index: var(--z-over);
+  inset: 0;
+  display: grid;
+  place-content: safe center;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  scroll-padding: var(--space-3);
+}
+/* With no room for both, a game waits unseen behind its code: nothing half covered. */
+[data-join="over"] .module {
+  visibility: hidden;
+}
+/* Beside the module (join-card.js says when): at its right, or under it on an upright screen; never less than the smallest
+   ways in take. */
+[data-join="beside"] {
+  --code-w: max(28%, 264px);
+  > .join-card {
+    left: auto;
+    width: var(--code-w);
+  }
+  .module {
+    inset: 0 var(--code-w) 0 0;
+  }
+}
+/* A poll's cards keep the same distance as the code's beside them, from the edges and from each other. */
+[data-join="beside"] .poll-page {
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+@media (orientation: portrait) {
+  [data-join="beside"] {
+    --code-h: max(24%, 232px);
+    > .join-card {
+      inset: auto 0 0;
+      width: auto;
+      height: var(--code-h);
+    }
+    .module {
+      inset: 0 0 var(--code-h);
+    }
+  }
+}

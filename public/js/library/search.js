@@ -5,6 +5,7 @@
 import { C } from "../core/copy-library-chrome.js";
 import { SEARCH } from "../core/copy-library-search.js";
 import { DAY_MS } from "../shared/units.js";
+import { atPage } from "./places.js";
 import { localDayStart, whenOf } from "./when.js";
 
 /** Accents and case folded; any run of non-letters and non-digits splits words, so "Week_2-final.pptx" is four. @param {string} s */
@@ -202,11 +203,11 @@ function searchScore(item, query, now, pinned = false) {
 /**
  * The ids the query finds in the library, best match first; equal matches newest modified first (the column shown), not
  * the column sort, which a search hides: "nov 2026" ties every row.
- * @param {Tree} tree @param {string} query @param {number} now @param {readonly string[]} pins
+ * @param {Pick<Tree, "all">} space the library, or the public page @param {string} query @param {number} now @param {readonly string[]} pins
  */
-export function rank(tree, query, now, pins) {
+export function rank(space, query, now, pins) {
   const pinned = new Set(pins);
-  return tree.all
+  return space.all
     .map((item) => ({ item, score: searchScore(item, query, now, pinned.has(item.id)) }))
     .filter((r) => r.score > 0)
     .sort((a, b) => b.score - a.score || b.item.mod - a.item.mod)
@@ -224,7 +225,8 @@ export function mountSearch(store) {
   mounted = true;
   /** @param {import("./state.js").State} s */
   const sync = (s) => {
-    const found = s.q && s.tree ? rank(s.tree, s.q, s.now, s.pins) : null;
+    const space = atPage(s) ? s.tree?.page : s.tree;
+    const found = s.q && space ? rank(space, s.q, s.now, s.pins) : null;
     store.set({ found });
   };
   store.on(["q", "tree", "pins"], sync);

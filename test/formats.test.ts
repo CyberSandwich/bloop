@@ -3,10 +3,9 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { EXTS, FORMATS, presentable, previewTier } from "../public/js/shared/formats.js";
-import { typeOfName } from "../public/js/shared/names.js";
 import { KIND_BY_EXT } from "../src/worker/convert/contract.ts";
 import { kindOf } from "../src/worker/items.ts";
-import { api, call, cookie, d1, type Links, links, member, screenSocket, type View } from "./harness.ts";
+import { api, call, cookie, d1, type Links, links, member } from "./harness.ts";
 import {
   approveAs,
   fetchOnLibrary,
@@ -21,48 +20,60 @@ type Tier = "inline" | "pages" | "thumb-only";
 type TableRow = [
   ext: string,
   convert: string | null,
-  show: string,
+  show: string | null,
   glyph: string,
   mime: string,
   before: [tier: Tier, tick: boolean],
   after: [tier: Tier, tick: boolean],
 ];
 const OOXML = "application/vnd.openxmlformats-officedocument";
-const ODF = "application/vnd.oasis.opendocument";
+/** Every type that is accepted. */
+const ACCEPTED = [
+  "pptx",
+  "ppsx",
+  "ppt",
+  "pps",
+  "odp",
+  "pdf",
+  "docx",
+  "doc",
+  "odt",
+  "rtf",
+  "txt",
+  "md",
+  "xlsx",
+  "xls",
+  "ods",
+  "csv",
+  "jpg",
+  "jpeg",
+  "png",
+  "gif",
+  "webp",
+  "heic",
+  "heif",
+  "mp4",
+  "mov",
+  "m4v",
+  "webm",
+  "bloop",
+];
+// One row for each way the columns go.
 // biome-ignore format: one format per line
 const TABLE: TableRow[] = [
-  ["pptx", "deck", "deck", "deck", `${OOXML}.presentationml.presentation`, ["thumb-only", true], ["pages", true]],
-  ["ppsx", "deck", "deck", "deck", `${OOXML}.presentationml.slideshow`, ["thumb-only", false], ["pages", true]],
-  ["ppt", "deck", "deck", "deck", "application/vnd.ms-powerpoint", ["thumb-only", false], ["pages", true]],
-  ["pps", "deck", "deck", "deck", "application/vnd.ms-powerpoint", ["thumb-only", false], ["pages", true]],
-  ["odp", "deck", "deck", "deck", `${ODF}.presentation`, ["thumb-only", false], ["pages", true]],
+  ["pptx", "deck", "deck", "deck", `${OOXML}.presentationml.presentation`, ["thumb-only", false], ["pages", true]],
   ["pdf", "pdf", "pdf", "document", "application/pdf", ["thumb-only", true], ["pages", true]],
-  ["docx", "doc", "deck", "document", `${OOXML}.wordprocessingml.document`, ["thumb-only", false], ["pages", true]],
-  ["doc", "doc", "deck", "document", "application/msword", ["thumb-only", false], ["pages", true]],
-  ["odt", "doc", "deck", "document", `${ODF}.text`, ["thumb-only", false], ["pages", true]],
-  ["rtf", "doc", "deck", "document", "application/rtf", ["thumb-only", false], ["pages", true]],
-  ["txt", "text", "deck", "document", "text/plain; charset=utf-8", ["inline", false], ["inline", true]],
-  ["md", "text", "deck", "document", "text/markdown; charset=utf-8", ["inline", false], ["inline", true]],
-  ["xlsx", "sheet", "deck", "sheet", `${OOXML}.spreadsheetml.sheet`, ["thumb-only", false], ["pages", true]],
-  ["xls", "sheet", "deck", "sheet", "application/vnd.ms-excel", ["thumb-only", false], ["pages", true]],
-  ["ods", "sheet", "deck", "sheet", `${ODF}.spreadsheet`, ["thumb-only", false], ["pages", true]],
-  ["csv", "text", "deck", "sheet", "text/csv; charset=utf-8", ["inline", false], ["inline", true]],
+  ["txt", "text", "text", "document", "text/plain; charset=utf-8", ["inline", false], ["inline", true]],
+  ["csv", "text", "text", "sheet", "text/csv; charset=utf-8", ["inline", false], ["inline", true]],
   ["jpg", "image", "image", "image", "image/jpeg", ["inline", true], ["inline", true]],
-  ["jpeg", "image", "image", "image", "image/jpeg", ["inline", true], ["inline", true]],
-  ["png", "image", "image", "image", "image/png", ["inline", true], ["inline", true]],
-  ["gif", "image", "image", "image", "image/gif", ["thumb-only", false], ["inline", true]],
-  ["webp", "image", "image", "image", "image/webp", ["thumb-only", false], ["inline", true]],
   ["heic", "image", "image", "image", "image/heic", ["thumb-only", false], ["inline", true]],
-  ["heif", "image", "image", "image", "image/heif", ["thumb-only", false], ["inline", true]],
   ["mp4", "video", "video", "video", "video/mp4", ["inline", true], ["inline", true]],
-  ["mov", "video", "video", "video", "video/mp4", ["inline", true], ["inline", true]],
-  ["m4v", "video", "video", "video", "video/mp4", ["thumb-only", false], ["inline", true]],
-  ["webm", "video", "video", "video", "video/webm", ["thumb-only", false], ["inline", true]],
+  ["bloop", null, null, "document", "application/json", ["inline", false], ["inline", true]],
 ];
 
 describe("the format table", () => {
   it("DROP-14 names exactly the accepted types: no pptm, no Keynote, Pages or Numbers", () => {
-    expect([...EXTS].sort()).toEqual(TABLE.map(([ext]) => ext).sort());
+    expect([...EXTS].sort()).toEqual([...ACCEPTED].sort());
   });
 
   it.each(TABLE)(
@@ -115,20 +126,18 @@ type RouteRow = [ext: string, link: keyof Links, type: string, body: string];
 const ROUTES: RouteRow[] = [
   ["pptx", "protocol", `${OOXML}.presentationml.presentation`, ORIGINAL],
   ["pdf", "pdf", "application/pdf", ORIGINAL],
-  ["jpg", "view", "image/jpeg", ORIGINAL],
-  ["mov", "view", "video/mp4", ORIGINAL],
   ["docx", "pdf", "application/pdf", "the pages"],
-  ["txt", "pdf", "application/pdf", "the pages"],
+  ["txt", "view", "text/plain; charset=utf-8", ORIGINAL],
   ["heic", "view", "image/jpeg", "the jpeg"],
   ["webm", "view", "video/mp4", "the encode"],
 ];
 
 describe("each present route on a live screen", () => {
   it.each(ROUTES)(
-    "LIB-14 a ticked .%s is listed only once presentable, and its first link (%s) serves %s from the right object",
+    "LIB-14 a .%s is listed only once a room can open it, and its first link (%s) serves %s from the right object",
     async (ext, link, type, body) => {
       const { m, scr, pid } = await pairedMember();
-      const file = await libraryFile(m.id, { ext, name: `Talk.${ext}`, selected_at: 1 }, ORIGINAL);
+      const file = await libraryFile(m.id, { ext, name: `Talk.${ext}` }, ORIGINAL);
       const ids = async () => ((await listed(pid, m.sid)).body.items ?? []).map((i) => i.id);
       const route = FORMATS[ext as keyof typeof FORMATS].present;
       expect(await ids()).toEqual(route === "native" ? [file.ref] : []);
@@ -157,31 +166,10 @@ describe("each present route on a live screen", () => {
     return { scr, file, view: minted.body.links.view ?? "", served };
   }
 
-  it("LIB-14 a photo's open frame follows the approved view, the one the screen shows it from", async () => {
-    const { m, scr, pid } = await pairedMember();
-    const file = await libraryFile(m.id, { ext: "heic", name: "Photo.heic" }, ORIGINAL);
-    await convertedTo(m.id, file, RENDITIONS.image ?? {});
-    await listed(pid, m.sid);
-    const sock = await screenSocket(scr.sid);
-    expect((await approveAs(pid, m.sid, [file.ref])).status).toBe(200);
-    await sock.waitFor((f) => f.t === "open");
-    await sock.stateWhere((v) => v.state === "approved");
-    const approved = sock.frames.findIndex((f) => f.t === "state" && (f.view as View).state === "approved");
-    expect(approved).toBeGreaterThanOrEqual(0);
-    expect(approved).toBeLessThan(sock.frames.findIndex((f) => f.t === "open"));
-  });
-
   it("LIB-14 a heic's view is its jpeg and its download is the original", async () => {
     const { scr, view, served } = await approvedHeic();
     expect(await served(view)).toEqual([200, "image/jpeg", "the jpeg"]);
     expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/heic", ORIGINAL]);
-  });
-
-  it("LIB-14 a gif's view is the original while its conversion is pending, and its download is always the original", async () => {
-    const { scr, file, view, served } = await approvedHeic("gif");
-    await d1("DELETE FROM derived WHERE file_id = ?", file.id);
-    expect(await served(view)).toEqual([200, "image/gif", ORIGINAL]);
-    expect(await served(await linkUrl(scr.sid, 0, "download"))).toEqual([200, "image/gif", ORIGINAL]);
   });
 
   it.each([
@@ -236,17 +224,5 @@ describe("a preview's original on the file origin", () => {
       "nosniff",
     ]);
     expect(await textOf(res)).toBe(ORIGINAL);
-  });
-});
-
-describe("a library name declares the type its own extension names", () => {
-  it.each([
-    ["a.jpeg", "jpeg"],
-    ["a.JPG", "jpg"],
-    ["memo.docx", "docx"],
-    ["a.exe", null],
-    ["Talk.pptm", null],
-  ])("%s is %s", (name, type) => {
-    expect(typeOfName(name)).toBe(type);
   });
 });

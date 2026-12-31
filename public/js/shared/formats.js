@@ -3,10 +3,10 @@
 
 /**
  * @typedef {"zip" | "cfb" | "pdf" | "rtf" | "jpg" | "png" | "gif" | "webp" | "heic" | "mp4" | "mov" | "webm"} Family
- *   what the first bytes must show (guest-drop's signature check); text has none
- * @typedef {"deck" | "doc" | "sheet" | "pdf" | "video" | "image" | "text"} ConvertKind the converter's job kind
- * @typedef {"native" | "pages" | "image" | "video"} Present how a screen shows it: the original itself, or the
- *   rendition's pages, its 1920 JPEG or its encode
+ *   what the first bytes must show (guest-drop's signature check); text and a module have none
+ * @typedef {"deck" | "doc" | "sheet" | "pdf" | "video" | "image" | "text" | "module"} ConvertKind the converter's job kind; none runs for a module
+ * @typedef {"native" | "pages" | "image" | "video" | "module"} Present how a screen shows it: the original itself, the
+ *   rendition's pages, its 1920 JPEG or its encode, or a module run from the file
  * @typedef {"inline" | "pages"} Tier what the preview shows once it can: the file in the browser, or the rendition's pages
  * @typedef {"deck" | "document" | "sheet" | "image" | "video"} Glyph the row's glyph
  * @typedef {{family: Family | null, label: string, glyph: Glyph, kind: ConvertKind, present: Present, tier: Tier,
@@ -20,7 +20,7 @@ export const FORMATS = Object.freeze(
   /** @satisfies {Record<string, Format>} */ ({
     pptx: {
       family: "zip",
-      label: "PowerPoint",
+      label: "PowerPoint slides",
       glyph: "deck",
       kind: "deck",
       present: "native",
@@ -29,7 +29,7 @@ export const FORMATS = Object.freeze(
     },
     ppsx: {
       family: "zip",
-      label: "PowerPoint",
+      label: "PowerPoint slides",
       glyph: "deck",
       kind: "deck",
       present: "pages",
@@ -38,7 +38,7 @@ export const FORMATS = Object.freeze(
     },
     ppt: {
       family: "cfb",
-      label: "PowerPoint",
+      label: "PowerPoint slides",
       glyph: "deck",
       kind: "deck",
       present: "pages",
@@ -47,7 +47,7 @@ export const FORMATS = Object.freeze(
     },
     pps: {
       family: "cfb",
-      label: "PowerPoint",
+      label: "PowerPoint slides",
       glyph: "deck",
       kind: "deck",
       present: "pages",
@@ -56,7 +56,7 @@ export const FORMATS = Object.freeze(
     },
     odp: {
       family: "zip",
-      label: "OpenDocument presentation",
+      label: "OpenDocument slides",
       glyph: "deck",
       kind: "deck",
       present: "pages",
@@ -164,7 +164,7 @@ export const FORMATS = Object.freeze(
     },
     jpg: {
       family: "jpg",
-      label: "JPEG image",
+      label: "JPEG picture",
       glyph: "image",
       kind: "image",
       present: "native",
@@ -173,7 +173,7 @@ export const FORMATS = Object.freeze(
     },
     jpeg: {
       family: "jpg",
-      label: "JPEG image",
+      label: "JPEG picture",
       glyph: "image",
       kind: "image",
       present: "native",
@@ -182,7 +182,7 @@ export const FORMATS = Object.freeze(
     },
     png: {
       family: "png",
-      label: "PNG image",
+      label: "PNG picture",
       glyph: "image",
       kind: "image",
       present: "native",
@@ -191,7 +191,7 @@ export const FORMATS = Object.freeze(
     },
     gif: {
       family: "gif",
-      label: "GIF image",
+      label: "GIF picture",
       glyph: "image",
       kind: "image",
       present: "image",
@@ -200,7 +200,7 @@ export const FORMATS = Object.freeze(
     },
     webp: {
       family: "webp",
-      label: "WebP image",
+      label: "WebP picture",
       glyph: "image",
       kind: "image",
       present: "image",
@@ -209,7 +209,7 @@ export const FORMATS = Object.freeze(
     },
     heic: {
       family: "heic",
-      label: "HEIC image",
+      label: "HEIC picture",
       glyph: "image",
       kind: "image",
       present: "image",
@@ -218,7 +218,7 @@ export const FORMATS = Object.freeze(
     },
     heif: {
       family: "heic",
-      label: "HEIF image",
+      label: "HEIF picture",
       glyph: "image",
       kind: "image",
       present: "image",
@@ -262,13 +262,41 @@ export const FORMATS = Object.freeze(
       tier: "inline",
       mime: "video/webm",
     },
+    // A module: a small JSON file that modules/game.js reads. The owner's own only, never one added in a session.
+    bloop: {
+      family: null,
+      label: "Module",
+      glyph: "document",
+      kind: "module",
+      present: "module",
+      tier: "inline",
+      mime: "application/json",
+    },
   }),
 );
 
 /** @typedef {keyof typeof FORMATS} Ext */
 
+/** What a person reads for a kind of file, on every page; the program's name (`label`) may stand beside it. */
+export const KIND_WORDS = Object.freeze(
+  /** @satisfies {Record<ConvertKind, string>} */ ({
+    deck: "Slides",
+    doc: "Document",
+    text: "Document",
+    sheet: "Spreadsheet",
+    pdf: "PDF",
+    image: "Picture",
+    video: "Video",
+    module: "Module",
+  }),
+);
+
 /** Own keys only, so a stored ext such as `constructor` names no format. @param {string} ext @returns {ext is Ext} */
 export const isFormat = (ext) => Object.hasOwn(FORMATS, ext);
+/** A file read as text, Markdown and csv too. @param {string} ext */
+export const isText = (ext) => isFormat(ext) && FORMATS[ext].kind === "text";
+/** A module file: run from its own rules, never converted, sent by a phone or shown in public. @param {string} ext */
+export const isModule = (ext) => isFormat(ext) && FORMATS[ext].kind === "module";
 
 /** The glyph ("image", "video", ...) the extension's format draws with; null for an extension that names none. @param {string} ext */
 export const glyphOf = (ext) => (isFormat(ext) ? FORMATS[ext].glyph : null);
@@ -280,11 +308,11 @@ export const EXTS = /** @type {Ext[]} */ (Object.keys(FORMATS));
 export const isNative = (ext) => FORMATS[ext].present === "native";
 
 /**
- * Whether the file can be presented now: a native one always, any other once its conversion is done. Up Next ticks
- * only such a file, and the screen's listing names only such files.
+ * Whether a screen can show the file now: a native one as it is, any other once its conversion is done. A deck is native
+ * to PowerPoint alone, so the phone lists it before that, marked while its slides are being made.
  * @param {Ext} ext @param {boolean} converted its conversion finished
  */
-export const presentable = (ext, converted) => isNative(ext) || converted;
+export const presentable = (ext, converted) => converted || (isNative(ext) && FORMATS[ext].kind !== "deck");
 
 /**
  * What the preview shows now: the file inline, the rendition's pages, or only the thumbnail while what it needs is
@@ -298,12 +326,11 @@ export function previewTier(ext, converted) {
 }
 
 /**
- * Splits a long file name so CSS can ellipsize the head and keep the tail (the end and extension). Here, not in
- * core/format.js, so the library's first paint takes this function without that module and what it imports.
+ * A name's stem and its extension with the dot; none for an ending no format has (a link's `nhs.uk`).
  * @param {string} name
  * @returns {[string, string]}
  */
-export function splitName(name) {
-  const keep = 10;
-  return name.length > keep + 6 ? [name.slice(0, -keep), name.slice(-keep)] : [name, ""];
+export function splitExt(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && isFormat(name.slice(dot + 1).toLowerCase()) ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
 }

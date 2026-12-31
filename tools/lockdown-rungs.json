@@ -7,6 +7,7 @@
   "wafRef": "lockdown",
   "held": ["Workers Scripts Write", "D1 Edit"],
   "deployTokenLevels": ["L1", "L2"],
+  "byHandOnly": ["public", "public_files", "crowd", "crowd_text"],
   "switches": {
     "convert": {
       "values": ["on", "account_only", "off"],
@@ -33,28 +34,16 @@
       "default": "on"
     },
     "guest_drop": {
-      "values": ["open", "pass", "off"],
+      "values": ["open", "off"],
       "default": "open"
     },
     "email": {
       "values": ["on", "admin_only", "off"],
       "default": "on"
     },
-    "signin_code": {
-      "values": ["on", "off"],
-      "default": "on"
-    },
-    "invites": {
-      "values": ["on", "off"],
-      "default": "on"
-    },
     "signup": {
       "values": ["on", "off"],
       "default": "off"
-    },
-    "file_origin": {
-      "values": ["workers_dev", "main", "off"],
-      "default": "workers_dev"
     },
     "export": {
       "values": ["on", "off"],
@@ -63,6 +52,22 @@
     "previews": {
       "values": ["on", "off"],
       "default": "on"
+    },
+    "public": {
+      "values": ["on", "off"],
+      "default": "off"
+    },
+    "public_files": {
+      "values": ["on", "off"],
+      "default": "off"
+    },
+    "crowd": {
+      "values": ["on", "off"],
+      "default": "off"
+    },
+    "crowd_text": {
+      "values": ["on", "off"],
+      "default": "off"
     }
   },
   "rungs": {
@@ -80,10 +85,18 @@
         "export": "off",
         "demo": "off",
         "email": "admin_only",
-        "signin_code": "off",
-        "invites": "off",
         "signup": "off",
-        "file_origin": "main"
+        "public": "off",
+        "public_files": "off",
+        "crowd": "off",
+        "crowd_text": "off"
+      },
+      "meterWith": {
+        "public": ["public_files"],
+        "crowd": ["crowd_text"]
+      },
+      "meterCalls": {
+        "public": ["public-off"]
       },
       "writes": [],
       "calls": [],
@@ -123,12 +136,29 @@
         {
           "switch": "previews",
           "value": "off"
+        },
+        {
+          "switch": "public",
+          "value": "off"
+        },
+        {
+          "switch": "public_files",
+          "value": "off"
+        },
+        {
+          "switch": "crowd",
+          "value": "off"
+        },
+        {
+          "switch": "crowd_text",
+          "value": "off"
         }
       ],
       "calls": [],
+      "alsoCalls": ["public-off"],
       "manual": [],
       "undo": {
-        "summary": "set the seven rows back to their defaults; a latched breaker also needs its reset in the admin panel"
+        "summary": "set the seven members' rows back to their defaults; public pages and joining by code by hand; a latched breaker also needs its reset in the admin panel"
       }
     },
     "L3": {
@@ -148,11 +178,11 @@
       "calls": [],
       "manual": [
         "Dashboard, Billing, Spend limits: lower the Workers and the Durable Objects limit to the current spend.",
-        "Dashboard, R2, Manage API tokens: remove the presign token to stop presigned traffic (reads through the Worker keep working; direct uploads stop until a new token is set).",
+        "Dashboard, R2, Manage API tokens: remove every token listed but bloop-lockdown-public (LOCKDOWN_R2_KEY_ID), which this tool needs to turn public pages off; that one goes last, once they are off. bloop reads and writes files through the Worker's own binding, which needs none.",
         "Dashboard, Containers: confirm no live instances. Dashboard, Worker, Observability: logs off, then commit the same change."
       ],
       "undo": {
-        "summary": "set the eight rows back to the values they had before; raise the spend limits and set a new presign token"
+        "summary": "set the eight members' rows back to the values they had before; public pages and joining by code by hand; raise the spend limits"
       }
     },
     "L4": {
@@ -189,13 +219,23 @@
               "enabled": true
             }
           }
+        },
+        {
+          "id": "public-off",
+          "op": "publicOff",
+          "params": {},
+          "permission": "the key of the bucket bloop-public, LOCKDOWN_R2_KEY_ID and LOCKDOWN_R2_SECRET",
+          "held": false,
+          "undo": {
+            "manual": "Public pages stay off until an admin turns them on: /admin, Settings, Switches, Public, On, once this undo is done."
+          }
         }
       ],
       "manual": [
         "Verify: the site answers 403 from Cloudflare and the workers.dev host no longer reaches the Worker. The admin panel is dark: set switches through this tool or the D1 console."
       ],
       "undo": {
-        "summary": "disable the block rule (kept, not deleted) and enable workers.dev; an unfrozen main deploy also enables workers.dev"
+        "summary": "disable the block rule (kept, not deleted) and enable workers.dev; public pages by hand; an unfrozen main deploy also enables workers.dev"
       }
     },
     "L5": {
@@ -217,7 +257,7 @@
         }
       ],
       "manual": [
-        "Last, by hand, because a token cannot safely revoke itself: revoke the deploy token, the R2 presign token and the analytics token, delete the production environment's Cloudflare secret, disable the deploy workflow if it is not already, and revoke any personal access or OAuth grant that can reach the account.",
+        "Last, by hand, because a token cannot safely revoke itself: once public pages are off, revoke the deploy token, every R2 API token (bloop-lockdown-public, LOCKDOWN_R2_KEY_ID, last of them) and the analytics token, delete the production environment's Cloudflare secret, disable the deploy workflow if it is not already, and revoke any personal access or OAuth grant that can reach the account.",
         "Dashboard, Billing, Spend limits: Workers and Durable Objects to the current spend."
       ],
       "undo": {

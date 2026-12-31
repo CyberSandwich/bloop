@@ -1,0 +1,89 @@
+/* The sheet (core/modal.js, which loads this): a modal dialog holding one .sheet-card and, under it, a .sheet-foot bar, --pad
+   in and --inset above the foot under 640, centered from 640. */
+.sheet {
+  width: min(100% - 2 * var(--pad), 432px);
+  max-width: none;
+  /* The browser's modal cap (100% - 2em - 6px) is lower than a sheet's card's own, so a long sheet overflowed past the
+     screen's foot. */
+  max-height: calc(100dvh - 2 * var(--inset));
+  margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
+  padding: 0;
+  overflow: visible;
+  color: var(--ink);
+}
+/* No weight of its own: high contrast gives glass an edge (components.css). */
+:where(.sheet) {
+  border: 0;
+}
+/* A sheet that is itself the glass keeps base.css's fill. */
+.sheet:not(.glass) {
+  background: none;
+}
+.sheet::backdrop {
+  background: var(--scrim);
+}
+.sheet h2:focus-visible {
+  outline: none;
+}
+@media (max-height: 360px) {
+  .sheet {
+    overflow-y: auto;
+  }
+}
+@media (min-width: 640px) {
+  .sheet {
+    margin: auto;
+  }
+}
+/* the phone's menu: one glass card holding the item's name as its own card above the actions (iOS action sheets), the
+   rows inset by --list-pad so a pressed row is a tile concentric with the card; under it the foot bar */
+.sheet-card {
+  max-height: calc(100dvh - 2 * var(--inset));
+  padding: 8px;
+  border-radius: var(--r-surface);
+  box-shadow: var(--sh-lift);
+  overflow: auto;
+  transition: translate var(--dur-in) var(--ease-out);
+}
+@starting-style {
+  .sheet[open] > .sheet-card {
+    translate: 0 8px;
+  }
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: var(--r-bar);
+  background: var(--surface);
+}
+.sheet-head h2 {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--fs-19);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* the sheet's foot bar (a menu's, or the pane's end bar) stands where the page's bottom bar does, so that bar steps out while
+   it shows; the sheet shrinks to leave it room and its card scrolls, so the foot never needs a scroll */
+.sheet[open]:has(> :is(.sheet-foot, .fm-controls)) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.sheet > .sheet-card {
+  width: 100%;
+  min-height: 0;
+}
+.sheet > :is(.sheet-foot, .fm-controls) {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.sheet-foot .btn {
+  min-height: var(--btn-h);
+  padding: 0 20px;
+}

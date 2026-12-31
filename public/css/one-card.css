@@ -1,0 +1,75 @@
+/* A page of one card (/invite), after card.css, mark.css and head.css: the head and the button stand together, what is said
+   under them is on the ground, and a dead end takes the card's place. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+/* The page paints before column.css comes (invite.js), so the little of it it needs is here too. */
+#main,
+.plate > #step > .actions {
+  display: flex;
+  flex-flow: column;
+}
+#main {
+  gap: var(--pad-in, var(--space-3));
+}
+#card {
+  display: flex;
+  flex-direction: column;
+  /* the button as far from the head as from the card's edge */
+  gap: var(--pad-in, var(--space-3));
+  min-width: 0;
+}
+/* A dead end's tile stands in the head's place. */
+#card.msg {
+  gap: 0;
+  > .head > .thumb:not([data-glyph]) {
+    display: none;
+  }
+}
+/* What one joins and under which name can be of any length (join.js); every other line is whole. */
+#line.is-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.plate > #step {
+  margin: 0;
+  &:empty,
+  &:not(:has(.btn:not([hidden]))) {
+    display: none;
+  }
+  > .actions {
+    gap: var(--space-2);
+    margin: 0;
+  }
+}
+/* Said on the ground, close under the card: a line for each thing, as gray as all small print (components.css .small). */
+.ground {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-13);
+  line-height: 20px;
+  text-align: center;
+  &:empty {
+    display: none;
+  }
+  > p {
+    margin: 0;
+    text-wrap: balance;
+  }
+  a {
+    display: inline-block;
+    color: var(--ink-2);
+    font-weight: 600;
+    &:not(:hover, :focus-visible) {
+      text-decoration: none;
+    }
+  }
+}
+.column.auth-card > .ground .terms-line {
+  margin: 0;
+  line-height: 20px;
+  text-align: center;
+}
+/* A bot check that asks nothing takes no room, nor the gap before it. */
+.auth-card > .captcha:not(.is-asking) {
+  position: absolute;
+}

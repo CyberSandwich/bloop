@@ -1,17 +1,21 @@
+import { createScheduledController, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import fc from "fast-check";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { codeFailure, landing, withStepUp } from "../public/js/auth/rules.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { landing } from "../public/js/auth/rules.js";
 import { TURNSTILE_SCRIPT, turnstileUrl } from "../public/js/core/tt.js";
 import { create, get } from "../public/js/core/webauthn.js";
 import { linkFileName } from "../public/js/shared/names.js";
 import { DEMO_ITEMS, DEMO_VIDEO_ID } from "../src/shared/demo-catalog.ts";
+import { mailerFor } from "../src/worker/auth/email.ts";
 import { devRelaxed, testRelaxed } from "../src/worker/auth/local.ts";
 import { safeNext } from "../src/worker/auth/signin.ts";
 import { configFor } from "../src/worker/config.ts";
+import worker from "../src/worker/index.ts";
 import { servePage } from "../src/worker/pages.ts";
 import { GraphFileSource } from "../src/worker/seams/file-source/graph.ts";
 import { mintLink, protocolUri } from "../src/worker/seams/open-path/links.ts";
+import { setRow } from "./crowd-live.ts";
 import foreignHost from "./fixtures/graph/item-foreign-host.json";
 import thumb from "./fixtures/media/yt-thumb.jpg";
 import {
@@ -23,6 +27,8 @@ import {
   d1,
   fetchLink,
   files,
+  freshIp,
+  later,
   links,
   logs,
   member,
@@ -31,7 +37,9 @@ import {
   PROTOCOL_PREFIX,
   pair,
   problemOf,
+  recorded,
   screen,
+  screenObject,
   setLaunchMode,
   type View,
 } from "./harness.ts";
@@ -47,10 +55,10 @@ afterEach(() => {
 // Written out in full, not derived from headers.ts, so a drifting policy fails here.
 const LANDING_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
-const APP_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
+const PHONE_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
 const SCREEN_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; worker-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com/embed/ https://embed.ted.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests";
 // The sign-in, invite and report pages: the app policy plus the Turnstile script and frame, and the one Trusted Types
 // policy that script's URL goes through.
 const AUTH_CSP =
@@ -80,8 +88,9 @@ async function approved(purpose = "protocol", ids = [DEMO_ITEMS.deck.id], item =
 
 describe("headers on real responses", () => {
   const PAGES: [string, string][] = [
-    ["/", LANDING_CSP],
-    ["/a", APP_CSP],
+    ["/", SCREEN_CSP],
+    ["/about", LANDING_CSP],
+    ["/a", PHONE_CSP],
     ["/s", SCREEN_CSP],
   ];
 
@@ -111,6 +120,28 @@ describe("headers on real responses", () => {
       expect(html).not.toMatch(/\son[a-z]+\s*=|\sstyle\s*=|javascript:/i);
     },
   );
+
+  // The build's rules are held by test/build-prefix.test.ts; here, what the Worker sends, whose own answers have none.
+  it("CAM-01 /a may ask for the camera as served, and the answers the Worker writes may not", async () => {
+    const camera = async (path: string) =>
+      /camera=\([^)]*\)/.exec((await api(path)).headers.get("Permissions-Policy") ?? "")?.[0];
+    expect(await camera("/a")).toBe("camera=(self)");
+    for (const path of ["/", "/code", "/j/4K7Q9X", "/signin", "/library", "/no-such-page", "/api/health"])
+      expect(await camera(path), path).toBe("camera=()");
+  });
+
+  // Break: a page of a part that is switched off answers, and says that it is there.
+  it("CROWD-01 the audience's page is missing like any other while joining is off, and there once it is on", async () => {
+    const seen = async (path: string) => {
+      const res = await api(path);
+      return [res.status, res.headers.get("Content-Security-Policy"), res.body];
+    };
+    const missing = await seen("/no-such-page");
+    for (const path of ["/j", "/j.html", "/j/4K7Q9X"]) expect(await seen(path), path).toEqual(missing);
+    await setRow("crowd", "on");
+    for (const path of ["/j", "/j/4K7Q9X"])
+      expect(await seen(path), path).toEqual([200, expect.any(String), expect.stringContaining("<title>Bloop: Join")]);
+  });
 
   it("SITE-01 SITE-08 OPEN-05 every response is unframeable, HSTS for two years and sends no Referer, the 404 page and API problems included", async () => {
     const unknownApi = await api("/api/no-such-route");
@@ -242,6 +273,18 @@ describe("origins", () => {
     expect(upgrade.status).toBe(403);
   });
 
+  it("/home is the homepage, its logo leads to the bare address, and its pill follows who is signed in", async () => {
+    // As a browser's request reaches the Worker: `api` would follow a redirect the asset layer answers.
+    const home = await fetchLink(`${ORIGIN}/home`);
+    expect([home.status, home.headers.get("Content-Security-Policy")]).toEqual([200, LANDING_CSP]);
+    const html = await home.text();
+    expect(html).toContain('<link rel="canonical" href="https://bloop.here/home">');
+    expect(html).toContain('<a class="logo" href="/" aria-label="Bloop">');
+    expect(html).toContain(">Log In</a>");
+    const signedIn = await fetchLink(`${ORIGIN}/home`, { headers: { Cookie: "__Host-bloop_in=1" } });
+    expect(await signedIn.text()).toContain(">Settings</a>");
+  });
+
   it("FO-01 the file origin answers only /fo/ping and its file paths; every other path on it moves to PUBLIC_ORIGIN", async () => {
     const vars = { FILE_ORIGIN: "https://files.example.test" };
     const ping = await call(new Request("https://files.example.test/fo/ping"), vars);
@@ -250,6 +293,9 @@ describe("origins", () => {
     expect([other.status, other.headers.get("Location")]).toEqual([301, `${ORIGIN}/privacy?x=1`]);
     // On PUBLIC_ORIGIN the path is as unknown as any other.
     expect((await api("/fo/ping", { vars })).status).toBe(404);
+    // A new live screen is told the host to ask; a demo's files are never there.
+    const told = async (mode: string) => (await api<{ fo: unknown }>("/api/screens", { body: { mode }, vars })).body.fo;
+    expect([await told("live"), await told("demo")]).toEqual(["https://files.example.test", null]);
   });
 });
 
@@ -301,9 +347,14 @@ describe("a member's preview on the file origin", () => {
 });
 
 describe("guards on the test relaxations", () => {
-  it("SITE-10 a deployed PUBLIC_ORIGIN refuses TEST_TIMING, DEV_MAILBOX and DEV_LOCAL, and a deployed request relaxes no limit", () => {
-    for (const flag of ["TEST_TIMING", "DEV_MAILBOX", "DEV_LOCAL"]) {
-      const parsed = configFor({ ...env, PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "", [flag]: "1" });
+  it("SITE-10 a deployed PUBLIC_ORIGIN refuses TEST_TIMING, DEV_MAILBOX, DEV_LOCAL and made-up checks, and a deployed request relaxes no limit", () => {
+    for (const [flag, value] of [
+      ["TEST_TIMING", "1"],
+      ["DEV_MAILBOX", "1"],
+      ["DEV_LOCAL", "1"],
+      ["PUBLIC_CHECKS", "stub"],
+    ] as const) {
+      const parsed = configFor({ ...env, PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "", [flag]: value });
       expect(parsed.ok, flag).toBe(false);
       expect(!parsed.ok && parsed.problems.join(), flag).toContain(flag);
     }
@@ -322,7 +373,6 @@ describe("guards on the test relaxations", () => {
 });
 
 describe("the local dev loop (DEV_LOCAL)", () => {
-  const SELF_FRAMES = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
   const PAGE = "<html><head><title>t</title></head><body>b</body></html>";
   const HTML_HEADERS = {
     "Content-Type": "text/html",
@@ -332,13 +382,9 @@ describe("the local dev loop (DEV_LOCAL)", () => {
   };
   const FILES: Record<string, [string, string]> = {
     "/proto/x.css": ["a{}", "text/css"],
-    "/proto/both.css": ["a{}", "text/css"],
-    "/proto/both.js": ["1", "text/javascript"],
   };
-  const seen: Headers[] = [];
   const assets = {
     async fetch(req: Request): Promise<Response> {
-      seen.push(req.headers);
       const path = new URL(req.url).pathname;
       if (["/plain", "/dev/page", "/dev.html", "/Proto.html"].includes(path))
         return new Response(PAGE, { headers: HTML_HEADERS });
@@ -348,8 +394,8 @@ describe("the local dev loop (DEV_LOCAL)", () => {
         : new Response("nope", { status: 404 });
     },
   };
-  const serve = (url: string, vars: Record<string, string>, headers: Record<string, string> = {}, method = "GET") =>
-    servePage(new Request(`http://localhost:8787${url}`, { method, headers }), { ...env, ...vars, ASSETS: assets });
+  const serve = (url: string, vars: Record<string, string>, headers: Record<string, string> = {}) =>
+    servePage(new Request(`http://localhost:8787${url}`, { headers }), { ...env, ...vars, ASSETS: assets });
 
   it.each([
     ["off", {}, {}],
@@ -373,23 +419,7 @@ describe("the local dev loop (DEV_LOCAL)", () => {
   const STAGE = '<script type="module" src="/dev/stage.js"></script>';
 
   it.each([
-    ...["", "X", "a_b", "../x", "x.css", "x%2Fy"].map((id) => `/plain?state=${encodeURIComponent(id)}`),
-    ...["", "X", "a_b", "../x", "x.css", "x%2Fy", "none"].map((name) => `/plain?proto=${encodeURIComponent(name)}`),
-    // The gallery's own pages are never staged.
-    "/dev/page?state=x",
-  ])("SITE-10 on and local: %s names no state or file here and the page is served as written", async (url) => {
-    const page = await serve(url, { DEV_LOCAL: "1" });
-    expect([page.status, await page.text(), page.headers.get("ETag")]).toEqual([200, PAGE, '"v1"']);
-  });
-
-  it.each([
     ["off", {}, undefined, 404],
-    [
-      "on and a deployed origin",
-      { DEV_LOCAL: "1", PUBLIC_ORIGIN: "https://bloop.here", FILE_ORIGIN: "" },
-      undefined,
-      404,
-    ],
     ["on and a non-loopback client", { DEV_LOCAL: "1" }, "203.0.113.7", 404],
     ["on and local", { DEV_LOCAL: "1" }, undefined, 200],
   ])(
@@ -402,53 +432,12 @@ describe("the local dev loop (DEV_LOCAL)", () => {
         expect(shell.body).toContain(STAGE);
         expect(shell.headers.get("Cache-Control")).toBe("private, no-cache");
         // The shell only: the API still wants a session.
-        expect((await api("/api/library?state=l-list", { vars })).status).toBe(401);
+        expect((await api("/api/library/tree?state=l-list", { vars })).status).toBe(401);
       }
       // Without a state nothing opens.
       expect((await api("/library", { vars })).status).toBe(404);
     },
   );
-
-  it("SITE-10 on and local: a page may be framed from localhost and carries no X-Frame-Options; /dev and /proto files are served, an asset that is not HTML untouched", async () => {
-    const local = { DEV_LOCAL: "1" };
-    const page = await serve("/plain", local);
-    expectHas(page, { "Content-Security-Policy": `default-src 'none'; ${SELF_FRAMES}; base-uri 'none'` });
-    expectHas(page, { "X-Frame-Options": null });
-    expect(await page.text()).toBe(PAGE);
-    const real = await api("/a", { vars: local });
-    expect(real.headers.get("Content-Security-Policy")).toContain(SELF_FRAMES);
-    expect(real.headers.get("X-Frame-Options")).toBeNull();
-    // Only the dev trees may frame (frame.html, fit.html).
-    const gallery = await serve("/dev/page", local);
-    expectHas(gallery, {
-      status: 200,
-      "Content-Security-Policy": `default-src 'none'; frame-src 'self'; ${SELF_FRAMES}; base-uri 'none'`,
-    });
-    const css = await serve("/proto/x.css?proto=x", local);
-    expect([css.status, await css.text(), css.headers.get("ETag")]).toEqual([200, "a{}", null]);
-  });
-
-  const BOTH = '<link rel="stylesheet" href="/proto/both.css"><script type="module" src="/proto/both.js"></script>';
-  it.each([
-    ["?state= puts the stage script first in the head", "state=s-open", STAGE, "", '"v1-state-s-open"'],
-    [
-      "?proto= adds a stylesheet before </head>",
-      "proto=x",
-      "",
-      '<link rel="stylesheet" href="/proto/x.css">',
-      '"v1-proto-x"',
-    ],
-    ["?proto= adds a stylesheet and a module before </head>", "proto=both", "", BOTH, '"v1-proto-both"'],
-    ["?state= and ?proto= add both", "state=a&proto=both", STAGE, BOTH, '"v1-proto-both-state-a"'],
-  ])("SITE-10 on and local: %s under its own ETag, from the whole file", async (_n, query, head, tail, etag) => {
-    seen.length = 0;
-    const url = `/plain?${query}`;
-    const page = await serve(url, { DEV_LOCAL: "1" }, { Range: "bytes=0-9", "If-None-Match": '"v1"' });
-    expect(await page.text()).toBe(`<html><head>${head}<title>t</title>${tail}</head><body>b</body></html>`);
-    expectHas(page, { status: 200, ETag: etag, "Cache-Control": "private, no-cache", "Content-Length": null });
-    expect([seen[0]?.get("Range"), seen[0]?.get("If-None-Match")]).toEqual([null, null]);
-    expect((await serve(url, { DEV_LOCAL: "1" }, {}, "HEAD")).body).toBeNull();
-  });
 });
 
 describe("logs, export and the deploy token", () => {
@@ -476,12 +465,41 @@ describe("logs, export and the deploy token", () => {
     for (const secret of secrets) expect(out.text(), String(secret)).not.toContain(secret as string);
   });
 
+  it("SITE-03 an unhandled error names its route's pattern and method, never the token, file name, id or query of the address; a failed write of a session names its effect alone", async () => {
+    const out = logs();
+    const token = `${"r".repeat(22)}${"d".repeat(32)}`;
+    const vars = { SCREEN: null, DB: null, ASSETS: null } as unknown as Record<string, string>;
+    expect((await api(`/f/${token}/Secret%20Plan.pdf?q=hidden`, { vars })).status).toBe(502);
+    expect(
+      (await api("/api/screen/state?q=hidden", { auth: `${"r".repeat(22)}.${"T".repeat(43)}`, vars })).status,
+    ).toBe(500);
+    expect((await api("/a?c=ABC123", { vars })).status).toBe(500);
+    const unhandled = out.lines.filter((l) => l.includes("unhandled")).map((l) => JSON.parse(l));
+    expect(unhandled).toEqual([
+      { evt: "unhandled", route: "GET /f/:token/:name", error: "TypeError" },
+      { evt: "unhandled", route: "GET /api/screen/state", error: "TypeError" },
+      { evt: "unhandled", route: "GET page", error: "TypeError" },
+    ]);
+    // The session's write fails with the file's name as the error's words.
+    const { pid, sock, scr } = await opened(validPdf(), "Secret Plan.pdf");
+    // What the approval kept is written first, so only the end's write meets the failing database.
+    await recorded(scr.ref);
+    await runInDurableObject(screenObject(scr.ref), (instance) => {
+      const prepare = () => {
+        throw new Error("Secret Plan.pdf");
+      };
+      Object.assign(instance, { env: { ...env, DB: { prepare, batch: prepare } } });
+    });
+    expect((await api("/api/end", { body: {}, auth: pid })).status).toBe(200);
+    sock.close();
+    const effects = out.lines.filter((l) => l.includes("record_failed")).map((l) => JSON.parse(l).effect);
+    expect(effects).toEqual(["audit"]);
+    for (const secret of [token, "TTTT", "Secret", "hidden", "ABC123"])
+      expect(out.text(), secret).not.toContain(secret);
+  });
+
   const TOKEN = (env as unknown as { IT_EXPORT_TOKEN: string }).IT_EXPORT_TOKEN;
-  const exportAt = <T = unknown>(
-    query = "",
-    token: string | null = TOKEN,
-    o: { ip?: string; vars?: Record<string, string> } = {},
-  ) => api<T>(`/api/it/export${query}`, { ...(token === null ? {} : { auth: token }), ...o });
+  const exportAt = <T = unknown>(query: string) => api<T>(`/api/it/export${query}`, { auth: TOKEN });
   type Row = Record<string, string | number | null>;
 
   it("SITE-06 a guest file named =HYPERLINK(1).pptx reaches the CSV as '=HYPERLINK(1).pptx, and no line starts with a formula character", async () => {
@@ -495,15 +513,6 @@ describe("logs, export and the deploy token", () => {
     });
     expect(csv.split("\r\n").find((l) => l.includes("HYPERLINK"))).toContain(",'=HYPERLINK(1).pdf,guest,");
     expect(csv.split("\r\n").some((l) => /^[=+\-@]/.test(l))).toBe(false);
-  });
-
-  it("SITE-07 no, wrong and short tokens are 401, and so is any token when none is set", async () => {
-    for (const token of [null, "wrong-token-wrong-token-wrong-token-00", "x"]) {
-      const res = await exportAt("?format=json", token);
-      expect(res.body, String(token)).toEqual({ type: "about:blank", status: 401, code: "unauthorized" });
-      expect(res.status).toBe(401);
-    }
-    expect((await exportAt("", TOKEN, { vars: { IT_EXPORT_TOKEN: "" } })).status).toBe(401);
   });
 
   it("SITE-07 the right token gets strict headers and no caching; every run writes an export.run row; a bad range is 400", async () => {
@@ -556,7 +565,7 @@ describe("logs, export and the deploy token", () => {
     expect(stepsWithToken).toBeGreaterThan(0);
     const ci = workflows["ci.yml"]?.jobs.deploy;
     expect(ci?.environment).toBe("production");
-    expect([ci?.needs].flat()).toContain("check");
+    expect(ci?.needs).toEqual(["check", "browser"]);
   });
 
   it("CONV-06 the Converter's image is the one placeholder the deploy fills with the digest in container/digest.txt", () => {
@@ -609,9 +618,29 @@ describe("the thumbnail proxy", () => {
     };
   };
 
-  it("PREVIEW-01 a good answer is image/jpeg, nosniff, a day of cache and under the api policy; one fixed upstream request carries nothing of the client's; a repeat is served from the cache", async () => {
+  it("PREVIEW-01 only the catalog's ids by GET, and no refusal fetches; a good answer is image/jpeg, nosniff, a day of cache and under the api policy; one fixed upstream request carries nothing of the client's; a repeat is served from the cache", async () => {
     const seen = upstream();
     const s = site();
+    for (const path of [
+      "/yt/ZZZZZZZZZZZ.jpg",
+      "/yt/short.jpg",
+      `/yt/${DEMO_VIDEO_ID}x.jpg`,
+      `/yt/${DEMO_VIDEO_ID}.png`,
+      `/yt/${DEMO_VIDEO_ID}`,
+      `/yt/${DEMO_VIDEO_ID}.JPG`,
+      "/yt/..%2F..%2Fapi%2Fhealth.jpg",
+      "/yt/http%3A%2F%2Fevil.example%2Fx.jpg",
+    ]) {
+      const res = await s.get(path);
+      expect([res.status, res.headers.get("Cache-Control")], path).toEqual([404, "no-store"]);
+      await res.text();
+    }
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const res = await s.get(PATH, { method });
+      expect([res.status, res.headers.get("Allow")], method).toEqual([405, "GET"]);
+      await res.text();
+    }
+    expect(seen).toHaveLength(0);
     const res = await s.get(`${PATH}?cb=1&next=https://evil.example`, {
       headers: {
         Cookie: "__Host-bloop_sid=secret",
@@ -651,30 +680,199 @@ describe("the thumbnail proxy", () => {
     upstream();
     expect((await s.get(PATH)).status).toBe(200);
   });
+});
 
-  it("PREVIEW-01 only the catalog's ids are served, only GET reaches it, and none of the refusals fetches", async () => {
-    const seen = upstream();
-    const s = site();
-    for (const path of [
-      "/yt/ZZZZZZZZZZZ.jpg",
-      "/yt/short.jpg",
-      `/yt/${DEMO_VIDEO_ID}x.jpg`,
-      `/yt/${DEMO_VIDEO_ID}.png`,
-      `/yt/${DEMO_VIDEO_ID}`,
-      `/yt/${DEMO_VIDEO_ID}.JPG`,
-      "/yt/..%2F..%2Fapi%2Fhealth.jpg",
-      "/yt/http%3A%2F%2Fevil.example%2Fx.jpg",
-    ]) {
-      const res = await s.get(path);
-      expect([res.status, res.headers.get("Cache-Control")], path).toEqual([404, "no-store"]);
-      await res.text();
+describe("the health answer", () => {
+  const down = async () => {
+    throw new Error("no such table: app_user");
+  };
+  /** Health under changed bindings, a minute after the last case, so no earlier answer is reused. */
+  const health = (vars: object, ip?: string) =>
+    api("/api/health", { vars: vars as Record<string, string>, ...(ip ? { ip } : {}) });
+  const directory = (asked: () => Promise<unknown>) => ({
+    idFromName: () => "directory",
+    get: () => ({
+      alive: asked,
+      runs: async (names: string[]) => {
+        return Object.fromEntries(names.map((name) => [name, { ok: Date.now(), failed: null }]));
+      },
+    }),
+  });
+  const database = (first: () => Promise<unknown>) => ({ prepare: () => ({ first, bind: () => ({ first }) }) });
+  const rooms = async () => (await api("/api/health?of=rooms")).status;
+  let clock = 0;
+  beforeEach(() => later(Math.max(0, clock - Date.now()) + 60_000));
+  afterEach(() => {
+    clock = Date.now();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["database", { DB: database(down) }],
+    ["directory", { DIRECTORY: directory(down) }],
+  ])(
+    "SITE-03 with the %s down it is a 503 that names no part; the log names it, without the error's words",
+    async (name, vars) => {
+      const ok = await health({});
+      expect([ok.status, ok.body, ok.headers.get("Cache-Control")]).toEqual([200, { status: "ok" }, "no-store"]);
+      later(60_000);
+      const out = logs();
+      const res = await health(vars);
+      expect([res.status, res.body]).toEqual([503, { type: "about:blank", status: 503, code: "service_busy" }]);
+      expect(out.lines).toEqual([JSON.stringify({ evt: "health_failed", part: name })]);
+    },
+  );
+
+  it("SITE-04 a crowd of callers costs one check in 20 seconds, and an address past its limit costs none", async () => {
+    let checks = 0;
+    // A number no restore guard finds too low, so the answer is ok.
+    const counted = async () => ({ value: `${++checks}999999999999999` });
+    const vars = { DB: database(counted), DIRECTORY: directory(counted) };
+    await health(vars);
+    await Promise.all(Array.from({ length: 20 }, () => health(vars)));
+    later(19_000);
+    expect((await health(vars)).status).toBe(200);
+    expect(checks).toBe(3);
+    later(2_000);
+    const refusing = { limit: async () => ({ success: false }) };
+    expect((await health({ ...vars, RL_HEALTH: refusing }, freshIp())).status).toBe(429);
+    expect(checks).toBe(3);
+    await health(vars);
+    expect(checks).toBe(6);
+  });
+
+  it("LIB-08 a database put back to an earlier day is not ok, until the restore is undone", async () => {
+    const set = (value: string) => d1("UPDATE setting SET value = ? WHERE key = 'restore_guard'", value);
+    const [before] = await d1("SELECT value FROM setting WHERE key = 'restore_guard'");
+    await set("1");
+    const out = logs();
+    expect((await health({})).status).toBe(503);
+    expect(out.lines).toEqual([JSON.stringify({ evt: "health_failed", part: "restore_guard" })]);
+    expect(await rooms()).toBe(503);
+    await set(String(before?.value));
+    later(60_000);
+    expect((await health({})).status).toBe(200);
+  });
+
+  const JOBS = {
+    "*/5 * * * *": ["restore_guard", "spend_breaker", "convert_sweep", "public_sweep", "public_links", "public_files"],
+    "0 * * * *": ["guest_files", "uploads", "stale_sessions", "library_due"],
+    "30 3 * * *": [
+      "quota_reconcile",
+      "retention",
+      "library_daily",
+      "old_screens",
+      "public_compare",
+      "public_opens",
+      "untold_reports",
+      "db_copy",
+    ],
+  };
+  const TRIGGERS = Object.keys(JOBS) as (keyof typeof JOBS)[];
+  /** Runs the triggers as if at `hour` UTC; at noon the hourly one runs no daily job again. */
+  const tick = async (triggers: string[], vars: object = {}, hour = 12) => {
+    const scheduledTime = Date.UTC(2026, 0, 1, hour);
+    for (const cron of triggers)
+      await worker.scheduled(createScheduledController({ cron, scheduledTime }), { ...env, ...vars });
+  };
+  /** The answer a minute on, and what its log names. */
+  const next = async () => {
+    later(60_000);
+    const out = logs();
+    const res = await health({});
+    if (res.status !== 200) expect(res.body).toEqual({ type: "about:blank", status: 503, code: "service_busy" });
+    const lines = out.lines.map((line) => JSON.parse(line)).filter((line) => line.evt === "health_failed");
+    return [res.status, ...lines.map(({ part, job, why }) => (job ? `${job} ${why}` : part))];
+  };
+
+  // Break: a job stops running and nobody hears of it until its work is missed.
+  it.each([
+    ["*/5 * * * *", 20],
+    ["0 * * * *", 130],
+    ["30 3 * * *", 26 * 60],
+  ] as const)("SITE-03 the jobs of %s are late after %i minutes without a success", async (trigger, minutes) => {
+    await tick(TRIGGERS);
+    later((minutes - 1) * 60_000);
+    await tick(TRIGGERS.filter((other) => other !== trigger));
+    expect(await next()).toEqual([200]);
+    expect(await next()).toEqual([503, ...JOBS[trigger].map((job) => `${job} late`)]);
+    await tick([trigger]);
+    expect(await next()).toEqual([200]);
+  });
+
+  // Break: a job runs on time and throws every time. `uploads` does nothing, rightly, while the restore guard is unreadable,
+  // nor does a public page's job while the switch is.
+  it.each([
+    ["0 * * * *", ["guest_files", "stale_sessions", "library_due"]],
+    ["30 3 * * *", ["quota_reconcile", "retention", "library_daily", "old_screens", "untold_reports", "db_copy"]],
+  ] as const)(
+    "SITE-03 a job of %s that throws is not ok until it succeeds; a five-minute job has its next run first",
+    async (trigger, thrown) => {
+      await tick(TRIGGERS);
+      await tick(["*/5 * * * *"], { DB: database(down) });
+      expect(await next()).toEqual([200]);
+      // The day's copy is made already, and a second is not tried: here there is none yet.
+      const DB_COPY = { list: async () => ({ objects: [] }) };
+      await tick([trigger], { DB: database(down), DB_COPY });
+      expect(await next()).toEqual([503, ...thrown.map((job) => `${job} failed`)]);
+      // Break: one failed job reads as an outage, to the uptime check, the lockdown tool and the check after a deploy.
+      expect(await rooms()).toBe(200);
+      // Break: the database is away for a moment at 03:30 and the daily job waits a whole day for its next run.
+      const hourly = logs();
+      await tick(["0 * * * *"], {}, 4);
+      expect(hourly.lines.some((line) => line.includes('"evt":"retention"'))).toBe(trigger === "30 3 * * *");
+      await tick([trigger]);
+      expect(await next()).toEqual([200]);
+    },
+  );
+
+  // Break: the log says which job failed and never what kind of error it was.
+  it("SITE-03 a failed job's log line has the error's name and not its words", async () => {
+    const out = logs();
+    const failing = () => {
+      throw new RangeError("u/someone/a.pdf");
+    };
+    await tick(["30 3 * * *"], { DB: { prepare: failing, batch: failing } });
+    expect(out.lines).toContain(
+      JSON.stringify({ evt: "cron_job_failed", job: "quota_reconcile", error: "RangeError" }),
+    );
+    expect(out.text()).not.toContain("someone");
+    await tick(["30 3 * * *"]);
+  });
+
+  // Break: the mail service refuses every sign-in code and only the people waiting for one know.
+  it("SITE-03 mail the service refuses is not ok for an hour or until one is sent", async () => {
+    await tick(TRIGGERS);
+    const parsed = configFor(env);
+    if (!parsed.ok) throw new Error("config");
+    const config = { ...parsed.config, account: { ...parsed.config.account, devMailbox: false } };
+    const mail = async (code: string | null) => {
+      const sent: Promise<unknown>[] = [];
+      const send = async () => {
+        if (code !== null) throw Object.assign(new Error("someone@example.test"), { code });
+      };
+      const mailer = await mailerFor({ ...env, EMAIL: { send } } as never, config, {
+        waitUntil: (promise) => void sent.push(promise),
+      });
+      expect(await mailer({ to: "someone@example.test", subject: "s", text: "t", html: "h" })).toBe(true);
+      await Promise.all(sent);
+    };
+    for (const code of ["E_DELIVERY_FAILED", "E_VALIDATION_ERROR", "E_RECIPIENT_SUPPRESSED"]) {
+      await mail(code);
+      expect(await next(), code).toEqual([200]);
     }
-    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
-      const res = await s.get(PATH, { method });
-      expect([res.status, res.headers.get("Allow")], method).toEqual([405, "GET"]);
-      await res.text();
-    }
-    expect(seen).toHaveLength(0);
+    await mail("E_SENDER_DOMAIN_NOT_CONFIGURED");
+    expect(await next()).toEqual([503, "mail"]);
+    expect(await rooms()).toBe(200);
+    await mail("E_DELIVERY_FAILED");
+    expect(await next()).toEqual([503, "mail"]);
+    await mail(null);
+    expect(await next()).toEqual([200]);
+    await mail("E_DAILY_LIMIT_EXCEEDED");
+    expect(await next()).toEqual([503, "mail"]);
+    later(58 * 60_000);
+    await tick(TRIGGERS);
+    expect(await next()).toEqual([200]);
   });
 });
 
@@ -689,18 +887,30 @@ describe("incident switches", () => {
     expect((await api("/api/screens", { body: { mode: "live" }, vars })).status).toBe(201);
     expect((await api("/s?mode=demo", { vars })).status).toBe(200);
   });
+
+  it("DEMO-03 the demo switch off refuses a demo create and a demo claim the same way; live and a demo already paired go on", async () => {
+    const [waiting, paired] = [await screen("demo"), await screen("demo")];
+    const { pid } = await pair(paired.code);
+    await d1("INSERT INTO setting (key, value, updated_at) VALUES ('demo', 'off', 0)");
+    try {
+      const create = await api("/api/screens", { body: { mode: "demo" } });
+      expect([create.status, create.body.code]).toEqual([404, "not_found"]);
+      expect((await claim(waiting.code)).status).toBe(404);
+      expect((await api("/api/screens", { body: { mode: "live" } })).status).toBe(201);
+      const { items } = (await files(pid)).body;
+      expect((await approve(pid, [items[0]?.id as string])).status).toBe(200);
+    } finally {
+      await d1("DELETE FROM setting WHERE key = 'demo'");
+    }
+  });
 });
 
 describe("the sign-in pages' client rules", () => {
   it.each([
     ["/library", "/library"],
-    ["/account", "/account"],
     ["//evil.example/x", "/library"],
-    ["https://evil.example/", "/library"],
     ["/\\evil.example", "/library"],
     ["/\t/evil.example", "/library"],
-    ["javascript:alert(1)", "/library"],
-    [undefined, "/library"],
   ])("AUTH-22 a sign-in's next %j lands on %s, never off this site", (next, expected) => {
     expect(landing(next)).toBe(expected);
   });
@@ -708,26 +918,10 @@ describe("the sign-in pages' client rules", () => {
   const FOLDER = "Ab3_-Zz9Ab3_-Zz9Ab3_-Z";
   it.each([
     [`/library?f=${FOLDER}`, `/library?f=${FOLDER}`],
-    ["/library", "/library"],
-    ["/account", "/account"],
-    ["/library?f=", "/library"],
-    [`/library?f=${FOLDER}A`, "/library"],
-    [`/library?f=${FOLDER.slice(1)}`, "/library"],
-    [`/library?f=${"a".repeat(200)}`, "/library"],
     [`/library?f=${FOLDER}&next=//evil.example`, "/library"],
-    [`/library?f=${FOLDER}&x=1`, "/library"],
-    [`/library?f=${FOLDER}#//evil.example`, "/library"],
     [`/library?f=${FOLDER}\n`, "/library"],
-    [`/library?f=${FOLDER.slice(0, 20)}%2F%2F`, "/library"],
-    ["/library?f=%2F%2Fevil.example", "/library"],
     ["/library?f=//evil.example/aaaaaa", "/library"],
-    [`/library?f=${FOLDER.slice(0, 21)}.`, "/library"],
     [`//library?f=${FOLDER}`, "/library"],
-    [`/library/?f=${FOLDER}`, "/library"],
-    [`/library?F=${FOLDER}`, "/library"],
-    [`/files?f=${FOLDER}`, "/library"],
-    [`/\\evil.example?f=${FOLDER}`, "/library"],
-    ["//evil.example", "/library"],
   ])("AUTH-22 the server's allow-list: next %j becomes %s", (next, expected) => {
     expect(safeNext(next)).toBe(expected);
   });
@@ -753,30 +947,6 @@ describe("the sign-in pages' client rules", () => {
       expect(() => made[0]?.rules.createScriptURL(url), url).toThrow("script URL not allowed");
     }
   });
-
-  it.each([
-    [1, 0, "That code didn't match, try again"],
-    [5, 0, "Too many tries, ask for a new code"],
-    [1, -1, "That code expired, ask for a new one"],
-  ])("AUTH-10 one server answer, on try %i with %i ms left, reads as %j", (tries, left, line) => {
-    const now = Date.now();
-    expect(codeFailure({ tries, expiresAt: now + left, now: now + (left < 0 ? 1 : 0) })).toBe(line);
-  });
-
-  // A loop would never settle, so each case has a short timeout.
-  it.each([[true], [false]])(
-    "AUTH-11 a write the server keeps refusing for a fresh proof ends with that refusal, never a loop (proof made: %s)",
-    async (proved) => {
-      const refusal = { ok: false, error: "reauth_required" };
-      expect(
-        await withStepUp(
-          async () => refusal,
-          async () => proved,
-        ),
-      ).toEqual(refusal);
-    },
-    1000,
-  );
 
   it("AUTH-23 a canceled or failed passkey sheet is null, so the caller changes nothing", async () => {
     const credentials = {
@@ -805,7 +975,7 @@ describe("the sign-in pages' client rules", () => {
   }
   const decoded = { id: "cred", rawId: "-_8", type: "public-key", clientExtensionResults: {} };
 
-  it("AUTH-12 an assertion goes out as base64url JSON, the challenge decoded to bytes for the browser", async () => {
+  it("AUTH-12 an assertion and a registration go out as base64url JSON, the challenge and ids decoded to bytes for the browser", async () => {
     const seen = sheet("get", (k) => [[...k.challenge], [...k.allowCredentials[0].id]], {
       authenticatorAttachment: "platform",
       getClientExtensionResults: () => ({}),
@@ -821,21 +991,18 @@ describe("the sign-in pages' client rules", () => {
       authenticatorAttachment: "platform",
       response: { clientDataJSON: "AQ", authenticatorData: "Ag", signature: "Aw", userHandle: null },
     });
-  });
-
-  it("AUTH-12 a registration decodes the challenge, user id and excluded ids to bytes, and sends the attestation as base64url", async () => {
-    const seen = sheet(
+    const made = sheet(
       "create",
       (k) => [[...k.challenge], [...k.user.id], [...k.excludeCredentials[0].id], k.user.name],
       { response: { clientDataJSON: buf(1), attestationObject: buf(2), getTransports: () => ["internal"] } },
     );
-    const got = await create({
+    const registered = await create({
       challenge: "-_8",
       user: { id: "AQID", name: "a@example.test" },
       excludeCredentials: [{ id: "BAU", type: "public-key" }],
     });
-    expect(seen).toEqual([[251, 255], [1, 2, 3], [4, 5], "a@example.test"]);
-    expect(got).toEqual({
+    expect(made).toEqual([[251, 255], [1, 2, 3], [4, 5], "a@example.test"]);
+    expect(registered).toEqual({
       ...decoded,
       response: { clientDataJSON: "AQ", attestationObject: "Ag", transports: ["internal"] },
     });

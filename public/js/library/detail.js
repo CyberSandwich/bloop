@@ -2,25 +2,37 @@
 // for several items a stack of their pictures and their total; for a failed file its card. Both draw it the same way.
 /** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
+import { fontsWarning } from "../core/copy-fonts.js";
 import { F } from "../core/copy-library.js";
 import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
 import { loader, setProgress } from "../core/loader.js";
+import { nameParts } from "../core/name.js";
 import { toast } from "../core/toast.js";
 import { el, icon } from "../core/ui.js";
+import { warnCard } from "../core/warn-card.js";
 import { playerOf } from "../shared/links.js";
 import { sizeLabel } from "../shared/units.js";
 import { register } from "./commands.js";
-import { bytesOf, infoRows } from "./info.js";
+import { infoRows } from "./info.js";
+import { actsOf, failing, retries } from "./item-acts.js";
 import { linkRows } from "./link-info.js";
 import { picture } from "./list.js";
 import { bigTile, boxMedia, hasPic } from "./media.js";
 import { MENU_ICONS } from "./menu-icons.js";
 import { isLink } from "./tree.js";
 
-/** @param {string} shown @param {string} [full] */
-const copyable = (shown, full = shown) =>
-  el("button", { class: "fm-copy", type: "button", "data-act": "copy-text", "data-arg": full, title: V.copy }, [shown]);
+/** A tablet's or a phone's window, as library-pane.css has it: a row there is too low for a finger. */
+const SMALL = "(pointer: coarse), (max-width: 1023.98px)";
+/** @param {string} shown @param {string} [_full] @param {string} [ext] */
+const plain = (shown, _full, ext) => el("span", {}, nameParts(shown, ext));
+/** @param {string} shown @param {string} [full] @param {string} [ext] */
+const copyable = (shown, full = shown, ext = "") =>
+  el(
+    "button",
+    { class: "fm-copy", type: "button", "data-act": "copy-text", "data-arg": full, title: V.copyValue(shown) },
+    nameParts(shown, ext),
+  );
 
 register([
   {
@@ -29,7 +41,7 @@ register([
     keys: [],
     when: (_s, arg) => arg !== undefined,
     run: (arg) =>
-      void navigator.clipboard.writeText(arg ?? "").then(
+      void (navigator.clipboard?.writeText(arg ?? "") ?? Promise.reject()).then(
         () => toast({ title: V.copied, body: "", tone: "success", icon: MENU_ICONS.copy }),
         () => toast({ title: V.copyFailed, body: "", tone: "error" }),
       ),
@@ -54,17 +66,10 @@ const stack = (items) =>
     items.slice(0, 3).map((it) => el("span", {}, hasPic(it) ? picture(it) : [bigTile(it)])),
   );
 
-/** Retries asked this visit, by file id: how many, and the ones running (the card stays up while they do). */
-export const retries = {
-  tried: new Map(/** @type {[string, number][]} */ ([])),
-  running: new Set(/** @type {string[]} */ ([])),
-};
-
-/** Whether a file's failed card is up: it failed, or a retry of it is running. @param {Item} it */
-export const failing = (it) => it.status === "failed" || retries.running.has(it.id);
-
-/** The line under a failed file's title: the user's fix where there is one, else ours. @param {Item} it */
-export const failLine = (it) => V.failWhy[it.code ?? ""] ?? V.failedOurs;
+/** The line under a failed file's title: the user's fix where there is one, else ours. In a chooser a refused file's code is
+ * its reason in words already. @param {Item} it @param {boolean} [chooser] */
+export const failLine = (it, chooser) =>
+  V.failWhy[it.code ?? ""] ?? (chooser && it.code?.includes(" ") ? it.code : V.failedOurs);
 
 /** A running retry's button: its progress, over the upload's fill. @param {Item} it */
 function retryBar(it) {
@@ -77,33 +82,38 @@ function retryBar(it) {
   ]);
 }
 
-/**
- * A failed file's card: what it says, and Retry (its progress while it runs). On desktop Download goes before them; in
- * the phone's sheet it is the floating bar's, so Get Help takes its place.
- * @param {Item} it @param {boolean} [sheet]
- */
-export function failCard(it, sheet = false) {
+/** What to know of a file that works all the same: what its row says it waits for, that it waits to be prepared, or its deck misses fonts. @param {Item} it @param {State} s @returns {HTMLElement[]} */
+export function warning(it, { chooser, waits }) {
+  const wait = waits?.get(it.id);
+  const held = V.heldWhy[it.code ?? ""];
+  // The chooser says the fonts of what is ticked over its Approve (phone/warnings.js).
+  const fonts = chooser ? null : fontsWarning(it.fonts ?? []);
+  return [...(wait ? [warnCard(wait)] : []), ...(held ? [warnCard(V.held, held)] : fonts ? [warnCard(...fonts)] : [])];
+}
+
+/** One of the failed card's buttons; a running retry's shows its progress. @param {Item} it @param {import("./item-acts.js").Act} act */
+function failButton(it, { id, label }) {
+  if (id === "retry" && retries.running.has(it.id)) return retryBar(it);
+  const look = id === "retry" ? "primary" : "secondary";
   // The row menu's Get Help glyph (support mails a person), so the command looks the same everywhere.
-  const help = el("button", { class: "btn secondary", type: "button", "data-act": "support", "data-arg": it.id }, [
-    icon(MENU_ICONS.mail),
-    V.getHelp,
-  ]);
-  const running = retries.running.has(it.id);
-  const retry = running
-    ? retryBar(it)
-    : el("button", { class: "btn primary", type: "button", "data-act": "retry", "data-arg": it.id }, [V.retry]);
-  const download = el("button", { class: "btn secondary", type: "button", "data-act": "download", "data-arg": it.id }, [
-    V.download,
-  ]);
+  const mark = id === "support" ? [icon(MENU_ICONS.mail)] : [];
+  return el("button", { class: `btn ${look}`, type: "button", "data-act": id, "data-arg": it.id }, [...mark, label]);
+}
+
+/**
+ * A failed file's card: what it says, over what can be done. In the phone's sheet Download is the floating bar's.
+ * @param {Item} it @param {{trash?: boolean, bare?: boolean, sheet?: boolean}} [where]
+ */
+export function failCard(it, { trash = false, bare = false, sheet = false } = {}) {
+  const acts = actsOf(it, { trash, bare }).filter((a) => !(sheet && a.id === "download"));
+  // Two halves keep the primary at the right.
+  if (sheet) acts.reverse();
+  const buttons = acts.map((a) => failButton(it, a));
   // After a retry the card says it ran: back unchanged, it would read as if nothing happened.
-  const tries = running ? 0 : (retries.tried.get(it.id) ?? 0);
+  const tries = retries.running.has(it.id) ? 0 : (retries.tried.get(it.id) ?? 0);
   return el("div", { class: "fm-fix glass" }, [
-    el("div", { class: "fm-why" }, [
-      el("p", { class: "fm-fail" }, [F.failed]),
-      ...(tries ? [el("p", { class: "small fm-tried" }, [V.retried(tries)])] : []),
-      el("p", { class: "small" }, [failLine(it)]),
-    ]),
-    el("div", { class: "fm-fixb" }, sheet ? [help, retry] : [download, retry, help]),
+    warnCard(F.failed, ...(tries ? [V.retried(tries)] : []), failLine(it, bare)),
+    ...(buttons.length ? [el("div", { class: "fm-fixb" }, buttons)] : []),
   ]);
 }
 
@@ -137,30 +147,36 @@ export function detail(s, { sheet = false, repaint }) {
   const [it] = items;
   if (!tree || !it) return [];
   if (items.length > 1) {
-    const total = items.reduce((n, item) => n + bytesOf(tree, item), 0);
+    const total = items.reduce((n, item) => n + item.bytes, 0);
     return [
       el("div", { class: "fm-media" }, [stack(items)]),
       el("div", { class: "fm-info" }, [
         el("h2", {}, [V.selected(V.nItems(items.length))]),
-        el("p", { class: "small" }, [V.inTotal(sizeLabel(total))]),
+        // A public page may not know every size.
+        ...(Number.isNaN(total) ? [] : [el("p", { class: "small" }, [V.inTotal(sizeLabel(total))])]),
       ]),
     ];
   }
-  const rows = isLink(it) ? linkRows(it, s.now, s.answer) : infoRows(tree, it, s.now);
+  const rows = isLink(it) ? linkRows(it, s.now, s.answer) : infoRows(tree, it, s.now, s.rootName);
   // A failed file on the phone: its card leads the sheet in the tile's place (the red tile says only what the card does).
   const lead =
-    failing(it) && sheet ? failCard(it, true) : boxOf(it, boxMedia(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
-  const held = V.heldWhy[it.code ?? ""];
+    failing(it) && sheet
+      ? failCard(it, { trash: s.view === "trash", bare: s.bare, sheet })
+      : boxOf(it, boxMedia(it, { sheet, slide: s.slide[it.id] ?? 0, repaint }));
+  // The pane says it in the card under it (pane.js); a sheet has none, nor has a list with no library behind it.
+  const warn = sheet || s.bare ? warning(it, s) : [];
+  // Where files are only chosen all is plain text: nothing to copy on the way to Approve.
+  const says = s.bare || matchMedia(SMALL).matches ? plain : copyable;
   return [
     lead,
     el("div", { class: "fm-info" }, [
-      el("h2", {}, [copyable(it.name)]),
-      ...(held ? [el("p", { class: "small" }, [held])] : []),
+      el("h2", {}, [(s.bare ? plain : copyable)(it.name, it.name, it.ext)]),
       el(
         "dl",
         {},
-        rows.flatMap(([label, value, full]) => [el("dt", {}, [label]), el("dd", {}, [copyable(value, full)])]),
+        rows.flatMap(([label, value, full]) => [el("dt", {}, [label]), el("dd", {}, [says(value, full)])]),
       ),
     ]),
+    ...(warn.length ? [el("div", { class: "fm-fix glass" }, warn)] : []),
   ];
 }

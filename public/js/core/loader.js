@@ -1,4 +1,4 @@
-// The one loading part.
+// The one loading part. Whoever shows one brings its sheet, loader.css.
 import { el } from "./ui.js";
 
 /** @param {string} label @param {string | null} thumb a same-origin thumbnail, or none */
@@ -23,7 +23,7 @@ export function setBusy(panel, on, label) {
 }
 
 /**
- * A button held while its work runs (components.css .is-held): its own progress bar, the loader's fill under `label`,
+ * A button held while its work runs (loader.css .is-held): its own progress bar, the loader's fill under `label`,
  * the share in its name (a button's inner parts are not read out, so the progressbar's own value would be lost). Made
  * once, then moved in place, so the fill glides; the caller lets it go by setting the button's words again.
  * @param {HTMLElement} button @param {string} label @param {number} fraction 0 to 1

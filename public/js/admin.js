@@ -1,88 +1,114 @@
-// Admin (/admin): the tabs, and the Invites tab itself (create, resend and revoke; the other tabs are admin/*.js). The
-// link of a new or resent invite shows once, in a copy frame, and a failed mail never blocks the admin. A read or write
+// Admin (/admin): its sections, and Invites itself (create, resend and revoke; the others are admin/*.js). The
+// link of a new or resent invite shows once, under the form, and a failed mail never blocks the admin. A read or write
 // answered `reauth_required` asks for a fresh proof (stepup).
 
-import { action, table, when } from "./auth/cards.js";
+import { action, chip, fault, more, note, redraw, row } from "./auth/cards.js";
 import { api, read, withProof } from "./auth/net.js";
-import { refusalLine } from "./auth/rules.js";
-import { COPY } from "./core/copy-auth.js";
-import { ariaFlag, byId, setText } from "./core/ui.js";
+import { mountSections } from "./auth/sections.js";
+import { SET } from "./auth/setting-icons.js";
+import { MAIL } from "./auth/way.js";
+import { afterPaint } from "./core/after-paint.js";
+import { INVITES, SECTION_NAMES } from "./core/copy-invites.js";
+import { fieldError } from "./core/field-error.js";
+import { byId, el, lostFocus, setText } from "./core/ui.js";
+import { CHROME_ICONS } from "./library/chrome-icons.js";
+import { dateLabel } from "./shared/date.js";
 
 const form = byId("invite-form");
 const email = /** @type {HTMLInputElement} */ (byId("invite-email"));
 const send = /** @type {HTMLButtonElement} */ (byId("send"));
-const errorLine = byId("invite-error");
 const created = byId("created");
+const list = byId("list");
 const link = /** @type {HTMLInputElement} */ (byId("created-link"));
-/** @type {{id: string, email: string, status: string, expiresAt: number}[]} */
-let invites = [];
 let key = "";
+/** The other sections are read once Invites came: where the proof is due, it is asked for once. */
+let filled = false;
 
-/** @param {string} text */
-function showError(text) {
-  setText(byId("invite-error-text"), text);
-  errorLine.classList.toggle("is-on", text !== "");
-  ariaFlag(email, "aria-invalid", text !== "");
-}
-const refusal = (/** @type {string} */ error) =>
-  error === "invite_cap" ? COPY.inviteCap : refusalLine(error, COPY.actionFailed);
-/** The list and its rows have their own line, apart from the address field's. @param {string} text */
-const listError = (text) => {
-  setText(byId("list-error"), text);
-  byId("list-error").hidden = text === "";
-};
+const showError = fieldError(email);
 
-function render() {
-  byId("empty").hidden = invites.length > 0;
-  byId("list").hidden = invites.length === 0;
-  byId("list").replaceChildren(
-    table(
-      ["Email", "Status", "Expires", "Actions"],
-      invites.map((invite) => [
-        [invite.email],
-        [invite.status.charAt(0).toUpperCase() + invite.status.slice(1)],
-        [when(invite.expiresAt)],
-        invite.status === "open"
-          ? [
-              action(COPY.resend, "admin-invite-resend", () => resend(invite.id)),
-              action(COPY.revoke, "admin-invite-revoke", () => revoke(invite.id)),
-            ]
-          : [],
-      ]),
-    ),
-  );
+const TONES = /** @type {Record<string, "mint" | "rose">} */ ({ accepted: "mint", revoked: "rose" });
+/** @param {{id: string, email: string, status: string, expiresAt: number}} invite */
+function face({ id, email, status, expiresAt }) {
+  const [open, late, day] = [status === "open", status === "expired", dateLabel(expiresAt)];
+  return row({
+    key: id,
+    mark: MAIL,
+    name: email,
+    // The date is when it runs out, which says nothing of one that was used or revoked.
+    line: open ? INVITES.expires(day) : late ? INVITES.expired(day) : "",
+    // One that waits is as it should be: its line says enough.
+    chips: [!open && chip(status.charAt(0).toUpperCase() + status.slice(1), TONES[status] ?? "")],
+    end: [
+      (open || late) && action(INVITES.resend, "admin-invite-resend", () => resend(id)),
+      open &&
+        more(INVITES.more, email, [
+          {
+            label: INVITES.revoke,
+            feature: "admin-invite-revoke",
+            icon: "circle-x",
+            danger: true,
+            run: () => revoke(id),
+          },
+        ]),
+    ],
+  });
 }
 
 /** @param {{link: string, mailed: boolean}} made */
 function reveal(made) {
   link.value = made.link;
-  setText(byId("created-line"), made.mailed ? COPY.inviteLink : COPY.inviteUnmailed);
+  setText(byId("created-line"), made.mailed ? INVITES.inviteLink : INVITES.inviteUnmailed);
   created.hidden = false;
   link.select();
 }
 
+/** The sections' words: asked for once the page is idle, and beside the sections, which would else ask after they came. */
+const words = () => void import("./core/copy-admin.js").catch(() => {});
+afterPaint(words);
+
+function fill() {
+  if (filled) return;
+  filled = true;
+  words();
+  for (const part of parts) part.fill();
+}
+
+/** @returns {Promise<unknown>} */
 async function load() {
   const res = await read("/api/admin/invites");
-  if (!res.ok) return listError(COPY.loadFailed);
-  listError("");
-  invites = res.value.invites;
-  const { open, members, cap } = res.value.usage;
-  byId("cap").hidden = cap === null;
-  if (cap !== null) setText(byId("cap"), COPY.cap(open + members, cap));
-  render();
+  if (!res.ok) {
+    // A proof that was not given holds them all: one place asks for it.
+    if (/** @type {string} */ (res.error) !== "reauth_required") fill();
+    return fault(list, res, load, INVITES.title, INVITES.proof);
+  }
+  const { invites, usage } = res.value;
+  const places = usage.cap === null ? [] : [note(INVITES.cap(usage.open + usage.members, usage.cap))];
+  redraw(list, [
+    el("div", { class: "card" }, [...(invites.length ? invites.map(face) : [note(INVITES.none)]), ...places]),
+  ]);
+  fill();
 }
 
 /** @param {() => ReturnType<typeof api.call>} call @param {(value: any) => void} [after] */
 async function change(call, after) {
   const res = await withProof(call);
   if (res.ok) after?.(res.value);
-  else listError(refusal(res.error));
+  else {
+    const error = /** @type {string} */ (res.error);
+    const { failed } = await import("./auth/notify.js");
+    failed(res, error === "reauth_required" ? INVITES.proof : INVITES.fails[error]);
+    // The list is behind the same proof: read now, it would ask again for what was just put away.
+    if (error === "reauth_required") return;
+  }
   await load();
 }
 const resend = (/** @type {string} */ id) =>
   change(() => api.call("POST", `/api/admin/invites/${encodeURIComponent(id)}/resend`, { body: {} }), reveal);
-const revoke = (/** @type {string} */ id) =>
-  change(() => api.call("DELETE", `/api/admin/invites/${encodeURIComponent(id)}`));
+async function revoke(/** @type {string} */ id) {
+  const { ask } = await import("./core/ask.js");
+  const answer = await ask({ title: INVITES.revokeAsk, line: INVITES.revokeLine, action: INVITES.revoke, rose: true });
+  if (answer !== null) await change(() => api.call("DELETE", `/api/admin/invites/${encodeURIComponent(id)}`));
+}
 
 email.addEventListener("input", () => {
   send.disabled = email.value === "" || !email.validity.valid;
@@ -95,12 +121,21 @@ form.addEventListener("submit", async (e) => {
   if (send.disabled) return;
   send.disabled = true;
   key ||= crypto.randomUUID();
+  // As it was sent, however long the proof takes.
+  email.readOnly = true;
   const address = email.value.trim();
   const res = await withProof(() =>
     api.call("POST", "/api/admin/invites", { body: { email: address }, headers: { "Idempotency-Key": key } }),
   );
-  send.disabled = false;
-  if (!res.ok) return showError(refusal(res.error));
+  send.disabled = email.readOnly = false;
+  if (!res.ok) {
+    if (lostFocus()) send.focus();
+    // About the address, or about something else.
+    const words = INVITES.fails[res.error];
+    if (words) showError(words);
+    else (await import("./auth/notify.js")).failed(res);
+    return;
+  }
   key = "";
   email.value = "";
   send.disabled = true;
@@ -111,61 +146,32 @@ byId("copy").addEventListener("click", async () => {
   link.select();
   try {
     await navigator.clipboard.writeText(link.value);
-    setText(byId("copy"), COPY.copied);
-    setTimeout(() => setText(byId("copy"), COPY.copy), 2000);
+    setText(byId("copy"), INVITES.copied);
+    setTimeout(() => setText(byId("copy"), INVITES.copy), 2000);
   } catch {
     // no clipboard: the link is selected, so the system's own copy takes it
   }
 });
 
-// The tabs (WAI-ARIA APG, automatic activation): one tab stop, arrows move between tabs, a tab's module loads on its
-// first use and draws again each time the tab is chosen. `#reports` (the new-report mail's link) opens that tab.
-const TABS = ["invites", "status", "spend", "settings", "members", "reports"];
-/** @type {Record<string, () => Promise<{mount: (host: HTMLElement) => Promise<void>}>>} */
-const MODULES = {
-  status: () => import("./admin/status.js"),
-  spend: () => import("./admin/spend.js"),
-  settings: () => import("./admin/settings.js"),
-  members: () => import("./admin/members.js"),
-  reports: () => import("./admin/reports.js"),
-};
-
-/** @param {string} id @param {boolean} [focus] */
-function select(id, focus = false) {
-  for (const name of TABS) {
-    const tab = byId(`tab-${name}`);
-    tab.setAttribute("aria-selected", String(name === id));
-    tab.tabIndex = name === id ? 0 : -1;
-    byId(name).hidden = name !== id;
-  }
-  if (focus) byId(`tab-${id}`).focus();
-  // On a phone the strip is wider than the screen: the open tab is always in sight.
-  const [strip, tab] = [byId("tablist"), byId(`tab-${id}`)];
-  strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
-  history.replaceState(null, "", `#${id}`);
-  MODULES[id]?.().then((tab) => tab.mount(byId(id)));
-}
-
-byId("tablist").addEventListener("click", (e) => {
-  const id = /** @type {HTMLElement} */ (e.target).closest("[role=tab]")?.id.slice("tab-".length);
-  if (id) select(id);
+// The sections: each but Invites is a module of its own.
+/** @type {[string, string, import("./types.js").IconPart[], (() => Promise<{mount: (host: HTMLElement) => Promise<unknown>}>)?][]} */
+const SECTIONS = [
+  ["invites", INVITES.title, MAIL],
+  ["members", SECTION_NAMES.members, SET.user, () => import("./admin/members.js")],
+  ["reports", SECTION_NAMES.reports, SET.flag, () => import("./admin/reports.js")],
+  ["public", SECTION_NAMES.publicPages, CHROME_ICONS.globe, () => import("./admin/public.js")],
+  ["spend", SECTION_NAMES.spend, SET.money, () => import("./admin/spend.js")],
+  ["usage", SECTION_NAMES.usage, SET.chart, () => import("./admin/usage.js")],
+  ["settings", SECTION_NAMES.settings, SET.sliders, () => import("./admin/settings.js")],
+];
+const parts = SECTIONS.map(([id, name, mark, part]) => {
+  const host = part ? el("div", {}) : byId("invite");
+  return { id, name, mark, kids: [host], fill: () => void part?.().then((m) => m.mount(host)) };
 });
-byId("tablist").addEventListener("keydown", (e) => {
-  const at = TABS.findIndex((name) => byId(`tab-${name}`) === document.activeElement);
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  const to =
-    e.key === "Home"
-      ? 0
-      : e.key === "End"
-        ? TABS.length - 1
-        : step === undefined
-          ? -1
-          : (at + step + TABS.length) % TABS.length;
-  if (at < 0 || to < 0) return;
-  e.preventDefault();
-  select(TABS[to] ?? "invites", true);
+mountSections([["/help", SET.help, SECTION_NAMES.help]]).draw(parts);
+// What one section did can change another (a page taken down from its report): one that is gone to is read again.
+addEventListener("hashchange", () => {
+  if (filled) parts.find((p) => `#${p.id}` === location.hash)?.fill();
 });
-const first = location.hash.slice(1);
-if (TABS.includes(first) && first !== "invites") select(first);
 
 load();

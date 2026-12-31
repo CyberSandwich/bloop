@@ -1,4 +1,5 @@
-// Builds the site's generated pages from content/ and keeps one nav, one footer and one head block on every page.
+// Builds the site's generated pages from content/ and keeps one bar, one last line and one head block on every page to read;
+// the home page has a nav and a footer of its own.
 // `node tools/build-pages-cli.mjs` writes them (gitignored, except a hand page's regions).
 // `{{name}}` is reserved in content prose and templates: a slot the build has no
 // value for is an error, never left in a page; `{{a.b}}` reads a fact from tools/build-pages-facts.mjs, and a fact no
@@ -11,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
 import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
 import { contentFacts, factPaths } from "./build-pages-facts.mjs";
+import { releaseDay, STAND_IN } from "./release-day.mjs";
 
 // BUILD_PAGES_ROOT points the build at a copy of the repo; the tests use it to drift a file without touching the real one.
 const ROOT = process.env.BUILD_PAGES_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
@@ -57,6 +59,7 @@ export function parseSite(json) {
 
 const facts = contentFacts();
 const parsed = parseSite(read("content/site.json"));
+const released = releaseDay(read("content/site.json")) ?? STAND_IN;
 /** The preview site: what every page says unless its mode says otherwise. */
 export const site = parsed.site;
 /** @param {Mode} mode @returns {Site} */
@@ -133,10 +136,13 @@ const indented = (text, indent) =>
 /** @param {string} label @param {string} href @param {string | undefined} current */
 const linkItem = (label, href, current) =>
   `<li><a href="${href}"${href === current ? ' aria-current="page"' : ""}>${label}</a></li>`;
+/** @param {Head} page */
+const isHome = (page) => page.kind === "site";
 /** @param {string} where @param {Head} page */
 const linkList = (where, page) =>
   siteOf(page)
-    .links.filter((l) => l.in.includes(where))
+    // Help stands in the bar of every page but the home page and its own.
+    .links.filter((l) => l.in.includes(where) && (isHome(page) || l.href !== "/help"))
     .map((l) => linkItem(l.label, l.href, page.current))
     .join("\n");
 
@@ -145,14 +151,18 @@ function waitlistUrl(page) {
   return `${site.waitlist}?source=${page.source}`;
 }
 
-/** @param {Head} page */
+/** On top: the home page's nav, elsewhere Back and Help as on every page of cards. @param {Head} page */
 export function navHtml(page) {
+  if (!isHome(page)) {
+    const help = page.current === "/help" ? "" : '<a class="framed" id="help" href="/help">Help</a>';
+    return fill(read("tools/pages/bar.html"), { help }).trimEnd();
+  }
   // The account pill in both modes; the footer and the close card keep the Waitlist links.
   return fill(read("tools/pages/nav.html"), { links: linkList("nav", page), cta: ACCOUNT_PILL_OUT }).trimEnd();
 }
 /** @param {Head} page */
 export function footerHtml(page) {
-  return fill(read("tools/pages/footer.html"), {
+  return fill(read(`tools/pages/${isHome(page) ? "footer" : "print"}.html`), {
     links: linkList("footer", page),
     waitlist: waitlistUrl(page),
     email: site.email,
@@ -391,10 +401,18 @@ export function loadDocs(mode = "preview") {
     for (const name of readdirSync(join(ROOT, "content", dir)).filter((n) => n.endsWith(".md"))) {
       const file = join("content", dir, name);
       const slug = name.slice(0, -3);
-      // `{{email}}` and `{{waitlist}}` keep the one public address and the one form URL in site.json, not repeated by hand.
-      const text = fillProse(blocks(read(file), mode, file), { email: site.email, waitlist: site.waitlist, ...facts });
+      const source = blocks(read(file), mode, file);
       // A file wholly inside an open block (the Features article) has no preview page.
-      if (!text.trim()) continue;
+      if (!source.trim()) continue;
+      // `draft: true` has no page in either mode; a slot it holds may have no value until that line goes.
+      if (splitFrontmatter(source).meta.draft === true) continue;
+      // `{{email}}` and `{{waitlist}}` keep the one public address and the one form URL in site.json, not repeated by hand.
+      const text = fillProse(source, {
+        email: site.email,
+        waitlist: site.waitlist,
+        releaseDay: released,
+        ...facts,
+      });
       const { meta, body } = splitFrontmatter(text);
       // The launch gate is only as strict as its marker: anything but `true` in the open site, or the key in preview, fails.
       if ("datePending" in meta && (meta.datePending !== true || mode !== "open"))
@@ -455,12 +473,12 @@ function tableHtml(t, caption, where) {
   const cell = (/** @type {string} */ head, /** @type {string} */ raw) =>
     head === "Status" ? `<span class="chip${raw === "Live" ? " mint" : ""}">${esc(raw)}</span>` : inline(raw);
   // A stacked row (legal.css, under 640) shows each value under its column's name as real text, the label span,
-  // rather than `content: attr()`, which can drop the name's spaces.
+  // rather than `content: attr()`, which can drop the name's spaces. "For" says nothing the line under a name doesn't.
   const rows = t.rows.map((row) => {
     const cells = row.map((c, i) => {
       const head = heads[i] ?? "";
       if (i === 0) return `<th scope="row">${cell(head, c.text)}</th>`;
-      return `<td>${label(head)}${cell(head, c.text)}</td>`;
+      return `<td>${head === "For" ? "" : label(head)}${cell(head, c.text)}</td>`;
     });
     return `<tr>${cells.join("")}</tr>`;
   });
@@ -587,12 +605,16 @@ function parseBody(doc, tokens, numbered) {
 /** @param {Doc} doc */
 const kindOf = (doc) => /** @type {"legal" | "article" | "index"} */ (need(doc, "kind"));
 
+/** `unlisted: true` is a page reached only by its link: in no list of pages, and not for search engines. */
+/** @param {Doc[]} docs */
+const listed = (docs) => docs.filter((d) => d.meta.unlisted !== true);
+
 /** The pages a reader may go to next: the other documents of the same kind, and an article's index. */
 /** @param {Doc} doc @param {Doc[]} docs */
 function relatedHtml(doc, docs) {
   const kind = kindOf(doc);
   if (kind === "index") return "";
-  const links = docs
+  const links = listed(docs)
     .filter((d) => kindOf(d) === kind && d !== doc)
     .map((d) => `<a href="${d.path}">${prose(need(d, "title"))}</a>`);
   if (kind === "article") links.unshift('<a href="/articles">All Articles</a>');
@@ -613,13 +635,15 @@ export function renderDoc(doc, docs) {
   const { summary, sections: parsed } = parseBody(doc, md.lexer(doc.body), numbered);
   if (kind === "index" && parsed.length > 0)
     throw new Error(`${doc.file}: an index lists its articles itself; write only the summary paragraph`);
-  const sections = kind === "index" ? indexSections(docs) : parsed;
+  const sections = parsed;
 
   const summaryNote = doc.meta.summaryNote;
   const summaryHtml =
-    typeof summaryNote === "string"
-      ? `<div class="summary">\n  <p>${inline(summary)}</p>\n  <p class="small">${esc(summaryNote)}</p>\n</div>`
-      : `<p class="summary">${inline(summary)}</p>`;
+    kind === "index"
+      ? ""
+      : typeof summaryNote === "string"
+        ? `<div class="summary">\n  <p>${inline(summary)}</p>\n  <p class="small">${esc(summaryNote)}</p>\n</div>`
+        : `<p class="summary">${inline(summary)}</p>`;
 
   const note = numbered
     ? `<p class="note">The 'In short' lines help you read. They are not part of ${need(doc, "binds")}; the full text is what applies.</p>`
@@ -632,15 +656,16 @@ export function renderDoc(doc, docs) {
     )
     .join("\n");
 
-  let meta = "";
+  let meta = kind === "index" ? `<p class="meta">${inline(summary)}</p>` : "";
   let modified;
   if (kind === "legal") {
     const effective = need(doc, "effective");
     modified = effective;
     const changes = sections.find((s) => s.id === "changes");
     const count = changes?.versions ?? 0;
-    const versions = `${count > 1 ? "Previous" : "No previous"} versions`;
-    meta = `<p class="meta">Effective ${time(effective)} · Version ${need(doc, "version")} · ${changes ? `<a href="#changes">${versions}</a>` : versions}</p>`;
+    // Words alone while there is none: a link would lead nowhere.
+    const versions = count > 1 ? '<a href="#changes">Previous versions</a>' : "No previous versions";
+    meta = `<p class="meta">Effective ${time(effective)} · Version ${need(doc, "version")} · ${versions}</p>`;
   } else if (kind === "article") {
     const published = need(doc, "published");
     const updated = typeof doc.meta.updated === "string" ? doc.meta.updated : "";
@@ -656,8 +681,7 @@ export function renderDoc(doc, docs) {
     meta,
     panel: doc.meta.panel === true ? read("tools/pages/panel.html").trimEnd() : "",
     summary: summaryHtml,
-    toc,
-    text,
+    body: kind === "index" ? readsHtml(docs) : fill(read("tools/pages/text.html").trimEnd(), { toc, text }),
   });
   const page = injectChrome(html, chromeFor(head), doc.file);
   const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
@@ -666,26 +690,22 @@ export function renderDoc(doc, docs) {
   return page;
 }
 
-/** One section per article, in order: its title, its description and where to read it. */
-/** @param {Doc[]} docs @returns {Section[]} */
-function indexSections(docs) {
-  return docs
+/** The articles, in order: each a row that opens it, with what it is about and how long it takes. */
+/** @param {Doc[]} docs */
+function readsHtml(docs) {
+  const rows = docs
     .filter((d) => kindOf(d) === "article")
     .map((d) => {
-      const slug = d.slug;
       const minutes = inFile(d, () => readingMinutes(parseBody(d, md.lexer(d.body), false).sections));
-      return {
-        id: slug,
-        title: need(d, "title"),
-        html: [
-          `<section id="${slug}" aria-labelledby="${slug}-h">`,
-          `  <h2 id="${slug}-h">${esc(need(d, "title"))}</h2>`,
-          `  <p>${inline(need(d, "description"))}</p>`,
-          `  <p><a href="${d.path}">Read the Article</a> · ${minutes} min read</p>`,
-          "</section>",
-        ].join("\n"),
-      };
+      return [
+        `  <li><a href="${d.path}">`,
+        `    <h2>${esc(need(d, "title"))}</h2>`,
+        `    <p>${inline(need(d, "description"))}</p>`,
+        `    <span class="reads-time">${minutes} min</span>`,
+        "  </a></li>",
+      ].join("\n");
     });
+  return `<ul class="reads">\n${rows.join("\n")}\n</ul>`;
 }
 
 /** @param {Doc} doc @param {string | undefined} modified @returns {Head} */
@@ -700,6 +720,7 @@ function headOf(doc, modified) {
     source: kind === "legal" ? doc.slug : "articles",
     current,
     kind,
+    noindex: doc.meta.unlisted === true,
     published: typeof doc.meta.published === "string" ? doc.meta.published : undefined,
     modified,
     mode: doc.mode,
@@ -711,7 +732,7 @@ function headOf(doc, modified) {
 /** @param {HandPage} p @param {Mode} [mode] @param {string} [html] the variant's own markup, which its FAQ is read from @returns {Head} */
 export const headOfHand = (p, mode = "preview", html = read(`public/${p.file}`)) => ({
   ...p,
-  current: p.path === "/" ? undefined : p.path,
+  current: p.path,
   kind: p.ld === "site" ? "site" : "none",
   faq: p.faq ? faqOf(html, p.file) : undefined,
   mode,
@@ -794,16 +815,34 @@ export function buildAll(mode = "preview") {
       inFile(doc, () => renderDoc(doc, docs)),
     );
   for (const p of site.pages) files.set(at(`public/${p.file}`), handPage(p, mode));
-  files.set(at("public/sitemap.xml"), sitemap(docs));
+  files.set(at("public/sitemap.xml"), sitemap(listed(docs)));
   files.set(at("public/robots.txt"), robots());
-  files.set(at("public/llms.txt"), llms(docs, s.about));
+  files.set(at("public/llms.txt"), llms(listed(docs), s.about));
   if (mode === "preview") files.set("public/_launch.json", launchManifest());
   return files;
+}
+
+const TERMS_FILE = "src/worker/auth/signin.ts";
+const TERMS_LINE = /^const TERMS_VERSION = .*;$/m;
+
+/** The Worker's source with the version each mode's Terms page shows: what `userInsert` writes on a new member. */
+function termsVersions() {
+  /** @param {Mode} mode */
+  const shown = (mode) => {
+    const doc = docsFor(mode).find((d) => d.dir === "" && d.slug === "terms");
+    if (!doc) throw new Error(`content/terms.md: no ${mode} page`);
+    return JSON.stringify(need(doc, "version"));
+  };
+  const source = read(TERMS_FILE);
+  if (!TERMS_LINE.test(source)) throw new Error(`${TERMS_FILE}: no one-line TERMS_VERSION to write`);
+  const line = `const TERMS_VERSION = { preview: ${shown("preview")}, open: ${shown("open")} };`;
+  return source.replace(TERMS_LINE, line);
 }
 
 /** Both modes' files: the whole of what the build owns. A fact no page used is a dead fact: an error. */
 export function buildEvery() {
   const files = new Map([...buildAll("preview"), ...buildAll("open")]);
+  files.set(TERMS_FILE, termsVersions());
   const unused = factPaths(facts).filter((path) => !factsRead.has(path));
   if (unused.length > 0) throw new Error(`build-pages-facts.mjs: no page uses {{${unused.join("}}, {{")}}}`);
   return files;
@@ -834,7 +873,11 @@ function sitemap(docs) {
       [d.meta.updated, d.meta.published, d.meta.effective].find((v) => typeof v === "string") ?? ""
     );
   const articleDates = docs.filter((d) => kindOf(d) === "article").map(dateOf);
-  const entries = [{ path: "/", lastmod: "" }];
+  const entries = [
+    { path: "/home", lastmod: "" },
+    { path: "/about", lastmod: "" },
+    { path: "/help", lastmod: "" },
+  ];
   for (const d of docs)
     entries.push({ path: d.path, lastmod: kindOf(d) === "index" ? (articleDates.sort().at(-1) ?? "") : dateOf(d) });
   const urls = entries.map(
@@ -846,7 +889,7 @@ function sitemap(docs) {
 /** llms.txt (llmstxt.org): the name, the landing's line, what bloop is, then every content page with its description. */
 /** @param {Doc[]} docs @param {string} about the mode's own line */
 function llms(docs, about) {
-  const landing = site.pages.find((p) => p.path === "/");
+  const landing = site.pages.find((p) => p.path === "/about");
   if (!landing?.description || !about)
     throw new Error("content/site.json: llms.txt needs about and the landing's description");
   /** @param {string} title @param {Doc[]} list */

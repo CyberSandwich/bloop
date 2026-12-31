@@ -11,12 +11,15 @@ export const M = {
   cmd: {
     rename: "Rename",
     info: "Get Info",
+    toPage: "Copy to Your Page",
     copy: "Copy",
     paste: "Paste",
     undo: "Undo",
     redo: "Redo",
     large: "Large View",
     download: "Download",
+    save: "Save to Library",
+    saved: "Saved to Library",
     retry: "Try Again",
     support: "Get Help",
     folderWith: (/** @type {number} */ n) => `New Folder with Selection (${plural(n, "Item")})`,
@@ -31,15 +34,18 @@ export const M = {
     play: "Play",
     openNamed: (/** @type {string} */ name) => `Open ${name}`,
   },
+  newModule: "New Module",
+  /** A sheet's way to the list it was opened from. */
+  back: "Back",
   sortBy: "Sort By",
   columns: "Columns",
   moveLeft: "Move Left",
   moveRight: "Move Right",
   folders: "Folders",
   folder: "Folder",
-  uploadFiles: "Upload Files…",
-  uploadFolder: "Upload Folder…",
-  /** The Upload button's own menu: the button already says Upload. */
+  uploadFiles: "Upload Files",
+  uploadFolder: "Upload Folder",
+  /** The Add Files button's own menu: the button already says Add. */
   pickFiles: "Files…",
   pickFolder: "Folder…",
   nItems: (/** @type {number} */ n) => plural(n, "Item"),
@@ -62,5 +68,11 @@ export const M = {
     merge: (/** @type {string} */ where) => `Merge adds the items it lacks; Replace overwrites the folder in ${where}`,
     replace: (/** @type {string} */ what, /** @type {string} */ where) =>
       `Replacing it overwrites the ${what} in ${where}`,
+    /** Added to either line where the one that goes is public, by what it is. @type {Record<string, string>} */
+    public: {
+      file: ", and visitors keep the old one until you confirm",
+      link: ", and visitors get the new one once you confirm",
+      folder: ", and visitors lose what is public in it",
+    },
   },
 };

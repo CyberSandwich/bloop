@@ -236,6 +236,23 @@ export async function verifyCode(
 }
 
 /**
+ * Does what a code just verified opens. Where that throws, an outage and no refusal, the code is given back, so the same
+ * one works at the next try until it expires; its tries stay counted. The error goes on to the caller.
+ */
+export async function withCode<T>(db: Db, id: string, open: () => Promise<T>): Promise<T> {
+  try {
+    return await open();
+  } catch (error) {
+    await db
+      .prepare("UPDATE email_code SET used_at = NULL WHERE id = ?")
+      .bind(id)
+      .run()
+      .catch(() => {});
+    throw error;
+  }
+}
+
+/**
  * The member's device epoch (`app_user.device_epoch`) is in the MAC, so a bump refuses every device value issued
  * before it, on every device, not only on the one that cleared its cookie.
  */

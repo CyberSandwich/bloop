@@ -1,0 +1,172 @@
+/* The phone in a session, /a (loaded by phone.js at the claim; design.md section 7, Phone page). The page is one window that
+   never scrolls: the time and End on top (.file-bar), then what there is to read. What is driven from here is the
+   Library's large view (core/remote-ui.js, presenting.css); what opened outside the browser has its words and the session's
+   list alone. After phone.css. */
+.is-live {
+  --gap: var(--space-3);
+  /* the top row, as high as every bar, and what is over it */
+  --live-h: calc(var(--btn-h) + 12px);
+  --row-top: calc(var(--inset) + env(safe-area-inset-top));
+  /* the most the list takes over the words: two rows and half of the next, so it is seen to go on */
+  --list-h: 156px;
+  /* the row on screen says so in words (core/remote-ui.js) */
+  --pick-bar: none;
+  overflow: hidden;
+}
+/* Toasts stand at the window's foot, in its middle, in every window: nothing here is one column they would hide. */
+.is-live > .toast-stack {
+  justify-content: center;
+}
+/* The narrowest phone: words and button in one row, as wide and as tall as the row they may stand on. */
+@media (max-width: 359.98px) {
+  .is-live > .toast-stack > .toast {
+    max-width: calc(100% - 2 * var(--inset));
+    > .toast-face {
+      gap: var(--space-2);
+      padding-right: var(--space-3);
+    }
+    > .toast-act {
+      padding-inline: var(--space-4);
+    }
+  }
+}
+.page-phone.is-live .column.column {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: "top" var(--live-h) "list" minmax(72px, 1fr) "words" auto / minmax(0, 1fr);
+  gap: var(--gap) var(--space-4);
+  place-content: stretch;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  padding: var(--row-top) max(var(--inset), env(safe-area-inset-right)) calc(var(--inset) + env(safe-area-inset-bottom))
+    max(var(--inset), env(safe-area-inset-left));
+}
+/* What opened outside the browser, or is on its way: its words stand under the list, in the middle. */
+.page-phone.is-live .column.column:has(> .flow.msg):has(> .fm-main) {
+  grid-template-rows: var(--live-h) fit-content(var(--list-h)) minmax(0, 1fr);
+  > .flow {
+    grid-area: words;
+  }
+}
+/* A phone sideways, or a window too low for both: beside the list. */
+@media (min-width: 480px) and (orientation: landscape) and (max-height: 599.98px) {
+  .page-phone.is-live .column.column:has(> .flow.msg):has(> .fm-main) {
+    grid-template: "top top" var(--live-h) "list words" minmax(0, 1fr) / minmax(0, 1.3fr) minmax(0, 1fr);
+    > .flow {
+      align-self: start;
+    }
+  }
+}
+.page-phone.is-live .column::after {
+  content: none;
+}
+.is-live .column > .flow {
+  margin: 0;
+}
+.is-live .actions {
+  display: contents;
+}
+/* ---- The top row: each piece as high as the mark and End, what can be pressed a solid button ---- */
+.file-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.file-bar .btn {
+  flex: none;
+  min-height: 0;
+  height: var(--frame-h);
+  padding: 0 clamp(12px, 4vw, 20px);
+  font-size: var(--fs-17);
+}
+/* An icon alone, and what is switched on. */
+.file-bar .btn[data-add] {
+  width: var(--frame-h);
+  padding: 0;
+}
+.file-bar .btn[aria-pressed="true"] {
+  background: var(--dark);
+  color: var(--surface);
+}
+.is-live .buttons.buttons {
+  grid-area: top;
+  flex-flow: row;
+  align-items: center;
+  > .fm-controls {
+    display: flex;
+    min-width: 0;
+    &:not(:has(> :not([hidden], .is-off))) {
+      display: none;
+    }
+  }
+}
+/* Short of room "Ends in" stands over the time; with the line lost it goes, then the time, and "Reconnecting" turns to
+   "Offline" last (phone/actions.js). */
+.is-live #ends.btn {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+  overflow: hidden;
+}
+/* No time to show (shared/session.js SHOWS_END_TIME). */
+#ends.is-off {
+  display: none;
+}
+.is-live #ends.is-tight > #ends-text {
+  display: grid;
+  line-height: 1.15;
+  text-align: center;
+  > :first-child {
+    font-size: var(--fs-13);
+  }
+}
+.is-live #ends:is(.soon, .offline) {
+  color: var(--robin-ink);
+}
+/* The far corner, where the Library has its Close, and as that; its question opens under it. */
+.is-live [data-action="end"].close {
+  width: var(--live-h);
+  height: var(--live-h);
+  margin-left: auto;
+  box-shadow: var(--sh-lift);
+  > .icon {
+    width: 36px;
+    height: 36px;
+  }
+}
+/* With the line lost nothing can be added, and "Reconnecting" needs the room. */
+.is-live .column:has(#ends.offline) :is(.adds, .btn[data-add]) {
+  display: none;
+}
+/* ---- What there is to read ---- */
+.is-live .flow {
+  grid-row: 2 / -1;
+  grid-column: 1 / -1;
+  place-self: center;
+  text-align: center;
+  pointer-events: none;
+}
+/* Said here again: this sheet and the message part's come in either order. */
+.is-live .flow.msg {
+  width: 100%;
+  max-width: 400px;
+  text-align: start;
+}
+/* The session's list (choose.css has its card) where nothing is driven from here. */
+.is-live .column > .fm-main {
+  grid-area: list;
+  align-self: start;
+  min-height: 0;
+  max-height: 100%;
+}
+/* No tap waits on the double-tap zoom. */
+.is-live :is(.btn, .row) {
+  touch-action: manipulation;
+}
+/* A question opens under the button that asked, never where Next was, and goes from there: placed while it fades too. */
+.is-live .fm-dialog {
+  margin: calc(var(--row-top) + var(--live-h) + 8px) max(var(--inset), env(safe-area-inset-right)) auto auto;
+}

@@ -1,31 +1,38 @@
 // Every string the file manager's sidebar, bars, storage meter and shortcuts list show: the regions that load after the
 // list, so first paint does not carry them. The list's own words are in copy-library.js.
 import { NO_SPACE_LINE, NO_SPACE_TITLE, TRY_LATER } from "../shared/errors.js";
+import { F } from "./copy-library.js";
 
 /** @param {number} n @param {string} word */
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export const C = {
-  search: "Search",
-  clearSearch: "Clear Search",
+  search: F.search,
+  clearSearch: F.clearSearch,
   pinned: "Pinned",
   types: "Types",
   add: "Add",
   resizeSidebar: "Resize Sidebar",
   pin: "Pin to Sidebar",
   unpin: "Remove from Sidebar",
+  /** The list to approve from, on a phone or a computer, comes with these ticked; Approve is still the member's. */
+  preselect: "Preselect for Approval",
+  unpreselect: "Stop Preselecting",
   /** What each type's rows are called in the sidebar and above their list. */
   group: {
-    presentations: "Presentations",
+    presentations: "Slides",
+    modules: "Modules",
     links: "Links",
-    images: "Images",
+    images: "Pictures",
     videos: "Videos",
     documents: "Documents",
     spreadsheets: "Spreadsheets",
     other: "Other",
   },
+  /** Slide files counted in a folder: "2 Slides" would count slides. */
+  decks: "Decks",
   /** The add actions a sidebar with room holds as rows. */
-  addRow: { newFolder: "Folder", addLink: "Link", upload: "Files" },
+  addRow: { newFolder: "Folder", newModule: "Module", addLink: "Link", upload: "Files" },
   path: "Path",
   nMoreFolders: (/** @type {number} */ n) => plural(n, "More Folder"),
   showInFolder: "Show in Folder",
@@ -37,7 +44,7 @@ export const C = {
   act: {
     newFolder: "New Folder",
     addLink: "Add Link",
-    upload: "Upload",
+    upload: "Add Files",
     trash: "Trash",
     moveToTrash: "Move to Trash",
     move: "Move",

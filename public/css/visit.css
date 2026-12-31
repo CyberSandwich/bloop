@@ -1,0 +1,191 @@
+/* What stands differently for a visitor. Rows, tiles, lists, the name card, buttons and dead ends are the Library's and the
+   shared sheets'; this places them, in the plain HTML (src/shared/public/render.ts) and in the list the script lays over
+   it (public/js/visit.js). tools/build-assets.mjs puts it last in the visitors' first sheet. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by page, not by selector weight */
+
+/* ---- Without the script: one column of card, links or pages, and the foot. ---- */
+.visit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  align-content: start;
+  gap: var(--space-4);
+  max-width: 800px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(var(--inset), env(safe-area-inset-top)) max(var(--inset), env(safe-area-inset-right))
+    max(var(--inset), env(safe-area-inset-bottom)) max(var(--inset), env(safe-area-inset-left));
+}
+.visit:not(.show) > .visit-main:first-of-type:nth-child(1) {
+  grid-row: span 2;
+}
+.visit-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+}
+.visit-main:focus {
+  outline: none;
+}
+.visit-main .list {
+  margin: 0;
+}
+.visit-main h2 {
+  margin: var(--space-2) var(--list-pad);
+  font-size: var(--fs-17);
+  overflow-wrap: anywhere;
+}
+/* A visitor has no tooltip and no Get Info, so a title is never cut: the row grows. */
+.visit-main .row-name {
+  display: block;
+}
+
+/* ---- In the list a row is a link (library/list.js) that looks as the Library's own row, which is none. ---- */
+#list .fm-row {
+  cursor: default;
+  -webkit-touch-callout: none;
+}
+#list .fm-row:hover:not(.is-sel) {
+  background-color: transparent;
+}
+:root:not(.keyed) #list .fm-row:focus-visible {
+  border-color: transparent;
+}
+#list .fm-row > .row-text > .small {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* ---- The words of the name card (page-card.css), with only what its owner filled in. ---- */
+.fm-page :is(h1, p) {
+  max-width: 100%;
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.fm-page h1 {
+  font-size: var(--fs-21);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: normal;
+}
+.fm-page p {
+  white-space: pre-line;
+  color: var(--muted);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+}
+/* No picture and no name, or a picture alone: what there is has the card's whole width. */
+.fm-page > :only-child {
+  grid-column: 1 / -1;
+}
+
+/* ---- Made with Bloop and Report: at the window's foot, and right under the list while a bar has that place. ---- */
+.visit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-4);
+}
+.visit-foot a {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.visit-foot a:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+/* No top bar stands over the list. */
+.visitor > .fm-main {
+  --top-room: 0px;
+}
+.visitor:not(:has(#dock [data-act])) .fm-files {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 2 * var(--inset));
+  margin-bottom: 0;
+  & > .visit-foot {
+    margin-top: auto;
+  }
+}
+
+/* ---- A dead end, and a link shared by itself: the message part over the foot. ---- */
+.visit-dead {
+  display: grid;
+  min-height: 100dvh;
+  /* the card in the window's middle: no bar stands over it */
+  &:has(> .msg) {
+    grid-template-rows: minmax(0, 1fr) auto minmax(min-content, 1fr);
+    padding: var(--inset) var(--space-4);
+    > .msg {
+      grid-row: 2;
+    }
+  }
+}
+/* Small print on the ground, as under every card: dark gray, a dot between. */
+.visit-dead > .visit-foot {
+  grid-row: 3;
+  align-self: end;
+  > a {
+    position: relative;
+    color: var(--ink-2);
+    font-weight: 600;
+    + a::before {
+      content: "·";
+      position: absolute;
+      left: calc(var(--space-4) / -2);
+      translate: -50%;
+    }
+  }
+}
+.head > .visit-url {
+  grid-area: 3 / 1 / auto / -1;
+  max-width: 100%;
+  max-height: 12em;
+  margin-top: var(--space-3);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+/* A link's title is a member's, up to 120 letters: it takes the line's room, not a headline's. */
+.visit-dead .msg > .head > h1 {
+  overflow-wrap: anywhere;
+}
+
+/* ---- One file without the script: its pages in one column. ---- */
+.show-top {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+.show-top h1 {
+  font-size: var(--fs-22);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.show-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.show-pages > li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+.show-pages img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-list);
+  background: var(--surface);
+  box-shadow: var(--sh-lift);
+}

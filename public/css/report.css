@@ -1,0 +1,224 @@
+/* The report form (/report): the head's card, a card for what happened, one for who writes and Send, and the small print on
+   the ground; after card.css and head.css. */
+/* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
+#main,
+#top,
+#report-form {
+  display: flex;
+  flex-direction: column;
+}
+/* The room round what a card holds and between the cards is one length, and the tile follows it. */
+body {
+  --pad-in: calc(12px - var(--give, 0) * 1px);
+  --tile: calc(56px - var(--give, 0) * 2px);
+  --mark: calc(32px - var(--give, 0) * 1px);
+}
+:is(#main, #top, #report-form) {
+  gap: var(--gap-low, var(--pad-in));
+}
+#detail {
+  min-height: var(--lines, 140px);
+  padding-block: var(--space-3);
+}
+/* Over `.auth :is(form, #step)`, which weighs as an id does. */
+#main > #report-form {
+  margin-top: 0;
+}
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.part > .field {
+  display: block;
+}
+.part > .actions {
+  margin-top: 0;
+}
+/* Grows with its words where the browser can; elsewhere the grip stays. */
+@supports (field-sizing: content) {
+  #detail {
+    field-sizing: content;
+    max-height: 40vh;
+    resize: none;
+  }
+}
+.head {
+  text-align: start;
+}
+#urgent:empty {
+  display: none;
+}
+/* A menu still on its own words looks as a field's placeholder does. */
+#report-form select:has(> [value=""]:checked) {
+  color: var(--muted);
+}
+/* The Library's tick, as high and as round as the fields over it. */
+#declared-line {
+  --tone: var(--surface);
+  --tone-ink: var(--ink);
+  min-height: var(--btn-h);
+  /* the box stands as far from the end as from the top */
+  padding-inline: calc((var(--btn-h) - 22px) / 2) var(--space-4);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1px var(--field-line);
+  font-size: var(--fs-17);
+  white-space: nowrap;
+  &:has([aria-invalid="true"]) {
+    box-shadow: inset 0 0 0 2px var(--rose-ink);
+  }
+}
+/* As tall as a tap needs, in the room of one line. */
+#urgent a {
+  display: inline-block;
+  padding-block: 12px;
+  margin-block: -12px;
+}
+/* Idle, the bot check takes no row of its own, so no gap either. */
+#captcha:not(.is-asking) {
+  position: absolute;
+}
+/* A link here is as tall as a tap needs, a middle dot between two. */
+.print {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--fs-13);
+  line-height: 44px;
+  text-align: center;
+}
+#no-script {
+  flex-basis: 100%;
+}
+/* A window too low for all of it: report-fit.js measures and adds one word after another, each only once the ones before it do
+   not fit. `down`: centered under Back and Help, no longer in the window's middle. */
+@media (min-width: 480px) {
+  body > .column.auth-card.auth-card {
+    align-self: center;
+  }
+  body:not(.is-ended) {
+    padding-block: calc(var(--inset) + var(--frame-h) + var(--space-3));
+  }
+}
+[data-fit~="down"]:not(.is-ended) {
+  padding-bottom: 0;
+}
+/* The script also sets `--lines`, the message's height, and `--give`, the px off the room round everything. */
+/* `row`: the last field and Send share a row; with a tick, the tick and Send do. */
+[data-fit~="row"] {
+  #about-you {
+    flex-flow: row wrap;
+  }
+  #email {
+    flex: 1 1 0;
+  }
+  #about-you:has(> #declared-line:not([hidden])) > #email {
+    flex-basis: 100%;
+  }
+  #declared-line,
+  #declared-line:not([hidden]) + .actions {
+    flex: 1 1 auto;
+  }
+  /* Two menus: the message stands beside them, as tall as both and no taller. */
+  #about-it:has(> #standing-field:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    > .select {
+      grid-column: 1;
+    }
+    > #detail {
+      grid-area: 1 / 2 / span 2;
+      height: 0;
+      min-height: 100%;
+      resize: none;
+    }
+  }
+}
+/* `small`: controls as small as a tap allows. */
+[data-fit~="small"] {
+  --btn-h: 44px;
+  --r-btn-bar: calc(var(--btn-h) / 2 + 6px);
+  --fs-head: var(--fs-15);
+  --fs-line: var(--fs-13);
+  --lh-line: 1.3;
+  --gap-low: var(--space-1);
+}
+/* `top`: the head stands between Back and Help, which is its icon there, and the form under all three. */
+[data-fit~="top"] {
+  &:not(.is-ended) {
+    padding: var(--inset);
+  }
+  > .column.auth-card.auth-card {
+    align-self: start;
+    max-width: none;
+  }
+  /* 115: what Back with its word takes, and the gap after it */
+  #top {
+    margin-inline: 115px calc(var(--frame-h) + var(--space-2));
+  }
+  #help {
+    width: var(--frame-h);
+    padding: 0;
+    font-size: 0;
+    > .icon {
+      display: block;
+    }
+  }
+}
+/* `side`: the head and the links under it at the left, the form at the right. */
+[data-fit~="side"] {
+  &:not(.is-ended) {
+    padding-block: var(--inset);
+  }
+  > #main {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 8fr);
+    grid-template-areas: "top form" "print form" ". captcha";
+    /* the head starts level with the form's first card, the links right under it */
+    grid-template-rows: auto 1fr auto;
+    gap: 0 var(--space-3);
+    max-width: 760px;
+  }
+  #top {
+    grid-area: top;
+  }
+  .print {
+    grid-area: print;
+    align-self: start;
+    margin-top: 0;
+  }
+  #captcha {
+    grid-area: captcha;
+  }
+  #report-form {
+    grid-area: form;
+  }
+}
+/* `corner`: the form reaches the top right corner, so Help stands beside Back, and the head under both. */
+[data-fit~="corner"] {
+  &:not(.is-ended) {
+    padding-inline: var(--inset);
+  }
+  #help {
+    margin-left: 0;
+  }
+  #top {
+    margin-top: calc(var(--inset) + var(--frame-h) - var(--space-1));
+  }
+}
+/* Two cards side by side with little width: "Call 999" stays on its line, and the tick beside Send. */
+@media (max-width: 759.98px) {
+  [data-fit~="side"] {
+    --fs-head: var(--fs-15);
+    --fs-line: var(--fs-13);
+    #declared-line {
+      gap: var(--space-2);
+      font-size: var(--fs-15);
+    }
+    #declared-line:not([hidden]) + .actions .icon {
+      display: none;
+    }
+  }
+}

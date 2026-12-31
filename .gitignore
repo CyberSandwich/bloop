@@ -5,6 +5,7 @@
 node_modules/
 # the served build of public/ (tools/build-assets.mjs)
 /dist/
+/dist-public/
 .wrangler/
 coverage/
 .vitest
@@ -36,6 +37,7 @@ coverage/
 /public/articles.html
 /public/privacy.html
 /public/terms.html
+/public/public-terms.html
 /public/security.html
 /public/accessibility.html
 /public/sitemap.xml

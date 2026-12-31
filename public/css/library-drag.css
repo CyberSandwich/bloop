@@ -40,9 +40,14 @@
   padding: 14px;
   background: transparent;
 }
-.fm-ghost-row {
+.fm-ghost > .fm-ghost-row {
+  /* a row off screen skips its contents (library.css), and the ghost is always off screen */
+  content-visibility: visible;
   position: relative;
   width: max-content;
+  min-height: 0;
+  /* the tile as far from the left as from the top and foot, so its corner is concentric (less the row's 2 px border) */
+  padding: calc(var(--row-inset) - 2px);
   padding-right: calc(2 * var(--row-inset));
 }
 .fm-ghost-row[data-behind="1"] {
@@ -71,7 +76,7 @@
   border-radius: var(--r-pill);
   background: var(--robin-deep);
   color: var(--surface);
-  box-shadow: var(--sh-tile);
+  box-shadow: var(--sh-lift);
   font-size: var(--fs-16);
   font-weight: 700;
   font-variant-numeric: tabular-nums;

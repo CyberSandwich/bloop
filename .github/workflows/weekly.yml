@@ -77,3 +77,17 @@ jobs:
         env:
           CORPUS_CASES: ${{ inputs.cases }}
         run: node container/test/corpus.mjs
+      # The image takes security fixes only from its dated archive, so the date is renewed by hand. Last, so that the
+      # corpus runs whatever the date.
+      - name: The pinned security archive is at most 45 days old
+        if: always()
+        run: |
+          node -e '
+            const dockerfile = require("fs").readFileSync("container/Dockerfile", "utf8");
+            const [, y, m, d] = /^ARG DEBIAN_SECURITY_SNAPSHOT=(\d{4})(\d\d)(\d\d)T/m.exec(dockerfile) ?? [];
+            const age = Math.floor((Date.now() - Date.UTC(y, m - 1, d)) / 864e5);
+            if (!(age <= 45)) {
+              console.log(`::error::DEBIAN_SECURITY_SNAPSHOT in container/Dockerfile is ${age} days old (limit 45). Renew it: container/README.md, "Pinned packages", "Bumping the pin".`);
+              process.exit(1);
+            }
+          '

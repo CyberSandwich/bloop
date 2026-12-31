@@ -22,6 +22,8 @@ export interface ConvertDeps {
   /** Tells a guest's screen that its held file runs again (convert/notify.ts); never throws. */
   guestQueued(screenRef: string, fileId: string): Promise<void>;
   leaseMaxSeconds: number;
+  /** LIBRARY_QUOTA_BYTES: the storage limit of an account with no limit of its own. */
+  quotaBytes: number;
   now(): number;
   newRunId(): string;
   log(line: string): void;

@@ -1,0 +1,114 @@
+/* The one white card /signin, /invite, /code and /report stand on, after auth.css: its box, what stands on it and where it
+   stands. A dead end on it is the message part's own (message.css). What only /signin has is signin.css. */
+body {
+  display: grid;
+  /* One column takes the window's width, however narrow, whatever the words in it would like. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-4)) var(--space-4);
+}
+.column.auth-card {
+  width: 100%;
+  max-width: 400px;
+  min-width: 0;
+  /* over .column, which fills the window */
+  min-height: 0;
+  margin: 0;
+  /* concentric: the buttons are round, 26 px at their height, the fields as they are, --space-3 in, as a plate's (head.css) */
+  padding: var(--space-3);
+  border-radius: calc(var(--r-btn-bar) - 6px + var(--space-3));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+.auth-card .title {
+  font-size: var(--fs-34);
+}
+/* A field is as high and as round as the button under it, so one radius of the card fits both. */
+.auth-card .field {
+  border-radius: calc(var(--r-btn-bar) - 6px);
+  text-overflow: ellipsis;
+}
+.auth-card .field:not(.area) {
+  height: var(--btn-h);
+}
+/* A link in small print is tall enough to tap. */
+.auth-card .small a {
+  display: inline-block;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.auth-card .small a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+/* The Terms line (auth/terms.js) over what it is said about, from the left as the words over it are; its lines are close, so
+   on the smallest phone it and the field under it fit over the keyboard. */
+.column.auth-card .terms-line {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-3);
+  font-size: var(--fs-13);
+  line-height: 24px;
+  text-align: start;
+}
+/* A phone: what is filled in stands at the foot, by the thumb; a page without the mark that only says something stays
+   in the middle. Under the mark an end keeps the card where the step before it stood, so it never says `is-ended`. */
+@media (max-width: 639.98px) {
+  body:not(.is-ended) {
+    /* as far from the foot as from the sides, up to 32 px where the window is wider than the card */
+    padding-bottom: calc(clamp(var(--space-4), (100vw - 400px) / 2, var(--space-6)) + env(safe-area-inset-bottom));
+  }
+  body:not(.is-ended) > .column.auth-card {
+    align-self: end;
+  }
+}
+@media (max-height: 539.98px) {
+  body,
+  body:not(.is-ended) {
+    padding-bottom: var(--space-3);
+  }
+}
+/* Help, top right, is its word, or its icon alone where there is no room for that. */
+#help {
+  /* never both, so no room between them: a word at no size would still push the icon off the middle */
+  gap: 0;
+  margin-left: auto;
+}
+:where(#help) > .icon {
+  display: none;
+}
+/* For a script that has not come: there after a few seconds, at once where scripts are off; until then it takes no room. A
+   delay is kept where motion is reduced. */
+#no-script {
+  line-height: 1.45;
+  animation: unsaid 1ms 4s backwards;
+}
+/* On the ground under the cards; its own size makes its room, so there is none while it is unsaid. */
+.is-bare > #no-script {
+  margin: calc(-1 * var(--pad-in, var(--space-3))) 0 0;
+  padding-top: 1em;
+  font-size: var(--fs-13);
+  text-align: center;
+  text-wrap: balance;
+}
+@keyframes unsaid {
+  from,
+  to {
+    height: 0;
+    font-size: 0;
+    line-height: 0;
+    visibility: hidden;
+  }
+}
+@media (scripting: none) {
+  #no-script {
+    animation: none;
+  }
+  /* A field does nothing then: /code's, /j's. */
+  :is(#code-form, #named) {
+    display: none;
+  }
+}
+/* A button's face: its icon beside its words, the words in a grid so two can stand over each other as they change. */
+.face {
+  display: inline-grid;
+  place-items: center;
+  white-space: nowrap;
+}

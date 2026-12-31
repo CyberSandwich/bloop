@@ -18,5 +18,11 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src", "public/js/shared"]
+  "include": [
+    "src",
+    "public/js/shared",
+    "public/js/modules/rules.js",
+    "public/js/modules/game.js",
+    "public/js/modules/kit/clock.js"
+  ]
 }

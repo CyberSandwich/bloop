@@ -1,4 +1,4 @@
-/* The mark (core/mascot.js), lazy: the page lays out and sizes its host (.mascot) and may set --bob, how far it rises and
+/* The mark (core/mascot.js), lazy: the page lays out and sizes its host (.mascot) and sets --bob (mark.css), how far it rises and
    sinks in px; this styles what mounts inside. Decorative, so nothing here takes focus. */
 .m-hero {
   position: relative;
@@ -10,6 +10,7 @@
   -webkit-user-select: none;
   user-select: none;
   color: var(--black);
+  --afloat: 9s;
 }
 .m-hero.is-held {
   cursor: grabbing;
@@ -41,14 +42,11 @@
 /* Afloat (set by the script after it arrives, from the last of its fall, or when woken), for --afloat; both rise and
    settle level, so resting adds no jump. The animation's end clears the class; the script never sets it while the mark
    is held or thrown, nor under reduced motion. */
-.m-hero {
-  --afloat: 9s;
+.is-afloat .m-float {
+  animation: m-bob var(--afloat) ease-in-out;
 }
-.m-hero.is-afloat .m-float {
-  animation: m-bob var(--afloat) linear;
-}
-.m-hero.is-afloat .m-roll {
-  animation: m-roll var(--afloat) linear;
+.is-afloat .m-roll {
+  animation: m-roll var(--afloat) ease-in-out;
 }
 /* The dots it trails stay where it left them, behind everything on the page, and fade there. */
 .m-print,
@@ -63,129 +61,110 @@
   top: 0;
   left: 0;
 }
-/* Afloat: one disc of dots lies where it is lowest, one where it is highest. Each lights as the mark covers it, so it is
+/* Afloat: one disc of dots lies where it is lowest, one where it is highest. Each lights once the mark covers it, so it is
    uncovered as the mark leaves, as strongly as far as it goes. The timings keep step with the bob. */
 .m-wake {
   position: absolute;
   top: 50%;
   left: 50%;
-  translate: -50% calc(-50% + var(--bob, 16px));
+  translate: -50% calc(-50% + var(--bob));
 }
 .m-wake.is-above {
-  translate: -50% calc(-50% - var(--bob, 16px));
+  translate: -50% calc(-50% - var(--bob));
 }
-.m-hero.is-afloat .is-below {
-  animation: m-wake-low var(--afloat) linear;
+.is-afloat .is-below {
+  animation: m-wake-low var(--afloat) ease-in-out;
 }
-.m-hero.is-afloat .is-above {
-  animation: m-wake-high var(--afloat) linear;
+.is-afloat .is-above {
+  animation: m-wake-high var(--afloat) ease-in-out;
 }
 /* One long breath: down, up, and so on ever smaller, level at the end. */
 @keyframes m-bob {
-  0%,
-  100% {
-    animation-timing-function: ease-in-out;
-    transform: none;
-  }
   9% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(var(--bob, 16px));
+    transform: translateY(var(--bob));
   }
   25% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(calc(-1 * var(--bob, 16px)));
+    transform: translateY(calc(-1 * var(--bob)));
   }
   41% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(calc(0.7 * var(--bob, 16px)));
+    transform: translateY(calc(0.7 * var(--bob)));
   }
   56% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(calc(-0.5 * var(--bob, 16px)));
+    transform: translateY(calc(-0.5 * var(--bob)));
   }
   70% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(calc(0.3 * var(--bob, 16px)));
+    transform: translateY(calc(0.3 * var(--bob)));
   }
   84% {
-    animation-timing-function: ease-in-out;
-    transform: translateY(calc(-0.12 * var(--bob, 16px)));
+    transform: translateY(calc(-0.12 * var(--bob)));
   }
 }
 @keyframes m-roll {
-  0%,
-  100% {
-    animation-timing-function: ease-in-out;
-    transform: none;
-  }
   9% {
-    animation-timing-function: ease-in-out;
     transform: rotate(-3deg);
   }
   25% {
-    animation-timing-function: ease-in-out;
     transform: rotate(3deg);
   }
   41% {
-    animation-timing-function: ease-in-out;
     transform: rotate(-2deg);
   }
   56% {
-    animation-timing-function: ease-in-out;
     transform: rotate(1.4deg);
   }
   70% {
-    animation-timing-function: ease-in-out;
     transform: rotate(-0.8deg);
   }
   84% {
-    animation-timing-function: ease-in-out;
     transform: rotate(0.3deg);
   }
 }
-/* Each lights as the mark comes down on it, then fades slowly as the mark leaves, gone before it comes back. */
+/* Each lights in the instant the mark is right over it, so it is never seen ahead of it, and fades as the mark leaves, gone
+   before it comes back. A smaller swing turns sooner: unlit, the disc moves in to where that one turns. */
 @keyframes m-wake-low {
-  0%,
-  27%,
-  58%,
-  88%,
-  100% {
-    animation-timing-function: ease-in-out;
+  8.9%,
+  27% {
     opacity: 0;
+    transform: none;
   }
   9% {
-    animation-timing-function: ease-in-out;
     opacity: 1;
   }
+  27.1%,
+  40.9%,
+  58% {
+    opacity: 0;
+    transform: translateY(calc(-0.3 * var(--bob)));
+  }
   41% {
-    animation-timing-function: ease-in-out;
     opacity: 0.7;
   }
+  58.1%,
+  69.9%,
+  88% {
+    opacity: 0;
+    transform: translateY(calc(-0.7 * var(--bob)));
+  }
   70% {
-    animation-timing-function: ease-in-out;
     opacity: 0.3;
   }
 }
 @keyframes m-wake-high {
-  0%,
-  13%,
-  43%,
-  73%,
-  96%,
-  100% {
-    animation-timing-function: ease-in-out;
+  24.9%,
+  43% {
     opacity: 0;
+    transform: none;
   }
   25% {
-    animation-timing-function: ease-in-out;
     opacity: 1;
   }
-  56% {
-    animation-timing-function: ease-in-out;
-    opacity: 0.5;
+  43.1%,
+  55.9%,
+  73% {
+    opacity: 0;
+    transform: translateY(calc(0.5 * var(--bob)));
   }
-  84% {
-    animation-timing-function: ease-in-out;
-    opacity: 0.12;
+  56% {
+    opacity: 0.5;
   }
 }

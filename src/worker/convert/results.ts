@@ -1,10 +1,13 @@
 // Every write to the `derived` table (one row per version, the truth every page reads). Each write is one statement
 // guarded by (file_id, version, run_id) and the prior status, so a stale writer changes nothing and is told so.
 import { z } from "zod";
+import { MINUTE_MS } from "../../../public/js/shared/units.js";
+import type { DerivedFlags, PhoneItemExtra } from "../../shared/protocol.ts";
 import type { Db } from "../auth/db.ts";
-import { marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
+import { validExtra } from "../items.ts";
+import { isFinal, marks, SERVABLE_FROM, SERVABLE_WHERE } from "../library/store.ts";
 import { int, outputFile, sha } from "../shapes.ts";
-import { DAY_HELD, MAX_ATTEMPTS, RETRYABLE, UNSUPPORTED } from "./codes.ts";
+import { DAY_HELD, isRetryable, MAX_ATTEMPTS, RETRYABLE, START_RETRY, UNSUPPORTED } from "./codes.ts";
 import type { Info } from "./contract.ts";
 import { guestServable, type OwnerKind } from "./keys.ts";
 
@@ -60,13 +63,59 @@ const derivedRowSchema = z.object({
   run_id: z.string().nullable(),
   created_at: int,
   updated_at: int,
+  /** `GuestCtx`: what the take counted, and the account it counted on instead. */
+  guest_scope: z.string().nullable(),
+  guest_user: z.string().nullable(),
 });
 export type DerivedRow = z.infer<typeof derivedRowSchema>;
 
-/** Queued plus running rows, overall, for guest and demo files, and for one user's (one `?`: the user id). A row with no run id is held by no Converter, so it takes no slot. */
+/**
+ * A phone's file whose run was taken on and ended `busy`: its turn never came, so it has paid for the one it still waits
+ * for. A start refused at once as `busy` paid nothing, and is written with one time for both.
+ */
+export const turnMissed = (r: DerivedRow): boolean =>
+  r.owner_kind === "guest" && r.status === "skipped" && r.error === "busy" && r.updated_at > r.created_at;
+
+/** Whether a claim could take this row, so far as the row says: the condition of `claimRun`, which decides. */
+export const mayStart = (r: DerivedRow): boolean =>
+  r.status === "skipped" ||
+  r.status === "cancelled" ||
+  (r.status === "failed" && (r.error === UNSUPPORTED || (isRetryable(r.error ?? "") && r.attempts < MAX_ATTEMPTS))) ||
+  (r.status === "queued" && r.run_id === null);
+
+const turnMissedWhere = (t: string): string =>
+  `(${t}.owner_kind = 'guest' AND ${t}.status = 'skipped' AND ${t}.error IS 'busy' AND ${t}.updated_at > ${t}.created_at)`;
+
+/** The flags and phone extras of a final conversion, or null for a row that is not final (`isFinal`) or not readable. */
+export function convertedOf(row: DerivedRow): { derived: DerivedFlags; extra: PhoneItemExtra } | null {
+  if (!isFinal(row.status, row.stage) || row.outputs === null) return null;
+  try {
+    const outputs = outputsSchema.parse(JSON.parse(row.outputs));
+    const fonts: unknown = row.fonts_missing === null ? [] : JSON.parse(row.fonts_missing);
+    const extra = { notes: row.has_notes === 1, fontsMissing: fonts };
+    return {
+      derived: {
+        slides: outputs.groups.slides,
+        pdf: outputs.groups.pdf,
+        pages: row.pages,
+        motion: row.has_motion === 1,
+      },
+      extra: validExtra(extra) ? extra : { notes: extra.notes, fontsMissing: [] },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Queued plus running rows: overall, for guest and demo files of people with no account, for one network of those
+ * (one `?`: its hash), and for one user's (one `?`: the user id). A row with no run id is held by no Converter, so it
+ * takes no slot.
+ */
 const COUNT = {
   all: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL)`,
-  guest: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest')`,
+  guest: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest' AND guest_user IS NULL)`,
+  network: `(SELECT count(*) FROM derived WHERE ${liveWhere()} AND run_id IS NOT NULL AND owner_kind = 'guest' AND guest_user IS NULL AND replace(guest_scope, 'demo:', '') = ?)`,
   user: `(SELECT count(*) FROM derived d JOIN library_file f ON f.id = d.file_id WHERE ${liveWhere("d.")} AND d.run_id IS NOT NULL AND d.owner_kind = 'library' AND f.user_id = ?)`,
 };
 
@@ -78,21 +127,25 @@ export interface GuestCtx {
   accountId: string | null;
 }
 
-/** The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). */
+/**
+ * The caps on queued plus running rows: overall, and for this owner (the user's, or the guest and demo files'). A
+ * guest file of a signed-in owner names no `network` and answers to the total alone.
+ */
 export interface Room {
   userId: string | null;
   all: number;
   mine: number;
+  network?: { hash: string; max: number };
 }
 
 /** The cap check as SQL and its binds, in text order; no room means no cap. */
 function roomOf(ownerKind: OwnerKind, room?: Room): [string, (string | number)[]] {
   if (!room) return ["true", []];
-  const library = ownerKind === "library";
-  return [
-    `${COUNT.all} < ? AND ${library ? COUNT.user : COUNT.guest} < ?`,
-    [room.all, ...(library ? [room.userId ?? ""] : []), room.mine],
-  ];
+  if (ownerKind === "library")
+    return [`${COUNT.all} < ? AND ${COUNT.user} < ?`, [room.all, room.userId ?? "", room.mine]];
+  const net = room.network;
+  if (!net) return [`${COUNT.all} < ?`, [room.all]];
+  return [`${COUNT.all} < ? AND ${COUNT.guest} < ? AND ${COUNT.network} < ?`, [room.all, room.mine, net.hash, net.max]];
 }
 
 /** Whether the queue has a slot now: what a failed capped claim asks, to tell a full queue from a version that cannot run. */
@@ -105,12 +158,31 @@ export async function hasRoom(db: Db, ownerKind: OwnerKind, room: Room): Promise
   return row?.ok === 1;
 }
 
+/**
+ * Whether the converted copies stored for an account's files, of every version and in the trash too, have reached
+ * `times` its storage limit. They count on no limit the member sees (Terms 4.1).
+ */
+export async function copiesFull(db: Db, userId: string, quotaBytes: number, times: number): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT (SELECT coalesce(sum(d.bytes), 0) FROM library_file f JOIN derived d ON d.file_id = f.id
+         WHERE f.user_id = ?1 AND d.owner_kind = 'library') >= ?3 * coalesce(u.quota_bytes, ?2) AS full
+       FROM app_user u WHERE u.id = ?1`,
+    )
+    .bind(userId, quotaBytes, times)
+    .first<{ full: number }>();
+  return row?.full === 1;
+}
+
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
 
 /**
- * The one claim: a new run id on a version that is skipped, cancelled, failed retryably with starts to spare, failed
+ * The one claim: a new run id on a version that is skipped, cancelled, failed retryably with starts to spare (or, on a
+ * user's `fresh` try, with none: its count and its clock start over), failed
  * `unsupported` (its kind may be supported now), or queued with no run (a row written before a run id was claimed
- * first, which no Converter holds). One statement, so concurrent callers have one winner. With `room` the queue caps
+ * first, which no Converter holds). `created_at` is the row's place in line and the clock of its failing starts: a real
+ * start (one with `room`, not a refusal being recorded) sets it anew, unless the row's last run failed to start or
+ * never had its turn (`turnMissed`). One statement, so concurrent callers have one winner. With `room` the queue caps
  * are checked in the same statement, so of any number of racing starts exactly the ones that fit claim; false means a
  * run is live, done, out of attempts, or the queue has no room.
  */
@@ -125,6 +197,7 @@ export async function claimRun(
     room?: Room | undefined;
     /** A guest file's restart context, stored with the row (null on a library file). */
     guest?: GuestCtx | undefined;
+    fresh?: boolean | undefined;
   },
 ): Promise<boolean> {
   const [roomSql, roomBinds] = roomOf(a.ownerKind, a.room);
@@ -133,9 +206,11 @@ export async function claimRun(
       `INSERT INTO derived (file_id, version, owner_kind, status, stage, attempts, run_id, created_at, updated_at, guest_screen, guest_scope, guest_user)
        SELECT ?, ?, ?, 'queued', NULL, 0, ?, ?, ?, ?, ?, ? WHERE ${roomSql}
        ON CONFLICT (file_id, version) DO UPDATE SET status = 'queued', stage = NULL, error = NULL, run_id = excluded.run_id, updated_at = excluded.updated_at,
+         attempts = CASE WHEN ? THEN 0 ELSE derived.attempts END,
+         created_at = CASE WHEN ? OR (? AND NOT (derived.status = 'failed' AND derived.error IS 'start_failed') AND NOT ${turnMissedWhere("derived")}) THEN excluded.created_at ELSE derived.created_at END,
          guest_screen = excluded.guest_screen, guest_scope = excluded.guest_scope, guest_user = excluded.guest_user
        WHERE derived.status IN ('skipped', 'cancelled')
-          OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND derived.attempts < ?)
+          OR (derived.status = 'failed' AND derived.error IN (${placeholders(RETRYABLE.length)}) AND (? OR derived.attempts < ?))
           OR (derived.status = 'failed' AND derived.error = ?)
           OR (derived.status = 'queued' AND derived.run_id IS NULL)`,
     )
@@ -150,7 +225,11 @@ export async function claimRun(
       a.guest?.scope ?? null,
       a.guest?.accountId ?? null,
       ...roomBinds,
+      a.fresh ? 1 : 0,
+      a.fresh ? 1 : 0,
+      a.room ? 1 : 0,
       ...RETRYABLE,
+      a.fresh ? 1 : 0,
       MAX_ATTEMPTS,
       UNSUPPORTED,
     )
@@ -173,7 +252,10 @@ export async function setStage(db: Db, k: RunKey, stage: string, now: number): P
   return r.meta.changes === 1;
 }
 
-/** One per container start: `attempts` never resets across runs, so a version never starts more than MAX_ATTEMPTS. */
+/**
+ * One per container start, at most MAX_ATTEMPTS across runs. The count goes back only for a start the converter never
+ * took (`giveBackAttempt`) and starts over only on a user's Try Again (`claimRun` `fresh`).
+ */
 export async function startAttempt(db: Db, k: RunKey, now: number): Promise<boolean> {
   const r = await db
     .prepare(
@@ -182,6 +264,40 @@ export async function startAttempt(db: Db, k: RunKey, now: number): Promise<bool
     .bind(now, k.fileId, k.version, k.runId, MAX_ATTEMPTS)
     .run();
   return r.meta.changes === 1;
+}
+
+/**
+ * The attempt just counted never reached the converter (none to be had, no answer, a server error at its start): the
+ * file keeps it.
+ */
+export async function giveBackAttempt(db: Db, k: RunKey): Promise<void> {
+  await db
+    .prepare(`UPDATE derived SET attempts = attempts - 1 WHERE ${GUARD} AND ${liveWhere()} AND attempts > 0`)
+    .bind(k.fileId, k.version, k.runId)
+    .run();
+}
+
+const RETRYABLE_SQL = RETRYABLE.map((c) => `'${c}'`).join(", ");
+
+/**
+ * A row with a start to spare after a failure that may run again (a converter that did not start, or a run cut off after
+ * one did not) whose wait is over (`START_RETRY`, at most `capMs`); `now` is the bind that holds the time.
+ */
+const startDue = (now: string, capMs: number): string =>
+  `(d.status = 'failed' AND d.error IN (${RETRYABLE_SQL}) AND d.attempts < ${MAX_ATTEMPTS}
+    AND ${now} - d.updated_at > min(${capMs}, ${START_RETRY.factor} * (d.updated_at - d.created_at)))`;
+
+/** A guest's file waits no longer than this: its session is over long before a library's cap. */
+const GUEST_RETRY_CAP_MS = 5 * MINUTE_MS;
+
+/** Ends the sweep's tries for a row that failed for too long: it reads as failed for good, until a Try Again. */
+export async function giveUpStarts(db: Db, now: number): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE derived SET attempts = ? WHERE status = 'failed' AND error IN (${RETRYABLE_SQL}) AND attempts < ? AND created_at <= ?`,
+    )
+    .bind(MAX_ATTEMPTS, MAX_ATTEMPTS, now - START_RETRY.giveUpMs)
+    .run();
 }
 
 export async function heartbeat(db: Db, k: RunKey, now: number): Promise<boolean> {
@@ -311,20 +427,41 @@ export async function staleRuns(
   db: Db,
   before: number,
   limit = 50,
-): Promise<{ fileId: string; version: number; runId: string; guestScreen: string | null }[]> {
+): Promise<{ fileId: string; version: number; runId: string; guestScreen: string | null; updatedAt: number }[]> {
   const { results } = await db
     .prepare(
-      `SELECT file_id, version, run_id, guest_screen FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
+      `SELECT file_id, version, run_id, guest_screen, updated_at FROM derived WHERE ${liveWhere()} AND ? > updated_at AND run_id IS NOT NULL ORDER BY updated_at LIMIT ?`,
     )
     .bind(before, limit)
-    .all<{ file_id: string; version: number; run_id: string; guest_screen: string | null }>();
-  return results.map((r) => ({ fileId: r.file_id, version: r.version, runId: r.run_id, guestScreen: r.guest_screen }));
+    .all<{ file_id: string; version: number; run_id: string; guest_screen: string | null; updated_at: number }>();
+  return results.map((r) => ({
+    fileId: r.file_id,
+    version: r.version,
+    runId: r.run_id,
+    guestScreen: r.guest_screen,
+    updatedAt: r.updated_at,
+  }));
 }
 
 export interface Retry {
   fileId: string;
   version: number;
   userId: string;
+  /** Its converter never started: the retry takes no day's unit (`StartRequest.paid`). */
+  paid?: boolean;
+}
+
+const PAID = `(d.status = 'failed' AND d.error IS 'start_failed') AS paid`;
+
+/** Whether some conversion finished after the newest start that failed: the converter is back. */
+export async function converterBack(db: Db): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM derived WHERE status = 'done' AND updated_at >
+         (SELECT MAX(updated_at) FROM derived WHERE status = 'failed' AND error = 'start_failed')) AS back`,
+    )
+    .first<{ back: number }>();
+  return !!row?.back;
 }
 
 /**
@@ -332,61 +469,92 @@ export interface Retry {
  * gone by themselves), cancelled (a trash that was restored), failed `unsupported` where `exts` now has the type, and
  * queued with no run (no Converter holds it). Rows touched after `before` are left to the caller that wrote them. A
  * skip that follows a day's take (`daily_*`, `busy`) waits for the next UTC day (`dayStart`): each retry would spend
- * the user's allowance again for no work. At most `perUser` rows of one user, so one user cannot fill the sweep.
+ * the user's allowance again for no work. At most `perUser` rows of one user, so one user cannot fill the sweep, and
+ * at most `starts` rows of a failed converter start (the oldest). The CROSS JOIN and the list of statuses make SQLite
+ * start from the few stopped rows, not from every ready file.
  */
 export async function retryable(
   db: Db,
-  a: { before: number; dayStart: number; exts: readonly string[]; limit: number; perUser: number },
+  a: {
+    now: number;
+    before: number;
+    dayStart: number;
+    exts: readonly string[];
+    limit: number;
+    perUser: number;
+    starts: number;
+  },
 ): Promise<Retry[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, version, user_id FROM (
-         SELECT f.id, f.version, f.user_id, d.created_at,
-           ROW_NUMBER() OVER (PARTITION BY f.user_id ORDER BY d.created_at) AS n
-         FROM ${SERVABLE_FROM} JOIN derived d ON d.file_id = f.id AND d.version = f.version
-         WHERE ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.updated_at < ?1 AND lower(f.ext) IN (${marks(5, a.exts.length)})
-           AND (d.status = 'cancelled' OR (d.status = 'failed' AND d.error = '${UNSUPPORTED}') OR (d.status = 'queued' AND d.run_id IS NULL)
-             OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN (${DAY_HELD.map((c) => `'${c}'`).join(", ")})))))
+      `SELECT id, version, user_id, paid FROM (
+         SELECT id, version, user_id, created_at, paid, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at) AS n
+         FROM (
+           SELECT f.id, f.version, f.user_id, d.created_at, ${PAID},
+             ROW_NUMBER() OVER (PARTITION BY d.status = 'failed' AND d.error IS 'start_failed' ORDER BY d.created_at) AS s
+           FROM derived d CROSS JOIN ${SERVABLE_FROM}
+           WHERE d.file_id = f.id AND d.version = f.version AND d.status IN ('skipped', 'failed', 'cancelled', 'queued')
+             AND ${SERVABLE_WHERE} AND d.owner_kind = 'library' AND d.updated_at < ?1 AND lower(f.ext) IN (${marks(6, a.exts.length)})
+             AND (d.status = 'cancelled' OR (d.status = 'failed' AND d.error = '${UNSUPPORTED}') OR (d.status = 'queued' AND d.run_id IS NULL)
+               OR ${startDue(`?${6 + a.exts.length}`, START_RETRY.capMs)}
+               OR (d.status = 'skipped' AND (d.updated_at < ?4 OR d.error NOT IN (${DAY_HELD.map((c) => `'${c}'`).join(", ")})))))
+         WHERE NOT paid OR s <= ?5)
        WHERE n <= ?3 ORDER BY created_at LIMIT ?2`,
     )
-    .bind(a.before, a.limit, a.perUser, a.dayStart, ...a.exts)
-    .all<{ id: string; version: number; user_id: string }>();
-  return results.map((r) => ({ fileId: r.id, version: r.version, userId: r.user_id }));
+    .bind(a.before, a.limit, a.perUser, a.dayStart, a.starts, ...a.exts, a.now)
+    .all<{ id: string; version: number; user_id: string; paid: number }>();
+  return results.map((r) => ({ fileId: r.id, version: r.version, userId: r.user_id, paid: !!r.paid }));
 }
 
 export interface GuestRetry extends GuestCtx {
   fileId: string;
   version: number;
+  paid: boolean;
+  /** A full queue stopped it. */
+  full: boolean;
 }
 
 /**
- * Guest files whose start was refused `busy` (no slot), oldest first by when the row was first made, as `retryable`
- * orders library rows. Only `busy` and only a file still in its session: a day's cap or a switch is final for a session
+ * Guest files whose start was refused `busy` or `queue_full` (no slot) or whose converter did not start, oldest first by
+ * when the row was first made, as `retryable` orders library rows. Only those and only a file still in its session: a day's cap or a switch is final for a session
  * that ends within hours. Rows touched after `before` are left to the caller that wrote them. At most `perScope` rows
- * of one scope, so one IP's backlog cannot fill the sweep.
+ * of one scope, so one IP's backlog cannot fill the sweep; `starts` caps the failed converter starts, as in `retryable`.
  */
 export async function retryableGuests(
   db: Db,
-  a: { before: number; limit: number; perScope: number },
+  a: { now: number; before: number; limit: number; perScope: number; starts: number },
 ): Promise<GuestRetry[]> {
   const { results } = await db
     .prepare(
-      `SELECT file_id, version, guest_screen, guest_scope, guest_user FROM (
-         SELECT d.file_id, d.version, d.guest_screen, d.guest_scope, d.guest_user, d.created_at,
-           ROW_NUMBER() OVER (PARTITION BY d.guest_scope ORDER BY d.created_at) AS n
-         FROM derived d
-         WHERE d.owner_kind = 'guest' AND d.status = 'skipped' AND d.error = 'busy' AND d.updated_at < ?1
-           AND d.guest_screen IS NOT NULL AND d.guest_scope IS NOT NULL AND ${guestServable("d.file_id")})
+      `SELECT file_id, version, guest_screen, guest_scope, guest_user, paid OR missed AS paid, error IS 'queue_full' AS full FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY guest_scope ORDER BY created_at) AS n
+         FROM (
+           SELECT d.file_id, d.version, d.guest_screen, d.guest_scope, d.guest_user, d.created_at, d.error, ${PAID}, ${turnMissedWhere("d")} AS missed,
+             ROW_NUMBER() OVER (PARTITION BY d.status = 'failed' AND d.error IS 'start_failed' ORDER BY d.created_at) AS s
+           FROM derived d
+           WHERE d.owner_kind = 'guest' AND ((d.status = 'skipped' AND d.error IN ('busy', 'queue_full')) OR ${startDue("?4", GUEST_RETRY_CAP_MS)}) AND d.updated_at < ?1
+             AND d.guest_screen IS NOT NULL AND d.guest_scope IS NOT NULL AND ${guestServable("d.file_id")})
+         WHERE NOT paid OR s <= ?5)
        WHERE n <= ?3 ORDER BY created_at LIMIT ?2`,
     )
-    .bind(a.before, a.limit, a.perScope)
-    .all<{ file_id: string; version: number; guest_screen: string; guest_scope: string; guest_user: string | null }>();
+    .bind(a.before, a.limit, a.perScope, a.now, a.starts)
+    .all<{
+      file_id: string;
+      version: number;
+      guest_screen: string;
+      guest_scope: string;
+      guest_user: string | null;
+      paid: number;
+      full: number;
+    }>();
   return results.map((r) => ({
     fileId: r.file_id,
     version: r.version,
     screenRef: r.guest_screen,
     scope: r.guest_scope,
     accountId: r.guest_user,
+    paid: !!r.paid,
+    full: !!r.full,
   }));
 }
 

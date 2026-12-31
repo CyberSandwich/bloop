@@ -1,0 +1,52 @@
+{
+  "files": [
+    {
+      "bloop": 1,
+      "module": "scoreboard",
+      "version": 1,
+      "setup": {
+        "teams": ["Home", "Away"],
+        "steps": [1, 2, 3]
+      },
+      "saved": {
+        "teams": [
+          {
+            "name": "Home",
+            "points": 14
+          },
+          {
+            "name": "Away",
+            "points": 9
+          }
+        ],
+        "steps": [1, 2, 3]
+      }
+    }
+  ],
+  "states": [
+    {
+      "version": 1,
+      "setup": {
+        "teams": ["Red", "Blue", "Green"],
+        "steps": [1]
+      },
+      "state": {
+        "teams": [
+          {
+            "name": "Red",
+            "points": 2
+          },
+          {
+            "name": "Blue",
+            "points": 0
+          },
+          {
+            "name": "Green",
+            "points": 7
+          }
+        ],
+        "steps": [1]
+      }
+    }
+  ]
+}

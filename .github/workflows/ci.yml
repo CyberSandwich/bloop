@@ -33,15 +33,45 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist
+          path: |
+            dist
+            dist-public
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
 
-  # Ships check's dist/ with the lockfile's wrangler: no cache restored, no install scripts, no build, and the token
-  # on the one step that deploys.
+  # Two people in the runner's own Chrome against a local Worker (test/browser/pair.mjs). No token, like check.
+  # The deploy waits for it. What a red one shows is in its log, and its pages as pictures in the artifact.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: browser-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:browser
+        env:
+          SHOTS: shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-${{ github.run_attempt }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Ships check's dist/ and dist-public/ with the lockfile's wrangler: no cache restored, no install scripts, no build,
+  # and the token on the two steps that deploy.
   deploy:
-    needs: check
+    needs: [check, browser]
     if: github.repository == 'CyberSandwich/bloop' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,9 +80,10 @@ jobs:
       group: deploy
       cancel-in-progress: false
     steps:
-      # A newer push ships its own commit; an older one must never overwrite it.
+      # A newer push ships its own commit; an older one must never overwrite it. No answer from GitHub fails the job.
       - id: tip
         run: |
+          set -o pipefail
           tip=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
           if [ "$tip" = "$GITHUB_SHA" ]; then echo "current=true" >> "$GITHUB_OUTPUT"; else echo "main moved to $tip; skipping deploy of $GITHUB_SHA"; fi
       - if: steps.tip.outputs.current == 'true'
@@ -70,11 +101,32 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist
-      # The only step with the token. Migrations apply before the deploy; the R2 lifecycle rules are a one-off step.
+          path: built
+      # The two built folders and nothing else: the tools and wrangler are the checkout's own.
+      - if: steps.tip.outputs.current == 'true'
+        run: mv built/dist built/dist-public .
+      # The page files of the releases before go along, for pages still open. No token, and it never holds a release:
+      # what it cannot get in time stays behind, with a warning. To ship without them: CARRY in the tool.
+      - if: steps.tip.outputs.current == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node tools/carry-builds.mjs https://bloop.here
+      # The public pages' Worker goes first: it reads what the app before this one wrote, and what this one will write.
+      # The app binds it, so Cloudflare refuses the app while it is missing: a failure here ends the job before the database
+      # is touched, and bloop.here stays as it is.
+      - if: steps.tip.outputs.current == 'true'
+        run: |
+          node tools/release-day.mjs
+          node tools/pinned-wrangler.mjs public deploy --message "$GITHUB_SHA"
+        env:
+          PREBUILT_DIST: "1"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Migrations apply before the deploy; the R2 lifecycle rules are a one-off step.
       # A failing line stops the step.
       - if: steps.tip.outputs.current == 'true'
         run: |
+          node tools/release-day.mjs
           node tools/container-pin.mjs
           node tools/pinned-wrangler.mjs d1 migrations apply DB --remote
           node tools/pinned-wrangler.mjs deploy --message "$GITHUB_SHA"

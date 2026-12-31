@@ -1,0 +1,133 @@
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: the first of two is for a browser without container units
+   (Safari before 16), where the second does not parse. */
+/* The clock's two views. Sizes of the big screen follow the box it stands in, so it fills any shape. */
+
+.clock-stage {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+.clock-remote,
+.clock-keys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.clock-remote {
+  padding: var(--space-3);
+}
+.clock-sides {
+  display: grid;
+  flex: 1;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.clock-press {
+  gap: var(--space-1);
+  min-height: 132px;
+  padding: var(--space-3) var(--space-2);
+  container-type: inline-size;
+}
+/* The side that waits cannot be pressed, but is read all the same. */
+.clock-press:disabled {
+  opacity: 1;
+}
+.clock-press > .mod-figure {
+  font-size: 40px;
+  font-size: min(20cqw, 64px);
+}
+.clock-press > .mod-note {
+  font-size: var(--fs-13);
+}
+/* The big screen's sizes, also where the Library has the room for them (css/module-box.css `data-board`). */
+:is(.clock-stage, [data-board]) .mod-side {
+  container-type: size;
+  gap: 2vh;
+  gap: 2cqh;
+}
+:is(.clock-stage, [data-board]) .mod-name {
+  font-size: min(4vw, 6vh);
+  font-size: min(8cqw, 12cqh);
+}
+:is(.clock-stage, [data-board]) .mod-figure {
+  font-size: min(9vw, 30vh);
+  font-size: min(32cqw, 52cqh);
+}
+:is(.clock-stage, [data-board]) .mod-figure[data-long] {
+  font-size: min(9vw, 30vh);
+  font-size: min(20cqw, 52cqh);
+}
+:is(.clock-stage, [data-board]) .mod-side > .mod-note {
+  font-size: min(3vw, 5vh);
+  font-size: min(6cqw, 9cqh);
+}
+@container (orientation: portrait) {
+  .clock-stage > .mod-side,
+  [data-board] .clock-press {
+    grid-column: 1;
+  }
+}
+/* A phone on its side: the buttons share rows, so the clock has the height. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .clock-keys {
+    flex-flow: row wrap;
+    > * {
+      flex: auto;
+    }
+    > details[open] {
+      flex-basis: 100%;
+    }
+  }
+}
+[data-board] .clock-sides {
+  grid-auto-rows: minmax(0, 1fr);
+  min-height: 10rem;
+}
+[data-board] .clock-keys {
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+[data-board] .clock-keys > details[open] {
+  flex: 0 1 40rem;
+}
+/* A button of the house (.btn) that opens what is under it. */
+.clock-remote summary {
+  width: 100%;
+  cursor: pointer;
+}
+.clock-remote details[open] > summary {
+  margin-bottom: var(--space-3);
+}
+.clock-own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.clock-own fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.clock-own legend {
+  padding: 0 0 var(--space-1);
+  font-weight: 600;
+}
+.clock-own label {
+  display: flex;
+  flex: 1 1 6em;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}

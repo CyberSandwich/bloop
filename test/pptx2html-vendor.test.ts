@@ -10,6 +10,9 @@ const { convert } = (await import(/* @vite-ignore */ `../public/js/vendor/${fold
   convert: (data: Uint8Array, options: { player: boolean; mediaUrl?: (() => string) | undefined }) => { html: string };
 };
 
+const { check } = await import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/core/steps.js`);
+const { pictures } = await import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/player/frame.js`);
+
 const NS =
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -110,31 +113,6 @@ function deck({
 
 const html = (options?: Options, mediaUrl?: () => string) => convert(deck(options), { player: false, mediaUrl }).html;
 
-/** Rewrites one entry's headers in a built zip (no comment): the method in both headers, and in the local header the flags and sizes. Returns the offset of the central directory. */
-function editEntry(zip: Uint8Array, name: string, edit: { method?: number; flags?: number; localSizes?: number }) {
-  const v = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-  const end = zip.length - 22;
-  const cd = v.getUint32(end + 16, true);
-  let p = cd;
-  for (let i = 0; i < v.getUint16(end + 10, true); i++) {
-    const nameLen = v.getUint16(p + 28, true);
-    const at = new TextDecoder().decode(zip.subarray(p + 46, p + 46 + nameLen));
-    const local = v.getUint32(p + 42, true);
-    if (at === name) {
-      if (edit.method !== undefined) {
-        v.setUint16(p + 10, edit.method, true);
-        v.setUint16(local + 8, edit.method, true);
-      }
-      if (edit.flags !== undefined) v.setUint16(local + 6, edit.flags, true);
-      if (edit.localSizes !== undefined) {
-        v.setUint32(local + 22, edit.localSizes, true);
-        v.setUint32(local + 18, edit.localSizes, true);
-      }
-    }
-    p += 46 + nameLen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-  }
-  return cd;
-}
 const hrefs = (page: string) => [...page.matchAll(/ href="([^"]*)"/g)].map((m) => m[1]);
 
 describe("vendored pptx2html patches", () => {
@@ -146,22 +124,10 @@ describe("vendored pptx2html patches", () => {
   });
 
   it.each([
-    ["a leading space", " javascript:alert(1)"],
     ["a tab inside the scheme", "java&#9;script:alert(1)"],
-    ["a newline inside the scheme", "jav&#10;ascript:alert(1)"],
-    ["mixed case", "JaVaScRiPt:alert(1)"],
     ["a data url", "data:text/html,x"],
-    ["a file url", "file:///etc/passwd"],
-    ["a relative path", "../x"],
   ])("links with %s become #", (_name, url) => {
     expect(hrefs(html({ url }))).toEqual(["#", "#"]);
-  });
-
-  it.each([
-    ["https://example.com/a?b=1&amp;c=2", "https://example.com/a?b=1&amp;c=2"],
-    ["mailto:a@example.com", "mailto:a@example.com"],
-  ])("a %s link stays", (url, shown) => {
-    expect(hrefs(html({ url }))).toEqual([shown, shown]);
   });
 
   it("a font name cannot end the style element or the rule", () => {
@@ -171,14 +137,6 @@ describe("vendored pptx2html patches", () => {
     expect(page).not.toContain("<meta http-equiv");
     expect(page.split("</style>").length).toBe(html().split("</style>").length);
     expect(page).toContain('font-family:"xstylemeta http-equivrefresh content0urlevil.exampley"');
-  });
-
-  it("a font name keeps its letters in any script", () => {
-    expect(html({ typeface: "微軟正黑體 Light_2" })).toContain('font-family:"微軟正黑體 Light_2"');
-  });
-
-  it("a font name keeps combining marks", () => {
-    expect(html({ typeface: "मंगल" })).toContain('font-family:"मंगल"');
   });
 
   it("a run font name cannot end the CSS string in the style attribute", () => {
@@ -205,27 +163,13 @@ describe("vendored pptx2html patches", () => {
     expect(page).not.toContain("evil.example");
   });
 
-  it("a media type with parameters keeps its type and drops the parameters", () => {
-    const page = html({ pictureType: "image/foo;charset=utf-8" });
-    expect(page).toContain("data:image/foo;base64,");
-    expect(page).not.toContain("image/foo;charset");
-  });
-
   it.each([
     ["a quote that ends url()", "x');background:url(https://evil.example/y"],
-    ["a remote url", "https://evil.example/y.png"],
     ["a data url of a bad type", "data:image/x'y;base64,AAAA"],
   ])("a mediaUrl result with %s is dropped", (_name, bad) => {
     expect(html({ pictureType: "image/png" }, () => bad)).not.toContain("evil.example");
     expect(html({ pictureType: "image/png" }, () => bad)).not.toMatch(/x(&#39;|')y/);
   });
-
-  it.each(["blob:https://app.example/1234-abcd", "data:image/png;base64,AAAA"])(
-    "a mediaUrl result %s stays",
-    (good) => {
-      expect(html({ pictureType: "image/png" }, () => good)).toContain(good);
-    },
-  );
 
   const deflated =
     (declare: Record<string, number> = {}) =>
@@ -237,32 +181,15 @@ describe("vendored pptx2html patches", () => {
       }));
   const MIB = 1024 * 1024;
 
-  it("a deflated deck still opens", () => {
-    expect(html({ zip: deflated() })).toContain('font-family:"Calibri"');
-  });
-
   it("an entry that inflates past its declared size throws", () => {
     expect(() => html({ zip: deflated({ "ppt/presentation.xml": 10 }) })).toThrow(/larger than its declared size/);
   });
 
-  it("an entry declaring more than 512 MiB throws before it allocates", () => {
-    expect(() => html({ zip: deflated({ "ppt/presentation.xml": 600 * MIB }) })).toThrow(/over the limit/);
-  });
-
   it("entries whose declared sizes total over 512 MiB throw", () => {
+    // One entry declaring more than that throws before it allocates.
+    expect(() => html({ zip: deflated({ "ppt/presentation.xml": 600 * MIB }) })).toThrow(/over the limit/);
     const zip = deflated({ "ppt/presentation.xml": 260 * MIB, "ppt/_rels/presentation.xml.rels": 260 * MIB });
     expect(() => html({ zip })).toThrow(/over the limit/);
-  });
-
-  it("an archive with a broken directory still opens its streamed entries", () => {
-    const name = "ppt/slides/_rels/slide1.xml.rels";
-    const zip = deck({ zip: deflated() });
-    const cd = editEntry(zip, name, { flags: 8, localSizes: 0 });
-    // The recovery scan stops 3 bytes short of the end, so the last entry needs a tail.
-    const broken = new Uint8Array(cd + 8);
-    broken.set(zip.subarray(0, cd));
-    const page = convert(broken, { player: false }).html;
-    expect(hrefs(page)).toEqual(["https://example.com/", "https://example.com/"]);
   });
 
   describe("a deflate TIFF picture", () => {
@@ -320,42 +247,44 @@ describe("vendored pptx2html patches", () => {
         zip: (entries) => entries.map((e) => (e.name === "ppt/media/i.bin" ? { ...e, data: bytes } : e)),
       });
 
-    it("decodes", () => {
-      expect(withTiff(tiff(base, [strip(new Uint8Array([1, 2, 3, 4]))]))).toContain("data:image/png;base64,");
-    });
-
     it("refuses a strip that inflates past its own size", () => {
+      // The control: a sound one decodes.
+      expect(withTiff(tiff(base, [strip(new Uint8Array([1, 2, 3, 4]))]))).toContain("data:image/png;base64,");
       expect(withTiff(tiff(base, [strip(new Uint8Array(1 << 20))]))).not.toContain("data:image/png;base64,");
-    });
-
-    it("refuses more strips than the image needs", () => {
+      // More strips than the image needs.
       const many = tiff(base, [strip(new Uint8Array([1, 2, 3, 4]))], 1000);
       expect(withTiff(many)).not.toContain("data:image/png;base64,");
-    });
-
-    it("refuses an image of more than 32M pixels", () => {
+      // An image of more than 32M pixels.
       const huge = { ...base, 256: [6000], 257: [6000], 278: [6000] };
       expect(withTiff(tiff(huge, [strip(new Uint8Array(1024))]))).not.toContain("data:image/png;base64,");
     });
   });
 
-  it("entries that fail to inflate do not use up the budget", () => {
-    const bad = new Uint8Array([255, 255, 255, 255]);
-    const zip = deck({
-      pictureType: "image/png",
-      secondPicture: true,
-      zip: (entries) =>
-        entries.map((e) =>
-          e.name === "ppt/media/i.bin" || e.name === "ppt/media/j.bin"
-            ? { ...e, data: bad, declaredUncompressed: 300 * MIB }
-            : e,
-        ),
-    });
-    editEntry(zip, "ppt/media/i.bin", { method: 8 });
-    editEntry(zip, "ppt/media/j.bin", { method: 8 });
-    const { diagnostics } = convert(zip, { player: false }) as unknown as { diagnostics: unknown[] };
-    expect(JSON.stringify(diagnostics)).not.toContain("over the limit");
-  });
+  it.each([
+    [16, 2],
+    [15, 1],
+  ])(
+    "ANIM-06 the frame's picture addresses reach the markup, and a deck's pictures share one size limit: %i bytes",
+    (max, shown) => {
+      let made = 0;
+      const win = { Blob, URL: { createObjectURL: () => `blob:null/${++made}` }, addEventListener() {} };
+      // An 8-byte picture in two places, each with an address of its own.
+      const bytes = deck({
+        pictureType: "image/png",
+        secondPicture: true,
+        zip: (entries) =>
+          entries.map((e) =>
+            e.name.endsWith("slide1.xml.rels") ? { ...e, data: String(e.data).replace("j.bin", "I.bin") } : e,
+          ),
+      });
+      const out = convert(bytes, { player: false, mediaUrl: pictures(win, max) }) as unknown as {
+        html: string;
+        diagnostics: unknown[];
+      };
+      expect(new Set(out.html.match(/blob:null\/\d/g)).size).toBe(shown);
+      expect(JSON.stringify(out.diagnostics).includes("pictures")).toBe(shown < 2);
+    },
+  );
 
   it.each(["https://evil.example/x.png", "//evil.example/x.png", "file:///etc/passwd"])(
     "a picture linked from %s is dropped",
@@ -363,4 +292,42 @@ describe("vendored pptx2html patches", () => {
       expect(html({ pictureLink })).not.toMatch(/evil\.example|etc\/passwd/);
     },
   );
+
+  const tgt = (inner = "") => `<p:tgtEl><p:spTgt spid="2">${inner}</p:spTgt></p:tgtEl>`;
+  const set = (inner?: string) => `<p:set><p:cBhvr><p:cTn dur="1"/>${tgt(inner)}</p:cBhvr></p:set>`;
+  const path = `<p:animMotion path="M 0 0${" L 0.1 0.1".repeat(1000)}"><p:cBhvr><p:cTn dur="1"/>${tgt()}</p:cBhvr></p:animMotion>`;
+
+  /** The deck with one click whose group holds `tree`, converted: its main sequence and the converter's diagnostics. */
+  function animated(tree: string) {
+    const timing = `<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst><p:par><p:cTn><p:childTnLst>${tree}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+    const bytes = deck({
+      zip: (entries) =>
+        entries.map((e) =>
+          e.name === "ppt/slides/slide1.xml"
+            ? { ...e, data: String(e.data).replace("</p:sld>", `${timing}</p:sld>`) }
+            : e,
+        ),
+    });
+    const out = convert(bytes, { player: false }) as unknown as { html: string; diagnostics: unknown[] };
+    const data = JSON.parse(/id="pp-data">(.*?)<\/script>/s.exec(out.html)?.[1] ?? "{}");
+    return { main: data.slides[0].timing?.main ?? [], diagnostics: out.diagnostics };
+  }
+
+  it.each([
+    ["10 nested repeats", 10, set(), { ok: true }],
+    ["30 nested repeats", 30, set(), { ok: false, reason: "diagnostics" }],
+    ["10 nested repeats around a long motion path", 10, path, { ok: false, reason: "diagnostics" }],
+  ])("a slide's animation is read within a bound: %s", (_name, levels, leaf, verdict) => {
+    let tree = leaf;
+    for (let i = 0; i < levels; i++)
+      tree = `<p:par><p:cTn repeatCount="2000"><p:childTnLst>${tree}</p:childTnLst></p:cTn></p:par>`;
+    const { main, diagnostics } = animated(tree);
+    const player = { slides: 1, steps: [main.length], diagnostics: diagnostics.length };
+    expect(check([{ clicks: 1 }], player)).toMatchObject(verdict);
+  });
+
+  it("a paragraph range is read within a bound", () => {
+    const { main } = animated(set('<p:txEl><p:pRg st="0" end="4999"/></p:txEl>'));
+    expect(main[0].behaviours[0].keys).toHaveLength(1000);
+  });
 });

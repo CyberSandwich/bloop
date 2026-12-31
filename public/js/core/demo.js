@@ -1,6 +1,6 @@
-// Pure parts of the demo screen's viewer (viewer.js) and the demo phone's rows. No DOM, so the unit tests run them in Node.
+// What a demo's own files look like, and the few pure parts of every session the screen's first load needs with it (a
+// file of their own would be one more request there). No DOM, so the unit tests run them in Node.
 /** @import {Item, Mode, Shown} from "../../../src/shared/protocol.ts" */
-import { glyphOf } from "../shared/formats.js";
 
 const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 
@@ -9,6 +9,13 @@ const PROTOCOL_PREFIX = "ms-powerpoint:ofv|u|";
 /** The deck's pre-rendered page count: public/img/demo-slide-1..N (tools/render-slides.py). */
 const DECK_PAGES = 5;
 export const demoId = (/** @type {string} */ name) => `demo-${name.split(".")[0]?.toLowerCase()}`;
+
+/** A demo's file as slug and type: the account's own are known by it from one that somebody added. @param {Item} item @param {{mode: Mode, kind: string | null}} view */
+const inDemo = (item, view) =>
+  item.kind === "file" && !item.derived && view.mode === "demo" && view.kind === "owner"
+    ? `${demoId(item.name)}.${item.type}`
+    : "";
+const isDeck = (/** @type {string} */ file) => file === "demo-deck.pptx";
 
 /** The demo deck's pages, one AVIF and one WebP each (tools/render-slides.py). */
 const SLIDES = Array.from({ length: DECK_PAGES }, (_, i) => `/img/demo-slide-${i + 1}`);
@@ -23,22 +30,8 @@ export function openTarget(/** @type {string} */ link, /** @type {string} */ ori
   }
 }
 
-/** A link's name ends in its type (mintLink). */
-export const isVideoLink = (/** @type {string} */ url) => {
-  const ext = new URL(url).pathname.split(".").pop() ?? "";
-  return glyphOf(ext) === "video";
-};
-
-/** How a document shows: portrait pages (taller than wide) scroll as one column; slides page one at a time. */
-export const pageMode = (/** @type {number} */ width, /** @type {number} */ height) =>
-  height > width ? "scroll" : "paged";
-
-/** The page after a step, held at either end. */
-export const stepPage = (/** @type {number} */ at, /** @type {number} */ by, /** @type {number} */ count) =>
-  Math.min(count - 1, Math.max(0, at + by));
-
-/** A remote command's seq (PAIR-13): the clock, always above the sender's last. */
-export const nextSeq = (/** @type {number} */ last, now = Date.now()) => Math.max(now, last + 1);
+/** A remote command's seq (PAIR-13): the server's clock as the page knows it, always above the sender's last. */
+export const nextSeq = (/** @type {number} */ last, /** @type {number} */ now) => Math.max(now, last + 1);
 
 /**
  * The screen's report (`POST /api/screen/shown`): it names the view it was made on, so a report that lands after a
@@ -54,12 +47,6 @@ export const reportBody = (shown, seq, view) => ({
   base: view.v,
 });
 
-/** The tap zones: the slide box's halves. @param {{left: number, top: number, width: number, height: number}} box */
-export const halves = (box) => [
-  { ...box, width: box.width / 2 },
-  { ...box, left: box.left + box.width / 2, width: box.width / 2 },
-];
-
 /**
  * The pages of a file the screen shows itself: a demo account's pre-rendered deck, or a converted deck, one `s/<n>` a
  * page (its place in the bundle's pack, never a URL of its own); null for anything else (a file not converted).
@@ -68,23 +55,26 @@ export const halves = (box) => [
  */
 export function pagesOf(item, view) {
   if (item.kind !== "file") return null;
-  if (view.mode === "demo" && view.kind === "owner" && item.type === "pptx") return SLIDES;
+  if (isDeck(inDemo(item, view))) return SLIDES;
   const count = item.derived?.slides ? item.derived.pages : null;
   return count ? Array.from({ length: count }, (_, i) => `s/${i + 1}`) : null;
 }
 
+/** The demo account's own photo, as this site has it: `<path>.webp`, and `<path>-thumb.webp`; null for any other item. @param {Item} item @param {{mode: Mode, kind: string | null}} view */
+export const photoOf = (item, view) => {
+  const [, id] = /^(demo-(?:horizontal|vertical))\.jpg$/.exec(inDemo(item, view)) ?? [];
+  return id ? `/img/${id}` : null;
+};
+
 /**
- * A row's thumbnail: a link's same-origin preview; a converted file's, once its bundle link is known; in a demo
- * account page 1 of the deck, the photo's own thumbnail; null shows the type tile.
+ * A row's thumbnail: a link's same-origin preview; in a demo account page 1 of the deck, the photo's own thumbnail;
+ * null shows the type tile.
  * @param {Item} item
  * @param {{mode: Mode, kind: string | null}} view
- * @param {string | null} [bundle] the item's bundle link, `.../b/<token>/`
  */
-export function thumbOf(item, view, bundle = null) {
+export function thumbOf(item, view) {
   if (item.kind === "link") return item.preview ?? null;
-  if (bundle && item.derived) return `${bundle}t.webp`;
-  if (view.mode === "demo" && pagesOf(item, view)) return `${SLIDES[0]}.webp`;
-  return view.mode === "demo" && view.kind === "owner" && item.type === "jpg"
-    ? `/img/${demoId(item.name)}-thumb.webp`
-    : null;
+  if (item.kind !== "file") return null;
+  const photo = photoOf(item, view);
+  return isDeck(inDemo(item, view)) ? `${SLIDES[0]}.webp` : photo && `${photo}-thumb.webp`;
 }

@@ -6,39 +6,66 @@
     <meta name="robots" content="noindex">
     <meta name="referrer" content="no-referrer">
     <meta name="color-scheme" content="light">
-    <title>Bloop: Report a File</title>
+    <title>Bloop: Report Something</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/column.css">
     <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/card.css">
+    <link rel="stylesheet" href="/css/head.css">
+    <link rel="stylesheet" href="/css/tick.css">
+    <link rel="stylesheet" href="/css/report.css">
     <script type="module" src="/js/report.js"></script>
   </head>
   <body>
     <a class="skip" href="#title">Skip to Content</a>
     <header class="bar">
-      <a class="framed" href="/"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</a>
+      <a class="framed" id="back" href="/about"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</a>
+      <a class="framed" id="help" href="/help" target="_blank" rel="noopener" data-feature="report-help"><span>Help</span><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></a>
     </header>
-    <main id="main" class="column auth">
-      <noscript><p class="nojs">Reporting needs JavaScript, turn it on, or email the address on the Terms page</p></noscript>
-      <h1 class="title" id="title" tabindex="-1">Report a File</h1>
-      <p class="body" id="line"></p>
+    <main id="main" class="column auth auth-card is-bare">
+      <div id="top">
+        <div class="head plate" id="head" data-toast="give">
+          <span class="thumb" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg></span>
+          <h1 id="title" tabindex="-1">Report Something</h1>
+          <p id="line" aria-live="polite"></p>
+        </div>
+        <div id="urgent" role="status"></div>
+      </div>
       <form id="report-form" novalidate>
-        <select class="field menu" id="category" name="category" aria-label="What is wrong" aria-describedby="urgent"></select>
-        <p class="field-error" id="urgent">
-          <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          <span id="urgent-text"></span>
-        </p>
-        <textarea class="field area" id="detail" name="detail" rows="5" maxlength="1000" aria-label="What, where and when" aria-describedby="detail-error"></textarea>
-        <input class="field email" id="email" name="email" type="email" inputmode="email" autocomplete="email" autocorrect="off" spellcheck="false" aria-label="Your email address (optional)" aria-describedby="detail-error">
-        <p class="field-error" id="detail-error" aria-live="polite">
-          <svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          <span id="detail-error-text"></span>
-        </p>
+        <div class="plate part" id="about-it">
+        <span class="select"><select class="field" id="category" aria-label="What Is Wrong">
+          <option value="">What Is Wrong</option>
+          <option value="illegal_content">Illegal Content</option>
+          <option value="scam">Scam or Trick</option>
+          <option value="child_safety">Child Safety</option>
+          <option value="intimate_image">Intimate Image</option>
+          <option value="impersonation">Pretends to Be Someone</option>
+          <option value="private_information">Private Information</option>
+          <option value="harmful_to_children">Not Safe for Children</option>
+          <option value="copyright">Copyright</option>
+          <option value="other">Something Else</option>
+        </select><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="select" id="standing-field" hidden><select class="field" id="standing" aria-label="Who Is in It">
+          <option value="">Who Is in It</option>
+          <option value="under18">Anyone Under 18</option>
+          <option value="self">Me, 18 or Over</option>
+          <option value="acting">Someone I Act For</option>
+          <option value="neither">Neither</option>
+        </select><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+        <textarea class="field area" id="detail" rows="5" maxlength="1000" placeholder="What, Where and When" aria-label="What, Where and When"></textarea>
+        </div>
+        <div class="plate part" id="about-you">
+        <input class="field email" id="email" type="email" inputmode="email" autocomplete="email" autocorrect="off" spellcheck="false" placeholder="Email (Optional)" aria-label="Email (Optional)">
+        <label class="fm-all" id="declared-line" hidden><input type="checkbox" id="declared"><span class="fm-tickbox"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg></span>I Believe This Is True</label>
         <div class="actions">
-          <button type="submit" class="btn primary" id="send" data-feature="report-send" disabled>Send Report</button>
+          <button type="submit" class="btn primary" id="send" data-feature="report-send" disabled><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg><span id="send-text">Send Report</span></button>
+        </div>
         </div>
       </form>
       <div id="captcha" class="captcha"></div>
+      <p class="small print"><a href="/articles/reporting#appeal" target="_blank" rel="noopener">How to Complain</a><span aria-hidden="true">·</span><a href="/terms" target="_blank" rel="noopener">Terms</a><span aria-hidden="true">·</span><a href="/privacy" target="_blank" rel="noopener">Privacy</a><span id="no-script">Reload the page, turn JavaScript on if it is off, or email the address on the Terms page</span></p>
     </main>
   </body>
 </html>

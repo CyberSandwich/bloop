@@ -3,68 +3,40 @@
 /** @import {State} from "./state.js" */
 /** @import {Item} from "./tree.js" */
 import { F } from "../core/copy-library.js";
-import { range } from "./range.js";
-import { picking, searching, sideFloating, sideShown, store } from "./state.js";
-import { closure, orderOf, ticked } from "./tree.js";
+import { chosen } from "./chosen.js";
+import { extendTo, flip, keyedRow, movedTo, select, toggle } from "./picks.js";
+import { pathOf } from "./places.js";
+import { choosing, picking, searching, sideFloating, sideShown, store } from "./state.js";
+import { onPage, PAGE, placeOf, tickable } from "./tree.js";
 
 /**
  * @typedef {{key: string, mod?: boolean, shift?: boolean, alt?: boolean, only?: "mac" | "other"}} Chord
  *   `key`: KeyboardEvent.key; `mod`: Command on a Mac, Control elsewhere; `shift`, `alt`: held, else not held; `only`: the platform that has it
- * @typedef {{load: () => void, ready: Promise<unknown>}} Host what a command may ask of the page: to read the library
- *   again, and the moment the regions that registered their commands after first paint are in
+ * @typedef {{load: () => unknown, ready: Promise<unknown>, writing?: Set<Promise<unknown>>}} Host what a command may ask of the page: to read the library
+ *   again (awaited where what follows needs it), and the moment the regions that registered their commands after first paint are in;
+ *   `writing`: the writes no answer has come to yet (writes.js)
  * @typedef {{id: string, label: string, keys: readonly Chord[], when: (state: State, arg: string | undefined) => boolean,
  *   run: (arg: string | undefined, host: Host) => void, part?: keyof import("./regions.js").Regions}} Command
  *   `part`: the lazy region its work lives in, warmed when a trigger or an enabled menu entry shows intent; `when`: whether it applies to the state in front and the row it points at; a menu or bar greys by it, and a key and a
  *   tap both respect it
  */
 
+/** The page's host, for the regions that load later; set once, as the page puts up its list (viewing.js). @type {{host: Host}} */
+export const page = { host: { load() {}, ready: Promise.resolve() } };
+
 /** The ids a command acts on: the one it was pointed at, else the selection. @param {string | undefined} arg */
-const targets = (arg) => (arg ? [arg] : [...store.get().sel]);
-
-/** @param {string[]} ids @param {string | null} [anchor] @param {boolean} [multi] */
-export function select(ids, anchor = ids.at(-1) ?? null, multi = ids.length > 1) {
-  store.set({ sel: new Set(ids), multi, anchor: anchor ?? store.get().anchor, focus: ids.at(-1) ?? store.get().focus });
-}
-
-/** Adds or takes away one row, leaving the rest: a tick, or a Cmd or Ctrl click. @param {string} id @param {ReadonlySet<string>} [base] */
-function toggle(id, base = store.get().sel) {
-  const sel = new Set(base);
-  if (!sel.delete(id)) sel.add(id);
-  store.set({ sel, multi: true, anchor: id, focus: id });
-}
-
-/** Selects every row from the anchor to `id`; the anchor stays, so the next one reaches from the same place. @param {string} id */
-export function extendTo(id) {
-  const s = store.get();
-  store.set({ sel: new Set(range(orderOf(s), s.anchor, id)), multi: true, focus: id });
-}
-
-/** A chooser's tick on one row, by its folder rule (tree.js `ticked`): the other ticks stay. @param {string} id */
-function tick(id) {
-  const { tree, sel } = store.get();
-  if (tree) store.set({ sel: ticked(tree, sel, id), multi: true, anchor: id, focus: id });
-}
-
-/** A chooser's Shift click: every row from the anchor to `id` ticked (a folder with all inside it), added to the ticks. @param {string} id */
-function tickTo(id) {
-  const s = store.get();
-  if (!s.tree || s.anchor === null) return tick(id);
-  const tree = s.tree;
-  const sel = new Set([...s.sel, ...range(orderOf(s), s.anchor, id).flatMap((r) => closure(tree, r))]);
-  store.set({ sel, multi: true, focus: id });
-}
+const targets = (arg) => (arg ? [arg] : chosen(store.get()));
 
 /**
- * Shows another view. Select mode carries its ticks from folder to folder, never into another view, and a chooser's ticks
- * are always kept; a search, the pulled field and the floating sidebar end with the move.
- * @param {{view: State["view"], folder: string | null, group: string | null}} to
+ * Shows another view, with what stays picked there (picks.js); a search, the pulled field and the floating sidebar end with
+ * the move.
+ * @param {Place} to
  */
 function arrive(to) {
   const s = store.get();
-  const carry = s.chooser || (s.selmode && s.view === "files" && to.view === "files");
   store.set({
     ...to,
-    ...(carry ? {} : { sel: new Set(), anchor: null, multi: false }),
+    ...movedTo(s, to),
     focus: null,
     sideOpen: false,
     q: "",
@@ -73,9 +45,11 @@ function arrive(to) {
   });
 }
 
-/** The address of a folder, every other query (the gallery's state) kept. @param {string | null} folder */
-function addressOf(folder) {
+/** The address of a place, every other query (the gallery's state) kept. @param {Place} at */
+function addressOf({ folder, space }) {
   const url = new URL(location.href);
+  if (space) url.searchParams.set("space", space);
+  else url.searchParams.delete("space");
   if (folder) url.searchParams.set("f", folder);
   else url.searchParams.delete("f");
   return `${url.pathname}${url.search}`;
@@ -84,14 +58,31 @@ function addressOf(folder) {
 /**
  * Moves to a view and records it, so Back returns to the one before. A chooser records nothing: its page owns the
  * address and what Back does.
- * @param {State["view"]} view @param {string | null} folder @param {string | null} [group]
+ * @param {State["view"]} view @param {string | null} place a folder's id, or a top (tree.js `placeOf`) @param {string | null} [group]
  */
-export function go(view, folder, group = null) {
-  const to = { view, folder, group };
-  if (!store.get().chooser) history.pushState(to, "", addressOf(folder));
-  arrive(to);
-  scrollTo({ top: 0 });
+export function go(view, place, group = null) {
+  /** @type {Place} */
+  const to = {
+    view,
+    folder: place === PAGE ? null : place,
+    space: onPage(store.get().tree, place) ? PAGE : null,
+    group,
+  };
+  const move = () => {
+    if (!store.get().chooser) history.pushState(to, "", addressOf(to));
+    arrive(to);
+    scrollTo({ top: 0 });
+  };
+  if (!leaving?.(to, move)) move();
 }
+
+/** @typedef {{view: State["view"], folder: string | null, space: "page" | null, group: string | null}} Place */
+/** What may hold a move to another view (page-confirm.js): true, and it calls `move` itself once the user says so. @type {((to: Place, move: () => void) => boolean) | null} */
+let leaving = null;
+/** @param {NonNullable<typeof leaving>} hold */
+export const holdLeaving = (hold) => {
+  leaving = hold;
+};
 
 /** The sort the view in front reads and its state key. @param {State} s */
 const sortOf = (s) => (s.view === "trash" ? "trashSort" : "sort");
@@ -99,9 +90,36 @@ const sortOf = (s) => (s.view === "trash" ? "trashSort" : "sort");
 /** @type {Map<string, Command>} */
 const table = new Map();
 
+/** All a guest may run: nothing until the visitors' page says what (guest.js). @type {ReadonlySet<string>} */
+let guests = new Set();
+/** A page's own commands, in place of the table's of the same id while no library is behind its list (`bare`). @type {ReadonlyMap<string, Command>} */
+let instead = new Map();
+/** @param {ReadonlySet<string>} ids @param {readonly Command[]} [own] */
+export const allowGuests = (ids, own = []) => {
+  guests = ids;
+  instead = new Map(own.map((c) => [c.id, c]));
+};
+
+/** Whether whoever looks may run it at all, before what is in front decides. @param {State} s @param {string} id @param {string} [arg] the row it points at */
+export const mayRun = (s, id, arg) => !s.away && (s.may ? s.may(id, arg) : !(s.guest || s.bare) || guests.has(id));
+
 /** Adds commands to the table: a lazy region registers its own when it loads, before it is asked for them. @param {readonly Command[]} commands */
 export function register(commands) {
-  for (const c of commands) table.set(c.id, c);
+  for (const c of commands) {
+    const { id, when } = c;
+    // The one place that holds a guest off: bars, menus, keys and taps all ask `when`.
+    c.when = (s, arg) => mayRun(s, id, arg) && when(s, arg);
+    table.set(id, c);
+  }
+}
+
+/**
+ * A region that is in takes over the command that stood in for it (pending.js), whose name and keys stay.
+ * @param {string} id @param {Command["run"]} run @param {Command["when"]} [when] where only the region can tell whether it applies
+ */
+export function takes(id, run, when) {
+  const stub = table.get(id);
+  if (stub) register([{ ...stub, run, when: when ?? stub.when }]);
 }
 
 /**
@@ -128,40 +146,44 @@ register([
       { key: "o", mod: true },
       { key: "ArrowDown", mod: true, only: "mac" },
     ],
-    when: (s, arg) => arg !== undefined || s.sel.size > 0,
+    when: (s, arg) => arg !== undefined || chosen(s).length > 0,
     run(arg, host) {
       const [id] = targets(arg);
       const item = id === undefined ? undefined : store.get().tree?.byId.get(id);
-      if (!item || store.get().view === "trash") return;
+      const { view, show } = store.get();
+      if (!item || view === "trash") return;
+      if (show) return item.isFolder ? perform("toggle-open", item.id, host) : show(item.id);
       // A file opens in the large view, or shows its details where bloop has nothing to show of it (large.js).
-      // A chooser's folder opens in place.
-      if (item.isFolder && store.get().chooser) perform("toggle-open", item.id, host);
-      else if (item.isFolder) go("files", item.id);
+      if (item.isFolder) go("files", item.id);
       else perform("large", item.id, host);
     },
   },
   // A tap on a row, and what its modifiers make of it: a click, Cmd or Ctrl click, Shift click, and a tick on its picture.
-  // A chooser never replaces its ticks: on the phone a tap ticks (a folder opens in place), wider a click only previews.
+  // A chooser never replaces its ticks: with Select off a click looks (`select`).
   tap("row", (item, s, host) => {
-    if (s.chooser && s.layout !== "phone") return store.set({ peek: item.id, anchor: item.id, focus: item.id });
-    if (s.chooser) return item.isFolder ? perform("toggle-open", item.id, host) : tick(item.id);
     // On the phone a tap opens (a folder, in select mode, to carry the ticks into it).
-    if (s.layout === "phone" && s.selmode && item.isFolder && s.view !== "trash") return go("files", item.id);
-    if (picking(s)) return toggle(item.id);
-    if (s.layout === "phone") return perform("open", item.id, host);
+    if (s.layout === "phone" && !s.show && s.selmode && item.isFolder && s.view !== "trash")
+      return go("files", item.id);
+    if (picking(s)) return flip(item.id);
+    if (s.layout === "phone" || s.show) return perform("open", item.id, host);
     select([item.id]);
   }),
-  tap("toggle", (item, s) => (s.chooser ? tick(item.id) : toggle(item.id))),
+  tap("toggle", (item) => flip(item.id)),
   // From the anchor to the row; with no anchor, or on the phone (no Shift), a plain click.
   tap("range", (item, s, host) => {
-    if (s.chooser && s.layout !== "phone") return tickTo(item.id);
     return s.anchor !== null && s.layout !== "phone" ? extendTo(item.id) : perform("row", item.id, host);
   }),
-  // A folder's picture opens it in place; any other ticks the row, which starts a pick (on the phone, select mode). A
-  // chooser's picture always ticks.
+  // A folder's picture opens it in place, but not in Trash, where none opens; any other ticks the row, which starts a pick
+  // (on the phone, select mode). A chooser's ticks and unticks with Select off too: only the row's click looks then.
   tap("pic", (item, s, host) => {
-    if (s.chooser) return tick(item.id);
-    if (item.isFolder && !picking(s)) return perform("toggle-open", item.id, host);
+    if (choosing(s) && (s.selmode || (item.isFolder ? s.sel.has(item.id) : tickable(item)))) {
+      if (s.layout === "phone") store.set({ selmode: true });
+      return flip(item.id);
+    }
+    if (choosing(s) && !item.isFolder) return perform("row", item.id, host);
+    if (item.isFolder && s.view !== "trash" && !picking(s)) return perform("toggle-open", item.id, host);
+    // Where nothing can be ticked it is the row's too.
+    if (!mayRun(s, "toggle", item.id)) return perform("row", item.id, host);
     if (s.layout === "phone") store.set({ selmode: true });
     toggle(item.id, picking(store.get()) ? s.sel : new Set());
   }),
@@ -174,12 +196,11 @@ register([
       const s = store.get();
       if (!arg || s.view === "trash") return;
       const next = new Set(s.open);
-      // A found folder is a row of the results, never open in place: it opens as itself. A chooser never moves into a
-      // folder: the search ends with the folder open in place, and every folder above it.
-      if (searching(s) && !s.chooser) return go("files", arg);
+      // A found folder is a row of the results, never open in place: it opens as itself, in a session's one list where it stands.
+      if (searching(s) && !s.show) return go("files", arg);
       if (searching(s)) {
-        for (let id = /** @type {string | null} */ (arg); id; id = s.tree?.byId.get(id)?.parent ?? null) next.add(id);
-        return store.set({ open: next, q: "", found: null, pull: false });
+        const open = new Set([...s.open, ...pathOf(s.tree, arg)]);
+        return store.set({ q: "", found: null, open, focus: arg });
       }
       if (!next.delete(arg)) next.add(arg);
       store.set({ open: next });
@@ -195,7 +216,8 @@ register([
     when: () => true,
     run() {
       const s = store.get();
-      store.set(s.layout === "wide" ? { sideHidden: sideShown(s) } : { sideOpen: !s.sideOpen });
+      // The sidebar has a search field of its own, so the pulled one is done.
+      store.set({ pull: false, ...(s.layout === "wide" ? { sideHidden: sideShown(s) } : { sideOpen: !s.sideOpen }) });
     },
   },
   {
@@ -236,7 +258,11 @@ register([
     run(arg) {
       const s = store.get();
       const [name, was] = [sortOf(s), s[sortOf(s)]];
-      if (arg) store.set({ [name]: was.key === arg ? { key: arg, dir: -was.dir } : { key: arg, dir: 1 } });
+      if (!arg) return;
+      const sort = was.key === arg ? { key: arg, dir: -was.dir } : { key: arg, dir: 1 };
+      // Shown at once; saved to the account where there is one (prefs.js, loaded with the first pick).
+      store.set({ [name]: sort });
+      void import("./prefs.js").then((m) => m.savePrefs({ [name]: sort }, { [name]: was }));
     },
   },
   { id: "reload", label: F.cmd.reload, keys: [], when: (s) => s.error !== null, run: (_arg, host) => host.load() },
@@ -259,32 +285,29 @@ const pressed = (e, mac, chord) =>
 
 /** The command a key press is, when it applies to the state in front. @param {KeyboardEvent} e @param {State} s @param {boolean} mac */
 export const commandFor = (e, s, mac) =>
-  [...table.values()].find((c) => c.when(s, undefined) && c.keys.some((chord) => pressed(e, mac, chord)));
+  [...table.keys()]
+    .flatMap((id) => commandById(id) ?? [])
+    .find((c) => c.keys.some((chord) => pressed(e, mac, chord)) && c.when(s, keyedRow(s, c.id)));
 
 /** A command by id, for the surfaces that name it (a bar's button, a menu's row). @param {string} id */
-export const commandById = (id) => table.get(id);
+export const commandById = (id) => (store.get().bare && instead.get(id)) || table.get(id);
 
-/** Runs a command by id when it applies; an id no region has registered, or one that does not apply, does nothing. @param {string} id @param {string | undefined} arg @param {Host} host */
-export function perform(id, arg, host) {
-  const command = table.get(id);
+/** Runs a command by id when it applies; an id no region has registered, or one that does not apply, does nothing. @param {string} id @param {string | undefined} arg @param {Host} [host] */
+export function perform(id, arg, host = page.host) {
+  const command = commandById(id);
   if (command?.when(store.get(), arg)) command.run(arg, host);
 }
 
-/**
- * The argument of `row-press`, a long press on a row (pointer.js runs it, the page's region registers what it does): where
- * it was held, then the row's id, last since an id may hold any character.
- * @param {string} id @param {{x: number, y: number}} at
- */
-export const pressArg = (id, at) => `${at.x},${at.y},${id}`;
-
-/** The row and the point a `row-press` argument names. @param {string} arg */
-export function pressOf(arg) {
-  const [x = "", y = ""] = arg.split(",", 2);
-  return { id: arg.slice(x.length + y.length + 2), at: { x: Number(x), y: Number(y) } };
-}
+/** @param {Partial<Place>} at @returns {Place} */
+const placeIn = ({ view = "files", folder = null, space = null, group = null }) => ({ view, folder, space, group });
 
 /** Back and Forward: the view the entry recorded, else the top of All Files. @param {unknown} recorded */
 export function restore(recorded) {
-  const to = /** @type {{view?: State["view"], folder?: string | null, group?: string | null} | null} */ (recorded);
-  arrive({ view: to?.view ?? "files", folder: to?.folder ?? null, group: to?.group ?? null });
+  const place = placeIn(/** @type {Partial<Place> | null} */ (recorded) ?? {});
+  const here = placeIn(store.get());
+  // The large view's own entry (large.js) is of the place in front.
+  if (JSON.stringify(here) === JSON.stringify(place)) return;
+  if (!leaving?.(place, () => go(place.view, placeOf(place), place.group))) return arrive(place);
+  // Held: the browser has gone already, so the view still in front is put on top again.
+  history.pushState(here, "", addressOf(here));
 }

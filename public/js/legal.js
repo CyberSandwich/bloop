@@ -2,6 +2,20 @@
 import { ICONS } from "./core/icons.js";
 import { icon } from "./core/ui.js";
 
+// Back leads to the page this one was opened from, past the jumps within it; opened by itself, or in a browser that cannot
+// tell, its link leads on.
+document.getElementById("back")?.addEventListener("click", (e) => {
+  if (!("navigation" in window)) return;
+  const { navigation } = window;
+  const from = navigation
+    .entries()
+    .slice(0, navigation.currentEntry?.index)
+    .findLast((entry) => !entry.sameDocument);
+  if (!from) return;
+  e.preventDefault();
+  navigation.traverseTo(from.key);
+});
+
 const copied = document.getElementById("copied");
 for (const a of document.querySelectorAll(".legal-text a.num")) a.prepend(icon(ICONS.link));
 

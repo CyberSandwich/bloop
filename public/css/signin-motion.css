@@ -1,157 +1,211 @@
-/* What arrives on /signin after its first paint (auth/card.js loads it, with the first tap at the latest): the switch's tint
-   that slides from one side to the other, the notice at the page's foot, and where the mark stands on a phone. */
+/* What arrives on /signin after its first paint (auth/card.js loads it, with the first tap at the latest): the providers, the
+   notice under the card, and where the mark stands on a phone. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-.fm-glide-box {
-  isolation: isolate;
+
+/* While its height runs (auth/card.js), the card shows only what it has room for, from its top; the controls keep their own height. */
+.column.is-moving {
+  justify-content: flex-start;
 }
-.fm-cur-glide {
-  position: absolute;
-  z-index: -1;
-  border-radius: var(--r-inner);
-  pointer-events: none;
+.is-moving > #email-form {
+  min-height: 0;
+  clip-path: inset(-4px);
 }
-.signin .tab[aria-pressed="true"].is-arriving {
-  background: none;
+/* On two cards the first alone does; the second comes in on the page's ground. */
+.is-moving.is-bare > #email-form {
+  clip-path: none;
+  > .plate {
+    overflow: clip;
+  }
 }
-/* The notice: a toast row (components.css .toast) that stays, its words set for reading, as many lines as they need. At the
-   page's foot; in a short window it follows the card. */
-.notice {
-  position: fixed;
-  z-index: var(--z-bar);
-  inset: auto var(--space-4) calc(var(--inset) + 12px + env(safe-area-inset-bottom));
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.notice > .toast {
-  max-width: 420px;
-  pointer-events: auto;
-}
-/* its own rise (card.js), not the toast's entrance */
-.notice .toast > * {
-  align-items: center;
-  animation: none;
-  padding-block: 8px;
-  padding-right: var(--space-5);
-}
-.notice .thumb {
+
+/* The providers (auth/providers.js): in Log In a card of their own under the first, or at its left (signin-low.css `left`), two over
+   two; in Sign Up the last row of the one card. They go where Sign Up only offers the waitlist. */
+.providers {
   display: grid;
-  flex: none;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  background: var(--sel);
-  color: var(--robin-ink);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  > .btn {
+    padding: 0;
+  }
+  img {
+    width: 22px;
+    height: 22px;
+  }
 }
-.notice .thumb svg {
-  width: 48px;
-  height: 48px;
-}
-.notice .toast[data-tone]:not([data-tone="info"]) .thumb {
-  background: var(--tone);
-  color: var(--tone-ink);
-}
-.notice strong {
-  font-size: var(--fs-17);
-  line-height: 1.3;
-  white-space: normal;
-}
-.notice .toast-text {
-  padding-block: var(--space-1);
-}
-.notice .toast-text > span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink-2);
-  font-size: var(--fs-15);
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-.signin:has(> form[hidden]) .notice {
+[data-fit~="aside"] .providers,
+#ways[hidden] + .providers {
   display: none;
 }
-/* The card clears the notice under it, where the card stands at the page's foot. */
-@media (max-width: 639.98px) {
-  body:has(.notice > .toast:not(.out)) .column.signin {
-    margin-bottom: 104px;
+[data-fit]:not([data-fit~="left"]) .providers.plate {
+  --pad-in: var(--space-2);
+}
+[data-fit~="left"] .providers {
+  order: -1;
+  flex: none;
+  grid-template-rows: repeat(2, var(--btn-h));
+  grid-auto-columns: var(--btn-h);
+}
+
+/* ---- A later step: its head and what it asks, on two cards where it asks for something typed, else on one. */
+.signin > #step {
+  /* on one card as far from the head as from the card's edge, as one-card.css's */
+  margin-top: var(--pad-in, var(--space-3));
+}
+.signin > #step.plate {
+  margin-top: var(--gap-in, var(--space-3));
+}
+
+/* The notice: a head (core/head.js) that stays, its words set for reading, as many lines as they need. It stands in the page's
+   flow under the card, so the two never meet. */
+.notice {
+  position: static;
+  z-index: var(--z-bar);
+  grid-row: 3;
+  grid-column: 1 / -1;
+  align-self: start;
+  justify-self: center;
+  width: 100%;
+  /* as wide as the card it stands under */
+  max-width: 400px;
+  /* It rises from under its place: clipped, with a margin for its shadow no larger than the room under it, the way up adds no
+     height to the page. */
+  overflow: clip;
+  overflow-clip-margin: 16px;
+  > .head {
+    margin-top: var(--space-3);
+    padding-right: var(--space-5);
+    &.out {
+      position: absolute;
+    }
   }
 }
-@media (max-width: 379.98px) {
-  body:has(.notice > .toast:not(.out)) .column.signin {
-    margin-bottom: 147px;
+:is(.notice, .closed) > .head {
+  > strong {
+    padding-top: var(--head-pad, var(--space-1));
+  }
+  > p {
+    padding-bottom: var(--head-pad, var(--space-1));
   }
 }
-/* A toast rises over the notice at the foot, never onto it (components.css .toast-stack): the notice's height and foot. */
-@media (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(104px + var(--space-2));
-  }
+/* With the gap of the ways, as far from the button under it as from the card's edge. */
+.closed {
+  margin-bottom: calc(var(--pad-in, var(--space-3)) - var(--space-2));
 }
-@media (max-width: 639.98px) and (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(92px + var(--space-2));
-  }
-}
-@media (max-width: 379.98px) and (min-height: 600px) {
-  body:has(.notice > .toast:not(.out)) {
-    --toast-lift: calc(135px + var(--space-2));
-  }
-}
-/* The notice as low as the foot of the page, 12 px under the card. */
-@media (max-width: 639.98px) and (min-height: 600px) {
+/* In a tall window it stands in the foot's padding. */
+@media (min-height: 540px) and (min-width: 640px) {
   .notice {
-    bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+    margin-bottom: calc(12px - var(--frame-h) - var(--space-4));
+    overflow-clip-margin: 48px;
+  }
+}
+@media (max-width: 639.98px) {
+  .notice {
+    overflow-clip-margin: var(--inset);
+  }
+}
+body:not([data-step="form"]) > .notice {
+  display: none;
+}
+@media (min-width: 900px) {
+  .notice {
+    grid-column: 2;
   }
 }
 @media (max-width: 319.98px) {
-  .notice .thumb {
-    display: none;
-  }
-  .notice .toast > * {
+  .notice > .head {
     padding-left: var(--space-5);
+    > .thumb {
+      display: none;
+    }
   }
 }
-@media (max-height: 599.98px) {
-  .notice {
-    position: absolute;
-    inset: calc(100% + var(--space-3)) 0 auto;
+/* Short, with the switch between Back and Help: a notice and its card are centered as one, or it alone would leave the window. */
+@media (max-height: 549.98px) and (min-width: 480px) {
+  [data-step="form"]:has(> .notice > .head:not(.out)) {
+    grid-template-rows: repeat(3, auto);
+    align-content: center;
   }
 }
-/* A tall phone: the mark stands over the switch and travels with the card; equal rows either side keep the card centered.
-   Sized to stay on the page over the tallest card, and beside Back rather than under it. A shorter window keeps the
-   corner mark. */
-@media (min-width: 320px) and (max-width: 899.98px) and (min-height: 660px) {
-  body {
-    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+/* Its ways (auth/arrange.js), as the card's: smaller; */
+[data-fit~="note-small"] :is(.notice, .closed) {
+  --head-gap: var(--space-3);
+  --head-line: 0px;
+  --head-pad: 0px;
+  --tile: var(--btn-h);
+  --mark: 24px;
+  --fs-head: var(--fs-15);
+  --fs-line: var(--fs-13);
+  --lh-line: 1.35;
+}
+[data-fit~="note-small"] > .notice > .head {
+  --pad-in: var(--space-2);
+  margin-top: var(--space-2);
+  padding-right: var(--space-2);
+}
+/* wide, at the card's left, as the providers do; */
+[data-fit~="note-left"][data-step="form"] {
+  grid-template: auto / minmax(0, 200px) minmax(0, max-content);
+  place-content: center;
+  column-gap: var(--space-3);
+  > .notice {
+    grid-area: 1 / 1;
+    align-self: center;
+    > .head {
+      margin: 0;
+    }
   }
-  .column.signin {
-    grid-row: 2;
+  > .signin {
+    grid-area: 1 / 2;
+    width: var(--card, 400px);
+    max-width: 100%;
   }
-  #mascot {
-    display: block;
-    grid-row: 1;
-    align-self: end;
-    /* clear of the switch under it */
-    --bob: 16px;
-    --wide: min(140px, 50dvh - 250px, 100vw - 252px);
-    width: var(--wide);
-    /* it takes no height of its own, or the equal rows would grow past the window */
-    margin: calc(-1 * var(--wide)) 0 104px;
-  }
-  .bar > .logo {
+  > #mascot#mascot {
     display: none;
   }
 }
-/* A phone: the mark floats in the middle of the room the card leaves. */
-@media (min-width: 320px) and (max-width: 639.98px) and (min-height: 660px) {
-  body {
-    grid-template-rows: minmax(0, 1fr) auto;
+/* in the lowest windows as wide as its words, each on one row; */
+@media (max-height: 240.98px) {
+  [data-fit~="note-left"][data-step="form"] {
+    grid-template-columns: repeat(2, minmax(0, max-content));
   }
+}
+@media (min-width: 900px) {
+  [data-fit~="note-left"][data-step="form"] {
+    padding-inline: 124px;
+  }
+}
+/* last, whole in the switch's place, until something is typed or it is pressed (auth/card.js). */
+[data-fit~="note-top"] {
+  > .notice {
+    position: absolute;
+    inset: var(--inset) 0 auto;
+    width: fit-content;
+    max-width: calc(100% - 2 * (var(--inset) + var(--frame-h) + var(--space-2)));
+    margin: 0 auto;
+    cursor: pointer;
+    > .head {
+      margin: 0;
+      padding-right: var(--space-4);
+    }
+  }
+  > .signin > .tabs {
+    visibility: hidden;
+  }
+  &[data-step="form"] > .column.signin {
+    margin-top: calc(var(--btn-h) + 3 * var(--space-2));
+  }
+}
+
+/* The mark over the card (mark-over.css) stands over the switch, */
+#mascot {
+  --mark-gap: 104px;
+  --mark-room: 250px;
+}
+/* and on a phone the room it floats in ends there. */
+@media (max-width: 639.98px) {
   #mascot {
-    --bob: 26px;
-    --wide: min(180px, 100dvh - 564px, 100vw - 160px);
-    align-self: center;
-    /* the room ends at the switch */
-    margin: 0 0 68px;
+    --mark-gap: 68px;
+    --mark-room: 564px;
   }
 }

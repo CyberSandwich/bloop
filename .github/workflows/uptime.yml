@@ -1,0 +1,33 @@
+name: uptime
+
+# Fails when bloop.here says rooms do not work, or says nothing, so that an outage is seen by mail. jobs.yml asks the rest.
+on:
+  schedule:
+    - cron: "7-57/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# A late run never piles up behind another.
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HEALTH_URL: https://bloop.here/api/health?of=rooms
+      WAIT_SECONDS: "30"
+    steps:
+      # Prints the status alone (000: no answer in 10 seconds), never the body: the log is public.
+      - run: |
+          for try in 1 2; do
+            status=$(curl --silent --output /dev/null --max-time 10 --write-out '%{http_code}' "$HEALTH_URL") || true
+            echo "try $try: $status"
+            if [ "$status" = 200 ]; then exit 0; fi
+            if [ "$try" = 1 ]; then sleep "$WAIT_SECONDS"; fi
+          done
+          echo "::error::the health answer is bad or silent"
+          exit 1

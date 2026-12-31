@@ -3,33 +3,33 @@
 // only follows: pressed flat by what is near, stretched by speed, wobbling, and always small enough for the room there
 // is. The shape never moves the ball, so the two cannot chase each other, whatever corner it is pushed into.
 
-const PUCK = {
-  /** The longest step, in seconds; a slow frame takes several. */
-  STEP: 1 / 120,
-  /** What it meets pushes back: how hard, and how much of a bounce is lost, thrown and held. */
-  PUSH: 30,
-  LOSS: 0.14,
-  HELD: 0.7,
-  /** The hard core, in radii: as flat as it goes. */
-  CORE: 0.68,
-  /** The wobble: how fast, how soon it dies, how much of a squash it takes up, the most of it. */
-  WOBBLE: 24,
-  CALM: 0.22,
-  TAKES: 0.5,
-  MOST: 0.4,
-  /** Stretch for each px a second, and the most. */
-  STRETCH: 1 / 11000,
-  LONG: 0.2,
-  /** How fast it follows a hand, and the furthest in px a hand pulls from: free, as fast as the hand goes; pressed on a
-      thing, gently, so it slides round it and never whips. */
-  FREE: /** @type {[number, number]} */ ([110, 6000]),
-  ON: /** @type {[number, number]} */ ([38, 70]),
-  /** How fast a throw slows, and the top speed of one. */
-  AIR: 2.2,
-  FASTEST: 4200,
-  /** The hairline round a box. */
-  CLEAR: 1,
-};
+/** The longest step, in seconds; a slow frame takes several. */
+const STEP = 1 / 120;
+/** What it meets pushes back: how hard, and how much of a bounce is lost, thrown and held. */
+const PUSH = 30;
+const LOSS = 0.14;
+const HELD = 0.7;
+/** The hard core, in radii: as flat as it goes. */
+const CORE = 0.68;
+/** The wobble: how fast, how soon it dies, how much of a squash it takes up, the most of it. */
+const WOBBLE = 24;
+const CALM = 0.22;
+const TAKES = 0.5;
+const MOST = 0.4;
+/** Stretch for each px a second, and the most. */
+const STRETCH = 1 / 11000;
+const LONG = 0.2;
+/** How fast it follows a hand, and the furthest in px a hand pulls from: free, as fast as the hand goes; pressed on a
+thing, gently, so it slides round it and never whips. */
+/** @type {[number, number]} */
+const FREE = [110, 6000];
+/** @type {[number, number]} */
+const ON = [38, 70];
+/** How fast a throw slows, and the top speed of one. */
+const AIR = 2.2;
+const FASTEST = 4200;
+/** The hairline round a box. */
+const CLEAR = 1;
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number, corner: number }} Box a rounded box, drawn in by its corner */
 /** @typedef {{ boxes: Box[], room: [number, number] }} Page the boxes it keeps off, and the window's size */
@@ -41,7 +41,7 @@ function out(box, x, y) {
   const dx = x - Math.max(box.left, Math.min(x, box.right));
   const dy = y - Math.max(box.top, Math.min(y, box.bottom));
   const far = Math.hypot(dx, dy);
-  if (far) return [dx / far, dy / far, far - box.corner - PUCK.CLEAR];
+  if (far) return [dx / far, dy / far, far - box.corner - CLEAR];
   /** @type {Trio[]} */
   const sides = [
     [x - box.left, -1, 0],
@@ -50,7 +50,7 @@ function out(box, x, y) {
     [box.bottom - y, 0, 1],
   ];
   const [by, nx, ny] = sides.reduce((a, b) => (b[0] < a[0] ? b : a));
-  return [nx, ny, -by - box.corner - PUCK.CLEAR];
+  return [nx, ny, -by - box.corner - CLEAR];
 }
 
 export class Puck {
@@ -67,7 +67,7 @@ export class Puck {
   b = 0;
   va = 0;
   vb = 0;
-  /** @type {Trio} */
+  /** Its shape as a matrix: [across, skew, down]. @type {Trio} */
   m = [1, 0, 1];
   /** @param {number} x @param {number} y @param {number} r */
   constructor(x, y, r) {
@@ -81,20 +81,10 @@ export class Puck {
     yield [0, 1, this.y];
     yield [0, -1, room[1] - this.y];
   }
-  /** Its shape as a matrix: [across, skew, down]. */
-  shape() {
-    return this.m;
-  }
   /** How far its edge is from its middle, toward (nx, ny). @param {number} nx @param {number} ny */
   edge(nx, ny) {
     const [p, q, s] = this.m;
     return this.r * Math.hypot(p * nx + q * ny, q * nx + s * ny);
-  }
-  /** How far it lies over the worst thing in its way as drawn; 0 or less: over none. @param {Page} page */
-  over(page) {
-    let worst = -Infinity;
-    for (const [nx, ny, far] of this.walls(page)) worst = Math.max(worst, this.edge(nx, ny) - far);
-    return worst;
   }
   /** How deep things are in it, were it round. @param {Page} page */
   deep(page) {
@@ -127,21 +117,22 @@ export class Puck {
   speed() {
     return Math.hypot(this.vx, this.vy);
   }
-  /** At rest: not moving, not wobbling. */
-  calm() {
-    return this.speed() < 6 && Math.hypot(this.a, this.b) < 0.004 && Math.hypot(this.va, this.vb) < 0.05;
+  /** How far its wobble is from the shape it rests in there: round, or flat between two things. @param {Page} page */
+  off(page) {
+    const [a, b] = this.pressed(page);
+    return Math.hypot(this.a - a * TAKES, this.b - b * TAKES);
   }
-  /** Slow and nearly round: done with its throw. */
-  spent() {
-    return this.speed() < 90 && Math.hypot(this.a, this.b) < 0.03;
+  /** Slow and nearly in that shape: done with its throw. @param {Page} page */
+  spent(page) {
+    return this.speed() < 90 && this.off(page) < 0.03;
   }
   /** @param {number} s seconds @param {Page} page @param {Hand} hand */
   run(s, page, hand) {
     const { x, y } = this;
     // Steps short enough that it cannot pass through a thing between two of them.
-    const pull = hand ? Math.hypot(hand.x - x, hand.y - y) * PUCK.FREE[0] * 0.4 : 0;
+    const pull = hand ? Math.hypot(hand.x - x, hand.y - y) * FREE[0] * 0.4 : 0;
     const fast = Math.max(this.speed(), pull);
-    const steps = Math.min(40, Math.max(1, Math.ceil(Math.max(s / PUCK.STEP, (fast * s * 4) / this.r))));
+    const steps = Math.min(40, Math.max(1, Math.ceil(Math.max(s / STEP, (fast * s * 4) / this.r))));
     for (let i = 0; i < steps; i++) {
       this.move(s / steps, page, hand);
       this.sway(s / steps, page);
@@ -153,10 +144,10 @@ export class Puck {
   move(s, page, hand) {
     const { r, x, y } = this;
     const was = this.deep(page);
-    const loss = 2 * PUCK.PUSH * (hand ? PUCK.HELD : PUCK.LOSS);
+    const loss = 2 * PUSH * (hand ? HELD : LOSS);
     for (const [nx, ny, far] of this.walls(page)) {
       if (far >= r) continue;
-      const by = (PUCK.PUSH ** 2 * (r - far) - loss * (this.vx * nx + this.vy * ny)) * s;
+      const by = (PUSH ** 2 * (r - far) - loss * (this.vx * nx + this.vy * ny)) * s;
       this.vx += nx * by;
       this.vy += ny * by;
     }
@@ -164,7 +155,7 @@ export class Puck {
       // Solved exactly, so a dropped frame cannot throw it past the hand.
       const far = Math.hypot(x - hand.x, y - hand.y);
       const press = Math.min(1, was / (0.25 * r));
-      const [free, hold] = [PUCK.FREE, PUCK.ON];
+      const [free, hold] = [FREE, ON];
       const [w, reach] = [free[0] * (hold[0] / free[0]) ** press, free[1] * (hold[1] / free[1]) ** press];
       const pull = Math.min(1, reach / (far || 1));
       const [dx, dy] = [(x - hand.x) * pull, (y - hand.y) * pull];
@@ -175,25 +166,25 @@ export class Puck {
       this.vx = (this.vx - jx * w * s) * e;
       this.vy = (this.vy - jy * w * s) * e;
     } else {
-      const slow = Math.exp(-PUCK.AIR * s);
+      const slow = Math.exp(-AIR * s);
       this.vx *= slow;
       this.vy *= slow;
       this.x += this.vx * s;
       this.y += this.vy * s;
     }
-    const fast = this.speed() / PUCK.FASTEST;
+    const fast = this.speed() / FASTEST;
     if (!hand && fast > 1) [this.vx, this.vy] = [this.vx / fast, this.vy / fast];
-    this.clear(page, r * PUCK.CORE);
+    this.clear(page, r * CORE);
     // Between two things closer than its core: it stays where it was.
     const now = this.deep(page);
-    if (now > r * (1 - PUCK.CORE) + 1 && was < now) Object.assign(this, { x, y, vx: 0, vy: 0 });
+    if (now > r * (1 - CORE) + 1 && was < now) Object.assign(this, { x, y, vx: 0, vy: 0 });
   }
   /** How it is pressed, by everything it is on at once. Two things across from each other press one way; in a corner they cancel. @param {Page} page @returns {[number, number]} */
   pressed(page) {
     let [a, b, most] = [0, 0, 0];
     for (const [nx, ny, far] of this.walls(page)) {
       if (far >= this.r) continue;
-      const k = Math.log(this.r / Math.max(far, this.r * PUCK.CORE));
+      const k = Math.log(this.r / Math.max(far, this.r * CORE));
       a -= k * (nx * nx - ny * ny);
       b -= k * 2 * nx * ny;
       most = Math.max(most, k);
@@ -206,19 +197,19 @@ export class Puck {
     const [a, b] = this.pressed(page);
     const { ux: vx, uy: vy } = this;
     const fast = Math.hypot(vx, vy);
-    const long = Math.min(PUCK.LONG, fast * PUCK.STRETCH) / (fast * fast || 1);
-    const [w, c] = [PUCK.WOBBLE ** 2, 2 * PUCK.CALM * PUCK.WOBBLE];
-    this.va += (w * (long * (vx * vx - vy * vy) + a * PUCK.TAKES - this.a) - c * this.va) * s;
-    this.vb += (w * (long * 2 * vx * vy + b * PUCK.TAKES - this.b) - c * this.vb) * s;
+    const long = Math.min(LONG, fast * STRETCH) / (fast * fast || 1);
+    const [w, c] = [WOBBLE ** 2, 2 * CALM * WOBBLE];
+    this.va += (w * (long * (vx * vx - vy * vy) + a * TAKES - this.a) - c * this.va) * s;
+    this.vb += (w * (long * 2 * vx * vy + b * TAKES - this.b) - c * this.vb) * s;
     this.a += this.va * s;
     this.b += this.vb * s;
-    const most = Math.hypot(this.a, this.b) / PUCK.MOST;
+    const most = Math.hypot(this.a, this.b) / MOST;
     if (most > 1) Object.assign(this, { a: this.a / most, b: this.b / most, va: this.va / 2, vb: this.vb / 2 });
   }
   /** The shape for the room there is: squash and wobble together, then smaller where that would still lie over something. @param {Page} page */
   fit(page) {
     const [pa, pb] = this.pressed(page);
-    const [a, b] = [this.a + pa * (1 - PUCK.TAKES), this.b + pb * (1 - PUCK.TAKES)];
+    const [a, b] = [this.a + pa * (1 - TAKES), this.b + pb * (1 - TAKES)];
     const k = Math.hypot(a, b);
     const [c, d] = [Math.cosh(k), k < 1e-5 ? 1 : Math.sinh(k) / k];
     this.m = [c + d * a, d * b, c - d * a];

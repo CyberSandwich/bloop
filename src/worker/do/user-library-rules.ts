@@ -1,11 +1,10 @@
-// The UserLibrary object's row logic over `ctx.storage.sql`: progress with its throttle, the live-screen rows, the
+// The UserLibrary object's row logic over `ctx.storage.sql`: progress, the live-screen rows, the
 // leases and the stored idempotency answers. Plain functions over a SqlLike and a clock, so a test moves time.
 
 import { DAY_MS } from "../../../public/js/shared/units.js";
 import type { SqlLike } from "./demo-slots.ts";
+import { gameOf, LIFE_MS, MAX_GAMES } from "./duel.ts";
 
-/** A file's progress frame goes out at most this often (1.11). */
-const PROGRESS_FRAME_MS = 1000;
 const MAX_SCREEN_ROWS = 20;
 export const EXPORT_LEASE = "export";
 /** Short, and renewed while bytes flow: a client that vanished mid-download is not always noticed, so the lease must lapse by itself. */
@@ -26,32 +25,11 @@ export interface ScreenRow {
   label: string;
   fileIds: string[];
   startedAt: number;
-  endsAt: number | null;
 }
 
-/**
- * Stores a progress step. True when a frame should go out: the first for this file and stage, or a second since the
- * last frame. `updated_at` is the time of the last frame, so a throttled step changes the counts and nothing else.
- */
-export function recordProgress(sql: SqlLike, p: Progress, now: number): boolean {
-  const prev = sql
-    .exec("SELECT stage, updated_at FROM progress WHERE file_id = ? AND version = ?", p.id, p.version)
-    .toArray()[0] as { stage: string; updated_at: number } | undefined;
-  const frame = !prev || prev.stage !== p.stage || now - prev.updated_at >= PROGRESS_FRAME_MS;
-  if (!prev) {
-    sql.exec("INSERT INTO progress VALUES (?, ?, ?, ?, ?, ?)", p.id, p.version, p.stage, p.done, p.total, now);
-  } else {
-    sql.exec(
-      "UPDATE progress SET stage = ?, done = ?, total = ?, updated_at = ? WHERE file_id = ? AND version = ?",
-      p.stage,
-      p.done,
-      p.total,
-      frame ? now : prev.updated_at,
-      p.id,
-      p.version,
-    );
-  }
-  return frame;
+/** Stores a progress step, over the one before it for this file and version. */
+export function recordProgress(sql: SqlLike, p: Progress, now: number): void {
+  sql.exec("INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?, ?)", p.id, p.version, p.stage, p.done, p.total, now);
 }
 
 export const clearProgress = (sql: SqlLike, id: string, version: number): void => {
@@ -71,10 +49,20 @@ export function allProgress(sql: SqlLike): Progress[] {
     }));
 }
 
-/** A screen row goes in. Past 20 rows the oldest ended ones go; a live row is never dropped, or it could not be ended. */
+/**
+ * A screen row goes in. Past 20 rows the oldest ended ones go; a live row is never dropped, or it could not be ended.
+ * A session that has its row only gains files: the news of two adds may come in either order, and what comes after the
+ * end leaves the row ended.
+ */
 export function putScreen(sql: SqlLike, row: ScreenRow): void {
+  const held = sql.exec("SELECT file_ids FROM screen WHERE session_id = ?", row.sessionId).toArray()[0];
+  if (held) {
+    const fileIds = new Set([...(JSON.parse(held.file_ids as string) as string[]), ...row.fileIds]);
+    sql.exec("UPDATE screen SET file_ids = ? WHERE session_id = ?", JSON.stringify([...fileIds]), row.sessionId);
+    return;
+  }
   sql.exec(
-    "INSERT OR REPLACE INTO screen VALUES (?, ?, ?, ?, ?, ?, NULL)",
+    "INSERT INTO screen VALUES (?, ?, ?, ?, ?, ?, NULL)",
     row.sessionId,
     row.screenRef,
     row.bySession,
@@ -91,29 +79,25 @@ export function putScreen(sql: SqlLike, row: ScreenRow): void {
   }
 }
 
-/** The row stays, marked ended, so the account page can still say where a file was shown; the bound prunes it. */
+/**
+ * A game between two phones goes in among the screens. One older than any game lives, its end never heard, is marked
+ * ended first. @returns the row that stands: this one, or that of the game the file has already; null: `MAX_GAMES` are open
+ */
+export function putGame(sql: SqlLike, row: ScreenRow): ScreenRow | null {
+  const games = liveScreens(sql).filter((r) => gameOf(r.screenRef) !== null);
+  const live = games.filter((r) => r.startedAt > row.startedAt - LIFE_MS);
+  for (const { sessionId } of games.filter((r) => !live.includes(r))) endScreenRow(sql, sessionId, row.startedAt);
+  const held = live.find((r) => r.fileIds.some((id) => row.fileIds.includes(id)));
+  if (held) return held;
+  if (live.length >= MAX_GAMES) return null;
+  putScreen(sql, row);
+  return row;
+}
+
+/** The row stays, marked ended, so the account page can still say where a file was shown; the bound and the daily job (`forgetEnded`) prune it. */
 export const endScreenRow = (sql: SqlLike, sessionId: string, now: number): void => {
   sql.exec("UPDATE screen SET ends_at = ? WHERE session_id = ? AND ends_at IS NULL", now, sessionId);
 };
-
-/**
- * Closes every socket opened for any of these phone sessions (tag `s:<publicId>`). A repeated or unknown id closes
- * nothing more, so a retried sign-out is harmless. Returns how many sockets were closed.
- */
-export function closeSessionSockets(
-  sockets: { getWebSockets(tag: string): { close(code: number, reason: string): void }[] },
-  publicIds: readonly string[],
-  code: number,
-): number {
-  let closed = 0;
-  for (const id of new Set(publicIds)) {
-    for (const ws of sockets.getWebSockets(`s:${id}`)) {
-      ws.close(code, "session ended");
-      closed++;
-    }
-  }
-  return closed;
-}
 
 /**
  * Ends each row through `end`, which answers true when its Screen confirmed the end; only a confirmed row is marked
@@ -146,15 +130,21 @@ export function liveScreens(sql: SqlLike): ScreenRow[] {
       label: r.label as string,
       fileIds: JSON.parse(r.file_ids as string) as string[],
       startedAt: r.started_at as number,
-      endsAt: null,
     }));
 }
 
-/** What an end names: one screen session, one phone session's screens, those showing one file; no field names all. */
+/** The library files approved for a session, shown or not, ended or not. */
+export const filesIn = (sql: SqlLike, sessionId: string): string[] => {
+  const row = sql.exec("SELECT file_ids FROM screen WHERE session_id = ?", sessionId).toArray()[0];
+  return row ? (JSON.parse(row.file_ids as string) as string[]) : [];
+};
+
+/** What an end names: one screen session, one phone session's screens, those showing one file, the old; no field names all. */
 export interface ScreenFilter {
   sessionId?: string;
   bySession?: string;
   fileId?: string;
+  startedBefore?: number;
 }
 
 export const screensMatching = (rows: readonly ScreenRow[], filter: ScreenFilter): ScreenRow[] =>
@@ -162,11 +152,13 @@ export const screensMatching = (rows: readonly ScreenRow[], filter: ScreenFilter
     (r) =>
       (filter.sessionId === undefined || r.sessionId === filter.sessionId) &&
       (filter.bySession === undefined || r.bySession === filter.bySession) &&
-      (filter.fileId === undefined || r.fileIds.includes(filter.fileId)),
+      (filter.fileId === undefined || r.fileIds.includes(filter.fileId)) &&
+      (filter.startedBefore === undefined || r.startedAt < filter.startedBefore),
   );
 
-export const dropScreens = (sql: SqlLike, sessionIds: readonly string[]): void => {
-  for (const id of sessionIds) sql.exec("DELETE FROM screen WHERE session_id = ?", id);
+/** Forgets the ended rows that began before `before`. One not known to be over stays: nothing could end it any more. */
+export const forgetEnded = (sql: SqlLike, before: number): void => {
+  sql.exec("DELETE FROM screen WHERE ends_at IS NOT NULL AND started_at < ?", before);
 };
 
 /** The export lease: one at a time per user, expiring on its own if its end call is lost. True when taken. */

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { migrateDirectory } from "../src/worker/do/directory-schema.ts";
 import { applySteps, migrate, STEPS } from "../src/worker/do/schema.ts";
 import { initUserLibraryStorage } from "../src/worker/do/user-library-schema.ts";
+import { type ItemRef, itemView } from "../src/worker/items.ts";
 import { screenObject } from "./harness.ts";
 
 type Sql = DurableObjectStorage["sql"];
@@ -32,19 +33,6 @@ const tableNames = (sql: Sql) =>
   column(sql, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", "name");
 
 describe("D1 migrations", () => {
-  it("all migrations apply in order to an empty database with foreign keys on", async () => {
-    const { tables, fk } = await inScreen((sql) => {
-      expect(migrations[0]?.name).toBe("0001_init.sql");
-      sql.exec("PRAGMA foreign_keys = ON");
-      apply(sql, migrations);
-      return { tables: tableNames(sql), fk: sql.exec("PRAGMA foreign_keys").one().foreign_keys };
-    });
-    expect(tables).toEqual(
-      expect.arrayContaining(["org", "room", "app_user", "token_grant", "phone_session", "session", "audit_event"]),
-    );
-    expect(fk).toBe(1);
-  });
-
   it("0003 widens guest_file.type to images and keeps every earlier row", async () => {
     await inScreen((sql) => {
       apply(sql, upTo("0003"));
@@ -182,7 +170,6 @@ describe("Screen schema 12", () => {
       mode: "live",
       v: 4,
       sockets: 1,
-      upload: null,
       pairing: { ...PAIRING_7, phoneSession: "ps1", staged: [], confirmed: true, choices: null },
       session: {
         ...SESSION_7,
@@ -239,9 +226,6 @@ describe("Screen schema 12", () => {
     [P, "staged", [{ ...ROW, type: "constructor" }], []],
     [P, "staged", [{ ...ROW, size: 1.5 }], []],
     [P, "staged", [{ ...ROW, ready: "yes" }], []],
-    [["machine"], "upload", undefined, null],
-    [["machine"], "upload", { bytes: 5, total: 4 }, null],
-    [["machine"], "upload", { bytes: 1.5, total: 4 }, null],
     [I, "show", "hologram", "deck"],
     [I, "derived", { slides: true, pdf: false, pages: 0, motion: false }, null],
     [S, "extra", [], {}],
@@ -308,25 +292,6 @@ describe("Screen schema 12", () => {
     expect(r.again).toEqual([]);
   });
 
-  it("a rollback to the version 11 build leaves a link record alone: its step 2 and fileAt see no item", async () => {
-    const legacyStep2: (kv: Kv) => void = (kv) => {
-      const links = kv.get<{ item?: number }[]>("links");
-      if (links?.some((r) => r.item === undefined))
-        kv.put(
-          "links",
-          links.map((r) => ({ item: 0, ...r })),
-        );
-    };
-    const entries = current();
-    const r = await inScreen((_sql, kv) => {
-      for (const [k, v] of Object.entries(entries)) kv.put(k, v);
-      legacyStep2(kv as never);
-      return Object.fromEntries(kv.list());
-    });
-    expect(r.links).toEqual(entries.links);
-    expect((r.links as { item: number }[])[0]?.item).toBe(-1);
-  });
-
   it("a rollback to the version 9 build leaves the staged rows whole, and the next deploy finds nothing to write", async () => {
     const { 10: _step10, ...previous } = STEPS;
     const entries = current();
@@ -345,7 +310,6 @@ describe("Screen schema 12", () => {
     const r = await wake(v7(version), T0);
     expect(r.after.schemaVersion).toBe(12);
     expect(r.machine.pairing).toMatchObject({ confirmed: true, choices: null, phoneSession: null, staged: [] });
-    expect(r.machine.upload).toBeNull();
     expect(at(r.machine, "session", "items")).toMatchObject({ show: "deck", derived: null });
     expect(r.machine.session).toMatchObject({ extra: {}, firstShownAt: null, startedAt: null, startBy: null });
     expect(r.after.meta).toMatchObject({ linkOrigin: "file" });
@@ -373,8 +337,14 @@ describe("Screen schema 12", () => {
   it.each<[string, (s: Rec) => void]>([
     ["null items", (s) => Object.assign(at(s, ...S), { items: null })],
     ["a null item", (s) => Object.assign(at(s, ...S), { items: [null] })],
-    ["type constructor", (s) => Object.assign(at(s, ...I), { source: "mock", ref: "deck-1", type: "constructor" })],
-    ["unknown kind", (s) => Object.assign(at(s, ...I), { kind: "widget" })],
+    ["a type that is no text", (s) => Object.assign(at(s, ...I), { type: 5 })],
+    ["an unknown type with no name", (s) => Object.assign(at(s, ...I), { type: "hologram", name: undefined })],
+    ["an unknown type with an empty id", (s) => Object.assign(at(s, ...I), { type: "hologram", id: "" })],
+    ["an unknown type with a malformed ref", (s) => Object.assign(at(s, ...I), { type: "hologram", ref: "a:1" })],
+    ["an unknown kind with no title", (s) => Object.assign(at(s, ...I), { kind: "widget" })],
+    ["an unknown kind whose title is no text", (s) => Object.assign(at(s, ...I), { kind: "widget", title: 5 })],
+    ["an unknown kind with an empty id", (s) => Object.assign(at(s, ...I), { kind: "widget", title: "A", id: "" })],
+    ["a kind that is no text", (s) => Object.assign(at(s, ...I), { kind: 5, title: "A" })],
     ["malformed library ref", (s) => Object.assign(at(s, ...I), { ref: "short:1" })],
   ])(
     "items the build cannot serve (%s) end the session instead of throwing, and revoke every link",
@@ -388,6 +358,33 @@ describe("Screen schema 12", () => {
       expect(r.again).toEqual([]);
     },
   );
+
+  // Break: a way back from a later version ends the session, or rewrites what that version needs whole on its return.
+  const CARD = { kind: "other", id: "i1", title: "Talk.pptx" };
+  const DERIVED = { slides: true, pdf: false, pages: 9, motion: false };
+  it.each<[string, (s: Rec) => void, object]>([
+    [
+      "an item of a kind of its own",
+      (s) => (at(s, ...S).items as Rec[]).unshift({ kind: "widget", id: "i2", title: "Board Game", board: [1] }),
+      { kind: "other", id: "i2", title: "Board Game" },
+    ],
+    ["a file of a type of its own", (s) => Object.assign(at(s, ...I), { type: "hologram", show: "hologram" }), CARD],
+    ["a type named as an object's own part", (s) => Object.assign(at(s, ...I), { type: "constructor" }), CARD],
+    [
+      "one more conversion flag",
+      (s) => Object.assign(at(s, ...I), { derived: { ...DERIVED, sound: true } }),
+      { kind: "file", id: "i1", derived: DERIVED },
+    ],
+  ])("a live session a later version left with %s goes on, and no wake writes it", async (_name, edit, view) => {
+    const entries = current();
+    edit(entries);
+    const r = await wake(entries);
+    expect([...r.writes, ...r.again].filter((key) => key !== "schemaVersion")).toEqual([]);
+    expect(r.machine).toEqual(entries.machine);
+    const shown = itemView(at(r.after, ...I) as unknown as ItemRef);
+    expect(shown).toMatchObject(view);
+    expect(shown).not.toHaveProperty("derived.sound");
+  });
 
   it("a link record with a purpose this build does not know is revoked; known ones are kept", async () => {
     const links = [

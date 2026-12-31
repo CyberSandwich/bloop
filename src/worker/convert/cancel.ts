@@ -1,6 +1,8 @@
 // Ends a version's live conversion: trash, purge, disable, a guest's end. The row first (so nothing new publishes), then
 // the Converter (so the container dies and the lease frees). Idempotent; a Converter that cannot be reached is left to
 // its deadline and the sweep, and its writes are already refused by the row.
+
+import { errorName } from "../cron.ts";
 import type { ConvertDeps } from "./deps-types.ts";
 import { liveTrashed, liveVersions, markCancelled } from "./results.ts";
 
@@ -15,9 +17,7 @@ export async function cancelConversion(
   try {
     await deps.converter(fileId, version).cancel(runId);
   } catch (e) {
-    deps.log(
-      JSON.stringify({ evt: "convert_cancel_failed", reason, error: e instanceof Error ? e.message : "unknown" }),
-    );
+    deps.log(JSON.stringify({ evt: "convert_cancel_failed", reason, error: errorName(e) }));
   }
 }
 

@@ -2,8 +2,13 @@
 
 import { MINUTE_MS } from "../../../public/js/shared/units.js";
 import type { ClaimWho, Lookup } from "../seams/pairing.ts";
+import { GUEST_LIMITS } from "../spend/guest-limits.ts";
 
-const MISS_LIMIT = 10;
+/** Misses in a window: a member's own pairing codes, one network's for all with no account, join codes per network. */
+export const PAIR_MISS_LIMIT = 10;
+/** A whole building is one network, so a few mistyped codes must not shut out everyone's there. */
+export const NET_PAIR_MISS_LIMIT = GUEST_LIMITS.netMisses;
+export const JOIN_MISS_LIMIT = 200;
 export const MISS_WINDOW_MS = 10 * MINUTE_MS;
 
 export interface MissRow {
@@ -14,9 +19,9 @@ export interface MissRow {
 const live = (row: MissRow | null, now: number): MissRow | null =>
   row && now - row.windowStart < MISS_WINDOW_MS ? row : null;
 
-/** After MISS_LIMIT misses in a window every lookup from that IP hash is refused until the window ends. */
-export function isBlocked(row: MissRow | null, now: number): boolean {
-  return (live(row, now)?.count ?? 0) >= MISS_LIMIT;
+/** After `limit` misses in a window every lookup by that guesser is refused until the window ends. */
+export function isBlocked(row: MissRow | null, now: number, limit: number): boolean {
+  return (live(row, now)?.count ?? 0) >= limit;
 }
 
 /** Misses across all IP hashes in one window that raise the alarm (a botnet, not a person). It never blocks anyone. */

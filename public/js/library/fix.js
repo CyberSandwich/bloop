@@ -3,21 +3,21 @@
 /** @import {Item, Tree} from "./tree.js" */
 import { createApi } from "../core/api.js";
 import { F } from "../core/copy-library.js";
-import { M } from "../core/copy-library-menus.js";
 import { V } from "../core/copy-library-pane.js";
 import { toast } from "../core/toast.js";
 import { SUPPORT } from "../shared/errors.js";
 import { sizeLabel } from "../shared/units.js";
-import { register } from "./commands.js";
-import { failLine, retries } from "./detail.js";
-import { store } from "./state.js";
+import { chosen } from "./chosen.js";
+import { takes } from "./commands.js";
+import { failLine } from "./detail.js";
+import { retries } from "./item-acts.js";
+import { behind, store } from "./state.js";
 
 const api = createApi();
 
 /** The file a command points at, else the one selected. @param {string | undefined} arg */
 const failedOf = (arg) => {
-  const s = store.get();
-  const it = s.tree?.byId.get(arg ?? [...s.sel][0] ?? "");
+  const it = behind.get().tree?.byId.get(arg ?? chosen(store.get())[0] ?? "");
   return it && it.status === "failed" && !retries.running.has(it.id) ? it : null;
 };
 
@@ -66,18 +66,20 @@ export function supportLink(tree, it, now) {
   return `mailto:${SUPPORT}?subject=${encodeURIComponent(V.supportSubject(it.name, code))}&body=${encodeURIComponent(body)}`;
 }
 
+/** Retries that have begun: the last read sent before each, which can't show how it ended (0 once one showed it converting). @type {Map<string, number>} */
+const began = new Map();
+
 /**
  * The card stays up while a retry runs; when it ends failed again, a toast says so only where the card is not on
  * screen (never over it).
  */
 function watch() {
-  /** Retries the list has shown converting: one that reads failed after that has run. @type {Set<string>} */
-  const began = new Set();
-  store.on(["tree"], (s) => {
+  behind.on(["tree", "read"], (s) => {
     for (const id of [...retries.running]) {
       const it = s.tree?.byId.get(id);
-      if (it?.status === "converting") began.add(id);
-      if (it && it.status !== "converting" && !began.has(id)) continue;
+      if (it?.status === "converting") began.set(id, 0);
+      // A retry has run once the list showed it converting, or a read sent after the server said so came in.
+      if (it && it.status !== "converting" && !((began.get(id) ?? Number.POSITIVE_INFINITY) < s.read)) continue;
       retries.running.delete(id);
       began.delete(id);
       const shown = document.querySelector(`.fm-fix [data-act="retry"][data-arg="${CSS.escape(id)}"]`);
@@ -86,36 +88,42 @@ function watch() {
   });
 }
 
-register([
-  {
-    id: "retry",
-    label: M.cmd.retry,
-    keys: [],
-    when: (_s, arg) => failedOf(arg) !== null,
-    async run(arg, host) {
-      const it = failedOf(arg);
-      if (!it) return;
-      retries.running.add(it.id);
-      retries.tried.set(it.id, (retries.tried.get(it.id) ?? 0) + 1);
-      const answer = await api.call("POST", `/api/library/${it.id}/retry`, { body: {} });
-      if (!answer.ok) {
-        retries.running.delete(it.id);
-        retries.tried.set(it.id, (retries.tried.get(it.id) ?? 1) - 1);
-        toast({ title: V.retryRefused, body: V.retryLater, tone: "error" });
-      }
-      host.load();
-    },
+/** Not while a retry of it runs. @type {import("./commands.js").Command["when"]} */
+const canFix = (_s, arg) => failedOf(arg) !== null;
+
+takes(
+  "retry",
+  async (arg, host) => {
+    const it = failedOf(arg);
+    if (!it) return;
+    retries.running.add(it.id);
+    began.delete(it.id);
+    retries.tried.set(it.id, (retries.tried.get(it.id) ?? 0) + 1);
+    const answer = await api.call("POST", `/api/library/${it.id}/retry`, { body: {} });
+    if (!answer.ok) {
+      retries.running.delete(it.id);
+      retries.tried.set(it.id, (retries.tried.get(it.id) ?? 1) - 1);
+      // `bad_request`: this file cannot run again here, so a new upload is the way on.
+      const body = answer.error === "bad_request" ? V.uploadAgain : V.retryLater;
+      // With the session ended the read below goes to Log In.
+      if (answer.status !== 401) toast({ title: V.retryRefused, body, tone: "error" });
+      return host.load();
+    }
+    // A file already finished has nothing to watch.
+    const preparing = /** @type {{derived?: {state?: string}}} */ (answer.value)?.derived?.state === "preparing";
+    if (!preparing) retries.running.delete(it.id);
+    if (preparing) began.set(it.id, store.get().reads);
+    host.load();
   },
-  {
-    id: "support",
-    label: M.cmd.support,
-    keys: [],
-    when: (_s, arg) => failedOf(arg) !== null,
-    run(arg) {
-      const it = failedOf(arg);
-      const { tree } = store.get();
-      if (it && tree) location.href = supportLink(tree, it, Date.now());
-    },
+  canFix,
+);
+takes(
+  "support",
+  (arg) => {
+    const it = failedOf(arg);
+    const { tree } = behind.get();
+    if (it && tree) location.href = supportLink(tree, it, Date.now());
   },
-]);
+  canFix,
+);
 watch();

@@ -1,14 +1,25 @@
 // The code step every sign-in path shares (sign-in, invite, reauth, email change): one field, digits only, shown in two
-// groups of 3. The 6th digit or a pasted code submits; there is no button. The line under it counts down to a new code.
+// groups of 3, over the buttons Log In has. The 6th digit and a pasted code send by themselves, so the dark button is Paste,
+// and none where this browser cannot paste for a page; a whole code that could not be sent stands with the one that sends.
+// The light one is a new code, there once it can be had.
 
-import { messageCard } from "../core/ask.js";
 import { COPY } from "../core/copy-auth.js";
+import { CODE } from "../core/copy-code-step.js";
+import { fieldError } from "../core/field-error.js";
+import { headOf } from "../core/head.js";
 import { openModal } from "../core/modal.js";
-import { ariaFlag, el, icon, setText } from "../core/ui.js";
+import { regroup } from "../core/regroup.js";
+import { styled } from "../core/sheet.js";
+import { toast } from "../core/toast.js";
+import { el, within } from "../core/ui.js";
+import { clipboardText, codeFailure, digitsOf, grouped, LENGTH, TTL_MS, WAIT_MS } from "./code-rules.js";
 import { failed } from "./notify.js";
-import { clipboardText, clock, codeFailure, digitsOf, grouped, isTransport, LENGTH, TTL_MS, WAIT_MS } from "./rules.js";
+import { isTransport } from "./rules.js";
+import { AGAIN, LOG_IN, MAIL, way } from "./way.js";
 
-const ALERT = ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"];
+/** A stylesheet that stalls must not hold the field, or a step-up: past this the step shows, and is dressed when it lands. */
+const SHEET_WAIT_MS = 2000;
+await within(Promise.all(["code-step", "head", "dialog"].map((name) => styled(`/css/${name}.css`))), SHEET_WAIT_MS);
 
 /** Lucide's clipboard-paste, as /code inlines it (code.html). @type {import("../types.js").IconPart[]} */
 const PASTE = [
@@ -23,10 +34,23 @@ const PASTE = [
  * @param {object} o
  * @param {(code: string) => Promise<{ok: boolean, error?: string}>} o.submit the code, answered by the route
  * @param {(res: any) => void} o.done a code was accepted, with the route's answer
- * @param {() => Promise<{ok: boolean, error?: string}>} o.resend asks for a new code
+ * @param {() => Promise<{ok: boolean, error?: string, value?: any}>} [o.resend] asks for a new code; none for a code an app makes
+ * @param {string} [o.label] the field's name
  * @param {number} [o.expiresAt]
+ * @param {string} [o.go] the dark button's words where it sends
+ * @param {HTMLElement} [o.before] what a code agrees to, under the card, heard with the field: focus goes straight there
+ * @param {(make: () => void) => void} [o.move] makes a button come or go, so what holds the step can take its new height with it
  */
-export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS }) {
+export function codeStep({
+  submit,
+  done,
+  resend,
+  label = CODE.codeLabel,
+  expiresAt = resend ? Date.now() + TTL_MS : Number.POSITIVE_INFINITY,
+  go = CODE.goOn,
+  before,
+  move = (make) => make(),
+}) {
   const field = el("input", {
     class: "field code",
     type: "text",
@@ -34,47 +58,59 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     autocomplete: "one-time-code",
     autocorrect: "off",
     spellcheck: "false",
-    "aria-label": COPY.codeLabel,
-    "aria-describedby": "code-error",
+    "aria-label": label,
+    placeholder: CODE.codeHint,
+    ...(before ? { "aria-describedby": before.id } : {}),
   });
-  const text = el("span", { id: "code-error-text" });
-  const error = el("p", { class: "field-error", id: "code-error", "aria-live": "polite" }, [icon(ALERT), text]);
-  const wait = el("span");
-  const again = el("button", { class: "btn text", type: "button", "data-feature": "code-resend", hidden: "" }, [
-    COPY.codeNew,
-  ]);
-  const paste = el(
-    "button",
-    { class: "paste", type: "button", "aria-label": COPY.paste, "data-feature": "code-paste" },
-    [icon(PASTE)],
-  );
-  paste.hidden = !navigator.clipboard?.readText;
+  const paste = way(CODE.paste, PASTE, "code-paste", true);
+  const enter = way(go, LOG_IN, "code-send", true);
+  enter.type = "submit";
+  let canPaste = Boolean(navigator.clipboard?.readText);
+  paste.hidden = !canPaste;
+  enter.hidden = true;
+  const again = way(CODE.codeNew, AGAIN, "code-resend");
   const node = el("form", { class: "code-step", novalidate: "" }, [
-    el("div", { class: "paste-row" }, [field, paste]),
-    error,
-    el("p", { class: "small code-line" }, [wait, again]),
+    el("div", { class: "ways" }, [
+      el("div", { class: "code-box" }, [field]),
+      paste,
+      enter,
+      ...(resend ? [again] : []),
+      ...(before ? [before] : []),
+    ]),
   ]);
   let tries = 0;
   let busy = false;
-  let readyAt = Date.now() + WAIT_MS;
+  /** The code last refused: sent again it would only use up a try. */
+  let refused = "";
+  const failure = () => codeFailure({ tries, expiresAt, now: Date.now() });
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
 
-  const showError = (/** @type {string} */ line) => {
-    setText(text, line);
-    error.classList.toggle("is-on", line !== "");
-    ariaFlag(field, "aria-invalid", line !== "");
-  };
-  function tick() {
-    const left = readyAt - Date.now();
-    again.hidden = left > 0;
-    wait.hidden = left <= 0;
-    if (left > 0) {
-      setText(wait, COPY.codeWait(clock(left)));
-      timer = setTimeout(tick, 1000);
-    }
+  const showError = fieldError(field);
+  /** Which of the two the dark button is. @param {boolean} [whole] a whole code stands there unsent */
+  function lead(whole = false) {
+    const pastes = canPaste && !whole;
+    if (enter.hidden !== whole && paste.hidden !== pastes) return;
+    move(() => {
+      enter.hidden = !whole;
+      paste.hidden = !pastes;
+    });
   }
-  tick();
+  /** New Code is there once it can be had, and not before. */
+  function hold() {
+    const readyAt = Date.now() + WAIT_MS;
+    again.hidden = true;
+    // By the clock, as a sleeping computer stops a timer.
+    const look = () => {
+      if (Date.now() < readyAt) timer = setTimeout(look, 1000);
+      else
+        move(() => {
+          again.hidden = false;
+        });
+    };
+    look();
+  }
+  if (resend) hold();
 
   async function send(/** @type {string} */ code) {
     busy = true;
@@ -87,43 +123,69 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
       clearTimeout(timer);
       return done(res);
     }
-    if (isTransport(res.error ?? "")) failed(res, COPY.fail.service_down);
-    else {
+    // The step was left, or ended by this answer, which has said so itself.
+    if (!node.isConnected) return;
+    if (isTransport(res.error ?? "")) {
+      failed(res, COPY.fail.service_down);
+      lead(true);
+    } else if (res.error !== "reauth_required") {
       tries += 1;
-      showError(codeFailure({ tries, expiresAt, now: Date.now() }));
+      refused = code;
+      // The next try starts in an empty field: digits left selected stood there as a gray block.
+      field.value = "";
+      lead();
+      showError(failure());
     }
-    // A wrong code leaves the digits selected, so the next try types over them.
     field.focus();
-    field.select();
   }
   field.addEventListener("input", () => {
-    const d = digitsOf(field.value);
-    field.value = grouped(d);
-    if (d.length === LENGTH && !busy) send(d);
-    else if (d.length < LENGTH) showError("");
+    const d = digitsOf(regroup(field, (raw) => grouped(digitsOf(raw))));
+    if (d.length < LENGTH) {
+      lead();
+      return showError("");
+    }
+    if (busy) return;
+    if (d === refused) showError(failure());
+    else send(d);
   });
-  // Hidden when the clipboard is missing or refused: the field still takes a pasted code.
+  // A clipboard that refuses is not asked again: the field still takes a pasted code.
   paste.addEventListener("click", async () => {
     const text = await clipboardText(navigator.clipboard);
-    if (text === null) paste.hidden = true;
-    else {
+    if (text === null) {
+      canPaste = false;
+      lead();
+    } else if (!digitsOf(text)) showError(CODE.pasteNone);
+    else if (!busy) {
       field.value = text;
       field.dispatchEvent(new Event("input"));
     }
     field.focus();
   });
-  node.addEventListener("submit", (e) => e.preventDefault());
+  node.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const d = digitsOf(field.value);
+    if (d.length === LENGTH && d !== refused) return void send(d);
+    showError(d.length === LENGTH ? failure() : CODE.codeShort);
+    field.focus();
+  });
   again.addEventListener("click", async () => {
+    if (!resend) return;
     again.disabled = true;
     const sent = await resend();
     again.disabled = false;
+    // A page that ended the step on this answer has said so itself.
+    if (!node.isConnected) return;
     if (!sent.ok) return failed(sent, COPY.fail.service_down);
     expiresAt = Date.now() + TTL_MS;
     tries = 0;
-    readyAt = Date.now() + WAIT_MS;
+    refused = "";
     field.value = "";
+    lead();
     showError("");
-    tick();
+    move(hold);
+    // The server may answer well and yet mail nobody now: the step's line says that.
+    if (sent.value?.codes !== "none") toast({ title: CODE.codeAgain, body: CODE.codeSpam, tone: "success" });
     field.focus();
   });
 
@@ -132,26 +194,30 @@ export function codeStep({ submit, done, resend, expiresAt = Date.now() + TTL_MS
     focus: () => field.focus(),
     destroy: () => {
       clearTimeout(timer);
+      showError("");
       node.remove();
     },
   };
 }
 
 /**
- * The code step in a modal over a page: the title, the field and Cancel. A canceled or escaped dialog changes nothing.
+ * The code step in a modal over a page: Log In's head, the field and Cancel. A canceled or escaped dialog changes nothing.
  * @param {object} o
  * @param {string} o.title
+ * @param {string} o.line the address the code went to
  * @param {Parameters<typeof codeStep>[0]["submit"]} o.submit
  * @param {Parameters<typeof codeStep>[0]["resend"]} o.resend
- * @param {(res: any) => void} o.done runs once, after the dialog is gone
+ * @returns {Promise<any>} the accepted answer, or null where the dialog was closed without one; once it is gone
  */
-export function codeDialog({ title, submit, resend, done }) {
+export function codeDialog({ title, line, submit, resend }) {
+  const head = headOf({ mark: MAIL, title, line });
+  /** @type {HTMLElement} */ (head.children[1]).id = "ask-title";
   const cancel = el("button", { class: "framed", type: "button", "data-feature": "code-cancel" }, [COPY.cancel]);
   const dialog = /** @type {HTMLDialogElement} */ (
     el("dialog", { class: "fm-dialog glass", "aria-labelledby": "ask-title" }, [])
   );
   /** The accepted answer, handed on once the dialog has closed. @type {any} */
-  let accepted;
+  let accepted = null;
   const code = codeStep({
     submit,
     resend,
@@ -160,12 +226,15 @@ export function codeDialog({ title, submit, resend, done }) {
       dialog.close();
     },
   });
-  dialog.append(messageCard({ title }), code.node, el("div", { class: "fm-btns" }, [cancel]));
+  dialog.append(head, code.node, el("div", { class: "fm-btns" }, [cancel]));
   cancel.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    code.destroy();
-    if (accepted) done(accepted);
+  const closed = new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      code.destroy();
+      resolve(accepted);
+    });
   });
   openModal(dialog, { light: false });
   code.focus();
+  return closed;
 }

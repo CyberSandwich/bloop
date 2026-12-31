@@ -3,23 +3,8 @@
 import { choose } from "../core/choose.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
-import { W } from "../core/copy-library-writes.js";
 import { ICONS } from "../core/icons.js";
-import { cleanLink } from "../shared/links.js";
 import { shortcuts } from "./keys.js";
-
-/** Add Link's question: the address, a refusal worded where it is no link. @returns {Promise<string | null>} null when canceled */
-export async function askLink() {
-  const answer = await choose({
-    title: C.act.addLink,
-    field: { value: "", label: C.act.addLink, check: (typed) => (cleanLink(typed) ? null : W.notALink) },
-    buttons: [
-      { value: "cancel", label: C.act.cancel },
-      { value: "add", label: C.act.addLink, primary: true },
-    ],
-  });
-  return answer.value === "add" ? (answer.text?.trim() ?? null) : null;
-}
 
 /** The shortcuts list, from the commands table; a second press of its key finds it open. */
 export function helpDialog() {
@@ -34,15 +19,17 @@ export function helpDialog() {
 /**
  * Asks, for each item whose name the destination already holds, what to do: Replace, Keep Both, or Merge where the incoming
  * folder holds items the folder it meets lacks (Finder). One "Apply to All" answers those left.
- * @param {{key: string, name: string, folder: boolean, merge: boolean}[]} list `folder`: it meets a folder of that name;
- *   `merge`: the incoming folder holds items that folder lacks
+ * @param {{key: string, name: string, folder: boolean, merge: boolean, shown: string}[]} list `folder`: it meets a folder of
+ *   that name; `merge`: the incoming folder holds items that folder lacks; `shown`: what it meets (file, link or folder)
+ *   where visitors have that, "" where not. Those are asked first, so no "Apply to All" replaces one unsaid
  * @param {string} where the destination's name
  * @returns {Promise<Map<string, string>>} each item's answer: "replace", "keep", "merge" or "cancel"
  */
 export async function resolveClashes(list, where) {
   const answers = new Map();
   let all = "";
-  for (const [i, c] of list.entries()) {
+  const asked = [...list.filter((c) => c.shown), ...list.filter((c) => !c.shown)];
+  for (const [i, c] of asked.entries()) {
     if (all) {
       answers.set(c.key, all);
       continue;
@@ -60,7 +47,9 @@ export async function resolveClashes(list, where) {
       tone: "warn",
       mark: ICONS["triangle-alert"],
       title: M.clash.title(c.name),
-      line: c.merge ? M.clash.merge(where) : M.clash.replace(c.folder ? M.clash.folder : M.clash.file, where),
+      line:
+        (c.merge ? M.clash.merge(where) : M.clash.replace(c.folder ? M.clash.folder : M.clash.file, where)) +
+        (M.clash.public[c.shown] ?? ""),
       buttons,
       ...(left > 1 ? { all: M.applyToAll(left) } : {}),
     });
