@@ -129,8 +129,9 @@ export interface PairingStore {
   /** Items taken out of a live session that runs, never its last, or with `undo` put back where they were: all or none. */
   removeItems(pid: string, items: string[], undo: boolean, cookieUser: string | null): Promise<Result<PhoneView>>;
   /**
-   * Library entries added behind the items of a session that runs, all or none, with `approve`'s checks. One it has
-   * already is `wrong_state`, more than MAX_ITEMS in all `session_full`. Nothing launches.
+   * More behind the items of a session that runs, all or none, with `approve`'s checks: a member's library entries, or a
+   * guest's or a demo phone's own `staged` files and `links`. One it has already is `wrong_state`, more than MAX_ITEMS in
+   * all `session_full`. Nothing launches.
    */
   addItems(
     pid: string,
@@ -139,6 +140,8 @@ export interface PairingStore {
     extra: Record<string, PhoneItemExtra>,
     starts: ModuleStarts,
     folders?: ListFolder[],
+    staged?: string[],
+    links?: SentLink[],
   ): Promise<Result<PhoneView>>;
   /**
    * One act in a module of the session. `on`: the switches as the Worker read them. `open`: modules; shut, nothing is
@@ -147,7 +150,7 @@ export interface PairingStore {
   moduleAct(pid: string, command: ModuleCommand, on: { open: boolean; text: boolean }): Promise<Result<PhoneView>>;
   /**
    * What Add a File needs before it stores a byte: the session the phone's files belong to and the largest one this
-   * screen takes. Refused outside the pre-approval states, and for a guest the policy refuses. The call that starts an
+   * screen takes. Refused once a member's session runs, and for a guest the policy refuses. The call that starts an
    * upload brings the switches; the later calls of one under way do not, so it finishes or is cancelled.
    */
   stageSession(pid: string, starting?: DropSwitches): Promise<Result<StageSession>>;

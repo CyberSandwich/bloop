@@ -31,3 +31,11 @@ export function addedRows({ adds, view }) {
     );
   return [...kept, ...adds];
 }
+
+/**
+ * The bytes of the files a guest's session shows, all sent by its phone: they count in what one session holds. A demo's own
+ * files are not told from those sent, so there the server alone counts.
+ * @param {{kind: string, items?: readonly object[]} | null} view
+ */
+export const sentBytes = (view) =>
+  view?.kind === "guest" ? (view.items ?? []).reduce((n, i) => n + (("size" in i && Number(i.size)) || 0), 0) : 0;

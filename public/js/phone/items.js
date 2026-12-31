@@ -13,14 +13,10 @@ import { IN_SESSION } from "../shared/session.js";
 import { c } from "./page.js";
 import { linked } from "./states.js";
 
-/** An owner's session on a live screen takes more of their library; a demo's list is fixed, and OneDrive's is not kept. */
-export const takesMore = () =>
-  !!c.view &&
-  IN_SESSION.includes(c.view.state) &&
-  c.view.mode === "live" &&
-  c.view.kind === "owner" &&
-  !c.account &&
-  !c.error;
+/** A session takes more of its owner's library, or of what a guest's or a demo's phone sends itself; OneDrive's list is not kept. */
+export const takesMore = () => !!c.view && IN_SESSION.includes(c.view.state) && !c.account && !c.error;
+/** Items are taken out by an owner on a live screen. */
+export const takesOut = () => takesMore() && c.view?.mode === "live" && c.view.kind === "owner";
 
 /**
  * @param {{render: () => void, setView: (view: PhoneView) => void}} page

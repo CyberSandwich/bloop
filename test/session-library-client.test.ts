@@ -347,12 +347,22 @@ describe("whose page it answers", () => {
     expect((await tree()).links).toEqual([]);
   });
 
-  it("from the approval on, when the view names no file, they stay as they were", async () => {
+  // Break: over a session that runs, what is in it is offered again; or its rows there lose their folders.
+  it("in a session: what it has is no file here, but keeps its folder there, and what is sent since is one", async () => {
     const page = pageOf([PHOTO]);
-    open(page);
-    const mine = await folder("Mine");
+    const kept = area();
+    open(page, keptStore(kept));
+    const [mine, twin] = [await folder("Mine"), await folder("Other")];
     await post("move", { files: ["photo"], to: mine });
-    if (page.view) Object.assign(page.view, { state: "open", staged: [] });
-    expect((await tree()).files).toMatchObject([{ id: "photo", folderId: mine }]);
+    const items = [{ kind: "file", size: PHOTO.size }, { kind: "link" }];
+    if (page.view) Object.assign(page.view, { state: "open", staged: [WAITS], items });
+    expect(await tree()).toMatchObject({ files: [{ id: "waits" }], quota: { used: PHOTO.size + WAITS.size } });
+    expect((await tree()).files).toHaveLength(1);
+    const again = open(page, keptStore(kept));
+    expect((await tree()).files).toHaveLength(1);
+    expect(again?.folderOf("photo")).toBe(mine);
+    const inner = await folder("Mine", twin);
+    await post("move", { folders: [mine], to: twin, onClash: "merge" });
+    expect(again?.folderOf("photo")).toBe(inner);
   });
 });

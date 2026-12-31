@@ -6,6 +6,7 @@
 import { CODE_OF, filesRefusedToast } from "../library/preflight.js";
 import { typeOfName } from "../shared/names.js";
 import { MAX_ITEMS } from "../shared/session.js";
+import { sentBytes } from "./add-rows.js";
 import { createApi } from "./api.js";
 import { reasonOf } from "./copy-add.js";
 import { CHOOSER } from "./copy-chooser.js";
@@ -103,15 +104,15 @@ export function mount(c, io) {
     untick(a);
   }
 
-  /** The places taken so far: the ticked listed entries, every staged file the server holds, and the picks in flight. */
+  /** The places taken so far: a session's items, the ticked listed entries, every staged file the server holds, and the picks in flight. */
   function taken() {
     const own = new Set(c.adds.map((a) => a.fileId));
     const held = (c.view?.staged ?? []).filter((r) => !own.has(r.id));
     const mine = c.adds.filter((a) => a.state !== "failed");
     const listed = c.selected.filter((id) => !(c.view?.staged ?? []).some((r) => r.id === id) && !own.has(id));
     return {
-      count: listed.length + held.length + mine.length,
-      bytes: [...held, ...mine].reduce((sum, f) => sum + f.size, 0),
+      count: (c.view?.items.length ?? 0) + listed.length + held.length + mine.length,
+      bytes: [...held, ...mine].reduce((sum, f) => sum + f.size, sentBytes(c.view)),
     };
   }
 

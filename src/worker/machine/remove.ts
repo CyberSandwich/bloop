@@ -23,13 +23,16 @@ function nextShown(items: readonly ItemRef[], at: number, gone: Ids): Shown | nu
 const counted = ({ items, minted }: Session) => items.map((item, i) => ({ item, minted: minted[i] ?? 0 }));
 
 /**
- * A session's audited moves, out and back together: past them the phone goes on moving items and no row is written. The
- * end's row names every item then in the session or out of it all the same.
+ * A session's audited moves, out, back and added (machine/add.ts) together: past them the phone goes on moving items and
+ * no row is written. The end's row names every item then in the session or out of it all the same.
  */
 const AUDITED_MOVES = 50;
 
 /** The count after one more move, and that move's audit while it is within the bound. */
-function audited(taken: Session["taken"], type: "item.removed" | "item.added"): { moves: number; audit: Effect[] } {
+export function audited(
+  taken: Session["taken"],
+  type: "item.removed" | "item.added",
+): { moves: number; audit: Effect[] } {
   const moves = taken?.moves ?? 0;
   return moves < AUDITED_MOVES
     ? { moves: moves + 1, audit: [{ fx: "audit", type, actor: "phone" }] }

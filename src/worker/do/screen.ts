@@ -57,6 +57,7 @@ import {
 import { moduleRefusal } from "../machine/control.ts";
 import { playsOn } from "../machine/film.ts";
 import { draftOf } from "../machine/lists.ts";
+import { stageShut, waiting } from "../machine/stage.ts";
 import { heldCode, seesPages, sentByGuest } from "../machine/step.ts";
 import {
   createMachine,
@@ -504,10 +505,12 @@ export class Screen extends DurableObject<Env> implements PairingStore, CrowdHos
     extra: Record<string, PhoneItemExtra>,
     starts: ModuleStarts,
     folders: ListFolder[] = [],
+    staged: string[] = [],
+    links: SentLink[] = [],
   ): Promise<Result<PhoneView>> {
     return this.phoneEvent(
       pid,
-      () => ({ e: "add", now: Date.now(), items, extra, folders }),
+      () => ({ e: "add", now: Date.now(), items, extra, folders, staged, links }),
       () => {
         if (cookieMismatch(this.m, cookieUser)) return "pairing_invalid";
         return items.some((i) => i.kind === "module") && !this.drawsModules() ? "screen_outdated" : null;
@@ -702,8 +705,8 @@ export class Screen extends DurableObject<Env> implements PairingStore, CrowdHos
     if (!m || !meta) return fail("screen_gone");
     const p = m.pairing;
     if (!p || !this.phoneMatches(auth.hash)) return fail("pairing_invalid");
-    if (m.state === "ended") return fail("session_ended");
-    if (!LIVE_CLAIM.includes(m.state)) return fail("wrong_state");
+    const shut = stageShut(m, Date.now());
+    if (shut) return fail(shut);
     if (p.confirmed === false) return { ok: false, error: "match_required" };
     if (meta.mode === "demo" && starting?.demoDrop === "off") return fail("drop_disabled");
     // The policy governs guests only: an owner adds files to its own list.
@@ -912,7 +915,7 @@ export class Screen extends DurableObject<Env> implements PairingStore, CrowdHos
     const { m, meta } = this;
     if (!m || !meta) return fail("screen_gone");
     if (!this.phoneMatches(auth.hash) || !m.pairing) return fail("pairing_invalid");
-    const row = added && LIVE_CLAIM.includes(m.state) && m.pairing.staged.find((r) => r.id === id && r.ready);
+    const row = added && waiting(m).find((r) => r.id === id && r.ready);
     if (!row && (!IN_SESSION.includes(m.state) || !m.session)) return fail("wrong_state");
     const item: ItemRef | undefined = row ? { ...draftOf(row), id } : m.session?.items.find((i) => i.id === id);
     if (!item) return fail("file_not_found");

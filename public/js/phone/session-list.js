@@ -19,7 +19,7 @@ import { closure, pathOf } from "../library/places.js";
 import { picking, store } from "../library/state.js";
 import { folderItem, plant } from "../library/tree.js";
 import { dress } from "./dress.js";
-import { takesMore } from "./items.js";
+import { takesMore, takesOut } from "./items.js";
 import { api, c } from "./page.js";
 import { libraryItem } from "./session-item.js";
 
@@ -99,7 +99,7 @@ export function mountSession({ setView }, ownOf) {
   /** Whether a command may run on the rows it is asked for. @param {string} id @param {string} [arg] */
   function may(id, arg) {
     if (LOOKS.has(id)) return true;
-    if (TICKS.has(id) || id === "unlist") return takesMore();
+    if (TICKS.has(id) || id === "unlist") return takesOut();
     const rows = arg ? [arg] : chosen(store.get());
     if (OWN.has(id)) return rows.length > 0 && rows.every((row) => owned.has(row));
     // A demo's files are the site's own: the server hands none out.
@@ -183,7 +183,7 @@ export function mountSession({ setView }, ownOf) {
     const item = items.get(row.dataset.id ?? "");
     const on = !!item && item.id === here;
     ariaFlag(row, "aria-current", on);
-    row.classList.toggle("no-tick", !takesMore());
+    row.classList.toggle("no-tick", !takesOut());
     // An item alone needs no word for it.
     const says = !!item && item.id === live && items.size > 1;
     const word = row.querySelector(".on-screen");

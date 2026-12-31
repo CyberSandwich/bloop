@@ -97,20 +97,20 @@ export const LINK_URL_MAX = 2048;
 /** `name`: instead of the address's host. */
 const sentLink = z.strictObject({ url: z.string().min(1).max(LINK_URL_MAX), name: z.string().max(400).optional() });
 /** 1 to 30 together, each distinct. `ids` are list rows; `staged` the phone's own added files; `links` a guest's or a demo phone's own. */
-export const approveBody = z
-  .strictObject({
-    ids: z.array(z.string().min(1).max(256)).max(MAX_ITEMS).refine(distinct).default([]),
-    staged: z.array(z.string().min(1).max(64)).max(MAX_ITEMS).refine(distinct).default([]),
-    links: z.array(sentLink).max(MAX_ITEMS).default([]),
-  })
-  .refine(({ ids, staged, links }) => {
-    const count = ids.length + staged.length + links.length;
-    return count >= 1 && count <= MAX_ITEMS;
-  });
-/** 1 to 30 list rows, each distinct. */
-export const addBody = z.strictObject({
-  ids: z.array(z.string().min(1).max(256)).min(1).max(MAX_ITEMS).refine(distinct),
-});
+const named = <T extends z.ZodType>(link: T) =>
+  z
+    .strictObject({
+      ids: z.array(z.string().min(1).max(256)).max(MAX_ITEMS).refine(distinct).default([]),
+      staged: z.array(z.string().min(1).max(64)).max(MAX_ITEMS).refine(distinct).default([]),
+      links: z.array(link).max(MAX_ITEMS).default([]),
+    })
+    .refine(({ ids, staged, links }) => {
+      const count = ids.length + staged.length + links.length;
+      return count >= 1 && count <= MAX_ITEMS;
+    });
+export const approveBody = named(sentLink);
+/** More for the session that runs. A link with no `url` is `bad_request` by the route: version 1 may not come to require one here. */
+export const addBody = named(sentLink.partial());
 /** Distinct `items`, all or none; `undo` puts back what was taken out. */
 export const removeBody = z.strictObject({
   items: z.array(itemId).min(1).max(MAX_ITEMS).refine(distinct),

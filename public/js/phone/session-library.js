@@ -8,6 +8,7 @@
 /** @import {WireLink} from "../shared/links.js" */
 /** @import {WireRow} from "../../../src/worker/library/response.ts" */
 /** @import {DerivedFlags} from "../../../src/shared/protocol.ts" */
+import { sentBytes } from "../core/add-rows.js";
 import { here } from "../core/api.js";
 import { PAGE } from "../core/place.js";
 import { LIBRARY_KEY as KEY } from "../core/store.js";
@@ -17,14 +18,15 @@ import { FORMATS, isFormat, isNative, presentable } from "../shared/formats.js";
 import { toHex } from "../shared/hex.js";
 import { hostName, refused as hostRefused, ownHostsOf } from "../shared/link-guard.js";
 import { cleanLink } from "../shared/links.js";
-import { LIVE_CLAIM, MAX_ITEMS } from "../shared/session.js";
+import { IN_SESSION, LIVE_CLAIM, MAX_ITEMS } from "../shared/session.js";
 
 /**
  * @typedef {{id: string, name: string, type: string, size: number, ready: boolean, derived?: DerivedFlags | undefined,
  *   held?: string | undefined, extra?: {fontsMissing: string[]} | undefined}} Staged a file of the pairing, as its view has it
  * @typedef {{kind: string, mode: string}} Whose
  * @typedef {{pid: string | null, info: Whose | null,
- *   view: (Whose & {state: string, staged: readonly Staged[], dropMaxBytes: number, sessionMaxBytes: number}) | null,
+ *   view: (Whose & {state: string, staged: readonly Staged[], items?: readonly object[], dropMaxBytes: number,
+ *     sessionMaxBytes: number}) | null,
  *   adds: {fileId: string | null, thumb: string | null, folderId?: string | null}[]}} Page what this module reads of the phone page's state
  * @typedef {{get(key: string): string | null, set(key: string, value: string): void, remove(key: string): void}} Store
  * @typedef {{call(method: "DELETE", path: string, options: {auth: string}): Promise<{ok: boolean, error?: string}>}} Api
@@ -154,6 +156,8 @@ export function openSessionLibrary(
   let w = empty();
   /** What each trashed folder took with it, by the folder's id. @type {Record<string, Under>} */
   let held = {};
+  /** The folder each file lay in that a session has now: no row here any more, but its item stands in that folder. @type {Record<string, string>} */
+  let filed = {};
   /** Files deleted here that the pairing's view may still name. @type {Set<string>} */
   const gone = new Set();
   /** What came from the catalog, once each: moved or deleted here it does not come again. @type {Set<string>} */
@@ -199,6 +203,7 @@ export function openSessionLibrary(
         throw new Error("a folder with nothing said of it");
       w = { ...empty(), ...kept.w };
       held = kept.held;
+      filed = isRecord(kept.filed) ? /** @type {typeof filed} */ (kept.filed) : {};
       listed = new Set(idsOf(kept.listed));
       through(
         (f) => [f],
@@ -207,6 +212,7 @@ export function openSessionLibrary(
     } catch {
       w = empty();
       held = {};
+      filed = {};
       listed = new Set();
       store.remove(KEY);
     }
@@ -216,7 +222,9 @@ export function openSessionLibrary(
   const save = () =>
     store.set(
       KEY,
-      JSON.stringify({ pid, w, held, listed: [...listed] }, (key, value) => (key === "thumb" ? undefined : value)),
+      JSON.stringify({ pid, w, held, filed, listed: [...listed] }, (key, value) =>
+        key === "thumb" ? undefined : value,
+      ),
     );
 
   /** What of the catalog has not come yet, and the picture of each file of it that a reload took. */
@@ -238,13 +246,16 @@ export function openSessionLibrary(
     for (const { id } of [...folders, ...files, ...links]) listed.add(id);
   }
 
-  /** The files as the pairing holds them now. From the approval on the view names none: they stay as they were last. */
+  /** The files as the pairing holds them now: what a session has is no longer among them, nor what its approval left out. */
   function meet() {
     list();
     const view = viewNow();
-    if (!view || !LIVE_CLAIM.includes(/** @type {typeof LIVE_CLAIM[number]} */ (view.state))) return;
+    const runs = !!view && IN_SESSION.includes(/** @type {typeof IN_SESSION[number]} */ (view.state));
+    if (!view || !(runs || LIVE_CLAIM.includes(/** @type {typeof LIVE_CLAIM[number]} */ (view.state)))) return;
     for (const id of gone) if (!view.staged.some((r) => r.id === id)) gone.delete(id);
     const staged = new Map(view.staged.filter((r) => r.ready && !gone.has(r.id)).map((r) => [r.id, r]));
+    if (runs)
+      for (const { id, folderId } of w.files) if (folderId && !listed.has(id) && !staged.has(id)) filed[id] = folderId;
     /** @param {WireRow} f @returns {WireRow[]} */
     const again = (f) => {
       if (listed.has(f.id)) return [f];
@@ -339,6 +350,7 @@ export function openSessionLibrary(
     w = E.merged(w, [id], to);
     const follow = (/** @type {any} */ r) => [r.folderId === id ? { ...r, folderId: into } : r];
     through(follow, follow);
+    for (const [file, at] of Object.entries(filed)) if (at === id) filed[file] = into;
     held = Object.fromEntries(
       Object.entries(held).map(([at, u]) => [
         at,
@@ -372,7 +384,7 @@ export function openSessionLibrary(
       files: w.files,
       links: w.links ?? [],
       trash: { ...w.trash, folders: w.trash.folders.map((f) => ({ ...f, space: null, items: inside(held[f.id]) })) },
-      quota: { used: bytes(true), reserved: bytes(false), limit: view?.sessionMaxBytes ?? 0 },
+      quota: { used: bytes(true) + sentBytes(view), reserved: bytes(false), limit: view?.sessionMaxBytes ?? 0 },
       limits: {
         ...{ filesPerDay: MAX_ITEMS, folderDepth: DEPTH, maxFolders: FOLDERS, trashDays: TRASH_DAYS },
         ...{ maxFileBytes, largeFileChoiceBytes: maxFileBytes },
@@ -663,7 +675,8 @@ export function openSessionLibrary(
       [w.files, w.trash.files, ...Object.values(held).map((u) => u.files)].flat().some((f) => f.id === id),
     folders: () => w.folders,
     /** The folder a file lies in, by its id, or a link, by its address: all a session's item says of it. @param {string} it */
-    folderOf: (it) => (w.files.find((f) => f.id === it) ?? w.links?.find((l) => l.url === it))?.folderId ?? null,
+    folderOf: (it) =>
+      (w.files.find((f) => f.id === it) ?? w.links?.find((l) => l.url === it))?.folderId ?? filed[it] ?? null,
     /** The pairing is over; the page clears the store (phone/page.js `drop`). */
     end() {
       over = true;

@@ -107,7 +107,7 @@ export const filesEntries = [
     access: "phone",
     credential: `${PID} A signed-in owner's cookie goes with it.`,
     before:
-      "A confirmed claim; from the library also in a session, to add from. A guest has no list: its answer is empty, and it presents what it added (`staged`).",
+      "A confirmed claim; from the library or a demo also in a session, to add from. A guest has no list: its answer is empty, and it presents what it added (`staged`).",
     limits: "Per address, then per screen; a library list holds at most 2,000 files.",
     rates: { RL_CONTROL_IP: 1200, RL_FILES: 20 },
     answers: { 200: filesResponse },
@@ -147,7 +147,7 @@ export const filesEntries = [
     access: "phone",
     credential: `${PID} A signed-in owner's cookie goes with it.`,
     before:
-      "Approved, on a live screen with the library; a guest is `wrong_state`. All are added or none: one not in the list, or listed as `preparing` and not a deck, is `file_not_found`; one the session has already is `wrong_state` (the answer to a repeat too), and more than 30 in all `session_full`.",
+      "Approved. A member names entries of the library alone (`ids`; `staged` or `links` is `wrong_state`); a guest's or a demo's phone names what it sent as for /api/approve, a guest no `ids` (`file_not_found`), and what it sent meets the switches of POST /api/stage (`drop_disabled`). OneDrive is `wrong_state`. All are added or none: one not in the list, or listed as `preparing` and not a deck, is `file_not_found`; one the session has already is `wrong_state` (the answer to a repeat too), and more than 30 in all `session_full`.",
     limits: "Per address, then per screen; one budget with GET /api/files.",
     rates: { RL_CONTROL_IP: 1200, RL_FILES: 20 },
     body: addBody,
@@ -160,6 +160,9 @@ export const filesEntries = [
       "session_ended",
       "session_full",
       "screen_outdated",
+      "match_required",
+      "drop_disabled",
+      "pass_required",
       "rate_limited",
     ],
     duplicate: "safe",

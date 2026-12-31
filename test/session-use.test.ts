@@ -613,12 +613,12 @@ describe("a guest's phone works with the files it sent", () => {
     expect(own.body).toEqual({ own: { i1: fileId } });
   });
 
-  it("DROP-06 opens nothing else to it: no list, library file, link, added item or notes", async () => {
+  it("DROP-06 opens nothing else to it: no list, library file, link of the room's or notes", async () => {
     const { pid, sock } = await opened(validPdf(), "Mine.pdf");
     const post = async (path: string, body: object) => said(await api<Said>(path, { auth: pid, body }));
     expect((await api("/api/files", { auth: pid })).body).toEqual({ items: [] });
     expect(await post("/api/approve", { ids: ["a"], staged: [] })).toBe("file_not_found");
-    expect(await post("/api/session/items", { ids: ["a"] })).toBe("wrong_state");
+    expect(await post("/api/session/items", { ids: ["a"] })).toBe("file_not_found");
     // The only item stands: what is shown cannot go, as for a member.
     expect(await post("/api/session/remove", { items: ["i1"], undo: false })).toBe("wrong_state");
     expect(await post("/api/control/link", { item: "i1" })).toBe("wrong_state");

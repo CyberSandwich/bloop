@@ -146,8 +146,8 @@ export interface Machine {
     minted: number[];
     /**
      * Items the phone took out, for its Undo (machine/remove.ts), each with its count of links. `order`: the ids of all that
-     * is here or out, as they stood; `given`: how many ids were ever given; `moves`: how many times something went out or
-     * came back, counted as far as they are audited. Absent: none was taken out.
+     * is here or out, as they stood; `given`: how many ids were ever given; `moves`: how many times something went out,
+     * came back or was added, counted as far as they are audited. Absent: none was taken out or added.
      */
     taken?: { order: string[]; given: number; moves?: number; out: { item: ItemRef; minted: number }[] };
     /** What the screen shows, set by `control`; null until then. */
@@ -218,8 +218,16 @@ export type Event =
       links?: SentLink[];
       folders?: ListFolder[];
     }
-  // more of the library, in the session; extra and folders as above
-  | { e: "add"; now: number; items: ItemDraft[]; extra?: Record<string, PhoneItemExtra>; folders?: ListFolder[] }
+  // more in the session that runs, each part as above
+  | {
+      e: "add";
+      now: number;
+      items: ItemDraft[];
+      extra?: Record<string, PhoneItemExtra>;
+      staged?: string[];
+      links?: SentLink[];
+      folders?: ListFolder[];
+    }
   | { e: "remove"; now: number; items: string[]; undo: boolean } // the phone takes items out of the session, or puts them back, all or none
   | { e: "stage.add"; now: number; row: StagedRow }
   | { e: "stage.ready"; now: number; id: string; type: FileType; size: number }

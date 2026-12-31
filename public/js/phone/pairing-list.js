@@ -95,6 +95,9 @@ export const wasCut = () => (c.files?.length ?? 0) >= LIST_MAX;
 /** A session runs: the list is there to add from. */
 export const runs = () => !!c.view && IN_SESSION.includes(c.view.state);
 
+/** A guest and a demo have no library on the server, whoever is signed in here: the phone keeps their folders and links itself. */
+export const keeper = () => c.info?.kind === "guest" || c.info?.mode === "demo";
+
 /**
  * A new list's first ticks: a demo's deck, a live one's preselected. None to add from: they are in the session already, and the
  * server refuses an add that names one that is.

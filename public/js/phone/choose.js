@@ -4,7 +4,7 @@
 // Approve sends, is read from them: the files among them the server knows, a ticked folder standing for its files.
 /** @import {Tree} from "../library/tree.js" */
 /** @import {PhoneView} from "../../../src/shared/protocol.ts" */
-import { addedRows } from "../core/add-rows.js";
+import { addedRows, sentBytes } from "../core/add-rows.js";
 import { addLine, CHOOSER } from "../core/copy-chooser.js";
 import { C } from "../core/copy-library-chrome.js";
 import { M } from "../core/copy-library-menus.js";
@@ -43,7 +43,7 @@ import { followed, returning } from "./followed.js";
 import { lift } from "./over.js";
 import { mountOwnIds } from "./own-ids.js";
 import { api, c, look, store as tab } from "./page.js";
-import { askList, firstTicks, idHere, isAway, runs, sendable, soon, unlisted, wasCut } from "./pairing-list.js";
+import { askList, firstTicks, idHere, isAway, keeper, runs, sendable, soon, unlisted, wasCut } from "./pairing-list.js";
 import { mountPicked } from "./picked.js";
 import { mountSession } from "./session-list.js";
 import { mountWarnings } from "./warnings.js";
@@ -94,8 +94,6 @@ export async function mount({ render, setView, list, drop }) {
   let adding = false;
   /** Live, a link is kept in the owner's Library: a guest has none, and OneDrive (`c.account`) lists none. */
   const linking = () => !demo() && c.info?.kind === "owner" && !c.account;
-  /** A guest and a demo have no library on the server, whoever is signed in here: the phone keeps their folders and links itself. */
-  const keeper = () => c.info?.kind === "guest" || demo();
   /** @type {import("../library/commands.js").Host} */
   const host = { load: () => list.listFiles(), ready: Promise.resolve() };
 
@@ -129,8 +127,8 @@ export async function mount({ render, setView, list, drop }) {
   mountWarnings(store);
 
   /**
-   * A member's own list, with modules open to them: never a guest's or a demo's, whose lists do not say so. A session that runs
-   * takes what the library has (phone/add.js): no new file or link from this phone, a new module yes.
+   * A member's own list, with modules open to them: never a guest's or a demo's, whose lists do not say so. Their session
+   * that runs takes what the library has (phone/add.js): no new file or link from this phone, a new module yes.
    */
   const making = () => !!c.modules && c.info?.kind === "owner" && (adding || runs());
   /** @type {Promise<() => Promise<void>> | null} */
@@ -703,7 +701,8 @@ export async function mount({ render, setView, list, drop }) {
   /** What the bar at the top counts with no library behind the list: the account's, or a guest's own files of what one session holds. */
   function quotaNow() {
     if (c.info?.kind !== "guest") return c.quota;
-    return c.view && { used: c.view.staged.reduce((n, r) => n + r.size, 0), total: c.view.sessionMaxBytes };
+    const { view } = c;
+    return view && { used: view.staged.reduce((n, r) => n + r.size, 0) + sentBytes(view), total: view.sessionMaxBytes };
   }
 
   return function sync(on, add, v, over = false) {

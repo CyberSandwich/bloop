@@ -268,7 +268,7 @@ export const phoneView = z.strictObject({
   ),
   /** The folders the items came from, for the phone's list alone; absent when all lay at the top. */
   folders: z.array(listFolder).optional(),
-  /** Files this phone added that are not yet approved; empty from approval on. */
+  /** Files this phone added that the session does not hold yet; a member's session that runs has none. */
   staged: z.array(stagedView),
   shown: shown.nullable(),
   game: gameView.optional(),

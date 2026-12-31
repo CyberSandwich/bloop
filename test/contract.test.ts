@@ -48,6 +48,7 @@ const FLAVOUR: Partial<Record<CommandName, Flavour>> = {
   module: "module",
   "link.open": "demo",
   "link.opened": "demo",
+  "stage.add": "guest",
 };
 
 function run(m: Machine, ...events: Event[]): Machine {
@@ -212,6 +213,13 @@ it("DROP-17 an added file keeps its conversion's news, told to its phone alone, 
   expect(told(ready.m, { e: "derivedReady", now, ref: "g/9", derived, extra }).pushed, "another's file").toEqual([]);
   const { session } = run(ready.m, present([ROW.id]));
   expect([session?.items[0], session?.extra]).toMatchObject([{ id: "i1", derived }, { i1: extra }]);
+  // Added while the session runs: the same, beside the item that is there.
+  const late = { ...ROW, id: "g2", ref: "g/2" };
+  const waits = run(at("open", "guest"), { e: "stage.add", now, row: late });
+  const news = told(waits, { e: "derivedReady", now, ref: late.ref, derived, extra });
+  expect([news.m.pairing?.staged, news.pushed]).toEqual([[ROW, { ...late, derived, extra }], ["phone"]]);
+  const more = run(news.m, { e: "add", now, items: [], staged: [late.id] }).session;
+  expect([more?.items[1], more?.extra?.i2]).toMatchObject([{ id: "i2", derived }, extra]);
 });
 
 describe("the state table", () => {

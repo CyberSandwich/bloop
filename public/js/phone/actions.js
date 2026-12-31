@@ -13,6 +13,7 @@ import { WAIT } from "../core/wait.js";
 import { countdown } from "../shared/duration.js";
 import { MAX_ITEMS, SHOWS_END_TIME } from "../shared/session.js";
 import { MINUTE_MS } from "../shared/units.js";
+import { ticked } from "./list.js";
 import { api, c, drop, home } from "./page.js";
 import { isOver, leave, liveClaim, retryStep } from "./states.js";
 
@@ -30,7 +31,7 @@ const io = {
 
 /**
  * @param {{render: () => void, fail: (code: ErrorCode, retry?: (() => void) | null) => void, setView: (view: PhoneView) => void}} page
- * @param {{drop: {pickFile: () => void, stop: () => void}, list: {isStaged: (id: string) => boolean, holding: () => number, heldShare: () => number, listFiles: () => void}, letGo: () => void}} parts
+ * @param {{drop: {pickFile: () => void, stop: () => void}, list: {holding: () => number, heldShare: () => number, listFiles: () => void}, letGo: () => void}} parts
  */
 export function createActions({ render, fail, setView }, { drop: files, list, letGo }) {
   const ends = byId("ends");
@@ -190,20 +191,9 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
       c.approving = false;
       return render();
     }
-    const { pid, sessionLibrary: kept } = c;
-    // A guest's links go by their addresses: no list of the server's has them.
-    const links = kept?.links(c.selected) ?? [];
-    const res = await api.post(
-      "/api/approve",
-      {
-        ids: c.selected.filter((id) => !list.isStaged(id) && !kept?.isLink(id)),
-        staged: c.selected.filter(list.isStaged),
-        ...(links.length && { links }),
-      },
-      pid,
-      // Longer than any other write: a slow approve may land.
-      30_000,
-    );
+    const { pid } = c;
+    // Longer than any other write: a slow approve may land.
+    const res = await api.post("/api/approve", ticked(), pid, 30_000);
     // Another code was scanned meanwhile: this answer is not its.
     if (c.pid !== pid) return;
     c.approving = false;

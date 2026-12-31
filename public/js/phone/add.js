@@ -1,14 +1,18 @@
-// Adding to a session that runs (lazy: the Add button in phone/items.js asks for it). The chooser with the owner's list
-// comes back over the session, and what is ticked goes behind the items there. The session stays as it is meanwhile.
+// Adding to a session that runs (lazy: the Add button in phone/items.js asks for it). The chooser comes back over the session,
+// with the owner's list or with what a guest's or a demo's phone sends itself, and what is ticked goes behind the items
+// there. The session stays as it is meanwhile.
 /** @import {ErrorCode, PhoneStateKey, PhoneView} from "../../../src/shared/protocol.ts" */
 /** @import {PhoneAction, PhoneCopy} from "../types.js" */
 import { itemsFull, noRoom } from "../core/copy-add.js";
 import { BLANK } from "../core/copy-phone.js";
 import { refusedToast } from "../core/lazy.js";
+import { keepThumbs } from "../core/own-thumbs.js";
 import { toast } from "../core/toast.js";
 import { byId, focusTitle } from "../core/ui.js";
 import { IN_SESSION, MAX_ITEMS } from "../shared/session.js";
+import { ticked } from "./list.js";
 import { api, c } from "./page.js";
+import { keeper } from "./pairing-list.js";
 
 /** As long as an approve may take: a slow one lands. */
 const SEND_MS = 30_000;
@@ -46,13 +50,13 @@ export function mount({ render, setView }, list) {
     const actions = [
       {
         id: "add-items",
-        label: c.making ? "Uploading" : c.sending ? "Adding…" : "Add to Session",
+        label: list.holding() ? "Uploading" : c.sending ? "Adding…" : "Add to Session",
         kind: "primary",
         disabled: c.sending || c.making || c.selected.length === 0,
       },
     ];
     const files = c.files ? "list" : "skeleton";
-    return { ...BLANK, title: "Add Items", quiet: true, files, ends: true, actions };
+    return { ...BLANK, title: "Add Items", quiet: true, files, add: !!c.files && keeper(), ends: true, actions };
   }
 
   function close() {
@@ -76,7 +80,7 @@ export function mount({ render, setView }, list) {
       return render();
     }
     const had = new Set(c.view.items.map((x) => x.id));
-    const res = await api.post("/api/session/items", { ids }, c.pid, SEND_MS);
+    const res = await api.post("/api/session/items", ticked(), c.pid, SEND_MS);
     c.sending = false;
     if (!res.ok) {
       render();
@@ -84,6 +88,10 @@ export function mount({ render, setView }, list) {
       // The server's own code first: not every one is in the pages' table.
       return toast(why(res.code ?? res.error, ids.length));
     }
+    // Its rows are the session's now, with the pictures made here. One still on its way, unticked, goes on.
+    const went = c.adds.filter((a) => a.fileId && ids.includes(a.fileId));
+    keepThumbs(went);
+    c.adds = c.adds.filter((a) => !went.includes(a));
     close();
     setView(res.value);
     // The first new row comes into view, ready for the tap that shows it: a folded list opens first.
@@ -112,8 +120,8 @@ export function mount({ render, setView }, list) {
   return () => {
     c.words = words;
     c.addOpen = true;
-    // What this phone sent before the approval is in the session, or gone.
-    c.adds = [];
+    // What this phone sent before is in the session, or gone, but for what still waits to be added.
+    c.adds = c.adds.filter((a) => keeper() && (!a.fileId || c.view?.staged.some((r) => r.id === a.fileId)));
     list.listFiles((code) => {
       if (c.words !== words) return;
       close();

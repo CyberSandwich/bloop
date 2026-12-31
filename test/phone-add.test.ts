@@ -52,7 +52,7 @@ async function adding(answers: object[]) {
     posted.push([path, body]);
     return answers.shift();
   };
-  c.view = { state: "open", v: 1, items: [{ id: "i1" }] };
+  c.view = { state: "open", v: 1, items: [{ id: "i1" }], staged: [] };
   const setView = vi.fn((view: object) => (c.view = view));
   const list = {
     listFiles() {
@@ -74,7 +74,7 @@ it.each(["Add", "Present"])(
   async (what) => {
     const s = await adding([{ ok: true, value: { state: "open", v: 2, items: [] } }]);
     const { createActions } = await browser("phone/actions.js");
-    const list = { holding: () => 0, isStaged: () => false };
+    const list = { holding: () => 0 };
     if (what === "Present") s.c.view = { state: "choosing", v: 1, items: [], staged: [] };
     createActions({ render() {}, setView: s.setView, fail() {} }, { drop: { stop() {} }, list, letGo() {} });
     let land = () => {};
@@ -97,8 +97,21 @@ it.each(["Add", "Present"])(
     s.c.selected = ["b:1"];
     land();
     await vi.waitFor(() => expect(busy()).toBe(false));
-    expect(s.posted).toEqual([
-      what === "Add" ? ["/api/session/items", { ids: ["b:1"] }] : ["/api/approve", { ids: ["b:1"], staged: [] }],
-    ]);
+    expect(s.posted).toEqual([[what === "Add" ? "/api/session/items" : "/api/approve", { ids: ["b:1"] }]]);
   },
 );
+
+// Break: a guest's phone sends its file as one of a list it has none of, or shows it again among what can still be added.
+it("a guest's files and links go as what they are, and what still uploads stays for the next time", async () => {
+  const s = await adding([{ ok: true, value: { state: "open", v: 2, items: [], staged: [{ id: "late" }] } }]);
+  s.c.info = { kind: "guest", mode: "live" };
+  s.c.view.staged = [{ id: "file" }, { id: "late" }];
+  s.c.adds = ["file", "late"].map((fileId) => ({ fileId, thumb: null }));
+  const link = { url: "https://site.example/", name: "Site" };
+  s.c.sessionLibrary = { isLink: (id: string) => id === "link", links: () => [link] };
+  s.c.selected = ["file", "link"];
+  await s.press("add-items");
+  await vi.waitFor(() => expect(s.setView).toHaveBeenCalled());
+  expect(s.posted).toEqual([["/api/session/items", { ids: [], staged: ["file"], links: [link] }]]);
+  expect(s.c.adds).toMatchObject([{ fileId: "late" }]);
+});

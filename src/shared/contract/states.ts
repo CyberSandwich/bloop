@@ -131,7 +131,7 @@ export const COMMANDS: Readonly<Record<CommandName, Command>> = {
     in: ["claimed", "choosing"],
     refused: "wrong_state",
     refusedIn: GONE,
-    when: "An owner's phone, confirmed (`match_required`); a guest's is answered an empty list and changes nothing. In a session the library's list is answered too, and nothing is kept of it: `add` asks the library again.",
+    when: "An owner's phone, confirmed (`match_required`); a guest's is answered an empty list and changes nothing. In a session the library's or the demo's list is answered too, and nothing is kept of it: `add` asks the library again.",
   },
   approve: {
     by: "phone",
@@ -147,7 +147,7 @@ export const COMMANDS: Readonly<Record<CommandName, Command>> = {
     in: LIVE,
     refused: "wrong_state",
     refusedIn: OVER,
-    when: "Live: an owner's confirmed phone, naming library entries the session does not have.",
+    when: "The confirmed phone, naming what the session does not have: a member's library entries, or files and links that a guest's or a demo's phone sent.",
   },
   remove: {
     by: "phone",
@@ -160,10 +160,10 @@ export const COMMANDS: Readonly<Record<CommandName, Command>> = {
   "stage.add": {
     by: "phone",
     send: "POST /api/stage",
-    in: ["claimed", "choosing"],
+    in: ["claimed", "choosing", ...LIVE],
     refused: "wrong_state",
     refusedIn: OVER,
-    when: "Confirmed. A guest also needs adding files to be on (`drop_disabled`).",
+    when: "Confirmed. In a session a guest's or a demo's phone alone: a member's is `wrong_state` there, and adds from the library. A guest also needs adding files to be on (`drop_disabled`).",
   },
   control: {
     by: "phone",

@@ -22,6 +22,7 @@ import {
 import type { EventOf, Machine, MachineConfig, StagedRow, Step } from "../machine.ts";
 import { foldersOf } from "../session-folders.ts";
 import { firstEnd } from "./idle.ts";
+import { waiting } from "./stage.ts";
 import { fail, newSession, ok, SECOND, type Session, START_SECONDS, unconfirmed } from "./step.ts";
 
 /** In any order: the folders, which order a list, may have moved between a call and its retry. No list holds a ref twice. */
@@ -106,7 +107,7 @@ export const selfApproves = (m: Machine): boolean =>
   !!m.pairing && !unconfirmed(m) && (m.pairing.kind === "guest" || m.pairing.userId !== null || m.mode === "demo");
 
 /** The items with a ref and the staged ids together: one to MAX_ITEMS, the refs and the staged ids each distinct. */
-const validItems = (items: readonly ItemDraft[], staged: readonly string[]): boolean =>
+export const validItems = (items: readonly ItemDraft[], staged: readonly string[]): boolean =>
   items.length + staged.length >= 1 &&
   items.length + staged.length <= MAX_ITEMS &&
   new Set(items.map((i) => i.ref)).size === items.length &&
@@ -123,7 +124,7 @@ export const draftOf = ({ ref, name, type, size, derived, held }: StagedRow): Om
  * The guest items the staged rows `ids` become, and by ref what only the phone hears of them. An id that names no row is
  * `file_not_found`; a row still uploading is `wrong_state`, so no set is approved half made (D10).
  */
-function stagedDrafts(
+export function stagedDrafts(
   p: Pairing,
   ids: readonly string[],
 ):
@@ -250,13 +251,13 @@ const toldOnce = (m: Machine, session: Session): Step =>
 type News = Pick<StagedRow, "derived" | "held" | "extra">;
 
 /**
- * News of the conversion of the file with `ref`: on the session's item, or before the approval on the file the phone added,
- * of which the phone alone hears (DROP-17). Any news ends what held it before. A ref nothing holds is a stale call and
+ * News of the conversion of the file with `ref`: on the session's item, or on a file the phone added that no session holds
+ * yet, of which the phone alone hears (DROP-17). Any news ends what held it before. A ref nothing holds is a stale call and
  * changes nothing.
  */
 function converted(m: Machine, ref: string, { extra, ...marks }: News): Step {
   const { session, pairing } = m;
-  if (pairing && LIVE_CLAIM.includes(m.state)) {
+  if (pairing && (LIVE_CLAIM.includes(m.state) || waiting(m).some((r) => r.ref === ref))) {
     const staged = pairing.staged.map((r) => {
       if (r.ref !== ref) return r;
       const { held: _held, ...rest } = r;

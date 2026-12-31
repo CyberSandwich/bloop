@@ -125,6 +125,21 @@ describe("an item taken out of a session", () => {
     }
     expect([rows, m.session?.items.length]).toEqual([50, 2]);
   });
+
+  // Break: an add is audited past the bound, or one made before anything was taken out is not counted in it.
+  it("counts an add among them, the first of a session too", () => {
+    const s = session([file("a")]);
+    let rows = 0;
+    for (let i = 0; i < 120; i++) {
+      const last = s.s.items.at(-1)?.id as string;
+      const act = i % 2 ? { e: "remove", items: [last], undo: false } : { e: "add", items: [file("b")], extra: {} };
+      const step = transition(s.m, { now: T, ...act } as Event, CFG);
+      if (!step.ok) throw new Error(step.error);
+      rows += step.effects.filter((fx) => fx.fx === "audit").length;
+      expect(s.at(act as Parameters<typeof s.at>[0])).toBe("ok");
+    }
+    expect([rows, s.ids()]).toEqual([50, "i1"]);
+  });
 });
 
 describe("several taken out at once", () => {

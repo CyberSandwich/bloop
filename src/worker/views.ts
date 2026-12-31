@@ -9,6 +9,7 @@ import type { Mode, PhoneView, RoomView, ScreenView } from "../shared/protocol.t
 import { itemView } from "./items.ts";
 import { awaits } from "./machine/control.ts";
 import { latestEnd } from "./machine/idle.ts";
+import { waiting } from "./machine/stage.ts";
 import { heldCode } from "./machine/step.ts";
 import type { Machine, MachineConfig } from "./machine.ts";
 import { foldersOf } from "./session-folders.ts";
@@ -116,15 +117,13 @@ export function phoneView(meta: Meta, m: Machine, now: number, limits: PhoneLimi
         };
       }) ?? [],
     ...(folders.length ? { folders } : {}),
-    // Before approval only: from then on the approved ones are items. Named field by field, so no key or digest leaks.
-    staged: LIVE_CLAIM.includes(m.state)
-      ? pairing.staged.map(({ id, name, type, size, ready, derived, held, extra }) => ({
-          ...{ id, name, type, size, ready },
-          ...(derived && { derived }),
-          ...(held && { held }),
-          ...(extra && { extra }),
-        }))
-      : [],
+    // Not those the session holds: they are items. Named field by field, so no key or digest leaks.
+    staged: waiting(m).map(({ id, name, type, size, ready, derived, held, extra }) => ({
+      ...{ id, name, type, size, ready },
+      ...(derived && { derived }),
+      ...(held && { held }),
+      ...(extra && { extra }),
+    })),
     shown: session?.shown ?? null,
     ...(awaits(session) ? { awaits: true } : {}),
     ...(session?.linkOpen ? { linkOpen: session.linkOpen } : {}),

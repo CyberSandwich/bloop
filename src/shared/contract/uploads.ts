@@ -237,7 +237,7 @@ export const uploadsEntries = [
     summary: "Add a File: open a phone's upload into its session, or get the open one of the same file again.",
     access: "phone",
     credential: PID,
-    before: "A paired phone, confirmed, its session still choosing.",
+    before: "A paired phone, confirmed, its session still choosing; a guest's or a demo's also while it runs.",
     headers: JSON_HEADERS,
     limits:
       "Per address. A session's file count and bytes, the room for all sessions' files, and a day's new guest files per network.",

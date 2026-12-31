@@ -30,6 +30,7 @@ function actor(ev: Event, was: Machine, next: Machine): By | null {
       return ev.shown ? "phone" : null;
     case "add":
     case "remove":
+    case "stage.add":
     case "link.open":
     case "pressed":
       return "phone";

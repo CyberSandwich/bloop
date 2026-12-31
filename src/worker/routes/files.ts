@@ -9,6 +9,7 @@ import { IN_SESSION } from "../../../public/js/shared/session.js";
 import { addBody, approveBody, linkAskBody, removeBody } from "../../shared/contract/requests.ts";
 import type { DownloadResponse, ErrorCode, FilesResponse, Mode, OwnResponse } from "../../shared/protocol.ts";
 import type { Config } from "../config.ts";
+import { errorName } from "../cron.ts";
 import type { Env } from "../env.ts";
 import { bearer, fail, json } from "../http.ts";
 import { sha256Hex } from "../ids.ts";
@@ -22,6 +23,7 @@ import { type Route, route } from "../router.ts";
 import { accountOf } from "../seams/pairing.ts";
 import { type Access, accessFor, listEntries, offered, resolveListed } from "../source-access.ts";
 import { convertAdded, convertScope } from "../uploads/convert-ready.ts";
+import { uploadContext } from "../uploads/deps.ts";
 import { limited, netHash, pinHeld, respond, screenFor, withConfig, write } from "./common.ts";
 
 /** Room for a full session of web links sent at once, each with its name and a long address. */
@@ -37,7 +39,7 @@ type Phone = {
   accountId: string | null;
   /** A pairing whose match the phone has not picked yet; the Screen object refuses it list and approve. */
   unconfirmed: boolean;
-  /** A session that runs, on the library: its list is there to add from. */
+  /** A session that runs and takes more: from the library, or of what a guest's or a demo's phone sends. */
   adding: boolean;
 };
 
@@ -56,9 +58,10 @@ async function phoneAccess(
   const view = await screen.stub.phoneView(screen.credential);
   if (!view.ok) return { ok: false, response: fail(view.error) };
   const unconfirmed = !view.value.confirmed;
+  const runs = IN_SESSION.includes(view.value.state);
   if (view.value.kind === "guest") {
     if (view.value.state === "ended") return { ok: false, response: fail(over) };
-    return { ok: true, screen, access: null, mode: view.value.mode, accountId: null, unconfirmed, adding: false };
+    return { ok: true, screen, access: null, mode: view.value.mode, accountId: null, unconfirmed, adding: runs };
   }
   const access = await accessFor(request, env, config, view.value.mode);
   if (!access.ok) return access;
@@ -73,21 +76,58 @@ async function phoneAccess(
     mode: view.value.mode,
     accountId: accountOf({ kind: view.value.kind, userId: pinned.userId }),
     unconfirmed,
-    adding: IN_SESSION.includes(view.value.state) && access.source.kind === "library",
+    adding: runs && (access.source.kind === "library" || view.value.mode === "demo"),
   };
 }
 
 /** The links a phone typed as the session holds them, or null when one may not be shown or its name cannot stand. */
-async function sentLinks(typed: z.infer<typeof approveBody>["links"], config: Config): Promise<SentLink[] | null> {
+async function sentLinks(typed: z.infer<typeof addBody>["links"], config: Config): Promise<SentLink[] | null> {
   const own = ownHostsOf([config.origin, config.library.fileOrigin, config.publicPages.origin]);
   const links: SentLink[] = [];
-  for (const { url: raw, name } of typed) {
+  for (const { url: raw = "", name } of typed) {
     const url = savedLink(cleanLink(raw) ?? "", own);
     const title = url && (name === undefined ? hostName(url) : folderName(name));
     if (!url || !title) return null;
     links.push({ kind: "link", ref: await sha256Hex(url), url, title, sent: true });
   }
   return links;
+}
+
+/** A set of only the phone's own added files lists nothing, so the source is not asked. A guest has none to name. */
+async function namedItems(
+  access: Phone["access"],
+  ids: readonly string[],
+  asListed = false,
+): ReturnType<typeof resolveListed> {
+  if (ids.length === 0) return { ok: true, items: [], starts: {}, folders: [] };
+  return access ? resolveListed(access, ids, asListed) : { ok: false, error: "file_not_found" };
+}
+
+/** Why a session that runs takes nothing more a phone sent itself: the switches an upload's create meets (routes/stage.ts). */
+async function sendingShut(env: Env, config: Config, { screen }: Phone): Promise<Response | null> {
+  const { guestFiles, drops } = await uploadContext(env, config, null);
+  if (guestFiles === "stopped") return fail("drop_disabled");
+  const session = await screen.stub.stageSession(screen.credential, drops);
+  return session.ok ? null : fail(session.error);
+}
+
+/**
+ * The files a phone sent ask for their conversion again once a session holds them, so that it hears how each stands. They
+ * are in the session by then: a failure here is logged, never its answer.
+ */
+async function convertSent(
+  request: Request,
+  env: Env,
+  config: Config,
+  ctx: ExecutionContext,
+  { screen, mode, accountId }: Phone,
+  staged: readonly string[],
+): Promise<void> {
+  if (staged.length === 0) return;
+  const scope = convertScope(await netHash(request, config), mode === "demo");
+  await convertAdded(env, ctx, { ids: staged, screenRef: screen.ref, scope, accountId }).catch((e) =>
+    console.error(JSON.stringify({ evt: "convert_start_error", error: errorName(e) })),
+  );
 }
 
 /** A phone's write or read: per address first, sized for a building, then in a count of its own per credential. */
@@ -222,26 +262,13 @@ export const fileRoutes: readonly Route[] = [
       const { access } = phone;
       const links = await sentLinks(body.value.links, config);
       if (!links) return fail("bad_request");
-      // A set of only the phone's own added files lists nothing, so the source is not asked. A guest has none to name.
-      const resolved =
-        ids.length === 0
-          ? { ok: true as const, items: [], starts: {}, folders: [] }
-          : access
-            ? await resolveListed(access, ids)
-            : { ok: false as const, error: "file_not_found" as const };
+      const resolved = await namedItems(access, ids);
       if (!resolved.ok) return fail(resolved.error);
       const { starts, folders } = resolved;
       const userId = access?.ctx.userId ?? null;
-      const { stub, credential, ref } = phone.screen;
+      const { stub, credential } = phone.screen;
       const approveStaged = async (result: Awaited<ReturnType<typeof stub.approve>>) => {
-        if (result.ok && staged.length > 0) {
-          await convertAdded(env, ctx, {
-            ids: staged,
-            screenRef: ref,
-            scope: convertScope(await netHash(request, config), phone.mode === "demo"),
-            accountId: phone.accountId,
-          });
-        }
+        if (result.ok) await convertSent(request, env, config, ctx, phone, staged);
         return respond(result);
       };
       if (access?.source.kind !== "library" || userId === null) {
@@ -265,18 +292,33 @@ export const fileRoutes: readonly Route[] = [
     "/api/session/items",
     "api",
     withConfig(async (request, env, config, ctx) => {
-      const body = await write(request, config, addBody);
+      const body = await write(request, config, addBody, MAX_APPROVE_BYTES);
       if (!body.ok) return body.response;
       const flood = await limited(env, "RL_CONTROL_IP", request, config);
       if (flood) return flood;
       const phone = await phoneAccess(request, env, config, "session_ended");
       if (!phone.ok) return phone.response;
+      const { access } = phone;
       const { stub, credential, ref } = phone.screen;
       const tooMany = await limited(env, "RL_FILES", request, config, ref);
       if (tooMany) return tooMany;
-      if (!phone.adding || !phone.access?.ctx.userId) return fail("wrong_state");
-      const { userId } = phone.access.ctx;
-      const resolved = await resolveListed(phone.access, body.value.ids, true);
+      if (!phone.adding) return fail("wrong_state");
+      const { ids, staged } = body.value;
+      const userId = access?.ctx.userId ?? null;
+      if (access?.source.kind !== "library") {
+        const shut = staged.length + body.value.links.length > 0 && (await sendingShut(env, config, phone));
+        if (shut) return shut;
+        const links = await sentLinks(body.value.links, config);
+        if (!links) return fail("bad_request");
+        const named = await namedItems(access, ids, true);
+        if (!named.ok) return fail(named.error);
+        const added = await stub.addItems(credential, named.items, userId, {}, {}, undefined, staged, links);
+        if (added.ok) await convertSent(request, env, config, ctx, phone, staged);
+        return respond(added);
+      }
+      // A member's files and links are in the library, by their ids.
+      if (userId === null || staged.length + body.value.links.length > 0) return fail("wrong_state");
+      const resolved = await resolveListed(access, ids, true);
       if (!resolved.ok) return fail(resolved.error);
       const prepared = await prepareItems(env, userId, resolved.items);
       const { starts, folders } = resolved;

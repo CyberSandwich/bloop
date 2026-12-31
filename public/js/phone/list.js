@@ -5,15 +5,25 @@ import { loadFiles } from "../core/files.js";
 import { api, c } from "./page.js";
 import { shareOf } from "./share.js";
 
+/** What is ticked, as the server takes it. A guest's links go by their addresses: no list of the server's has them. */
+export function ticked() {
+  const kept = c.sessionLibrary;
+  const isStaged = (/** @type {string} */ id) => !!c.view?.staged.some((r) => r.id === id);
+  const staged = c.selected.filter(isStaged);
+  const links = kept?.links(c.selected) ?? [];
+  return {
+    ids: c.selected.filter((id) => !isStaged(id) && !kept?.isLink(id)),
+    ...(staged.length && { staged }),
+    ...(links.length && { links }),
+  };
+}
+
 /** @param {{render: () => void, fail: (code: import("../../../src/shared/protocol.ts").ErrorCode, retry?: (() => void) | null) => void}} page */
 export function createList({ render, fail }) {
   /** The pairing whose list is on its way. @type {string | null} */
   let listing = null;
   /** The folders the listed files sit in, as GET /api/files last answered. @type {ListFolder[]} */
   let folders = [];
-
-  /** An added file's staged id: the ids ticked besides the list's own. */
-  const isStaged = (/** @type {string} */ id) => !!c.view?.staged.some((r) => r.id === id);
 
   /** The staged files Approve waits for: ticked and still arriving. */
   const heldIds = () => c.selected.filter((id) => c.view?.staged.some((r) => r.id === id && !r.ready));
@@ -77,7 +87,6 @@ export function createList({ render, fail }) {
   }
 
   return {
-    isStaged,
     holding,
     heldShare,
     listFiles,
