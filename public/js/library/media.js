@@ -366,11 +366,15 @@ function inline(it, large, repaint) {
   if (!base) return [loader(it.name, it.thumb)];
   const url = (/** @type {string} */ rel) => (rel ? `${base}/${rel}` : base);
   if (src.show === "video") return [filmNode(src.rels.map(url))];
-  const img = el("img", { src: url(src.rels[0] ?? ""), alt: "" });
+  return [still(url(src.rels[0] ?? ""), it)];
+}
+
+/** A picture that shapes its box once it is in. The browser's own broken picture says nothing, so one that fails leaves the item's tile. @param {string} src @param {Item} it */
+function still(src, it) {
+  const img = el("img", { src, alt: "" });
   img.addEventListener("load", () => shape(img, img.naturalWidth, img.naturalHeight), { once: true });
-  // The browser's own broken picture says nothing; the file's tile does, as for a link.
   img.addEventListener("error", () => img.replaceWith(bigTile(it)), { once: true });
-  return [img];
+  return img;
 }
 
 /** The player region once it is in (null: it did not load; undefined: not asked yet). @type {import("./link-player.js").Player | null | undefined} */
@@ -396,9 +400,7 @@ function linkMedia(it, large, repaint) {
   const plays = playerOf(it.url ?? "") !== null;
   if (large && plays) return playerBox(it, repaint);
   if (!it.pic) return [bigTile(it)];
-  const img = el("img", { src: it.pic, alt: "" });
-  img.addEventListener("load", () => shape(img, img.naturalWidth, img.naturalHeight), { once: true });
-  img.addEventListener("error", () => img.replaceWith(bigTile(it)), { once: true });
+  const img = still(it.pic, it);
   if (!plays) return [img];
   const play = el(
     "button",
@@ -440,8 +442,8 @@ export function boxMedia(it, { large = false, sheet = false, slide = 0, repaint 
     ];
   if (it.status === "failed") return [el("div", { class: "fm-big" }, [failedTile("thumb", F.failed)])];
   if (isLink(it)) return linkMedia(it, large, repaint);
-  // In Trash the server gives out nothing of a file.
-  if (it.days) return [bigTile(it)];
+  // In Trash the server gives out a file's small picture and nothing else of it.
+  if (it.days) return [it.thumb ? still(it.thumb, it) : bigTile(it)];
   if (it.text) return [textPage(it, it.text, repaint)];
   const reel = large ? reelOf(it, repaint) : null;
   if (reel) {

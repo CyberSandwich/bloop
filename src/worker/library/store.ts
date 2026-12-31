@@ -52,8 +52,11 @@ export const PARENT_LIVE =
  * start and publish import it, so what a presenter may fetch and what a conversion may publish never drift.
  */
 export const SERVABLE_FROM = "library_file f JOIN app_user u ON u.id = f.user_id";
-const KEPT_WHERE = "f.status = 'ready' AND f.trashed_at IS NULL AND f.disabled_at IS NULL AND u.status = 'active'";
+const HELD_WHERE = "f.status = 'ready' AND f.disabled_at IS NULL AND u.status = 'active'";
+const KEPT_WHERE = `${HELD_WHERE} AND f.trashed_at IS NULL`;
 export const SERVABLE_WHERE = `${KEPT_WHERE} AND u.suspended_at IS NULL`;
+/** For a file's small picture alone (`Pinned.small`): its owner sees it in the Trash too, until it is due. ?3 is the time. */
+const PICTURED_WHERE = `${HELD_WHERE} AND u.suspended_at IS NULL AND (f.purge_after IS NULL OR f.purge_after > ?3)`;
 /** The same rule for one owner: ?1 is the owner. */
 const SERVABLE_SQL = `f.user_id = ?1 AND ${SERVABLE_WHERE}`;
 
@@ -88,6 +91,8 @@ export function sessionAlive(owner: string): string {
 export interface Pinned {
   publicId: string;
   now: number;
+  /** The read is of the small picture and nothing else, which the Trash shows as well. */
+  small?: true;
 }
 
 export interface Ref {
@@ -163,7 +168,7 @@ export async function servable(
 ): Promise<Map<string, Servable>> {
   const found = new Map<string, Servable>();
   const pinned = by === ADMIN_LOOK ? null : by;
-  const rule = by === ADMIN_LOOK ? KEPT_WHERE : SERVABLE_WHERE;
+  const rule = by === ADMIN_LOOK ? KEPT_WHERE : by?.small ? PICTURED_WHERE : SERVABLE_WHERE;
   const first = pinned ? 4 : 2;
   for (const part of chunks(refs)) {
     const { results } = await db

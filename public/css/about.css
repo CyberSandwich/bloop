@@ -201,10 +201,9 @@ body::before {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   /* Its box, larger than the glass and moved with it, may lie on a button: only the glass takes a tap (it is cut to its
-     outline), and the words where they scroll (about.js). */
+     outline), and the words where they scroll (about.js). Never `user-select: none` here: WebKit places a highlight by what
+     can be selected, so the words yet to come would show and the next words after them, a button's, would go. */
   pointer-events: none;
-  -webkit-user-select: none;
-  user-select: none;
   > .says-pane,
   > .says-words[tabindex],
   > .says-words[tabindex] ~ .says-more {

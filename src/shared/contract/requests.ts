@@ -131,7 +131,12 @@ export const linkBody = z.strictObject({
 });
 
 export const notesQuery = z.object({ item: itemId });
-export const slideQuery = z.object({ item: itemId, page: z.coerce.number().int().min(1).max(1000) });
+/** `small`: the file's small picture, which one with no pages has too (a photo, a film). */
+export const slideQuery = z.object({
+  item: itemId,
+  page: z.coerce.number().int().min(1).max(1000),
+  small: z.literal("1").optional(),
+});
 export const exportKey = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
 const b64 = z.string().min(1).max(2048);

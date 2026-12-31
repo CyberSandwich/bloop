@@ -64,8 +64,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* A video that can't play and a deck still preparing have Download on their card, not under it as well; with none to be
-   had the card has no button, and the video's no word of one. */
+/* A video that can't play has Download on its card, not under it as well; with none to be had the card has no button and
+   no word of one. */
 .pane:has([data-download]) #b-download,
 .pane:has(#b-download[hidden]) .actions-row:has(> [data-download]),
 .pane:has(#b-download[hidden]) [role="alert"] .msg-face:has(+ .actions-row > [data-download]) > .line {

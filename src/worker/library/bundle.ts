@@ -68,6 +68,15 @@ export async function guestItem(env: Pick<Stores, "DB">, ref: string): Promise<s
   return row?.id ?? null;
 }
 
+/** The id of the copy in their library of a file its owner's phone added (from-stage.ts), by the item's stored key; null where none was kept. */
+export async function keptCopy(env: Pick<Stores, "DB">, ref: string): Promise<string | null> {
+  const row = await dbOf(env.DB)
+    .prepare("SELECT library_file_id AS id FROM guest_item WHERE r2_key = ? AND deleted_at IS NULL")
+    .bind(ref)
+    .first<{ id: string | null }>();
+  return row?.id ?? null;
+}
+
 /**
  * A guest's converted deck, by the item's stored key (the pairing's ref, held only by the screen's own session): a
  * deleted item reads as none. Version 1 is the only one a guest item has.

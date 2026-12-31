@@ -242,5 +242,5 @@ async function keyed(
 export const fileBase = (config: Config): string | null =>
   config.library.fileOrigin ?? (config.testTiming ? config.origin : null);
 
-/** A token expires on a 150 s boundary, so the list answer (and its ETag) holds still between refreshes. */
-export const TOKEN_STEP_MS = 150_000;
+/** A token expires on a boundary of this, so the list answer (and its ETag) holds still between refreshes. */
+export { PICTURE_MS as TOKEN_STEP_MS } from "../../../public/js/shared/units.js";

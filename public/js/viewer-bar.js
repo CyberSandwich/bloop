@@ -9,6 +9,7 @@ import { palette } from "./core/kinds.js";
 import { openMenu } from "./core/menu.js";
 import { nameParts } from "./core/name.js";
 import { pageCount } from "./core/page-count.js";
+import { cover } from "./core/thumb.js";
 import { kindTile, pictureOr } from "./core/tiles.js";
 import { byId, el, icon } from "./core/ui.js";
 import { glyphOf } from "./shared/formats.js";
@@ -97,6 +98,8 @@ export function createFileBar({ picks, pick, turn }) {
   /** @type {readonly Item[]} */
   let items = [];
   let [at, drawn] = [0, ""];
+  /** What `seen` drew, by the item's id: read with the item itself, so it costs no byte more. @type {Map<string, HTMLCanvasElement>} */
+  const pics = new Map();
   /** @type {ReturnType<typeof openMenu> | null} */
   let list = null;
   name.addEventListener("click", () => {
@@ -125,6 +128,7 @@ export function createFileBar({ picks, pick, turn }) {
       close();
       showPages(null);
       [items, drawn] = [[], ""];
+      pics.clear();
       pic.replaceChildren();
       title.replaceChildren();
     },
@@ -144,8 +148,18 @@ export function createFileBar({ picks, pick, turn }) {
       const now = JSON.stringify(item);
       if (now === drawn) return;
       drawn = now;
-      pic.replaceChildren(pictureOr(thumbOf(item, view), () => tileOf(item)));
+      pic.replaceChildren(pics.get(item.id) ?? pictureOr(thumbOf(item, view), () => tileOf(item)));
       title.replaceChildren(...nameParts(itemName(item)));
+    },
+    /** The item on the page is drawn: its first page or its photo, small, is its picture from now on. @param {HTMLCanvasElement} from */
+    seen(from) {
+      const item = items[at];
+      if (!item || pics.has(item.id) || !from.width) return;
+      const small = cover({ source: from, w: from.width, h: from.height });
+      small.className = "thumb";
+      small.ariaHidden = "true";
+      pics.set(item.id, small);
+      pic.replaceChildren(small);
     },
   };
 }

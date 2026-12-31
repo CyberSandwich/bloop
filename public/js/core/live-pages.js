@@ -224,10 +224,13 @@ export function previewsOf(read) {
   return (onChange, keep = WINDOW) => shelf(bytes, (n) => blobs.delete(n), onChange, keep);
 }
 
-/** Page `page` (1-based) of a session's item, read as the pairing: the credential is a header, which an <img> cannot carry. @param {string} pid @param {string} item @param {number} page @returns {Promise<Blob>} */
-export const pairedPage = (pid, item, page) =>
+/** Page `page` (1-based) of a session's item, read as the pairing: the credential is a header, which an <img> cannot carry. `small`: its small picture, which a photo or a film has in place of pages. @param {string} pid @param {string} item @param {number} page @param {boolean} [small] @returns {Promise<Blob>} */
+export const pairedPage = (pid, item, page, small = false) =>
   api
-    .call("GET", `/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}`, { auth: pid, as: "blob" })
+    .call("GET", `/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}${small ? "&small=1" : ""}`, {
+      auth: pid,
+      as: "blob",
+    })
     .then((res) => (res.ok ? res.value : Promise.reject(Error(res.error))));
 
 /** A page of a demo account: a picture of the site's own. @param {string} src @returns {Promise<Blob>} */

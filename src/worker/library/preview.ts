@@ -6,8 +6,12 @@ import { base64url, fromBase64url, hmacHex, hmacKey, safeEqual, sha256Hex, utf8 
 
 const PREVIEW_TTL_MS = 300_000;
 
-/** `link`: a link's icon and picture, named by the path's last part. */
-type Asset = "bundle" | "original" | "link";
+/** `link`: a link's icon and picture, named by the path's last part. `thumb`: a file's small picture alone, in the Trash too. */
+type Asset = "bundle" | "original" | "link" | "thumb";
+const ASSETS: ReadonlySet<unknown> = new Set<Asset>(["bundle", "original", "link", "thumb"]);
+
+/** The stored small picture, the one asset a `thumb` token opens. */
+export const THUMB = "t.webp";
 
 export interface Claims {
   /** File id, or the link id for a `link` token. */
@@ -54,7 +58,7 @@ const isClaims = (c: unknown): c is Claims => {
     typeof x?.f === "string" &&
     typeof x.s === "string" &&
     Number.isSafeInteger(x.v) &&
-    (x.a === "bundle" || x.a === "original" || x.a === "link") &&
+    ASSETS.has(x.a) &&
     Number.isSafeInteger(x.exp)
   );
 };

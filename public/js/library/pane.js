@@ -209,7 +209,8 @@ export function mountPane(store, host) {
         i.bytes,
         i.mod,
         i.pages,
-        i.thumb,
+        // A film may be playing here: a new address of its small picture (own.js) is not a reason to draw it again.
+        i.glyph === "video" && !i.days && items.length === 1 ? !!i.thumb : i.thumb,
         i.count,
         i.days,
         i.paused,

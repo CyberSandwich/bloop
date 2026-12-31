@@ -48,3 +48,66 @@ it("UP-15 what is not added is told once: one file keeps its own toast, several 
   expect(many.label).toContain("a.zip, b.exe, c.pptx");
   expect(many.label).toContain("Unsupported File Type, Not Enough Space");
 });
+
+// Break: a deck open while it converts keeps its shimmer for good once its pages are there (a session's phone, the Library).
+it("the large view draws an open item again when its status changes, and not at every other render", async () => {
+  const node = () => ({
+    dataset: {} as Record<string, string>,
+    style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => "" },
+    classList: { add() {}, toggle() {} },
+    face: [] as unknown[],
+    append() {},
+    setAttribute() {},
+    addEventListener() {},
+    removeAttribute() {},
+    toggleAttribute() {},
+    hasAttribute: () => true,
+    querySelector: () => null,
+    replaceChildren(...to: unknown[]) {
+      this.face = to;
+    },
+  });
+  vi.stubGlobal("document", { createElement: node });
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "0" }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+    },
+  );
+  const parts = {
+    "library/large-bar": { createBar: () => ({ top: node(), foot: node(), footApart: node(), show() {} }) },
+    "library/large-rail": { createRail: () => ({ node: node(), card: node(), show() {} }) },
+    "library/large-place": { createPlace: () => ({ placeBar() {}, stay() {}, travel() {} }) },
+    "library/page-edge": { createPageEdge: () => ({ node: node(), reset() {}, off() {} }) },
+    "library/media": { copyOf() {}, endFlips() {}, shotAt() {}, showPage() {} },
+    "core/swipe": { swipe: () => ({}) },
+    "core/placement": { fit: { add() {} } },
+  };
+  for (const [path, part] of Object.entries(parts)) vi.doMock(`../public/js/${path}.js`, () => part);
+  try {
+    const { createLargeView } = await load("large-view");
+    let item = { id: "i1", status: "converting" };
+    const view = createLargeView({
+      frame: node(),
+      source: {
+        item: () => item,
+        pages: () => (item.status === "ready" ? 6 : 0),
+        page: () => 0,
+        media: () => [{ of: item }],
+        parts: () => ({}),
+        rail: () => "none",
+      },
+    });
+    const drawn = () => {
+      view.render();
+      return view.slideBox.face[0];
+    };
+    const first = drawn();
+    expect(drawn()).toBe(first);
+    item = { id: "i1", status: "ready" };
+    expect(drawn()).toEqual({ of: item });
+  } finally {
+    for (const path of Object.keys(parts)) vi.doUnmock(`../public/js/${path}.js`);
+  }
+});

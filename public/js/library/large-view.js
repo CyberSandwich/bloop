@@ -322,6 +322,8 @@ export function createLargeView({ frame, source, bar: named }) {
   const HOLD = 700;
   /** Whose nodes stand in the box: while the last item's face waits there for the next one's, still the last one. */
   let filled = "";
+  /** The status it was drawn by: a deck whose pages are ready since has another face. */
+  let status = "";
   const MEDIA = "canvas, img, video, .loader";
 
   /**
@@ -336,6 +338,7 @@ export function createLargeView({ frame, source, bar: named }) {
       ? (held ?? (changed ? slideBox.querySelector(":scope > :is(canvas, img, video):not(.ghost)") : null))
       : null;
     slideBox.dataset.item = it.id;
+    status = it.status;
     const nodes = source.media(it, { large: true, slide: cur, repaint: () => render(true) });
     const face = /** @type {Element | undefined} */ (nodes[0]);
     const { keep, wait, fade } = handover(!!prev, !face?.matches?.(".loader"));
@@ -382,7 +385,8 @@ export function createLargeView({ frame, source, bar: named }) {
     stand();
     placeBar();
     waits = !staged();
-    const same = slideBox.dataset.item === it.id && !force;
+    // What stood here as it is, a film playing say, stands on while its own preview is made.
+    const same = slideBox.dataset.item === it.id && (status === it.status || status === "ready") && !force;
     if (waits) held = null;
     else if (source.own?.(it)) slideBox.dataset.item = it.id;
     else if (!held && filled === it.id && slideBox.dataset.item === it.id && slideBox.querySelector(".fm-flip"))

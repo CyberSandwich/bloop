@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mayRun } from "../public/js/library/commands.js";
 import { mountRead } from "../public/js/library/read.js";
 import { createStore, initialState } from "../public/js/library/state.js";
+import { PICTURE_MS } from "../public/js/shared/units.js";
 
 // Break: with no library behind the list a row's menu offers what only an account can do, and the server refuses it.
 describe("a file chooser with no library behind it", () => {
@@ -10,6 +11,51 @@ describe("a file chooser with no library behind it", () => {
     const s = { ...initialState(), chooser: true };
     for (const id of ["trash", "large", "upload"])
       expect([mayRun(s, id), mayRun({ ...s, away: true }, id)]).toEqual([true, false]);
+  });
+});
+
+// The pictures' addresses run out on a page left open. Stubs for the page and for what else the module mounts.
+describe("a picture that fails on the member's own library", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // Break: an old picture stays missing, or one missing for another reason has the library read over and over.
+  it("has the library read again once its address is old, and not before", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    class Img {}
+    vi.stubGlobal("HTMLImageElement", Img);
+    let failed = (_e: { target: unknown }) => {};
+    vi.stubGlobal("document", {
+      addEventListener: (_type: string, listener: typeof failed) => {
+        failed = listener;
+      },
+    });
+    for (const name of ["adding", "marks"]) vi.doMock(`../public/js/library/${name}.js`, () => ({}));
+    vi.doMock("../public/js/library/preselect.js", () => ({ mountPreselect: () => {} }));
+    vi.doMock("../public/js/library/your-page.js", () => ({ mountYourPage: () => {} }));
+    vi.doMock("../public/js/library/regions.js", () => ({ need: () => {} }));
+    vi.doMock("../public/js/library/viewing.js", () => ({ idle: () => {} }));
+    // By a built path: the test types have no DOM.
+    const { mountOwn } = await import(/* @vite-ignore */ `${import.meta.dirname}/../public/js/library/own.js`);
+    let done = () => {};
+    const load = vi.fn(async () => done());
+    mountOwn(
+      {
+        on: (_keys: string[], read: () => void) => {
+          done = read;
+        },
+      },
+      { load },
+    );
+    failed({ target: new Img() });
+    expect(load, "a fresh picture").toHaveBeenCalledTimes(0);
+    now += PICTURE_MS;
+    failed({ target: new Img() });
+    failed({ target: new Img() });
+    expect(load, "an old picture, then one of the new read").toHaveBeenCalledTimes(1);
   });
 });
 

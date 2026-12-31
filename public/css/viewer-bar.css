@@ -127,4 +127,8 @@ body:has(> main[data-mode="viewer"]) > .bar {
     top: auto;
     bottom: calc(var(--inset) + env(safe-area-inset-bottom));
   }
+  /* A toast stands over the bar, never on Download. */
+  body:not(.is-presenting):has(> [data-mode="viewer"] #controls > .btn:not([hidden])) > .toast-stack {
+    --toast-lift: calc(var(--controls-h) + 8px);
+  }
 }

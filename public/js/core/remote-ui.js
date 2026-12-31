@@ -13,7 +13,7 @@ import { warmText } from "../library/regions.js";
 import { steer } from "../library/steer.js";
 import { sizeButtons, zoomOf } from "../library/text-size.js";
 import { home, OWN_SCREEN } from "../phone/page.js";
-import { libraryItem, originalPictures, showsOwn } from "../phone/session-item.js";
+import { libraryItem, originalPictures, sentPictures, showsOwn } from "../phone/session-item.js";
 import { isText } from "../shared/formats.js";
 import { playerOf, steeredLink } from "../shared/links.js";
 import { tuneOf } from "../shared/session.js";
@@ -112,6 +112,7 @@ export function mount(c, onView, render) {
   }
 
   const picture = originalPictures(original);
+  const sentPicture = sentPictures();
 
   /** A text's letters, here and on the big screen. */
   const sizes = sizeButtons((zoom) => {
@@ -217,15 +218,16 @@ export function mount(c, onView, render) {
     if (it.from && prepared && !none) return nodes;
     const held = c.view?.items.some((x) => x.id === it.id && x.kind === "file" && x.held);
     // The big screen shows such a picture from its own file: so does this page.
-    const own = none && !held && mayKeep() ? picture(it, how.repaint) : null;
+    const own = none && !held ? (mayKeep() ? picture : sentPicture)(it, how.repaint) : null;
     if (own === "loading") return [loader(it.name, it.thumb)];
     if (own) {
+      const [w, h] = own instanceof HTMLImageElement ? [own.naturalWidth, own.naturalHeight] : [own.width, own.height];
       if (!owns.has(it.id)) {
-        owns.set(it.id, cover({ source: own, w: own.naturalWidth, h: own.naturalHeight }));
+        owns.set(it.id, cover({ source: own, w, h }));
         queueMicrotask(paint);
       }
       // The box takes the picture's shape once it is in it, as for a page.
-      queueMicrotask(() => own.parentElement?.style.setProperty("--ar", String(own.naturalWidth / own.naturalHeight)));
+      queueMicrotask(() => own.parentElement?.style.setProperty("--ar", String(w / h)));
       return [own];
     }
     const said = (/** @type {string} */ words) => el("p", { class: "drive-said" }, [words]);
@@ -402,11 +404,12 @@ export function mount(c, onView, render) {
   const owns = new Map();
   /** @param {Item} it @returns {HTMLCanvasElement | null} */
   function smallOf(it) {
-    if (!it.from || it.thumb) return null;
+    const from = it.small ?? it.from;
+    if (!from || it.thumb) return null;
     let held = smalls.get(it.id);
-    if (held?.from !== it.from) {
+    if (held?.from !== from) {
       held?.deck.stop();
-      held = { from: it.from, deck: it.from(paint) };
+      held = { from, deck: from(paint) };
       smalls.set(it.id, held);
     }
     const shot = held?.deck.shot(1);

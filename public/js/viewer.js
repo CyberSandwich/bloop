@@ -8,14 +8,15 @@
 /** @import {Shot} from "./viewer-media.js" */
 
 import { createBuilds, walk as walked } from "./core/builds.js";
-import { ANIMATED_TITLE } from "./core/copy-screen.js";
+import { ANIMATED_TITLE, PREPARING } from "./core/copy-screen.js";
 import { openTarget, pagesOf, thumbOf } from "./core/demo.js";
 import { isVideo, itemName } from "./core/format.js";
 import { loader, setProgress } from "./core/loader.js";
-import { firstFile, onStage, opensApart } from "./core/states.js";
+import { converting, firstFile, onStage, opensApart } from "./core/states.js";
 import { stepPage } from "./core/steps.js";
 import { still } from "./core/still.js";
 import { swipe } from "./core/swipe.js";
+import { toast, untoast } from "./core/toast.js";
 import { byId, el, setText, show } from "./core/ui.js";
 import { glyphOf, isText } from "./shared/formats.js";
 import { inPlayer } from "./shared/links.js";
@@ -42,6 +43,9 @@ const tells = (item, v) => item.kind !== "link" || inPlayer(item) || v?.mode ===
 
 /** What stands on the stage without pages; the links' rule is here alone, as the first load has no room for it. @param {Item | undefined} item */
 const stands = (item) => onStage(item ?? null) || inPlayer(item);
+
+/** Said for as long as a deck on the stage has no pages yet. */
+const UNMADE = { title: PREPARING, body: "", ms: 0 };
 
 /** The cross-fade, once loaded. @type {typeof import("./core/motion.js") | null} */
 let fader = null;
@@ -474,14 +478,26 @@ export function createViewer(deps) {
     );
   }
 
+  let said = "";
+  /** Told once a deck, so one tapped away stays away. @param {string} [id] the deck's; none: no deck is being made here */
+  function tellUnmade(id = "") {
+    if (!id) return untoast(UNMADE);
+    if (id === said) return;
+    said = id;
+    toast(UNMADE);
+  }
+
   function paint() {
     const v = shown;
     const item = items()[at];
+    const p = pages();
+    const unmade = !!item && !p && !parked && converting(item);
+    tellUnmade(unmade ? item.id : "");
     if (!v || !item || parked) return;
 
-    const p = pages();
     const live = lived();
-    // A deck or PDF not converted has no pages, only a card; a converted deck is drawn like a photo, a page at a time.
+    // A deck or PDF that is not converted has no pages, only a card, or the loader while they are made; a converted deck is
+    // drawn like a photo, a page at a time.
     const photo = live || (!p && stands(item));
     const key = keyOf(at);
     const reader = live ? deck(at) : null;
@@ -502,6 +518,7 @@ export function createViewer(deps) {
       reader.shot(page + 1);
       if (shot.ready) void reader.ahead(page + 1);
     }
+    if (page === 0 && shot?.ready && shot.node instanceof HTMLCanvasElement) fileBar.seen(shot.node);
     const calls = live && !animator?.live() && !whole(page);
     const img = shot?.ready && !calls ? shot.node : null;
     // A failed module is opened again behind its card, which stands until the module is there.
@@ -510,8 +527,10 @@ export function createViewer(deps) {
     // A page still on its way, or one that could not be read, leaves the last one in place, and is not yet drawn: unless
     // the player stands over it, which shows the slide itself.
     const keeps = live && !img && !!framed?.startsWith(`l${at}:`);
+    // A deck still being made is not arriving: the phone does not wait on the screen for it.
     arriving = loading || (keeps && !animator?.live());
-    const stood = img ? `i${at}` : loading ? `w${at}` : `c${at}`;
+    const holds = loading || unmade;
+    const stood = img ? `i${at}` : holds ? `w${at}` : `c${at}`;
     const want = keeps ? framed : live && img ? `l${at}:${page}` : p && !live ? `p${at}:${page}` : stood;
     if (want !== framed) {
       framed = want;
@@ -521,8 +540,8 @@ export function createViewer(deps) {
       else if (img) {
         img.setAttribute("aria-label", live ? `Slide ${page + 1} of ${p?.length}` : itemName(item));
         nodes = [img];
-      } else if (loading) {
-        // While the photo loads, the loader holds the stage in its box, over the row's thumbnail.
+      } else if (holds) {
+        // While the photo loads or the deck is made, the loader holds the stage in its box, over the row's thumbnail.
         if (waiting?.key !== key) {
           const part = loader(itemName(item), calls ? null : thumbOf(item, v));
           part.classList.add("stand-in");
@@ -533,7 +552,7 @@ export function createViewer(deps) {
       const commit = () => {
         if (building !== nodes) return;
         building = null;
-        view.classList.toggle("is-card", !(p && !live) && !img && !loading);
+        view.classList.toggle("is-card", !(p && !live) && !img && !holds);
         // Another item, or a photo after its loader, cross-fades over the last (core/motion.js); a page turn
         // swaps at once. One still fading out from an earlier change leaves now.
         const last = /** @type {HTMLElement[]} */ ([...frame.children]).filter((n) => !nodes.includes(n) && !n.inert);
@@ -552,7 +571,7 @@ export function createViewer(deps) {
         frame.prepend(...nodes.filter((n) => n.parentNode !== frame || !n.querySelector("iframe")));
         stagedKey = key;
         endOthers(key);
-        if (!loading) waiting = null;
+        if (!holds) waiting = null;
         if (cross) fader?.crossfade(nodes, last);
         // Under the last item fading out, the new one's box is the one the place reads.
         const target =
@@ -610,6 +629,8 @@ export function createViewer(deps) {
   const hide = () => show(view, false);
 
   function clear() {
+    tellUnmade();
+    said = "";
     for (const shot of [...images.values(), ...early.values()]) shot.stop();
     images.clear();
     early.clear();
@@ -824,6 +845,7 @@ export function createViewer(deps) {
     park(line) {
       tuner.hold();
       parked = true;
+      tellUnmade();
       fileBar.close();
       // A hidden video would play on unseen; unparked, it is set again (as off the stage, paint).
       tuner.hush();

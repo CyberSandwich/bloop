@@ -1,10 +1,9 @@
 // The viewer's message card (css/message-wall.css): what stands on the stage for an item with nothing to show there.
 /** @import {Item} from "../../src/shared/protocol.ts" */
-import { CANT_PLAY, PREPARING } from "./core/copy-screen.js";
+import { CANT_PLAY } from "./core/copy-screen.js";
 import { hostOf, isVideo, itemIcon, itemLine, itemName } from "./core/format.js";
 import { linkTo } from "./core/link-to.js";
 import { reloadButton } from "./core/reload.js";
-import { converting } from "./core/states.js";
 import { byId, el, icon } from "./core/ui.js";
 
 /** With the item's own icon. @param {Item} item */
@@ -21,7 +20,7 @@ export function card(item, failed = false) {
       : lost
         ? [reloadButton()]
         : [];
-  if (unplayable || converting(item)) {
+  if (unplayable) {
     // The page's own, whose place it takes while the card stands (viewer.css): one Download, right under what it is for.
     const get = el("button", { type: "button", class: "btn primary", "data-download": "" }, ["Download"]);
     get.addEventListener("click", () => byId("b-download").click());
@@ -34,7 +33,7 @@ export function card(item, failed = false) {
       el("div", { class: "head msg-face" }, [
         el("span", { class: "thumb" }, [icon(itemIcon(item))]),
         el("p", { class: "title" }, [name]),
-        el("p", { class: "line" }, [item.kind === "link" ? item.title : converting(item) ? PREPARING : line]),
+        el("p", { class: "line" }, [item.kind === "link" ? item.title : line]),
       ]),
       el("div", { class: "actions-row" }, ways),
     ],

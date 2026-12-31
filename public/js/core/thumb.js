@@ -59,7 +59,7 @@ async function render(file, keep, over) {
   const kind = previewKind(file);
   const frame = await (kind === "video" ? videoFrame(file, keep) : imageFrame(file, keep));
   if (!frame.w || !frame.h || over()) return null;
-  return holdThumb(cover(frame));
+  return holdThumb(cover(frame), file);
 }
 
 /**

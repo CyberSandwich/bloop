@@ -4,7 +4,7 @@
 import { OFFLINE_TITLE, SESSION_ENDED } from "../shared/errors.js";
 
 export const CANT_PLAY = { title: "Video Can't Play Here", line: "Download it to watch it" };
-/** A library deck still converting: its pages replace this line in place. */
+/** A deck still converting, said while its shimmer stands where its pages will be. */
 export const PREPARING = "Preparing Slides";
 /** The animated player's frame, for a screen reader (viewer-animated.js). */
 export const ANIMATED_TITLE = "Animated Slides";

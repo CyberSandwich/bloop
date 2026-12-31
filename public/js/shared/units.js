@@ -6,6 +6,9 @@ export const DAY_MS = 24 * HOUR_MS;
 /** A page's waits between the tries of one upload request. The Worker's bound on part sends follows their number. */
 export const UPLOAD_RETRY_MS = [1000, 3000, 9000];
 
+/** The least a picture's address in the library's answer lives; the Worker ends it on a boundary of this, so at most twice as long. */
+export const PICTURE_MS = 150_000;
+
 /** UTC midnight at or before `ms`. @param {number} ms @returns {number} */
 export const dayStart = (ms) => Math.floor(ms / DAY_MS) * DAY_MS;
 /** @param {number} seconds @returns {number} */

@@ -624,6 +624,38 @@ describe("Add a File", () => {
       expect(after.find((r) => r.file_id === libId)?.status).not.toBe("cancelled");
     });
 
+    // Break: a photo the owner's phone added has no picture in the session once that page is loaded again.
+    it("PAIR-17 a photo has its small picture in the session from its copy, for its own phone alone, till the copy is trashed", async () => {
+      const { pid, m } = await memberOwner();
+      const done = await stageAs(pid, m.sid, validJpeg(), "photo.jpg");
+      const libId = String((await libraryRows(done.fileId))[0]?.id);
+      // A second item, after it by name: the last one cannot be removed.
+      const second = await stageAs(pid, m.sid, validPdf(), "z.pdf");
+      expect((await approveStaged(pid, m.sid, [], [done.fileId, second.fileId])).status).toBe(200);
+      const small = (auth: string, query = "&small=1") =>
+        call(
+          new Request(`${ORIGIN}/api/notes/slide?item=i1&page=1${query}`, {
+            headers: { Authorization: `Bearer ${auth}` },
+          }),
+        );
+      await vi.waitFor(async () => expect((await small(pid)).status).toBe(200), { timeout: 6000, interval: 300 });
+      expect((await small(pid)).headers.get("Content-Type")).toBe("image/webp");
+      expect((await small(pid, "")).status, "it has no page").toBe(404);
+      expect((await small((await live("guest")).pid)).status).toBe(404);
+      const remove = (undo: boolean) =>
+        api("/api/session/remove", as(m.sid, { auth: pid, body: { items: ["i1"], undo } }));
+      expect((await remove(false)).status).toBe(200);
+      expect((await small(pid)).status, "removed from the session").toBe(404);
+      expect((await remove(true)).status).toBe(200);
+      const disabledAt = (at: number | null) => d1("UPDATE library_file SET disabled_at = ? WHERE id = ?", at, libId);
+      await disabledAt(1);
+      expect((await small(pid)).status, "its copy is disabled").toBe(404);
+      await disabledAt(null);
+      expect((await small(pid)).status).toBe(200);
+      await d1("UPDATE library_file SET trashed_at = 1 WHERE id = ?", libId);
+      expect((await small(pid)).status).toBe(404);
+    });
+
     it("a full quota still stages the file, and answers refused", async () => {
       const { pid, m } = await memberOwner();
       await d1("UPDATE app_user SET quota_bytes = 1 WHERE id = ?", m.id);

@@ -22,8 +22,8 @@ const RECENTS_MAX = 14;
  *   progress: number, mod: number, created: number, openedAt: number, shownAt: number, pages: number, info: Info | null,
  *   thumb: string | null, count: number, days: number, code?: string | undefined, rendition?: boolean, paused?: boolean,
  *   module?: string | undefined, url?: string, pic?: string | null, fonts?: string[] | undefined, space?: "page",
- *   link?: Record<string, string>, from?: Reader, text?: () => Promise<any[] | null>, film?: () => Promise<string | null>}} Item
- *   `from`: what reads its pages, where they come by no link of the Library's (phone/session-item.js); `text`: the same of a
+ *   link?: Record<string, string>, from?: Reader, small?: Reader, text?: () => Promise<any[] | null>, film?: () => Promise<string | null>}} Item
+ *   `from`: what reads its pages, where they come by no link of the Library's (phone/session-item.js); `small`: its row's picture, where that is not page 1 of them; `text`: the same of a
  *   text file's page; `film`: the link a film of it plays from.
  *   `parent`: the folder it sits in, null for the top of All Files, PAGE for the top of Your Page.`count`: what a folder holds. `days`: left in Trash, 0 elsewhere.
  *   `code`: why a failed file failed (the converter's or the validator's code). `rendition`: its converted copy is made.

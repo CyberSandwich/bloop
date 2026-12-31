@@ -301,6 +301,7 @@ describe("the room screen while something it needs is away", () => {
       createElement: node,
       createElementNS: node,
       createTextNode: node,
+      querySelectorAll: () => [],
       addEventListener() {},
       body: node(),
       hidden: false,

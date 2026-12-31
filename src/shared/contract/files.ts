@@ -251,11 +251,12 @@ export const filesEntries = [
   {
     methods: ["GET"],
     path: "/api/notes/slide",
-    summary: "One page of a converted deck as a picture, for the phone's preview.",
+    summary:
+      "One page of a converted deck as a picture, for the phone's preview; with `small=1` the small picture of any converted file.",
     access: "phone",
     credential: PID,
     before:
-      "An item with `derived.slides`: a library file, or one that a guest or a demo's phone added; of these also before the approval, by the `id` in `staged`.",
+      "An item with `derived.slides`: a library file, or one that a guest or a demo's phone added; of these also before the approval, by the `id` in `staged`. With `small=1` also a file the owner's phone added, once its copy in their library is converted.",
     limits: "Per address, one budget with the library's previews; then per pairing, one with the remote's commands.",
     rates: { RL_PREVIEW: 600, RL_CONTROL: 300 },
     query: slideQuery,

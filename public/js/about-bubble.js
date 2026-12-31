@@ -105,11 +105,9 @@ function outline(of, at, long) {
 }
 
 /**
- * Typing, in ms: before it starts, a letter, and the breath after a sign, where a line wraps and after a line; and the same
- * for what was read before.
+ * Typing, in ms: before it starts, a letter, and the breath after a sign, where a line wraps and after a line.
  */
-const FIRST = { soon: 500, letter: 26, breath: 260, wrap: 180, line: 420 };
-const AGAIN = { soon: 200, letter: 9, breath: 90, wrap: 110, line: 170 };
+const PACE = { soon: 500, letter: 26, breath: 260, wrap: 180, line: 420 };
 /** What it says on a wall, one a throw, in turn, and on one it was hurled at; how it goes on once home, and how long after. */
 const OUCH = [
   "Ouch!!",
@@ -134,16 +132,13 @@ const WHAM = [
 ];
 const ANYWAYS = "Anyways…";
 const HOME_MS = 450;
-/** To who has had all of it before them this long, in ms, it says these instead, one each time it is home; the last stays. */
-const READ_MS = 3000;
-const GO = [
-  "Anyways, give it a go!!",
-  "Open bloop.here on a laptop and scan it with your phone 👀",
-  "But… maybe don’t end up doomscrolling",
-];
+/** Once all of it was said it says these instead, the next each time it is home; the last stays. */
 const MORE = [
-  GO,
-  GO,
+  [
+    "Anyways, give it a go!!",
+    "Open bloop.here on a laptop and scan it with your phone 👀",
+    "But… maybe don’t end up doomscrolling",
+  ],
   ["Whatcha still doin’ here?!", "Try it!!"],
   ["Ok then, ig it’s a waiting game"],
   ["…"],
@@ -190,8 +185,6 @@ export function talk(says, { reach, hear }) {
   says.append(ouch, more);
   let [timer, typing, read] = [0, false, false];
   let [soft, wham] = [0, 0];
-  /** When all of it was there to read, and whether it has been for long enough. */
-  let [since, known] = [Number.POSITIVE_INFINITY, false];
 
   /** All of these lines are yet to come. @param {HTMLElement[]} of */
   function all(of) {
@@ -205,7 +198,7 @@ export function talk(says, { reach, hear }) {
     typing = false;
     if (more.hidden) {
       CSS.highlights.delete("yet");
-      [read, since] = [true, performance.now()];
+      read = true;
       reach(null);
     } else {
       // Only now is it said: a hit before this has it told again, whole.
@@ -216,7 +209,7 @@ export function talk(says, { reach, hear }) {
   }
   /** Types its words, or what it asks. */
   function start() {
-    if (known) {
+    if (read) {
       asks = /** @type {string[]} */ (MORE[Math.min(asked, MORE.length - 1)]).map((words, i) => {
         const line = document.createElement(i ? "p" : "strong");
         line.textContent = words;
@@ -224,14 +217,13 @@ export function talk(says, { reach, hear }) {
       });
       more.replaceChildren(...asks);
     }
-    const pace = read && !known ? AGAIN : FIRST;
-    const now = known ? asks : lines;
+    const now = read ? asks : lines;
     const words = now.map((line) => /** @type {Text} */ (line.firstChild));
     const yet = all(now);
-    CSS.highlights.set("yet", known ? new Highlight(all(lines), yet) : new Highlight(yet));
+    CSS.highlights.set("yet", read ? new Highlight(all(lines), yet) : new Highlight(yet));
     typing = true;
     ouch.hidden = true;
-    more.hidden = !known;
+    more.hidden = !read;
     reach(now[0] ?? null);
     if (!byHand) view.scrollTop = 0;
     // A slow device (about.js): there at once.
@@ -255,7 +247,7 @@ export function talk(says, { reach, hear }) {
       // An emoji is two units, never typed by halves.
       on += (data.codePointAt(on) ?? 0) > 0xffff ? 2 : 1;
       yet.setStart(/** @type {Text} */ (words[line]), on);
-      let wait = /[…,.!]/.test(data.charAt(on - 1)) && data[on] === " " ? pace.breath : pace.letter;
+      let wait = /[…,.!]/.test(data.charAt(on - 1)) && data[on] === " " ? PACE.breath : PACE.letter;
       // A letter on a new row, after a space or a hyphen: the glass makes room for the row first.
       if (on < data.length && data[on] !== " ") {
         const next = Math.round((down(on) - down(0)) / Number.parseFloat(getComputedStyle(said).lineHeight));
@@ -263,18 +255,18 @@ export function talk(says, { reach, hear }) {
           row = next;
           reach(said, row);
           keep(said, row);
-          wait = pace.wrap;
+          wait = PACE.wrap;
         }
       }
       if (on >= data.length) {
-        [line, on, row, wait] = [line + 1, 0, 0, pace.line];
+        [line, on, row, wait] = [line + 1, 0, 0, PACE.line];
         if (line >= words.length) return end();
         reach(now[line] ?? null);
         keep(/** @type {HTMLElement} */ (now[line]), 0);
       }
       timer = setTimeout(type, wait);
     };
-    timer = setTimeout(type, pace.soon);
+    timer = setTimeout(type, PACE.soon);
   }
 
   says.addEventListener("click", () => {
@@ -284,8 +276,6 @@ export function talk(says, { reach, hear }) {
     hit(wild) {
       clearTimeout(timer);
       CSS.highlights.set("yet", new Highlight(all(lines)));
-      known ||= performance.now() - since >= READ_MS;
-      since = Number.POSITIVE_INFINITY;
       typing = false;
       more.hidden = true;
       ouch.textContent = (wild ? WHAM[wham++ % WHAM.length] : OUCH[soft++ % OUCH.length]) ?? null;
@@ -295,7 +285,7 @@ export function talk(says, { reach, hear }) {
     home() {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!known) {
+        if (!read) {
           // The page's heading keeps its name.
           const hello = /** @type {HTMLElement} */ (lines[0]);
           hello.setAttribute("aria-label", hello.getAttribute("aria-label") ?? hello.textContent ?? "");

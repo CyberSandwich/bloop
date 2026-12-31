@@ -22,7 +22,7 @@ import { userLibraryStub } from "../src/worker/stubs.ts";
 import { uploadDepsFor } from "../src/worker/uploads/deps.ts";
 import { abortAllFor } from "../src/worker/uploads/pipeline.ts";
 import { api, cookie, d1, fetchLink, hex, member } from "./harness.ts";
-import { approveAs, asMember, libraryFile, listed, pairedMember, type Who } from "./library-live.ts";
+import { approveAs, asMember, converted, libraryFile, listed, pairedMember, type Who } from "./library-live.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: library pages are read by field
 type Body = Record<string, any>;
@@ -316,6 +316,38 @@ describe("the switches bind the library routes", () => {
     } finally {
       for (const key of ["uploads", "previews", "export"]) await clearSwitch(key);
     }
+  });
+
+  // Break: a file loses its picture in the Trash, or the picture's address opens more of a trashed file than that.
+  it("LIB-03 a file keeps its small picture in the Trash, whose address opens nothing else, and nothing at all once the file or the sign-in ends", async () => {
+    const m = await member();
+    const f = await libraryFile(m.id);
+    await converted(m.id, f);
+    const { thumb } = (await tree(m)).files[0];
+    expect((await fetchLink(thumb)).headers.get("Content-Type")).toBe("image/webp");
+    expect((await post(m, "/api/library/trash", { files: [f.id] })).status).toBe(200);
+    const trashed = (await tree(m)).trash.files[0].thumb;
+    const status = async (url: string) => (await fetchLink(url)).status;
+    const other = (name: string) => trashed.replace("t.webp", name);
+    expect([await status(thumb), await status(trashed)]).toEqual([200, 200]);
+    expect([await status(other("doc.pdf")), await status(other("s/1/480.webp"))]).toEqual([404, 404]);
+    expect((await post(m, `/api/library/${f.id}/preview`, { asset: "bundle" })).status).toBe(404);
+    // Due, as Delete Now leaves the row until the purge comes.
+    const dueAt = (at: number) => d1("UPDATE library_file SET purge_after = ? WHERE id = ?", at, f.id);
+    await dueAt(Date.now() - 1);
+    expect(await status(trashed)).toBe(404);
+    await dueAt(Date.now() + 1e9);
+    const suspendedAt = (at: number | null) => d1("UPDATE app_user SET suspended_at = ? WHERE id = ?", at, m.id);
+    await suspendedAt(1);
+    expect(await status(trashed)).toBe(404);
+    await suspendedAt(null);
+    const disabledAt = (at: number | null) => d1("UPDATE library_file SET disabled_at = ? WHERE id = ?", at, f.id);
+    await disabledAt(1);
+    expect(await status(trashed)).toBe(404);
+    await disabledAt(null);
+    expect(await status(trashed)).toBe(200);
+    await d1("DELETE FROM phone_session WHERE user_id = ?", m.id);
+    expect(await status(trashed)).toBe(404);
   });
 
   it("LIB-10 the fourth export start of a day is refused by the spend guard", async () => {

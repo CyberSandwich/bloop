@@ -9,14 +9,17 @@ import { ICONS } from "../core/icons.js";
 import { itemName } from "../core/item-name.js";
 import { palette } from "../core/kinds.js";
 import { pairedPage, previewsOf, sitePicture } from "../core/live-pages.js";
+import { sentFile } from "../core/own-thumbs.js";
 import { converting, onStage } from "../core/states.js";
 import { el } from "../core/ui.js";
 import { textOf } from "../library/links.js";
 import { fileItem } from "../library/tree.js";
 import { FORMATS, isFormat, presentable } from "../shared/formats.js";
 
+/** @param {string} type a photo a browser shows as it is */
+const native = (type) => isFormat(type) && FORMATS[type].glyph === "image" && presentable(type, false);
 /** Whether a picture's own file can stand for its preview: a browser shows it as it is. @param {Shown} it */
-export const showsOwn = (it) => it.glyph === "image" && isFormat(it.ext) && presentable(it.ext, false);
+export const showsOwn = (it) => native(it.ext);
 
 /**
  * A picture from its own file, for one whose preview is missing. It is asked for as it is drawn, so for the one in view
@@ -62,6 +65,45 @@ export function originalPictures(original) {
   };
 }
 
+/** The longest side, in px, of a picture drawn from the phone's own file: sharp on any phone, and not a whole photo in memory. */
+const OWN_PX = 1600;
+/** @param {File} file */
+async function drawn(file) {
+  const bitmap = await createImageBitmap(file);
+  const by = Math.min(1, OWN_PX / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [Math.round(bitmap.width * by), Math.round(bitmap.height * by)];
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas;
+}
+
+/**
+ * The same where the server hands no file back (a demo, DROP-09): from the file this page sent, while it has it. The last one
+ * alone is kept.
+ * @returns {(it: Shown, repaint: () => void) => HTMLCanvasElement | "loading" | null}
+ */
+export function sentPictures() {
+  /** @type {File | null} */
+  let of = null;
+  /** @type {HTMLCanvasElement | "loading" | null} */
+  let now = null;
+  return (it, repaint) => {
+    const file = showsOwn(it) ? sentFile({ name: it.name, size: it.bytes }) : null;
+    if (!file) return null;
+    if (of === file) return now;
+    [of, now] = [file, "loading"];
+    void drawn(file)
+      .catch(() => null)
+      .then((canvas) => {
+        if (of !== file) return;
+        now = canvas;
+        repaint();
+      });
+    return now;
+  };
+}
+
 /** What stands for a page that did not load, with the way on. @param {() => void} again */
 function lostPage(again) {
   const button = el("button", { class: "btn secondary", type: "button" }, ["Try Again"]);
@@ -79,7 +121,11 @@ function readerOf(item, view, pid, paged) {
   if (item.kind !== "file" || !(paged || onStage(item))) return undefined;
   // The demo's own files alone have pictures on this site; one added there is read as anywhere.
   const site = item.derived ? null : (pagesOf(item, view) ?? [photoOf(item, view)]);
-  const open = previewsOf((n) => (site?.[n - 1] ? sitePicture(`${site[n - 1]}.webp`) : pairedPage(pid, item.id, n)));
+  // A photo a browser shows is drawn large from its own file (`originalPictures`): its small picture is a row's alone (`small`).
+  const small = !paged && !native(item.type);
+  const open = previewsOf((n) =>
+    site?.[n - 1] ? sitePicture(`${site[n - 1]}.webp`) : pairedPage(pid, item.id, n, small),
+  );
   return (changed, keep) => {
     const deck = open(changed, keep);
     /** One node a page, so that a redraw keeps the focus on its button. @type {Map<number, HTMLElement>} */
@@ -99,6 +145,9 @@ function readerOf(item, view, pid, paged) {
     return { ...deck, ...(paged && { lost: words }) };
   };
 }
+
+/** @param {string} pid @param {string} id @returns {import("../library/tree.js").Reader} */
+const smallReader = (pid, id) => previewsOf((n) => pairedPage(pid, id, n, true));
 
 /**
  * @param {Item} item @param {PhoneView} view @param {string} pid
@@ -144,6 +193,8 @@ export function libraryItem(item, view, pid, original) {
     palette: file ? palette(file.type) : "any",
     thumb: thumbOf(item, view),
     ...(from && { from }),
+    // A demo account's photo has its picture on the site (`from`).
+    ...(from && file && native(file.type) && !photoOf(item, view) && { small: smallReader(pid, file.id) }),
     // Until its link is there, and where there is none, its picture stands for it.
     ...(file?.show === "video" && { film: () => original(file.id) }),
   };

@@ -4,8 +4,10 @@
 // page's preview to the member whose session minted the token. None reads or sets a cookie (LIB-05): a bundle is
 // authorized by the link's own token and the pairing's session, a preview by its token and the session it names. A
 // preview's `original` is the file itself for every type, as a download (the page's Download, and the inline tier's
-// picture, film or text); its `bundle` is the rendition, pages or a picture or film made from the file.
-// Every answer runs the one serving predicate, so a trashed, foreign, unready or signed-out file is a bad token's 404.
+// picture, film or text); its `bundle` is the rendition, pages or a picture or film made from the file; its `thumb` the
+// small picture alone.
+// Every answer runs the one serving predicate, so a trashed, foreign, unready or signed-out file is a bad token's 404; only
+// a `thumb` answers for a file in the Trash as well.
 // `/x/player` and `/x/<file>` are the animated view's public code (a sandboxed player document and its scripts); a deck
 // plays only when `/b/<token>/deck` answers (animated.ts).
 
@@ -17,7 +19,7 @@ import { attachment, fail, noContent } from "../http.ts";
 import { bucketOf } from "../library/bucket.ts";
 import { assetOf, guestBundle, storedBundle } from "../library/bundle.ts";
 import { linkAsset } from "../library/link-asset.ts";
-import { type Claims, previewKeys, verifyPreview } from "../library/preview.ts";
+import { type Claims, previewKeys, THUMB, verifyPreview } from "../library/preview.ts";
 import { libDbOf } from "../library/store.ts";
 import { type Route, route } from "../router.ts";
 import { LibraryFileSource } from "../seams/file-source/library.ts";
@@ -131,6 +133,12 @@ async function servePreview(request: Request, env: Env, config: Config, match: U
   if (!owner) return gone();
   const pinned = { publicId: claims.s, now: Date.now() };
   const { rel } = match.pathname.groups;
+  if (claims.a === "thumb") {
+    if (rel !== THUMB) return gone();
+    const stored = await storedBundle(env, owner.user_id, claims.f, claims.v, { ...pinned, small: true });
+    const asset = stored && assetOf(env, stored, THUMB);
+    return asset ? forApp(await serveAsset(request, asset), config) : gone();
+  }
   if (claims.a === "bundle") {
     const stored = await storedBundle(env, owner.user_id, claims.f, claims.v, pinned);
     // Presented in the Library a deck moves as on a room's screen, by the same predicate.
