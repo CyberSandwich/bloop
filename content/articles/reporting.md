@@ -41,7 +41,7 @@ If you aren't sure, pick Something Else and say what you saw. If a child is bein
 4. Add your email if you want to. It is used only to reply to you. For an intimate picture of you, or of someone you act for, the form also asks for your email and a tick that what you say is true.
 5. Press Send Report.
 
-The form needs JavaScript. You can also email <{{email}}> with "Report" in the subject. If the file is on a screen in front of you, press End to take it off at once.
+The form needs JavaScript. You can also email <{{email}}> with "Report" in the subject. If the file is on a screen in front of you, press Stop Presenting, then End, to take it off at once.
 
 ## What Happens Next {#next}
 

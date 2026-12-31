@@ -166,10 +166,17 @@
   background: none;
   box-shadow: none;
 }
+/* Over a site's player: a tap or the pointer there brings Stop Presenting (viewer-present.js); below, the player has its own. */
+.is-presenting .stage-player::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--reach);
+}
 .is-presenting .view.is-idle {
   cursor: none;
 }
-/* End and Stop Presenting in one .top-pill (top-pill.css), shown as the Large View's own (library-large.css .fm-stop). */
+/* Stop Presenting in a .top-pill (top-pill.css), shown as the Large View's own (library-large.css .fm-stop): viewer-present.js says when. */
 #stops {
   z-index: calc(var(--z-bar) + 1);
   display: flex;
@@ -177,15 +184,11 @@
   &[hidden] {
     display: none;
   }
-  /* --stop-o: viewer-present.js sets it from the pointer's distance to the top. */
-  opacity: var(--stop-o, 0);
+  opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fade) var(--ease-ui);
 }
-.is-reach #stops {
-  pointer-events: auto;
-  transition-duration: var(--dur-out);
-}
+.is-reach #stops,
 .is-awake #stops,
 #stops:has(:focus-visible) {
   opacity: 1;

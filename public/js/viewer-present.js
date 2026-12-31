@@ -1,12 +1,14 @@
 // Present mode: the page's layout (pure black, edge to edge, chrome hidden) which browser full screen then joins, and
-// the Stop Presenting control that appears near the top edge or on a tap.
-import { still } from "./core/still.js";
+// the Stop Presenting control that a pointer or a tap in the upper part of the window brings.
 import { show } from "./core/ui.js";
 
-// Stop Presenting: opacity follows the pointer's distance from the top (0 beyond BAND + RAMP, 1 within BAND), a click
-// from half; a touch tap shows it for 3 s.
-const BAND = 64;
-const RAMP = 96;
+/** How much of the window, from its top, brings Stop Presenting: the pointer there, or a tap, which turns no page. */
+const REACH = 0.4;
+/** How long it stays after a tap, or once the pointer rests; resting beside it, within NEAR px, it stays. */
+const SHOWN_MS = 3000;
+const NEAR = 32;
+/** What turns the page, on the room screen and in the Large View: a tap there below the reach does only that. */
+const TURNS = ".zone, .fm-flip";
 
 /**
  * @param {object} parts
@@ -20,38 +22,33 @@ const RAMP = 96;
 export function createPresenter({ view, frame, stops, stop, ask, parked, hide, dragged }) {
   const body = document.body;
   const presenting = () => body.classList.contains("is-presenting");
-  let band = BAND;
-  let frameAsked = 0;
   let sleep = 0;
   let settle = 0;
   let cursor = 0;
+  /** The tap under way brought Stop Presenting: its click turns no page. */
+  let spent = false;
   /** @type {HTMLElement | null} */
   let opener = null;
 
-  /** @param {number} y the pointer's distance from the window's top; Infinity when it is away */
-  function aim(y) {
-    const o = still() ? Number(y <= band) : Math.min(1, Math.max(0, (band + RAMP - y) / RAMP));
-    view.style.setProperty("--stop-o", String(o));
-    view.classList.toggle("is-reach", o >= 0.5);
-  }
+  // A site's player keeps the taps and moves over it to itself: stage.css lays the reach over it.
+  view.style.setProperty("--reach", `${100 * REACH}%`);
+  const reached = (/** @type {PointerEvent} */ e) => e.clientY <= REACH * innerHeight;
+  const aim = (/** @type {boolean} */ on) => view.classList.toggle("is-reach", on);
 
   function follow(/** @type {PointerEvent} */ e) {
     if (!presenting() || e.pointerType === "touch") return;
-    const y = e.clientY;
-    cancelAnimationFrame(frameAsked);
-    frameAsked = requestAnimationFrame(() => aim(y));
+    aim(reached(e));
     view.classList.remove("is-idle");
     clearTimeout(settle);
     clearTimeout(cursor);
-    settle = setTimeout(() => y > band && aim(Number.POSITIVE_INFINITY), 1000);
+    settle = setTimeout(() => e.clientY > stops.getBoundingClientRect().bottom + NEAR && aim(false), SHOWN_MS);
     cursor = setTimeout(() => view.classList.add("is-idle"), 2000);
   }
 
-  /** Stop Presenting shows for 3 s after a tap. */
   function awake() {
     view.classList.add("is-awake");
     clearTimeout(sleep);
-    sleep = setTimeout(() => view.classList.remove("is-awake"), 3000);
+    sleep = setTimeout(() => view.classList.remove("is-awake"), SHOWN_MS);
   }
 
   /** The one way in and out of presenting: the page's layout, which browser full screen then joins. */
@@ -69,7 +66,6 @@ export function createPresenter({ view, frame, stops, stop, ask, parked, hide, d
       (video ?? stop).focus?.({ preventScroll: true });
     }
     if (on) {
-      band = Math.max(BAND, stops.offsetHeight + 32);
       // A Stop that lands before the browser grants it must still leave full screen.
       if (document.fullscreenEnabled)
         view
@@ -83,7 +79,7 @@ export function createPresenter({ view, frame, stops, stop, ask, parked, hide, d
       clearTimeout(settle);
       clearTimeout(cursor);
       view.classList.remove("is-awake", "is-idle");
-      aim(Number.POSITIVE_INFINITY);
+      aim(false);
       if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
       if (parked()) hide();
     }
@@ -97,16 +93,24 @@ export function createPresenter({ view, frame, stops, stop, ask, parked, hide, d
   });
   stop.addEventListener("click", () => ask(false));
   view.addEventListener("pointermove", follow);
-  view.addEventListener("pointerleave", () => presenting() && aim(Number.POSITIVE_INFINITY));
+  view.addEventListener("pointerleave", () => aim(false));
   view.addEventListener("pointerup", (e) => {
-    if (
-      !dragged() &&
-      presenting() &&
-      e.pointerType === "touch" &&
-      !(/** @type {Element} */ (e.target).closest?.("#prev, #next, #stops"))
-    )
-      awake();
+    spent = false;
+    const at = /** @type {Element} */ (e.target);
+    if (dragged() || !presenting() || e.pointerType !== "touch" || stops.contains(at)) return;
+    const turns = !!at.closest(TURNS);
+    if (turns && !reached(e)) return;
+    spent = turns;
+    awake();
   });
+  view.addEventListener(
+    "click",
+    (e) => {
+      if (spent) e.stopPropagation();
+      spent = false;
+    },
+    true,
+  );
 
   return { present, presenting };
 }

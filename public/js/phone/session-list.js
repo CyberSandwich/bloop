@@ -297,7 +297,11 @@ export function mountSession({ setView }, ownOf) {
       live = presented;
       if (!at) opened = false;
       if (!view) return;
-      stand();
+      // Asked for before the list was in, or before anything stood over it.
+      if (c.listAsked && at) {
+        c.listAsked = false;
+        open();
+      } else stand();
       for (const row of list.querySelectorAll(".fm-row")) mark(/** @type {HTMLElement} */ (row));
     },
     added(id) {
@@ -323,9 +327,6 @@ export function mountSession({ setView }, ownOf) {
       if (!v) return;
       grow();
       stand();
-      // The name was pressed before the list was in.
-      if (c.listAsked && here) open();
-      c.listAsked = false;
     },
   };
 }

@@ -47,7 +47,7 @@ A presenter who is not logged in can send a file straight from the phone as a Gu
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A photo is re-encoded on the phone before it leaves, which removes its location and other metadata. A video has its location fields cleared on the phone.
 - A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
-- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, End stands near the top, beside Stop Presenting, which leads to Report.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top takes it off and leads to End and Report.
 - The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
 - Bloop deletes the file when the session ends, or when its phone is disconnected without presenting. If it was reported, a copy can be kept as evidence ([how long](/privacy#retention)).
 
@@ -95,7 +95,7 @@ A phone that is not logged in can still send a file straight to the Screen as a 
 - A video must be MP4 or MOV. A PowerPoint deck or a document can be sent when Bloop can convert it.
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
-- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, End stands near the top, beside Stop Presenting, which leads to Report.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top takes it off and leads to End and Report.
 - The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
 - Bloop deletes the file when the session ends, or when its phone is disconnected without presenting, and two backstops catch any it misses. If it was reported, a copy can be kept as evidence. [The Privacy Notice](/privacy#retention) says how long each can last.
 

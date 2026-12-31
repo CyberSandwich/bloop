@@ -13,7 +13,7 @@ import { WAIT } from "../core/wait.js";
 import { countdown } from "../shared/duration.js";
 import { MAX_ITEMS, SHOWS_END_TIME } from "../shared/session.js";
 import { MINUTE_MS } from "../shared/units.js";
-import { api, c, drop, home } from "./page.js";
+import { api, c, drop, home, OWN_SCREEN } from "./page.js";
 import { isOver, leave, liveClaim, retryStep } from "./states.js";
 
 // A loader is only ever the answer to a tap.
@@ -231,8 +231,9 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
     }
     if (!res.ok) return fail(res.error, approve);
     files.stop();
-    if (home()) return location.assign("/s?mode=demo");
-    setView(res.value);
+    if (!home()) return setView(res.value);
+    const waits = await import("./list-first.js").then((m) => m.listFirst(res.value, setView)).catch(() => false);
+    if (!waits) location.assign(OWN_SCREEN);
   }
 
   async function endSession() {

@@ -14,7 +14,7 @@ import { createActions } from "./phone/actions.js";
 import { createClaim } from "./phone/claim.js";
 import { createDrop } from "./phone/drop.js";
 import { createList } from "./phone/list.js";
-import { c, drop, home } from "./phone/page.js";
+import { c, drop, home, OWN_SCREEN } from "./phone/page.js";
 import { adopt, linked, phoneKey, remoteable } from "./phone/states.js";
 import { ERRORS } from "./shared/errors.js";
 import { IN_SESSION, LIVE_CLAIM } from "./shared/session.js";
@@ -123,7 +123,7 @@ const remoteOn = () => remoteable(c.view) && ["opening", "open"].includes(phoneK
 /**
  * What the page says in a state: the key, the page's state and the two facts only the page knows. Null while a dead end's
  * words are on their way.
- * @param {PhoneStateKey} key @param {import("./types.js").PhonePage} state @param {{back: boolean, nocode: boolean}} page
+ * @param {PhoneStateKey} key @param {import("./types.js").PhonePage} state @param {{own: boolean, nocode: boolean}} page
  */
 function wordsFor(key, state, page) {
   const v = state.view;
@@ -131,7 +131,8 @@ function wordsFor(key, state, page) {
     file: firstFile(v?.items ?? [])?.name ?? null,
     account: state.account,
     demo: state.info?.mode === "demo",
-    back: page.back,
+    own: page.own,
+    back: page.own && !!v?.shown?.present,
     nocode: page.nocode,
     camera: state.camera,
     live: !!v && IN_SESSION.includes(v.state),
@@ -154,7 +155,7 @@ function render() {
   const v = c.view;
   const demo = c.info?.mode === "demo";
   const nocode = claim.typed();
-  const words = wordsFor(at, c, { back: home(), nocode });
+  const words = wordsFor(at, c, { own: home(), nocode });
   const held = hold(words);
   const key = words && !held ? at : "checking";
   const waits = !held && headed && claim.claiming() ? SCANNED : CHECKING;
@@ -165,7 +166,7 @@ function render() {
   const choosing = copy.files === "list" || copy.files === "skeleton";
 
   files.allow(copy.add || copy.actions.some((a) => a.id === "send-file"));
-  back.setAttribute("href", home() ? "/s?mode=demo" : "/about");
+  back.setAttribute("href", home() ? OWN_SCREEN : "/about");
   // One way out: a dead code has Enter Code, a session End, all else Back. A typed /a was never a code, and a tab that
   // is its own screen goes back to it for the next one.
   const exit = copy.actions.some((a) => EXITS.includes(a.id) && !(a.id === "code" && home()));

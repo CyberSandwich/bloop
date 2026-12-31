@@ -100,7 +100,8 @@ export function phoneCopy(key, f) {
       }
     : {
         id: "approve",
-        label: "Present",
+        // With one tab for both it opens the files here, and Present is the next step (phone/list-first.js).
+        label: f.own ? "Open" : "Present",
         kind: /** @type {const} */ ("primary"),
       };
   /** The list, from a code just scanned to Present; no title stands over it. */
@@ -130,7 +131,7 @@ export function phoneCopy(key, f) {
       return {
         ...room,
         add: false,
-        actions: [{ ...APPROVE, label: "Presenting…" }],
+        actions: [{ ...APPROVE, label: f.own ? "Opening…" : "Presenting…" }],
         loading: true,
       };
     case "first_use":

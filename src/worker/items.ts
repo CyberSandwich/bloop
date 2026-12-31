@@ -245,7 +245,7 @@ const pageCount = (file: FileItemRef, view: { mode: Mode; kind: Kind | null }): 
 
 /**
  * Why `shown` cannot stand in this session, or null when it can: the item must be a FILE or a module in the list by id,
- * or in a live session a link with a player, so any other link (LINK-01) or an unknown id (PAIR-11) is `file_not_found`, and
+ * or a link with a player, so any other link (LINK-01) or an unknown id (PAIR-11) is `file_not_found`, and
  * the page must be one of the item's. `link` also takes any link's id, at page 1: the screen's own report that it shows a
  * link card, never a command to open one. `via` is only for a deck that has converted slides, the one item a viewer and
  * an app can both show.
@@ -258,8 +258,7 @@ export function shownFault(
 ): "file_not_found" | "bad_request" | null {
   const item = items.find((i) => i.id === shown.item);
   const file = fileOf(item);
-  const plays = view.mode === "live" && inPlayer(item);
-  if (!item || (!file && !link && !plays && item.kind !== "module")) return "file_not_found";
+  if (!item || (!file && !link && !inPlayer(item) && item.kind !== "module")) return "file_not_found";
   const { page } = shown;
   if (shown.via !== undefined && !(file && showOf(file) === "deck" && file.derived?.slides)) {
     return "bad_request";

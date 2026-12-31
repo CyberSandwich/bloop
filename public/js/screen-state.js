@@ -39,8 +39,6 @@ export const buttons = {
   site: byId("b-site"),
   copy: byId("b-copy"),
   end: byId("b-end"),
-  leave: byId("b-leave"),
-  stop: byId("b-stop"),
   open: byId("b-open"),
   download: byId("b-download"),
   pdf: byId("b-pdf"),

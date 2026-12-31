@@ -5,7 +5,7 @@ import { bootCode, KEPT, takeClaim } from "../core/boot-code.js";
 import { openChannel, refusal } from "../core/channel.js";
 import { CLAIM_KEY, LIBRARY_KEY, PID_KEY, refOf, SID_KEY } from "../core/store.js";
 import { wsUrl } from "../core/ui.js";
-import { LIVE_CLAIM, SCREEN_STATE } from "../shared/session.js";
+import { IN_SESSION, LIVE_CLAIM, SCREEN_STATE } from "../shared/session.js";
 import { api, blank, c, drop, home, pids, store } from "./page.js";
 import { onRefusal } from "./states.js";
 
@@ -146,6 +146,9 @@ export function createClaim({ render, fail, setView }, { list, files, link, dres
     }
     const view = /** @type {PhoneView} */ (res.value);
     learn(view);
+    c.pid = pid;
+    // Back from this tab's own screen (screen-boot.js): the files stand open again.
+    c.listAsked = home() && IN_SESSION.includes(view.state) && !view.shown?.present;
     setView(view, pid);
     attach(pid);
     if (LIVE_CLAIM.includes(view.state)) void proceed(view);

@@ -57,3 +57,4 @@ export const look = () => ({
 
 /** This tab is also the demo screen it claimed (the one-device round trip): its way back is that screen. */
 export const home = () => c.info?.mode === "demo" && sameScreen(store.get(SID_KEY), c.pid);
+export const OWN_SCREEN = "/s?mode=demo";

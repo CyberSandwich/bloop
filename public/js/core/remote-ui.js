@@ -12,6 +12,7 @@ import { bigTile, boxMedia, copyOf, dropDecks } from "../library/media.js";
 import { warmText } from "../library/regions.js";
 import { steer } from "../library/steer.js";
 import { sizeButtons, zoomOf } from "../library/text-size.js";
+import { home, OWN_SCREEN } from "../phone/page.js";
 import { libraryItem, originalPictures, showsOwn } from "../phone/session-item.js";
 import { isText } from "../shared/formats.js";
 import { playerOf, steeredLink } from "../shared/links.js";
@@ -537,7 +538,8 @@ export function mount(c, onView, render) {
   let timer;
   /** Whether the room screen has not followed the last tap for SLOW_MS. */
   function slow() {
-    const waits = on && (remote.busy() || !!c.view?.awaits);
+    // A screen that is this very tab is not there to follow until something is presented.
+    const waits = on && (remote.busy() || (!!c.view?.awaits && !home()));
     if (!waits) owed = 0;
     else if (!owed) owed = Date.now();
     clearTimeout(timer);
@@ -621,7 +623,8 @@ export function mount(c, onView, render) {
     // A deck still being prepared has it too, off until its slides are there.
     const unmade = isUnmade();
     const page = isPage(item);
-    toggle.hidden = !can && !unmade && !page;
+    // A page opens beside the big screen's own, never in place of it: with one tab for both there is none.
+    toggle.hidden = !can && !unmade && !(page && !home());
     toggle.disabled = unmade;
     setText(toggle, at.present ? "Stop Presenting" : page ? "Open on Big Screen" : "Present");
     // As in the Library, beside Present, and beside Stop too: the row never changes its pieces.
@@ -705,13 +708,15 @@ export function mount(c, onView, render) {
   }
 
   /** Present, or Stop Presenting: the notes come or go, and the button with them. */
-  function present() {
+  async function present() {
     const item = c.view?.items.find((x) => x.id === remote.at()?.item);
     if (item?.kind === "link" && isPage(item)) return void c.follow?.(item);
     view.travel();
     // A film goes to the big screen where it stands here, as a deck does on its slide.
     const time = remote.at()?.present ? undefined : film?.state().time;
-    return remote.tap({ present: true, ...(time !== undefined && { time: Math.round(10 * time) / 10 }) });
+    await remote.tap({ present: true, ...(time !== undefined && { time: Math.round(10 * time) / 10 }) });
+    // This tab is the screen too (Present Here): it shows what is presented, and Stop there comes back (screen-boot.js).
+    if (home() && remote.presented()) location.assign(OWN_SCREEN);
   }
 
   /** The slide the frame is laid out for. */

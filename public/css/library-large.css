@@ -864,24 +864,20 @@ body:not(.is-presenting) .fm-large[data-rail="left"] .fm-updown {
 .is-presenting .fm-stage.is-idle {
   cursor: none;
 }
-/* Stop Presenting, a .top-pill (top-pill.css); --stop-o follows the pointer's distance from the top; usable
-   once half shown, on a tap, or by key */
+/* Stop Presenting, a .top-pill (top-pill.css): shown by the pointer or a tap (viewer-present.js), or by key */
 .fm-stop {
   display: none;
   z-index: calc(var(--z-lift) + 1);
   min-height: 44px;
   font-size: var(--fs-16);
-  opacity: var(--stop-o, 0);
+  opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fade) var(--ease-ui);
 }
 .is-presenting .fm-stop {
   display: inline-flex;
 }
-.fm-stage.is-reach .fm-stop {
-  pointer-events: auto;
-  transition-duration: var(--dur-out);
-}
+.fm-stage.is-reach .fm-stop,
 .fm-stage.is-awake .fm-stop,
 .fm-stop:focus-visible {
   opacity: 1;

@@ -35,6 +35,10 @@ const OPEN_WAIT_MS = 5000;
 const HOLD_TICK_MS = 1000;
 /** After an End the server did not take, how long until it is asked how the session stands. */
 const END_AGAIN_MS = 5000;
+/** The same for a Stop that goes back to this tab's files. */
+const STOP_AGAIN_MS = 2000;
+/** The answers of a line that is down. @type {ErrorCode[]} */
+const AWAY = ["offline", "service_down", "network_blocked"];
 /** How long the file host has to answer: well inside the time a phone takes to scan, pick and approve. */
 const FILE_HOST_MS = 4000;
 
@@ -77,12 +81,25 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     const { view } = s;
     // A report names the view it was made on (REL-13), so none goes before the first view.
     if (!shown || !view) return;
+    const stopped = view.shown?.present && !shown.present;
     reporting += 1;
     seq = nextSeq(Math.max(seq, view.seq), serverNow());
     const res = await api.post("/api/screen/shown", reportBody(shown, seq, { v: viewer.base() }), s.sid, true);
     reporting -= 1;
+    // Presented from this very tab: its files are the page to go back to, with no other device to choose the next. A
+    // refused Stop goes there too; with the line down there is no page to go to, so it is told again until there is.
+    if (stopped && DEMO && tabClaimed()) {
+      if (res.ok || !AWAY.includes(res.error)) return location.assign("/a");
+      after("stopped", STOP_AGAIN_MS, report);
+    }
     if (res.ok && res.value.v > (s.view?.v ?? -1)) onView(res.value);
     else paint.render();
+  }
+
+  /** This tab claimed its own screen (Present Here), and holds that pairing still. */
+  function tabClaimed() {
+    const claim = store.get(CLAIM_KEY);
+    return sameScreen(s.sid, claim) && claim === pids.get(PID_KEY);
   }
 
   /** The last view the server was told is on the stage; the same turn again, after a lost socket, is another view. */
@@ -302,7 +319,7 @@ export function createBoot({ viewer, launcher, residue, paint }) {
     const sid = store.get(SID_KEY);
     if (!sid) return null;
     const res = await api.get(SCREEN_STATE, sid);
-    if (!res.ok && (res.error === "offline" || res.error === "service_down" || res.error === "network_blocked")) {
+    if (!res.ok && AWAY.includes(res.error)) {
       return /** @type {Booted} */ ({ ok: false, error: res.error });
     }
     const mine = store.get(CLAIM_KEY);
@@ -403,11 +420,6 @@ export function createBoot({ viewer, launcher, residue, paint }) {
   function wire() {
     buttons.start_over.addEventListener("click", restart);
     buttons.end.addEventListener("click", askEnd);
-    // Over a file: it leaves the wall at once, whatever the question is answered.
-    buttons.leave.addEventListener("click", () => {
-      buttons.stop.click();
-      void askEnd();
-    });
     // Back ends a waiting screen, so its code and demo slot go at once.
     buttons.back.addEventListener("click", () => leave(s.view?.state === "waiting"));
     wireCopy();
