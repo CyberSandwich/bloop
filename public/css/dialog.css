@@ -8,6 +8,8 @@
   container-type: inline-size;
   color: var(--ink);
   width: min(100% - 2 * var(--pad), 400px);
+  /* in the middle of every window */
+  margin: auto;
   padding: 8px;
   border: 0;
   border-radius: var(--r-card-lg);
@@ -23,12 +25,6 @@
 }
 .fm-dialog::backdrop {
   background: var(--scrim);
-}
-/* under 640 a dialog stands at the foot, in the thumb's reach; from there up it is centered */
-@media (max-width: 639.98px) {
-  .fm-dialog {
-    margin: auto auto calc(var(--inset) + env(safe-area-inset-bottom));
-  }
 }
 /* One red at a time: a danger's message is tinted as a warning's, its button alone is red. */
 .fm-dialog:has(> .fm-msg:is(.is-warn, .is-danger)) {

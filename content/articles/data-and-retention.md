@@ -18,7 +18,7 @@ Caption: What Bloop keeps, where, and for how long
 | Data | Where | Kept |
 | --- | --- | --- |
 | A presenter's Library: files and links, and the copies Bloop makes or fetches to show them | Cloudflare R2 and D1, EU | Until the presenter deletes them, then {{retention.trash}} in the Trash unless deleted from there sooner. All of it goes with the Account: {{retention.deleteGrace}} after the presenter asks, or {{retention.inactiveGrace}} after a warning email when the Account is unused for 12 months |
-| A Guest File's bytes | Cloudflare R2, EU | Deleted when its session ends, or when its phone is disconnected without presenting. A storage rule deletes any guest file left behind, within about 2 days |
+| A Guest File's bytes | Cloudflare R2, EU | Deleted when its session ends, or when its phone is disconnected before it opens files. A storage rule deletes any guest file left behind, within about 2 days |
 | A copy of a file kept as evidence, for example after a report | Cloudflare R2, EU | 14 days, or 1 year in the cases [the Privacy Notice](/privacy#5.5) lists |
 | A Guest File's record: name, type, size, times | Cloudflare D1, EU | 30 days after the file is deleted |
 | Session and access records | Cloudflare D1, EU | {{retention.audit}}. In the Demo, {{retention.demo}} |
@@ -61,7 +61,7 @@ Bloop runs on Cloudflare. Its database and guest file storage are held in Cloudf
 
 A guest file has three layers, so one failure does not leave a file behind:
 
-1. It is deleted when the session ends, whether someone ends it or it ends by itself, or when its phone is disconnected without presenting.
+1. It is deleted when the session ends, whether someone ends it or it ends by itself, or when its phone is disconnected before it opens files.
 2. An hourly sweep deletes any guest file older than about {{session.max}} whose session is over.
 3. A storage rule on the bucket deletes every guest file within about 2 days, even in a session that is still open.
 
@@ -88,7 +88,7 @@ Before leaving, a presenter can download every original file and a data file wit
 
 A Guest File has three layers, so one failure does not leave a file behind:
 
-1. It is deleted when the session ends, whether someone ends it or it ends by itself, or when its phone is disconnected without presenting.
+1. It is deleted when the session ends, whether someone ends it or it ends by itself, or when its phone is disconnected before it opens files.
 2. An hourly sweep deletes any guest file older than about {{session.max}} whose session is over.
 3. A storage rule on the bucket deletes every guest file after a day, even in a session that is still open, though it can run a little late ([how long](/privacy#retention)).
 

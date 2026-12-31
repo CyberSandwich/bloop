@@ -9,6 +9,16 @@
 [data-mode="viewer"] .pane {
   max-height: 100%;
 }
+/* Not presented, a file is as large as the page lets it: its box has the height, since the frame is sized by it (stage.css). */
+[data-mode="viewer"] .pane:has(> .view:not(.is-card, [hidden])) {
+  height: 100%;
+  > .view {
+    flex: 1;
+  }
+}
+.page-screen main[data-mode="viewer"] {
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+}
 /* The view is the last in the page, and its Download under it. */
 [data-mode="viewer"] #controls {
   order: 1;
@@ -39,9 +49,9 @@
 }
 /* A name or an address as long as they come fits a low window, with that pill too. */
 .item-card.msg.is-long {
-  --t: clamp(18px, min(2.6vw, 3.2vh), 72px);
-  --tile: max(40px, var(--t) * 1.6);
-  max-width: max(900px, 44vw);
+  --t: 18px;
+  --tile: 40px;
+  max-width: 640px;
 }
 .item-card.msg.msg > .head > * {
   max-width: 100%;

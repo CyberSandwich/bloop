@@ -34,7 +34,7 @@ function visitorLoad() {
 }
 
 export default [
-  { name: "landing (/about)", path: firstLoad("about.html"), limit: "10958 B", gzip: true },
+  { name: "landing (/about)", path: firstLoad("about.html"), limit: "6900 B", gzip: true },
   { name: "homepage (/home)", path: firstLoad("home.html"), limit: "13472 B", gzip: true },
   { name: "screen (/s)", path: firstLoad("s.html"), limit: "40755 B", gzip: true },
   { name: "phone (/a)", path: firstLoad("a.html"), limit: "35414 B", gzip: true },
@@ -45,7 +45,8 @@ export default [
   { name: "admin (/admin)", path: firstLoad("admin.html"), limit: "36400 B", gzip: true },
   { name: "account (/account)", path: firstLoad("account.html"), limit: "37000 B", gzip: true },
   { name: "report (/report)", path: firstLoad("report.html"), limit: "18108 B", gzip: true },
-  { name: "library (/library)", path: firstLoad("library.html"), limit: "30328 B", gzip: true },
+  // Raised by 60 B on 2026-12-31: its tiles draw the pictures the page made of added files (core/own-thumbs.js).
+  { name: "library (/library)", path: firstLoad("library.html"), limit: "30388 B", gzip: true },
   // A public page's HTML comes from src/shared/public/render.ts; these are what stands beside it.
   { name: "public page", path: visitorLoad(), limit: "38589 B", gzip: true },
   // Not a first load: the animated player's vendored converter and player, fetched on intent inside the frame.

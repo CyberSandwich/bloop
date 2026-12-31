@@ -84,7 +84,7 @@ export function createDrop({ render }) {
     stop() {
       const was = adder;
       adder = null;
-      void was?.then((add) => add.stop());
+      return was?.then((add) => add.stop());
     },
     /** Whether the state shown takes a file. */
     allow: (/** @type {boolean} */ on) => (canAdd = on),

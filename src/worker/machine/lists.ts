@@ -43,10 +43,13 @@ export function extraById(items: readonly ItemRef[], extra: Readonly<Record<stri
 /** What an approval of library items knows of them for the phone alone. */
 type ForPhone = Pick<EventOf<"approve">, "extra" | "folders">;
 
-/** The first item fills the screen from the approval on, if it can stand there. Never a later one: the first may open a window of its own. */
-function firstShown([first]: readonly ItemRef[], now: number, v: number): Partial<Session> {
+/**
+ * The first item is the one on stage from the approval on, if it can stand there, and waits for a Present: until then
+ * it stands on the screen's page. Never a later one: the first may open a window of its own.
+ */
+function firstShown([first]: readonly ItemRef[], v: number): Partial<Session> {
   if (!first || !stands(itemView(first))) return {};
-  return { shown: { item: first.id, page: 1, present: true }, phoneV: v, firstShownAt: now };
+  return { shown: { item: first.id, page: 1, present: false }, phoneV: v };
 }
 
 /** The pairing's user is the claim's and never changes here: a pinned user is final (ADR 0015). */
@@ -73,7 +76,7 @@ function approveItems(
         ordered,
         ordered.map((_, i) => (i === launch && !viewed ? 1 : 0)),
       ),
-      ...firstShown(ordered, now, m.v + 1),
+      ...firstShown(ordered, m.v + 1),
       extra: extraById(ordered, extra),
       ...(filed.length ? { folders: filed } : {}),
       approvedAt: now,

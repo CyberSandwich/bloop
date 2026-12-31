@@ -2,7 +2,7 @@
 // library deck draws its converted pages (core/live-pages.js). A photo or a video is kept for the session: a second
 // mint spends the budget. The parts: viewer-media (photo, video), viewer-tune (how a film plays), viewer-card (an item
 // with nothing to show), viewer-place (what must be measured), viewer-present (present mode). What fills the screen is
-// presented; until then the page shows its Connected card (`rests`), and what cannot fill it a card of its own.
+// presented; until then it stands on the page, with the way to the other files, and what cannot fill it has a card.
 /** @import {Item, OpenMode, ScreenView} from "../../src/shared/protocol.ts" */
 /** @import {Minted} from "./types.js" */
 /** @import {Shot} from "./viewer-media.js" */
@@ -12,7 +12,7 @@ import { ANIMATED_TITLE } from "./core/copy-screen.js";
 import { openTarget, pagesOf, thumbOf } from "./core/demo.js";
 import { isVideo, itemName } from "./core/format.js";
 import { loader, setProgress } from "./core/loader.js";
-import { firstFile, onStage } from "./core/states.js";
+import { firstFile, onStage, opensApart } from "./core/states.js";
 import { stepPage } from "./core/steps.js";
 import { still } from "./core/still.js";
 import { swipe } from "./core/swipe.js";
@@ -20,6 +20,7 @@ import { byId, el, setText, show } from "./core/ui.js";
 import { glyphOf, isText } from "./shared/formats.js";
 import { inPlayer } from "./shared/links.js";
 import { tuneOf, ZOOM } from "./shared/session.js";
+import { createFileBar } from "./viewer-bar.js";
 import { card } from "./viewer-card.js";
 import { fetchOpen } from "./viewer-lazy.js";
 import { film, STAGED, shoot, words } from "./viewer-media.js";
@@ -35,6 +36,9 @@ const isVideoLink = (/** @type {string} */ url) => glyphOf(extOf(url)) === "vide
 const FADED_MS = 1000;
 /** How often a module that failed is opened again, each time with a new view: one that cannot load stays a card. */
 const REOPENS = 3;
+
+/** Whether the phone can be told of it: not of a live session's link with no player (`shown`). @param {Item} item @param {ScreenView | null} v */
+const tells = (item, v) => item.kind !== "link" || inPlayer(item) || v?.mode === "demo";
 
 /** What stands on the stage without pages; the links' rule is here alone, as the first load has no room for it. @param {Item | undefined} item */
 const stands = (item) => onStage(item ?? null) || inPlayer(item);
@@ -168,11 +172,11 @@ export function createViewer(deps) {
 
   /** Present holds for pages, or a photo or video on its way. */
   const can = () => !!pages() || stands(items()[at]);
-  /** What is on stage can fill the screen and does not yet: the page shows its card, never the file small (screen-paint.js). */
-  const rests = () => alive() && !presenting();
+  /** What is on stage can fill the screen and does not yet: it stands on the page, with Present under it (screen-paint.js). */
+  const waits = () => alive() && !presenting();
 
-  /** Whether keys may turn or scroll: only a file presented. Else its card stands, and the deck must not move unseen. */
-  const turns = () => presenting() && !!(pages() || text());
+  /** Whether keys may turn or scroll. */
+  const turns = () => !!(pages() || text());
 
   /** Presentable now or when its photo lands: a re-present has no gesture for full screen. */
   const alive = () => can() && !images.get(keyOf(at))?.failed && !refused.has(keyOf(at));
@@ -249,6 +253,30 @@ export function createViewer(deps) {
     deps.onChange();
     deps.tapped?.();
   }
+
+  /**
+   * Whether a hand here can put it on the stage: not what the phone could not follow, nor what opens in a window of its own,
+   * which would take this page's way to the others along. @param {number} i its place
+   */
+  function picks(i) {
+    const item = items()[i];
+    return !!item && !!shown && (shown.mode === "demo" || (tells(item, shown) && !opensApart(shown, item)));
+  }
+
+  /** Another file on stage, by a hand here while none is presented. @param {number} to its place */
+  function pick(to) {
+    if (parked || presenting() || to === at || !picks(to)) return;
+    at = to;
+    page = textAt = zoom = 0;
+    want = false;
+    builds.drop();
+    refused.delete(keyOf(at));
+    tuner.ask();
+    deps.onChange();
+    deps.tapped?.();
+  }
+
+  const fileBar = createFileBar({ picks, pick, turn: (to) => jump(to) });
 
   /** A hand here has scrolled the text: told, as a turned page is. @param {Shot} shot @param {number} to */
   function scrolled(shot, to) {
@@ -457,6 +485,14 @@ export function createViewer(deps) {
     const photo = live || (!p && stands(item));
     const key = keyOf(at);
     const reader = live ? deck(at) : null;
+    const bundle = bundles.get(key) ?? null;
+    const read = p && p.length > 1 && item.kind === "file" && (!live || bundle);
+    fileBar.show(
+      v,
+      at,
+      read ? { id: key, glyph: glyphOf(item.type), pages: p.length, page, site: live ? null : p, bundle } : null,
+      presenting(),
+    );
     const shot = live ? (reader?.shot(page + 1) ?? null) : photo ? (item.kind === "file" ? image : played)(at) : null;
     // The neighbors once the page asked for has come or failed: until then it has the line to itself.
     if (reader && p && (shot?.ready || shot?.failed)) {
@@ -598,6 +634,7 @@ export function createViewer(deps) {
     tuner.ask();
     tuner.forget();
     hide();
+    fileBar.clear();
     // A hidden stage while presenting is a black screen: only a real end leaves it.
     presenter.present(false);
   }
@@ -645,10 +682,14 @@ export function createViewer(deps) {
   function jump(/** @type {number} */ to) {
     if (lift()) return;
     const was = { page, step: builds.step };
-    go(0, to);
+    refused.delete(keyOf(at));
+    // At once, never by a slide: that turns the page later, and the phone would not be told.
+    turn(0, to);
     if (page !== was.page || builds.step !== was.step) deps.tapped?.();
   }
-  const typing = (/** @type {EventTarget | null} */ t) => t instanceof Element && t.matches("input, textarea");
+  // An open list of files has its keys.
+  const typing = (/** @type {EventTarget | null} */ t) =>
+    t instanceof Element && t.matches("input, textarea, [role='menu'] *");
   let clicker = false;
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") ask(false);
@@ -767,9 +808,8 @@ export function createViewer(deps) {
      */
     shown() {
       const item = items()[at];
-      const told = item && (item.kind !== "link" || inPlayer(item) || shown?.mode === "demo");
       const tune = tuner.tune();
-      return told
+      return item && tells(item, shown)
         ? {
             ...{ item: item.id, page: page + 1, present: want, ...builds.shown(), ...tune },
             ...(tune.since === undefined && { time: black ? undefined : tuner.staged()?.place?.(tune.play) }),
@@ -784,6 +824,7 @@ export function createViewer(deps) {
     park(line) {
       tuner.hold();
       parked = true;
+      fileBar.close();
       // A hidden video would play on unseen; unparked, it is set again (as off the stage, paint).
       tuner.hush();
       show(tapSound, false);
@@ -830,7 +871,10 @@ export function createViewer(deps) {
     item: () => (shown ? (items()[at] ?? null) : null),
     at: () => at,
 
-    rests,
+    waits,
+    picks,
+    pick,
+    present: () => ask(true),
     presentable,
     /** The photo on stage is still on its way. */
     arriving: () => arriving,

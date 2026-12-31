@@ -2,7 +2,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { SCREEN_STATE } from "../public/js/shared/session.js";
+import { MAX_ITEMS, SCREEN_STATE } from "../public/js/shared/session.js";
 import { startMissing } from "../src/worker/library/present.ts";
 import { add as addTo } from "../src/worker/machine/add.ts";
 import type { Machine } from "../src/worker/machine.ts";
@@ -104,14 +104,14 @@ describe("an add to a session is refused", () => {
   });
 
   // Break: a session holds more than a phone and a screen can draw.
-  it("past the twelfth item, also when the last two come at once", async () => {
-    const { m, scr, pid } = await running((id) => Promise.all(Array.from({ length: 10 }, () => photo(id))));
+  it("past the last item there is room for, also when the last two come at once", async () => {
+    const { m, scr, pid } = await running((id) => Promise.all(Array.from({ length: MAX_ITEMS - 2 }, () => photo(id))));
     const more = await Promise.all(Array.from({ length: 3 }, () => photo(m.id)));
     expect(await told(pid, m.sid, refsOf(more))).toBe("session_full");
     expect(await told(pid, m.sid, refsOf(more.slice(0, 1)))).toBe("added");
     const both = await Promise.all(more.slice(1).map((f) => told(pid, m.sid, [f.ref])));
     expect(both.sort()).toEqual(["added", "session_full"]);
-    expect(idsOf(await seen(scr.sid))).toEqual(Array.from({ length: 12 }, (_, i) => `i${i + 1}`));
+    expect(idsOf(await seen(scr.sid))).toEqual(Array.from({ length: MAX_ITEMS }, (_, i) => `i${i + 1}`));
   });
 
   // Break: a room whose page is from before the modules is sent one it cannot draw.

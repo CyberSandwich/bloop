@@ -42,6 +42,7 @@ export const buttons = {
   open: byId("b-open"),
   download: byId("b-download"),
   pdf: byId("b-pdf"),
+  present: byId("b-present"),
 };
 
 /** Lucide's flag. */

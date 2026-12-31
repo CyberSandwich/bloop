@@ -21,166 +21,36 @@
     <meta name="twitter:title" content="Bloop: Present Anywhere">
     <meta name="twitter:description" content="Show your slides on the lecture room's screen from your phone: scan its QR code and approve.">
     <meta name="twitter:image" content="https://bloop.here/og.png">
-    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://bloop.here/#organization","name":"Bloop","url":"https://bloop.here/","logo":"https://bloop.here/apple-touch-icon.png","email":"hi@bloop.here"},{"@type":"WebSite","@id":"https://bloop.here/#website","name":"Bloop","url":"https://bloop.here/","description":"Show your slides on the lecture room's screen from your phone: scan its QR code and approve.","inLanguage":"en-US","publisher":{"@id":"https://bloop.here/#organization"}},{"@type":"FAQPage","@id":"https://bloop.here/about#faq","url":"https://bloop.here/about","inLanguage":"en-US","mainEntity":[{"@type":"Question","name":"Is it free?","acceptedAnswer":{"@type":"Answer","text":"Yes, while Bloop is in early access."}},{"@type":"Question","name":"Can I connect my cloud drive?","acceptedAnswer":{"@type":"Answer","text":"No. Save the file to your phone or computer first, then add it to Bloop."}}]}]}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://bloop.here/#organization","name":"Bloop","url":"https://bloop.here/","logo":"https://bloop.here/apple-touch-icon.png","email":"hi@bloop.here"},{"@type":"WebSite","@id":"https://bloop.here/#website","name":"Bloop","url":"https://bloop.here/","description":"Show your slides on the lecture room's screen from your phone: scan its QR code and approve.","inLanguage":"en-US","publisher":{"@id":"https://bloop.here/#organization"}}]}</script>
     <!-- /build:seo -->
     <link rel="icon" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preload" href="/fonts/inter-latin-cc089b5d.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/base.css">
-    <link rel="stylesheet" href="/css/site.css">
-    <script type="module" src="/js/site.js"></script>
+    <link rel="stylesheet" href="/css/about.css">
+    <script type="module" src="/js/about.js"></script>
   </head>
-  <body class="page-site">
-    <a class="skip" href="#main">Skip to Content</a>
-    <div class="sentinel" id="sentinel"></div>
-    <!-- build:nav -->
-    <header class="nav">
-      <a class="logo" href="/about" aria-label="Bloop"><img src="/favicon.svg" width="32" height="32" alt="Bloop"></a>
-      <nav class="nav-pill glass" aria-label="Primary">
-        <ul class="nav-links glass" id="nav-links" popover>
-          <li><a href="/articles">Articles</a></li>
-          <li><a href="/privacy">Privacy</a></li>
-          <li><a href="/terms">Terms</a></li>
-        </ul>
-        <a class="btn account" href="/signin" data-account>Log In</a>
-        <button class="nav-menu" type="button" popovertarget="nav-links" aria-label="Menu">
-          <svg class="icon menu-open" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/></svg><svg class="icon menu-close" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-      </nav>
+  <body>
+    <a class="skip" href="#title">Skip to Content</a>
+    <header class="bar">
+      <a class="framed glass" href="mailto:hi@bloop.here">Contact</a>
+      <a class="framed glass" id="login" href="/signin">Log In</a>
     </header>
-    <!-- /build:nav -->
-
-    <main id="main">
-      <section class="hero" aria-labelledby="hero-h">
-        <h1 id="hero-h">Present <span class="sheen">Anywhere</span></h1>
-        <p class="lead">Show your slides on the lecture room's screen from your phone: scan its QR code and approve. The room PC never gets your account.</p>
-        <!-- mode:hero-actions -->
-        <div class="hero-actions">
-          <a class="btn primary" href="/demo">Try the Demo<svg class="icon arrow dir" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-        </div>
-        <!-- /mode:hero-actions -->
-        <p class="hint">The demo needs no account. <a href="#it">For IT teams <span aria-hidden="true">↓</span></a></p>
-      </section>
-
-      <div class="tilt">
-        <div class="stage">
-          <picture>
-            <source media="(max-width: 639.98px)" type="image/avif" srcset="/img/hero-phone-600.b82b63b8.avif 600w, /img/hero-phone-900.dd706b9d.avif 900w" sizes="calc(100vw - 48px)">
-            <source media="(max-width: 639.98px)" type="image/webp" srcset="/img/hero-phone-600.c735b43f.webp 600w, /img/hero-phone-900.4e026332.webp 900w" sizes="calc(100vw - 48px)">
-            <source type="image/avif" srcset="/img/hero-viewer-750.47c85ccc.avif 750w, /img/hero-viewer-1100.45f87939.avif 1100w, /img/hero-viewer-1600.db724e16.avif 1600w, /img/hero-viewer-2000.ce10e28b.avif 2000w" sizes="(min-width: 1216px) 1136px, calc(100vw - 80px)">
-            <source type="image/webp" srcset="/img/hero-viewer-750.30c6a3de.webp 750w, /img/hero-viewer-1100.d383e905.webp 1100w, /img/hero-viewer-1600.c6e91447.webp 1600w" sizes="(min-width: 1216px) 1136px, calc(100vw - 80px)">
-            <img src="/img/hero-viewer-1100.d383e905.webp" width="1440" height="904" fetchpriority="high" decoding="async" alt="Bloop with Deck.pptx, a lecture about why leaves change color">
-          </picture>
+    <div id="mascot" aria-hidden="true"></div>
+    <main id="main" class="column auth-card">
+      <div class="plate glass says" id="says">
+        <div class="says-words" id="words">
+          <h1 id="title" tabindex="-1">Hello! My name’s Bloop!!</h1>
+          <p>This place is kinda like… AirDrop, BUT we work with ANY device!</p>
+          <p>Oh oh, and it doesn’t stop at sharing!</p>
+          <p>Once your PDF, PowerPoint or YouTube video is up, your phone’s the clicker!</p>
+          <p>Kinda slay imo 💅</p>
         </div>
       </div>
-
-      <section class="how" aria-label="How It Works">
-        <ol class="steps">
-          <li class="step">
-            <h2><span class="step-n" aria-hidden="true">1</span>Open</h2>
-            <p>On the room PC, open <a href="/">bloop.here</a>.</p>
-          </li>
-          <li class="step">
-            <h2><span class="step-n" aria-hidden="true">2</span>Scan</h2>
-            <p>Scan the screen's QR code with your phone camera.</p>
-          </li>
-          <li class="step">
-            <h2><span class="step-n" aria-hidden="true">3</span>Present</h2>
-            <p>Choose your files and tap Present. Then turn pages from your phone.</p>
-            <!-- mode:share -->
-            <p>PowerPoint, PDF, photos, videos and links.</p>
-            <!-- /mode:share -->
-          </li>
-        </ol>
-      </section>
-
-      <section class="why" aria-label="Why Bloop">
-        <p>Logging in on the room PC can open your whole account there. <b class="name">Bloop</b> shows it only the files you approve.</p>
-      </section>
-
-      <!-- mode:public -->
-      <!-- /mode:public -->
-
-      <section class="it" id="it" aria-labelledby="it-h">
-        <h2 id="it-h">For IT Teams</h2>
-        <ul class="grid">
-          <li class="cell">
-            <h3>Nothing to Install</h3>
-            <p>The room PC opens <b class="name">Bloop</b> in its browser, and each code works once.</p>
-          </li>
-          <li class="cell">
-            <h3>PCs Never Get an Account</h3>
-            <p>The room PC gets a link to each approved item.</p>
-          </li>
-          <li class="cell">
-            <h3>It Ends by Itself</h3>
-            <p>Each link the room PC gets stops working when time runs out or the presenter ends it.</p>
-          </li>
-          <li class="cell">
-            <h3>Stored in the EU</h3>
-            <p>The database and stored files are held in Cloudflare's EU jurisdiction.</p>
-          </li>
-          <li class="cell">
-            <h3>Approvals Are Recorded</h3>
-            <p>Each record says which items, which screen and when, and whose account, if one was used.</p>
-          </li>
-          <li class="cell">
-            <h3>Know What Can Stay</h3>
-            <p>A downloaded copy can stay on the room PC. <a href="/security#stay">See what can stay.</a></p>
-          </li>
-        </ul>
-        <p class="it-more">No external audit yet. Read <a href="/security">Security</a>, the <a href="/articles/threat-model-for-it-teams">Threat Model</a> and <a href="/accessibility">Accessibility</a>.</p>
-      </section>
-
-      <section class="faq" aria-labelledby="faq-h">
-        <h2 id="faq-h">Questions</h2>
-        <details>
-          <summary>Is it free?</summary>
-          <p>Yes, while <b class="name">Bloop</b> is in early access.</p>
-        </details>
-        <details>
-          <summary>Can I connect my cloud drive?</summary>
-          <p>No. Save the file to your phone or computer first, then add it to <b class="name">Bloop</b>.</p>
-        </details>
-        <!-- build:ask -->
-        <p class="faq-more">Another question? Email <a href="mailto:hi@bloop.here">hi@bloop.here</a></p>
-        <!-- /build:ask -->
-      </section>
-
-      <!-- mode:close -->
-      <section class="close" aria-label="Try the demo">
-        <div class="close-panel">
-          <div class="close-card glass">
-          <img src="/favicon.svg" width="64" height="64" alt="">
-          <div class="hero-actions">
-            <a class="btn primary" href="/demo">Try the Demo<svg class="icon arrow dir" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-          </div>
-          </div>
-        </div>
-      </section>
-      <!-- /mode:close -->
+      <div class="plate glass acts">
+        <a class="btn primary" href="/demo"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><span><span class="long">Live </span>Demo</span></a>
+        <a class="btn secondary" href="https://tally.so/r/Yj4KAN?source=landing" target="_blank" rel="noopener"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 5H3"/><path d="M11 12H3"/><path d="M16 19H3"/><path d="M18 9v6"/><path d="M21 12h-6"/></svg><span><span class="long">Join the </span>Waitlist</span></a>
+      </div>
     </main>
-
-    <!-- build:footer -->
-    <footer class="footer">
-      <div class="footer-top">
-        <div class="footer-about">
-          <a class="brand" href="/about"><img src="/favicon.svg" width="32" height="32" alt=""><img src="/img/bloop-name.svg" width="92" height="32" alt="Bloop"></a>
-          <p><strong>Present Anywhere</strong> <b class="name">Bloop</b> puts your files on the room's screen from your phone. The screen gets only the items you approve, never your account.</p>
-        </div>
-        <ul class="footer-links">
-          <li><a href="/articles">Articles</a></li>
-          <li><a href="/privacy">Privacy</a></li>
-          <li><a href="/terms">Terms</a></li>
-          <li><a href="/security">Security</a></li>
-          <li><a href="/accessibility">Accessibility</a></li>
-          <li><a href="/help">Help</a></li>
-          <li><a href="https://tally.so/r/Yj4KAN?source=landing" data-waitlist>Waitlist</a></li>
-          <li><a href="mailto:hi@bloop.here">hi@bloop.here</a></li>
-        </ul>
-      </div>
-      <p class="footer-legal">© 2026 Bloop</p>
-    </footer>
-    <!-- /build:footer -->
   </body>
 </html>

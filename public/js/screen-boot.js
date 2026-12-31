@@ -439,6 +439,8 @@ export function createBoot({ viewer, launcher, residue, paint }) {
       }),
     );
     buttons.pdf.addEventListener("click", fallback(launcher.showPdf));
+    // As from the phone, which is told of each: this page drives the session too.
+    buttons.present.addEventListener("click", () => viewer.present());
   }
 
   function start() {

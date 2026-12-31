@@ -1,9 +1,9 @@
 // Two people, two browser contexts, one local Worker: the room screen shows a code, the phone approves a file, the
-// screen shows it, the phone turns a page and revokes. Live, a signed-in owner goes from a photo to a clock and back in
+// screen shows it and waits, one of them presents it, the phone turns a page and revokes. Live, a signed-in owner goes from a photo to a clock and back in
 // one session, with sockets and again with none. Any script error on either page fails the run.
 //   node test/browser/pair.mjs      (an installed Chrome, or CHROME=/path/to/it; no packages; exit 0 is a pass)
 // It starts its own Worker (values from .dev.vars.example, fresh state) and headless Chrome, and stops both.
-// With SHOTS=folder a failed run leaves a picture of each open page there.
+// With SHOTS=folder it leaves a picture of each open page there, at each stop named by `look` and where it failed.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -128,6 +128,11 @@ const drawn = (/** @type {string} */ part) =>
 const PHOTO = `[...document.querySelectorAll("#frame canvas")].some((c) => c.checkVisibility() &&
     c.getContext("2d").getImageData(c.width / 2, c.height / 2, 1, 1).data[3] === 255)`;
 
+/** Whether the file fills the screen. */
+const FULL = `document.body.classList.contains("is-presenting")`;
+/** What the phone's button does next. */
+const onPhone = `[...document.querySelectorAll(".fm-large .btn.primary")].map((b) => b.textContent).find((t) => /Present/.test(t))`;
+
 /** What a clock on this page reads, or "" with none on show. @param {string} within */
 const reading = (within) =>
   `([...document.querySelectorAll(${JSON.stringify(`${within} .mod-figure`)})].find((t) => t.checkVisibility())?.textContent ?? "")`;
@@ -159,8 +164,36 @@ async function handover(chrome, origin, live) {
   if (live)
     for (const id of [live.photo, live.clock]) await phone.click(`#list .fm-row[data-id="${id}"] [data-act="pic"]`);
   await phone.click('[data-action="approve"]');
-  // Live: the photo's own bytes through its link. Demo: the deck's first page.
+  // Live: the photo's own bytes through its link. Demo: the deck's first page. It stands on the page, and waits.
   await screen.until("shows the file", live ? PHOTO : drawn("demo-slide-1."));
+  await phone.until("has it", `${onPhone} === "Present"`);
+  await screen.until("does not present it", `!${FULL} && !!document.querySelector("#b-present").checkVisibility()`);
+  await look(`${mode}-waits`);
+  if (live) {
+    // The room's own hand picks the next file and presents, and the phone follows.
+    const pick = async (/** @type {number} */ n) => {
+      await screen.click("#files > button");
+      await screen.click(`.menu-item:nth-of-type(${n})`);
+    };
+    await pick(2);
+    await screen.until("shows the next file", `${reading("#frame")} === "5:00"`);
+    await phone.until("follows", `document.querySelector(".fm-large-name").textContent.includes("Clock")`);
+    await pick(1);
+    await screen.until("shows the photo again", PHOTO);
+    await phone.click(".fm-large-name");
+    await phone.until("lists the files", `!!document.querySelector("#list .fm-row")?.checkVisibility()`);
+    await look(`${mode}-list`);
+    await phone.click(".fm-large-name");
+  } else {
+    await screen.click("#next");
+    await screen.until("turns its page", drawn("demo-slide-2."));
+    await screen.click("#prev");
+    await screen.until("turns it back", drawn("demo-slide-1."));
+  }
+  await screen.click("#b-present");
+  await screen.until("presents", FULL);
+  await phone.until("knows", `${onPhone} === "Stop Presenting"`);
+  await look(`${mode}-presents`);
 
   if (live) {
     // From the photo to the clock and back, in one session, by its list under the name.
@@ -187,6 +220,9 @@ async function handover(chrome, origin, live) {
     `document.querySelector("#heading")?.textContent === "Session Ended" && !document.querySelector("#frame :is(img, canvas)")`,
   );
 }
+
+/** @param {string} stop */
+const look = async (stop) => void (process.env.SHOTS && (await pictures(join(process.env.SHOTS, stop))));
 
 /** A picture of each page into `folder`; a page that does not answer is left out. @param {string} folder */
 async function pictures(folder) {

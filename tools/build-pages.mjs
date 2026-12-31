@@ -1,5 +1,5 @@
 // Builds the site's generated pages from content/ and keeps one bar, one last line and one head block on every page to read;
-// the home page has a nav and a footer of its own.
+// the landing page takes its head block only.
 // `node tools/build-pages-cli.mjs` writes them (gitignored, except a hand page's regions).
 // `{{name}}` is reserved in content prose and templates: a slot the build has no
 // value for is an error, never left in a page; `{{a.b}}` reads a fact from tools/build-pages-facts.mjs, and a fact no
@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked } from "marked";
-import { ACCOUNT_PILL_OUT } from "../src/shared/account-pill.ts";
 import { contentFacts, factPaths } from "./build-pages-facts.mjs";
 import { releaseDay, STAND_IN } from "./release-day.mjs";
 
@@ -37,13 +36,12 @@ const attr = (s) => esc(s).replace(/"/g, "&quot;");
  * @typedef {"preview" | "open"} Mode
  * @typedef {{ label: string, href: string, in: string[] }} Link
  * @typedef {{ file: string, path?: string, title: string, description?: string, source: string, ld?: string, noindex?: boolean,
- *   faq?: boolean, bare?: boolean }} HandPage
- * @typedef {{ q: string, a: string }} Faq
+ *   bare?: boolean }} HandPage
  * @typedef {{ name: string, origin: string, email: string, waitlist: string, about: string, image: { path: string, width: number, height: number },
  *   links: Link[], robots: { disallow: string[] }, pages: HandPage[] }} Site
  * @typedef {{ file: string, path?: string, title: string, description?: string, source: string, current?: string | undefined,
  *   noindex?: boolean, bare?: boolean, kind: "site" | "legal" | "article" | "index" | "none", published?: string | undefined,
- *   modified?: string | undefined, faq?: Faq[] | undefined, mode?: Mode | undefined }} Head
+ *   modified?: string | undefined, mode?: Mode | undefined }} Head
  */
 
 // The facts open mode may say differently. Anything else in `site.open` would be a second copy of a fact.
@@ -136,13 +134,11 @@ const indented = (text, indent) =>
 /** @param {string} label @param {string} href @param {string | undefined} current */
 const linkItem = (label, href, current) =>
   `<li><a href="${href}"${href === current ? ' aria-current="page"' : ""}>${label}</a></li>`;
-/** @param {Head} page */
-const isHome = (page) => page.kind === "site";
 /** @param {string} where @param {Head} page */
 const linkList = (where, page) =>
   siteOf(page)
-    // Help stands in the bar of every page but the home page and its own.
-    .links.filter((l) => l.in.includes(where) && (isHome(page) || l.href !== "/help"))
+    // Help stands in the bar, so not in the last line.
+    .links.filter((l) => l.in.includes(where) && l.href !== "/help")
     .map((l) => linkItem(l.label, l.href, page.current))
     .join("\n");
 
@@ -151,18 +147,14 @@ function waitlistUrl(page) {
   return `${site.waitlist}?source=${page.source}`;
 }
 
-/** On top: the home page's nav, elsewhere Back and Help as on every page of cards. @param {Head} page */
+/** On top: Back and Help as on every page of cards. @param {Head} page */
 export function navHtml(page) {
-  if (!isHome(page)) {
-    const help = page.current === "/help" ? "" : '<a class="framed" id="help" href="/help">Help</a>';
-    return fill(read("tools/pages/bar.html"), { help }).trimEnd();
-  }
-  // The account pill in both modes; the footer and the close card keep the Waitlist links.
-  return fill(read("tools/pages/nav.html"), { links: linkList("nav", page), cta: ACCOUNT_PILL_OUT }).trimEnd();
+  const help = page.current === "/help" ? "" : '<a class="framed" id="help" href="/help">Help</a>';
+  return fill(read("tools/pages/bar.html"), { help }).trimEnd();
 }
 /** @param {Head} page */
 export function footerHtml(page) {
-  return fill(read(`tools/pages/${isHome(page) ? "footer" : "print"}.html`), {
+  return fill(read("tools/pages/print.html"), {
     links: linkList("footer", page),
     waitlist: waitlistUrl(page),
     email: site.email,
@@ -202,21 +194,6 @@ function jsonLd(page) {
             inLanguage: "en-US",
             publisher: { "@id": `${site.origin}/#organization` },
           },
-          ...(page.faq
-            ? [
-                {
-                  "@type": "FAQPage",
-                  "@id": `${url}#faq`,
-                  url,
-                  inLanguage: "en-US",
-                  mainEntity: page.faq.map(({ q, a }) => ({
-                    "@type": "Question",
-                    name: q,
-                    acceptedAnswer: { "@type": "Answer", text: a },
-                  })),
-                },
-              ]
-            : []),
         ],
       },
     ];
@@ -292,42 +269,17 @@ const fullChrome = (page) => ({
   seo: seoHtml(page),
   nav: navHtml(page),
   footer: footerHtml(page),
-  ...(page.faq
-    ? {
-        ask: `<p class="faq-more">Another question? Email <a href="mailto:${attr(site.email)}">${esc(site.email)}</a></p>`,
-      }
-    : {}),
 });
-/** A bare page (the sign-in card) keeps its own head and has no nav or footer: it takes only its waitlist button. @param {Head} page @returns {Record<string, string>} */
-export const chromeFor = (page) =>
-  page.bare
-    ? { waitlist: fill(read("tools/pages/waitlist-link.html"), { waitlist: attr(waitlistUrl(page)) }).trimEnd() }
-    : fullChrome(page);
-
-/** The FAQ as question and answer text, read from the page's own markup so its structured data says what readers see. */
-/** @param {string} html @param {string} where @returns {Faq[]} */
-export function faqOf(html, where) {
-  const section = /<section class="faq"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-  const items = [...section.matchAll(/<details>\s*<summary>([^<]+)<\/summary>\s*<p>([\s\S]*?)<\/p>\s*<\/details>/g)];
-  if (items.length === 0 || items.length !== section.split("<details").length - 1)
-    throw new Error(`${where}: the FAQ must be <details><summary>question</summary><p>answer</p></details> items`);
-  /** @param {string} s */
-  const text = (s) => {
-    // A linked sentence points elsewhere on the page ("See what can stay."), which says nothing in a search answer.
-    // Each strip repeats until nothing changes, so removing one tag cannot assemble another.
-    let t = s;
-    for (let prev = ""; prev !== t; ) {
-      prev = t;
-      t = t.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, "").replace(/<[^>]+>/g, "");
-    }
-    t = t.replace(/\s+/g, " ").trim();
-    // Decoding is not done here, so an entity would reach the structured data as its raw spelling.
-    if (t.includes("&")) throw new Error(`${where}: an entity in the FAQ text: ${t}`);
-    if (!t) throw new Error(`${where}: an FAQ question or answer with no text of its own`);
-    return t;
-  };
-  return items.map((m) => ({ q: text(m[1] ?? ""), a: text(m[2] ?? "") }));
-}
+/**
+ * The landing has no nav or footer: it takes only its head block. A bare page (the sign-in card) keeps its own head too and
+ * takes only its waitlist button. @param {Head} page @returns {Record<string, string>}
+ */
+export const chromeFor = (page) => {
+  if (page.kind === "site") return { seo: seoHtml(page) };
+  if (page.bare)
+    return { waitlist: fill(read("tools/pages/waitlist-link.html"), { waitlist: attr(waitlistUrl(page)) }).trimEnd() };
+  return fullChrome(page);
+};
 
 const REGION = /^([ \t]*)<!-- build:(\w+) -->\n[\s\S]*?^[ \t]*<!-- \/build:\2 -->$/gm;
 /** Rewrites each `build:` region of a page with its generated block; a region with no block is an error. */
@@ -729,12 +681,11 @@ function headOf(doc, modified) {
 
 // ---- the whole build ----
 
-/** @param {HandPage} p @param {Mode} [mode] @param {string} [html] the variant's own markup, which its FAQ is read from @returns {Head} */
-export const headOfHand = (p, mode = "preview", html = read(`public/${p.file}`)) => ({
+/** @param {HandPage} p @param {Mode} [mode] @returns {Head} */
+export const headOfHand = (p, mode = "preview") => ({
   ...p,
   current: p.path,
   kind: p.ld === "site" ? "site" : "none",
-  faq: p.faq ? faqOf(html, p.file) : undefined,
   mode,
 });
 
@@ -789,7 +740,7 @@ function handPage(p, mode) {
     : undefined;
   const variant = openVariant(source, override, rel);
   const html = mode === "open" ? variant : source;
-  const page = injectChrome(html, chromeFor(headOfHand(p, mode, html)), rel);
+  const page = injectChrome(html, chromeFor(headOfHand(p, mode)), rel);
   if (mode === "preview") return page;
   const from = override === undefined ? `${rel}. Edit that file` : `${rel} and ${overrideRel}. Edit those files`;
   return page.replace(

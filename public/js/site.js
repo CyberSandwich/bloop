@@ -39,50 +39,19 @@ menu?.addEventListener("click", (e) => {
   if (e.target instanceof Element && e.target.closest("a") && menu.hasAttribute("popover")) menu.hidePopover?.();
 });
 
-const tiltable = matchMedia("(prefers-reduced-motion: no-preference)");
+const moving = matchMedia("(prefers-reduced-motion: no-preference)");
 
 // A hovering pointer takes the sheen's band (design.md section 8); a failed load makes the word hover-still (site.css).
 const h1 = /** @type {HTMLElement} */ (document.querySelector(".hero h1"));
 // The handler stays until the first pointer that is not a finger: a tap must not use the load up.
 h1.onpointerenter = (e) => {
-  if (!tiltable.matches || e.pointerType === "touch") return;
+  if (!moving.matches || e.pointerType === "touch") return;
   h1.onpointerenter = null;
   import("./sheen-follow.js").then(
     (m) => m.follow(),
     () => (h1.className = "still"),
   );
 };
-
-// A spring (design.md section 6) drives a paused tilt animation; 1% thresholds wake it.
-const stage = document.querySelector(".stage");
-if (stage && tiltable.matches) {
-  const tilt = stage.animate({ transform: ["rotateX(24deg) scale(.9)", "none"] }, { duration: 1000, fill: "both" });
-  tilt.pause();
-  let x = -1;
-  let v = 0;
-  let last = 0;
-  let frame = 0;
-  /** @param {number} now */
-  const step = (now) => {
-    const r = stage.getBoundingClientRect();
-    const goal = Math.min(1, Math.max(0, (innerHeight - r.top) / Math.min(r.height, innerHeight)));
-    const dt = Math.min(now - last, 64) / 1000;
-    last = now;
-    if (x < 0) x = goal;
-    v = (v - 300 * (x - goal) * dt) / (1 + 75 * dt);
-    x += v * dt;
-    tilt.currentTime = tiltable.matches ? x * 1000 : 1000;
-    frame = Math.abs(x - goal) + Math.abs(v) > 1e-3 ? requestAnimationFrame(step) : 0;
-  };
-  new IntersectionObserver(
-    ([e]) => {
-      cancelAnimationFrame(frame);
-      last = performance.now();
-      frame = e?.isIntersecting ? requestAnimationFrame(step) : 0;
-    },
-    { threshold: Array.from({ length: 101 }, (_, i) => i / 100) },
-  ).observe(stage);
-}
 
 if (!CSS.supports("interpolate-size", "allow-keywords")) {
   for (const details of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll(".faq details"))) {
@@ -92,7 +61,7 @@ if (!CSS.supports("interpolate-size", "allow-keywords")) {
       if (!details.getAnimations().length) opening = details.open;
     });
     details.querySelector("summary")?.addEventListener("click", (e) => {
-      if (!tiltable.matches) return;
+      if (!moving.matches) return;
       e.preventDefault();
       const from = details.offsetHeight;
       for (const a of details.getAnimations()) a.cancel();

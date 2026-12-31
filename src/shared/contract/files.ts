@@ -1,6 +1,6 @@
 // Contract, files: the phone's list, approving from it, the links a screen opens and the speaker notes.
 //
-// A worked sequence: after the claim, GET /api/files gives rows and folders; POST /api/approve {ids} with 1 to 12 of
+// A worked sequence: after the claim, GET /api/files gives rows and folders; POST /api/approve {ids} with 1 to 30 of
 // those ids, in no particular order. The screen gets `state` then `open {item, links}`. To open something again, or
 // another way, the screen asks POST /api/screen/link {purpose, item, approvedAt}; `approvedAt` is the view's.
 //
@@ -122,7 +122,7 @@ export const filesEntries = [
     access: "phone",
     credential: `${PID} A signed-in owner's cookie goes with it.`,
     before:
-      "Live: the ids were in the last GET /api/files answer; a guest has none (`file_not_found`) and names its own files in `staged`. A guest's or a demo's phone gives web addresses in `links`; one that is not https at a public host is `bad_request`, a member's `wrong_state`, since its links have ids. 1 to 12 in all, every staged one `ready` in the view (else `wrong_state`). Set no time limit on the request: a slow approve lands.",
+      "Live: the ids were in the last GET /api/files answer; a guest has none (`file_not_found`) and names its own files in `staged`. A guest's or a demo's phone gives web addresses in `links`; one that is not https at a public host is `bad_request`, a member's `wrong_state`, since its links have ids. 1 to 30 in all, every staged one `ready` in the view (else `wrong_state`). Set no time limit on the request: a slow approve lands.",
     limits: "Per address, then per pairing.",
     rates: { RL_CONTROL_IP: 1200, RL_CONTROL: 300 },
     body: approveBody,
@@ -147,7 +147,7 @@ export const filesEntries = [
     access: "phone",
     credential: `${PID} A signed-in owner's cookie goes with it.`,
     before:
-      "Approved, on a live screen with the library; a guest is `wrong_state`. All are added or none: one not in the list, or listed as `preparing` and not a deck, is `file_not_found`; one the session has already is `wrong_state` (the answer to a repeat too), and more than 12 in all `session_full`.",
+      "Approved, on a live screen with the library; a guest is `wrong_state`. All are added or none: one not in the list, or listed as `preparing` and not a deck, is `file_not_found`; one the session has already is `wrong_state` (the answer to a repeat too), and more than 30 in all `session_full`.",
     limits: "Per address, then per screen; one budget with GET /api/files.",
     rates: { RL_CONTROL_IP: 1200, RL_FILES: 20 },
     body: addBody,

@@ -1,9 +1,11 @@
 // Who may claim, pick, approve, command, mint and see; link binding; the WebSocket protocol. Project `sockets`: real
 // sockets, shared storage, Date faked where a case moves time. Every case makes its own screens and addresses.
+
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CODE_GRACE_MS } from "../public/js/core/timing.js";
+import { MAX_ITEMS } from "../public/js/shared/session.js";
 import { DEMO_FOLDER, DEMO_ITEMS } from "../src/shared/demo-catalog.ts";
 import { parseConfig, problemVars } from "../src/worker/config.ts";
 import { NET_PAIR_MISS_LIMIT } from "../src/worker/do/directory-rules.ts";
@@ -540,10 +542,10 @@ describe("what a credential allows", () => {
     sock.close();
 
     const { scr } = await approvePolled(DEMO_IDS);
-    for (const item of [3, 4, 11]) {
+    for (const item of [3, 4, MAX_ITEMS - 1]) {
       expect(codeOf(await links(scr.sid, "protocol", item)), String(item)).toBe("file_not_found");
     }
-    expect((await links(scr.sid, "download", 12)).status).toBe(400);
+    expect((await links(scr.sid, "download", MAX_ITEMS)).status).toBe(400);
   });
 
   it("PAIR-13 only the pairing's pid commands, only the sid reports shown, and a command reaches both views; a link item is never remote-opened, a page past the item is bad_request, before approval or after end it is wrong_state, and a missing rate-limit binding outside TEST_TIMING is the config-invalid 500", async () => {
@@ -558,7 +560,7 @@ describe("what a credential allows", () => {
     }
     const other = await approvePolled();
     expect((await control(other.pid, cmd(slot))).status).toBe(200);
-    const first = shown(slot, 1, true);
+    const first = shown(slot, 1, false);
     expect((await api<{ shown: unknown }>("/api/pair/state", { auth: pid })).body.shown).toEqual(first);
 
     const phone = await phoneSocket(pid);

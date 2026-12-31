@@ -14,7 +14,7 @@ Bloop puts a file on a shared screen without putting your account there. This pa
 ## How It Works {#how}
 
 1. **Scan.** The Screen shows a code that works once: it is shown for {{code.ttl}} and stays good a little longer. Your phone scans it, and the Screen says Connected.
-2. **Present.** You choose Items on your phone and tap Present. Nothing is typed on the PC.
+2. **Present.** You choose Items on your phone and tap Open on Screen. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link per approved Item. The Screen never gets your account, your other files or a way to list them.
 :::
 :::open
@@ -31,7 +31,7 @@ Bloop puts a file on a shared screen without putting your account there. This pa
 ## How It Works {#how}
 
 1. **Scan.** The Screen shows a code that works once: it is shown for {{code.ttl}} and stays good a little longer. Your phone scans it, and the Screen says Connected.
-2. **Present.** You choose Items from your Library on your phone and tap Present. Nothing is typed on the PC.
+2. **Present.** You choose Items from your Library on your phone and tap Open on Screen. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link per approved Item. The Screen never gets your account, your other files or a way to list them. Bloop sends speaker notes only to your phone, though a .pptx opened on the Screen is your original file and still contains its own notes.
 :::
 4. **End.** You end it from your phone or the Screen, or it ends by itself after about {{session.default}} without use, or, outside the Demo, after about {{session.apart}} while a PDF or PowerPoint file is open in a window of its own. Presenting, turning pages and opening files count as use, on your phone or at the Screen, and so does a video that plays on the Screen, except one from TED. Opening the same file in PowerPoint again does not count. What you do in another window does not count either, because Bloop cannot see it. Bloop warns you 5 minutes before, on the Screen and on your phone if its page is open, and a tap on the phone adds time, up to the limit in the Demo. With nothing pressed on your phone, a Session ends after {{session.max}} at the latest; one in the Demo ends {{session.demoMax}} after it started at the latest, whatever is done. Every link stops working at the end.
@@ -141,16 +141,16 @@ A downloaded copy, recent file names, opened tabs with their history and what a 
 - **QR relay or a sticker over the code:** the Screen says Connected as soon as a phone connects, before anything is shown.
 - **Shoulder surfing:** a seen code is already used or soon expires, and the first phone to claim it locks the pairing.
 - **Forgotten Session:** it ends by itself when nobody uses it ([the exact times](#how)).
-- **Unwanted content:** a Guest File or a guest's web link shows when the phone that sent it taps Present; nobody at the Screen has to approve it first. A code connects one phone only and leaves the Screen once used; anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report it; Bloop deletes a Guest File when its Session ends or its phone is disconnected without presenting, and may keep a copy as evidence only if it was reported.
-- **Wrong screen:** nothing is shown until you tap Present, and you can end the Session from your phone.
+- **Unwanted content:** a Guest File or a guest's web link shows when the phone that sent it taps Open on Screen; nobody at the Screen has to approve it first. A code connects one phone only and leaves the Screen once used; anyone at the Screen can turn a phone away with Back before it opens files, take its files off with End after that, and report it; Bloop deletes a Guest File when its Session ends or its phone is disconnected before it opens files, and may keep a copy as evidence only if it was reported.
+- **Wrong screen:** nothing is shown until you tap Open on Screen, and you can end the Session from your phone.
 :::
 :::open
 - **QR relay or a sticker over the code:** the Screen says Connected as soon as a phone connects, before anything is shown, and a logged-in phone is checked before a code is spent.
 - **Shoulder surfing:** a seen code is already used or soon expires, and the first phone to claim it locks the pairing.
 - **Forgotten Session:** it ends by itself when nobody uses it ([the exact times](#how)).
-- **Unwanted content:** a Guest File or a guest's web link shows when the phone that sent it taps Present; nobody at the Screen has to approve it first. A code connects one phone only and leaves the Screen once used; anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report it; Bloop deletes a Guest File when its Session ends or its phone is disconnected without presenting, and may keep a copy as evidence only if it was reported.
+- **Unwanted content:** a Guest File or a guest's web link shows when the phone that sent it taps Open on Screen; nobody at the Screen has to approve it first. A code connects one phone only and leaves the Screen once used; anyone at the Screen can turn a phone away with Back before it opens files, take its files off with End after that, and report it; Bloop deletes a Guest File when its Session ends or its phone is disconnected before it opens files, and may keep a copy as evidence only if it was reported.
 - **A harmful file:** checked by its bytes, converted in an isolated machine with no internet access, and sent with a fixed type and a policy that forbids scripts.
-- **Wrong screen:** nothing is shown until you tap Present, and you can end the Session from your phone.
+- **Wrong screen:** nothing is shown until you tap Open on Screen, and you can end the Session from your phone.
 - **Stolen log-in or lost phone:** end that log-in, or log out everywhere, from Settings on any device.
 :::
 
@@ -212,11 +212,11 @@ No external audit or penetration test yet, and no Cyber Essentials certificate y
 ## What Changed {#changes}
 
 :::preview
-- {{releaseDay}}, to Version 1.0: the phone asks for no number any more, and the Screen says Connected in its place; a Session ends by itself after a time without use ([how](#how)); the phone that presents can save a file, and its page can scan the code; files can be added and removed during a Session; video links play on the Screen, from their own sites; [who can see your files](#access) is new; what the PC holds, what can stay behind, what is recorded, which threats have a test and what a page of Bloop may frame are said more exactly; the parts about connecting file services are gone, because Bloop connects to none; the export of records for IT teams is no longer offered; and the list of what works no longer names registered rooms or guest passes; and a Guest File no longer waits for someone to press Show at the Screen, but opens when the phone that sent it taps Present, so nobody in the room has to approve it first ([what protects a room](#threats)); and a phone without an Account can also send web links and sort what it sends into folders ([what works](#status)).
+- {{releaseDay}}, to Version 1.0: the phone asks for no number any more, and the Screen says Connected in its place; a Session ends by itself after a time without use ([how](#how)); the phone that presents can save a file, and its page can scan the code; files can be added and removed during a Session; video links play on the Screen, from their own sites; [who can see your files](#access) is new; what the PC holds, what can stay behind, what is recorded, which threats have a test and what a page of Bloop may frame are said more exactly; the parts about connecting file services are gone, because Bloop connects to none; the export of records for IT teams is no longer offered; and the list of what works no longer names registered rooms or guest passes; and a Guest File no longer waits for someone to press Show at the Screen, but opens when the phone that sent it taps Open on Screen, so nobody in the room has to approve it first ([what protects a room](#threats)); and a phone without an Account can also send web links and sort what it sends into folders ([what works](#status)).
 - Version 1.0, 2026-11-25: first published version.
 - Earlier versions were shown for review before this one; they are replaced and never took effect.
 :::
 :::open
-- Version 2.0, {{releaseDay}}: Accounts, the Library, conversion, who can see your files, log-in, and the restore history; a Session that ends by itself after a time without use ([how](#how)), with no number to match; a Guest File that no longer waits for someone to press Show at the Screen, but opens when the phone that sent it taps Present, so nobody in the room has to approve it first ([what protects a room](#threats)); web links and folders for a phone without an Account ([what works](#status)); and what can stay on a PC or a phone ([what can stay](#stay)).
+- Version 2.0, {{releaseDay}}: Accounts, the Library, conversion, who can see your files, log-in, and the restore history; a Session that ends by itself after a time without use ([how](#how)), with no number to match; a Guest File that no longer waits for someone to press Show at the Screen, but opens when the phone that sent it taps Open on Screen, so nobody in the room has to approve it first ([what protects a room](#threats)); web links and folders for a phone without an Account ([what works](#status)); and what can stay on a PC or a phone ([what can stay](#stay)).
 - Version 1.0, 2026-11-25: first published version, before Accounts.
 :::

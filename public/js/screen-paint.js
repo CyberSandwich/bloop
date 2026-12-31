@@ -50,7 +50,7 @@ export function requestCode() {
 }
 
 /**
- * @param {{viewer: import("./viewer-lazy.js").Viewer, launcher: ScreenLauncher}} deps
+ * @param {{viewer: ReturnType<typeof import("./viewer-lazy.js").createLazyViewer>, launcher: ScreenLauncher}} deps
  */
 export function createPaint({ viewer, launcher }) {
   /** In a session whose item is not in the viewer, the item meant: the viewer still holds the one before it. */
@@ -92,7 +92,7 @@ export function createPaint({ viewer, launcher }) {
   function render() {
     const key = keyNow();
     const f = read(key);
-    // Connected is one card from the claim until a file is presented: it comes in once, and files added change its words.
+    // Connected is one card from the claim until a file stands on the page: it comes in once, and its words change.
     const scene = f.rests ? "scanned" : (SCENE[/** @type {keyof typeof SCENE} */ (key)] ?? key);
     const changed = s.scene !== null && scene !== s.scene;
     s.scene = scene;
@@ -204,8 +204,11 @@ export function createPaint({ viewer, launcher }) {
     // Until PowerPoint has failed, Download is the way out beside the launch.
     const instead = !viewing && key !== "open_fallback";
     setText(buttons.download, instead ? "Download It Instead" : "Download");
+    // Not presented, the file stands on this page as in the account's view of it, with its name (viewer-bar.js).
+    const waits = viewing && viewer.waits();
+    show(buttons.present, waits);
     // One primary per bar: Open or Present leads; Download takes it only where the file did not open.
-    const lead = opens || instead;
+    const lead = opens || instead || waits;
     buttons.download.classList.toggle("secondary", lead);
     buttons.download.classList.toggle("primary", !lead);
     show(buttons.pdf, f.mintable && has("pdf") && hasPdf(v));

@@ -229,3 +229,7 @@ export const pairedPage = (pid, item, page) =>
   api
     .call("GET", `/api/notes/slide?item=${encodeURIComponent(item)}&page=${page}`, { auth: pid, as: "blob" })
     .then((res) => (res.ok ? res.value : Promise.reject(Error(res.error))));
+
+/** A page of a demo account: a picture of the site's own. @param {string} src @returns {Promise<Blob>} */
+export const sitePicture = (src) =>
+  fetch(src).then((res) => (res.ok ? res.blob() : Promise.reject(Error(String(res.status)))));

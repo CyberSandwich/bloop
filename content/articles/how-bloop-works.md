@@ -26,7 +26,7 @@ Bloop moves the choosing to the presenter's phone. The PC shows a web page, and 
 ## Four Steps {#steps}
 
 1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once: it is shown for {{code.ttl}} and stays good a little longer. The phone scans it, or the presenter types it, and the Screen says Connected.
-2. **Present.** The presenter chooses the files to show and taps Present. Nothing is typed on the PC.
+2. **Present.** The presenter chooses the files to show and taps Open on Screen. Nothing is typed on the PC.
 3. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. The Screen opens it; on a PC with PowerPoint installed, a deck opens in PowerPoint, read-only.
 4. **End.** The presenter ends the session from the phone, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
 
@@ -46,10 +46,10 @@ A presenter who is not logged in can send a file straight from the phone as a Gu
 
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
 - A photo is re-encoded on the phone before it leaves, which removes its location and other metadata. A video has its location fields cleared on the phone.
-- A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
-- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top takes it off and leads to End and Report.
+- A Guest File opens when the phone that sent it taps Open on Screen. Nobody at the Screen has to approve it first.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it opens files, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top leads back to the Screen's page, where the file stays until End, with End and Report beside it.
 - The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
-- Bloop deletes the file when the session ends, or when its phone is disconnected without presenting. If it was reported, a copy can be kept as evidence ([how long](/privacy#retention)).
+- Bloop deletes the file when the session ends, or when its phone is disconnected before it opens files. If it was reported, a copy can be kept as evidence ([how long](/privacy#retention)).
 
 ## How a Session Ends {#ending}
 
@@ -72,7 +72,7 @@ After an upload, Bloop prepares the file once to show in a browser, so a deck st
 
 1. **Scan.** The room PC opens Bloop's Screen page, which shows a QR code and a short typed code. A code works once: it is shown for {{code.ttl}} and stays good a little longer. The phone scans it, or the presenter types it. A phone that is not logged in can log in and carry on, try the Demo, or send files.
 2. **Connect.** The Screen says Connected as soon as a phone connects, before anything is shown.
-3. **Present.** The presenter chooses files from the Library and taps Present. Nothing is typed on the PC.
+3. **Present.** The presenter chooses files from the Library and taps Open on Screen. Nothing is typed on the PC.
 4. **Show.** Bloop's server gives the Screen one short-lived link for each approved file. A deck opens in PowerPoint, read-only, when the PC has it; otherwise, and for other files, the Screen shows the prepared copy in the browser. A PDF that is not the first file can open in a window of its own: click Open on the Screen, as the phone says.
 5. **End.** The presenter ends the session from the phone or from Settings on any device, or someone ends it at the Screen, or it ends by itself. Every link stops working at that moment.
 
@@ -94,10 +94,10 @@ A phone that is not logged in can still send a file straight to the Screen as a 
 
 - A video must be MP4 or MOV. A PowerPoint deck or a document can be sent when Bloop can convert it.
 - Each file is checked by its bytes, not its name. A deck with macros, ActiveX or embedded programs is refused.
-- A Guest File opens when the phone that sent it taps Present. Nobody at the Screen has to approve it first.
-- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it presents, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top takes it off and leads to End and Report.
+- A Guest File opens when the phone that sent it taps Open on Screen. Nobody at the Screen has to approve it first.
+- A code connects one phone only and leaves the Screen once used. Anyone at the Screen can turn a phone away with Back before it opens files, take its files off with End after that, and report them. While a file fills the Screen, Stop Presenting near the top leads back to the Screen's page, where the file stays until End, with End and Report beside it.
 - The phone that sent the file controls it and, except in the Demo, can save it. It opens nothing else.
-- Bloop deletes the file when the session ends, or when its phone is disconnected without presenting, and two backstops catch any it misses. If it was reported, a copy can be kept as evidence. [The Privacy Notice](/privacy#retention) says how long each can last.
+- Bloop deletes the file when the session ends, or when its phone is disconnected before it opens files, and two backstops catch any it misses. If it was reported, a copy can be kept as evidence. [The Privacy Notice](/privacy#retention) says how long each can last.
 
 ## How a Session Ends {#ending}
 

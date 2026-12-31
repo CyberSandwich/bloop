@@ -166,7 +166,3 @@
 .is-live :is(.btn, .row) {
   touch-action: manipulation;
 }
-/* A question opens under the button that asked, never where Next was, and goes from there: placed while it fades too. */
-.is-live .fm-dialog {
-  margin: calc(var(--row-top) + var(--live-h) + 8px) max(var(--inset), env(safe-area-inset-right)) auto auto;
-}

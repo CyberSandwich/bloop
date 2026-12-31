@@ -577,22 +577,6 @@
     width: calc(100vw - 2 * var(--inset));
   }
 }
-button.fm-large-name {
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  /* As a folder's in the Library: right while shut, a quarter turn to down while open. The one chevron of icons.js points up. */
-  > .icon {
-    flex: none;
-    rotate: 90deg;
-    transition: rotate var(--dur-quick) var(--ease-ui);
-  }
-  &[aria-expanded="true"] > .icon {
-    rotate: 180deg;
-  }
-}
 /* ---- In the hand: the name and Close in one row, the bar at the foot, the page count on the slide ---- */
 @media (max-width: 719.98px) and (min-height: 480.02px) {
   .is-driven > .fm-large {

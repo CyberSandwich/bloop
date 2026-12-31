@@ -629,6 +629,23 @@ body:not(.is-presenting) .fm-large:is([data-rail="scroll"], [data-rail="across"]
   border-radius: var(--r-btn-bar);
   box-shadow: var(--sh-lift);
 }
+/* It opens the list of what else there is. */
+button.fm-large-name {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  /* As a folder's in the Library: right while shut, a quarter turn to down while open. The one chevron of icons.js points up. */
+  > .icon {
+    flex: none;
+    rotate: 90deg;
+    transition: rotate var(--dur-quick) var(--ease-ui);
+  }
+  &[aria-expanded="true"] > .icon {
+    rotate: 180deg;
+  }
+}
 .fm-large-pic {
   flex: none;
   display: grid;

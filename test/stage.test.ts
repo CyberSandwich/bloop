@@ -1,9 +1,11 @@
 // Add a File over HTTP: a phone stages files by multipart under /api/stage and presents them (a member's listed and staged
 // ones together, a guest's its own alone), and every end of a session purges them. Each case names the break that must
 // turn it red.
+
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import { MAX_ITEMS } from "../public/js/shared/session.js";
 import { dbOf } from "../src/worker/auth/db.ts";
 import { parseConfig } from "../src/worker/config.ts";
 import { convertDepsFor } from "../src/worker/convert/deps.ts";
@@ -210,10 +212,11 @@ describe("Add a File", () => {
     expect((await view(pid)).staged).toHaveLength(2);
   });
 
-  it("DROP-05 twelve files and no more per session", async () => {
+  it("DROP-05 as many files as a session holds, and no more", async () => {
     const { pid } = await live("guest");
-    for (let i = 0; i < 12; i++) await stage(pid, `n${i}.pdf`, new TextEncoder().encode(`%PDF-1.4\n%${i}\n%%EOF\n`));
-    const extra = await createStage(pid, "n12.pdf", 20, `n12-${pid}`);
+    for (let i = 0; i < MAX_ITEMS; i++)
+      await stage(pid, `n${i}.pdf`, new TextEncoder().encode(`%PDF-1.4\n%${i}\n%%EOF\n`));
+    const extra = await createStage(pid, "more.pdf", 20, `more-${pid}`);
     expect([extra.status, extra.body.code]).toEqual([409, "session_full"]);
   });
 
@@ -241,7 +244,7 @@ describe("Add a File", () => {
 
     expect((await approve(pid, [], [one.fileId])).body).toMatchObject({
       state: "approved",
-      shown: { item: "i1", page: 1, present: true },
+      shown: { item: "i1", page: 1, present: false },
       staged: [],
     });
     await sock.waitFor((f) => f.t === "open");

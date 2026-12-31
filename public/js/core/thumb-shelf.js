@@ -1,5 +1,6 @@
 // The local previews a page holds (core/thumb.js makes them), by the key of what each belongs to: made one at a time (a
-// hundred pictures are not decoded at once), and every object URL revoked on `drop`, on `clear` and when the page hides.
+// hundred pictures are not decoded at once), and each let go on `drop`.
+import { dropThumb } from "./own-thumbs.js";
 
 /**
  * @param {(file: File) => Promise<string | null>} make the maker, `fileThumb`; a test passes its own
@@ -8,20 +9,14 @@ export function thumbShelf(make) {
   /** @type {Map<string, {url: string | null, dead: boolean}>} */
   const held = new Map();
   let queue = Promise.resolve();
-  const page = /** @type {any} */ (globalThis);
   /** @param {{url: string | null, dead: boolean}} e */
   const free = (e) => {
     e.dead = true;
-    if (e.url) URL.revokeObjectURL(e.url);
+    if (e.url) dropThumb(e.url);
     e.url = null;
   };
-  const clear = () => {
-    for (const e of new Set(held.values())) free(e);
-    held.clear();
-  };
-  page.addEventListener?.("pagehide", clear);
   return {
-    /** @param {string} key @param {File} file @returns {Promise<string | null>} the URL; null when it could not be made or `key` was dropped meanwhile */
+    /** @param {string} key @param {File} file @returns {Promise<string | null>} its key; null when it could not be made or `key` was dropped meanwhile */
     show(key, file) {
       const e = { url: /** @type {string | null} */ (null), dead: false };
       held.set(key, e);
@@ -31,7 +26,7 @@ export function thumbShelf(make) {
         () => {},
       );
       return run.then((url) => {
-        if (url && e.dead) URL.revokeObjectURL(url);
+        if (url && e.dead) dropThumb(url);
         else e.url = url;
         return e.dead ? null : url;
       });
@@ -49,11 +44,6 @@ export function thumbShelf(make) {
       if (!e) return;
       free(e);
       for (const [k, v] of held) if (v === e) held.delete(k);
-    },
-    clear,
-    dispose() {
-      clear();
-      page.removeEventListener?.("pagehide", clear);
     },
   };
 }

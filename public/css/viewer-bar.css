@@ -1,0 +1,130 @@
+/* The room screen's page while a file stands on it and is not presented: the account's own view of a file (library-large.css has
+   its pieces), placed on this page. Its name at the top left opens the others (viewer-bar.js), Download and Present are in the
+   middle, End at the right, its pages at the left; the file has the rest. After library-large.css, viewer.css and stage.css. */
+[data-mode="viewer"] > #files {
+  display: flex;
+  position: fixed;
+  z-index: var(--z-bar);
+  top: calc(var(--inset) + env(safe-area-inset-top));
+  left: calc(var(--inset) + env(safe-area-inset-left));
+  /* up to the bar in the middle */
+  max-width: calc(50vw - 150px - 2 * var(--inset));
+}
+.is-presenting #files#files {
+  display: none;
+}
+#files > .fm-large-name {
+  min-width: 0;
+  /* the one file there is: its name alone */
+  &:disabled {
+    cursor: default;
+    > .icon {
+      display: none;
+    }
+  }
+}
+.page-screen main[data-mode="viewer"] {
+  --row: calc(var(--controls-h) + 2 * var(--inset));
+  --rail: 0px;
+  padding: calc(var(--row) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right))
+    calc(var(--inset) + env(safe-area-inset-bottom)) calc(var(--inset) + env(safe-area-inset-left));
+}
+[data-mode="viewer"] > .pane {
+  max-width: none;
+  /* its bar is fixed to the window, which a box that moves in would hold */
+  animation: none;
+}
+/* Its pages: a card in the middle of the height, the count over it. */
+/* Unseen, it reads no page (library/large-rail.js): in a small window, and while the file is presented. */
+main > .fm-rail {
+  display: none;
+}
+@media (min-width: 900px) and (min-height: 480px) {
+  .page-screen main[data-mode="viewer"].has-pages {
+    /* what the page at its full height leaves free, never over a fifth */
+    --rail: clamp(
+      180px,
+      100vw -
+      2 *
+      var(--inset) -
+      (100dvh - var(--row) - var(--inset)) *
+      var(--page-ar, 1.7778),
+      20vw
+    );
+    grid-template-columns: calc(var(--rail) - var(--inset)) minmax(0, 1fr);
+    column-gap: var(--inset);
+  }
+  /* Not nested: a browser without nesting would keep the columns and lose who stands in which. */
+  .page-screen main[data-mode="viewer"].has-pages > .pane {
+    grid-column: 2;
+  }
+  .page-screen:not(.is-presenting) main[data-mode="viewer"].has-pages > .fm-rail:not([hidden]) {
+    grid-area: 1 / 1;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--inset);
+    width: 100%;
+    > .fm-controls {
+      display: flex;
+      align-self: center;
+      height: 40px;
+    }
+    > .list {
+      flex: 0 1 auto;
+      min-height: 0;
+      max-height: none;
+    }
+    > .fm-rail-edge {
+      display: none;
+    }
+  }
+}
+/* The shared bar of buttons (components.css .fm-controls), over the file's middle; presenting, none (stage.css). */
+body:not(.is-presenting) > [data-mode="viewer"] #controls:has(> .btn:not([hidden])) {
+  position: fixed;
+  z-index: var(--z-bar);
+  top: calc(var(--inset) + env(safe-area-inset-top));
+  left: calc(50% + var(--rail) / 2);
+  translate: -50%;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--r-btn-bar);
+  box-shadow: var(--sh-lift);
+  > .btn {
+    padding: 0 20px;
+    white-space: nowrap;
+  }
+}
+/* Its one button is on the file's own card (viewer.css). */
+.pane:has([data-download]) > #controls:not(:has(> :is(#b-open, #b-present):not([hidden]))) {
+  display: none;
+}
+/* The name has the logo's corner. */
+body:has(> main[data-mode="viewer"]) > .bar {
+  > .logo {
+    display: none;
+  }
+  > a[data-feature="report-link"] {
+    margin-top: 6px;
+  }
+}
+/* Too narrow for one row: the bar floats at the foot, by the thumb, as in the account's. */
+@media (max-width: 719.98px) {
+  [data-mode="viewer"] > #files {
+    max-width: calc(100vw - var(--end-w) - 3 * var(--inset));
+  }
+  body:has(> .bar > a[data-feature="report-link"]:not([hidden])) > [data-mode="viewer"] > #files {
+    max-width: calc(100vw - var(--end-w) - 130px - 3 * var(--inset));
+  }
+  .page-screen main[data-mode="viewer"]:has(#controls > .btn:not([hidden])) {
+    padding-bottom: calc(var(--row) + env(safe-area-inset-bottom));
+  }
+  body:not(.is-presenting) > [data-mode="viewer"] #controls:has(> .btn:not([hidden])) {
+    top: auto;
+    bottom: calc(var(--inset) + env(safe-area-inset-bottom));
+  }
+}

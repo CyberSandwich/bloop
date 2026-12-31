@@ -24,9 +24,14 @@ export const kindTile = (it) =>
     icon(it.palette === "module" ? moduleLook.icon(it.module, it.name) : (KIND_GLYPH[it.glyph ?? ""] ?? ICONS.file)),
   ]);
 
+/** A page that makes pictures itself draws them here (core/own-thumbs.js): null for one it lost, undefined for an address. */
+export const drawer = { draw: /** @type {(src: string) => HTMLElement | null | undefined} */ (() => undefined) };
+
 /** The item's own picture, faded in once decoded, else (none, or it fails to load) the tile `tile` makes. @param {string | null} src @param {() => Element} tile */
 export function pictureOr(src, tile) {
-  if (!src) return tile();
+  const own = src && drawer.draw(src);
+  if (!src || own === null) return tile();
+  if (own) return own;
   const img = el("img", { class: "thumb", src, alt: "", loading: "lazy" });
   img.addEventListener("error", () => img.replaceWith(tile()), { once: true });
   return fadeIn(img);

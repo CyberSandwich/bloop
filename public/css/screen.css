@@ -9,6 +9,8 @@
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  /* as high as every bar of buttons (components.css) */
+  --end-w: calc(var(--btn-h) + 12px);
   /* A TV's GPU: the glass blurs less here. */
   --glass-filter: blur(12px) saturate(2);
 }
@@ -18,15 +20,23 @@
   padding: calc(var(--inset) + env(safe-area-inset-top)) calc(var(--inset) + env(safe-area-inset-right)) 0
     calc(var(--inset) + env(safe-area-inset-left));
 }
-/* End, beside the mark, where Back stands before a session: what leaves is at the left, Report at the right.
-   After the page's own controls in the tab order. */
+/* End, in the top right corner and as on the phone, Report beside it. After the page's own controls in the tab order. */
 #b-end {
   position: fixed;
   z-index: calc(var(--z-bar) + 1);
   top: calc(var(--inset) + env(safe-area-inset-top));
-  left: calc(var(--inset) + env(safe-area-inset-left) + var(--frame-h) + var(--space-3));
-  width: 72px;
-  padding: 0;
+  right: calc(var(--inset) + env(safe-area-inset-right));
+  width: var(--end-w);
+  height: var(--end-w);
+  box-shadow: var(--sh-lift);
+  > .icon {
+    width: 36px;
+    height: 36px;
+  }
+}
+/* The name of the file on the page: only beside one (viewer-bar.css, which comes later). */
+#files {
+  display: none;
 }
 .page-screen main {
   --top: calc(var(--inset) + var(--frame-h) + 16px + env(safe-area-inset-top));
@@ -89,19 +99,11 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* A session with nothing on the screen (viewer.js `rests`): the card alone. The file is laid out unseen at the size it will
-   have, so that it fills the screen at once. */
-.page-screen main[data-mode="resting"] .view {
-  position: fixed;
-  inset: 0;
-  visibility: hidden;
-}
-/* The mark beside the card is the page's: none in the bar, so End stands where it was. */
-body:has(> main > #mascot) #b-end {
-  left: calc(var(--inset) + env(safe-area-inset-left));
-}
 .bar > a[data-feature="report-link"] {
   margin-left: auto;
+}
+body:has(> #b-end:not([hidden])) > .bar > a[data-feature="report-link"] {
+  margin-right: calc(var(--end-w) + var(--space-3));
 }
 /* The mark beside a card, at its left, both as large as on every page of cards (mark.css); over it in an upright window,
    and away where there is no room for both (screen-mark.js; over mark-over.css). */

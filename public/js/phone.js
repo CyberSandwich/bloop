@@ -131,7 +131,6 @@ function wordsFor(key, state, page) {
     file: firstFile(v?.items ?? [])?.name ?? null,
     account: state.account,
     demo: state.info?.mode === "demo",
-    own: page.own,
     back: page.own && !!v?.shown?.present,
     nocode: page.nocode,
     camera: state.camera,

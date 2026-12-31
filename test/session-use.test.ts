@@ -1,9 +1,11 @@
 // A session in use: what plays by itself keeps it open (the Screen's alarm; when an act does is test/idle-end.test.ts),
 // the phone that drives it saves an original (PAIR-17) or takes an item out (its rules: test/session-remove.test.ts), and a
 // guest's works with the files it sent. Project `worker`.
+
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_ITEMS } from "../public/js/shared/session.js";
 import type { Machine } from "../src/worker/machine.ts";
 import { closeStaleSessions } from "../src/worker/retention.ts";
 import {
@@ -645,8 +647,8 @@ describe("a guest's phone works with the files it sent", () => {
         expect((await show({ url: "https://site.example/" }, { url })).body.code, url).toBe("bad_request");
       const same = [{ url: "https://site.example/a" }, { url: "https://site.example/a?utm_source=x" }];
       expect((await show(...same)).body.code).toBe("bad_request");
-      const twelve = Array.from({ length: 12 }, (_, n) => ({ url: `https://site.example/${n}` }));
-      expect((await show(...twelve)).body.code, "with the file, thirteen").toBe("bad_request");
+      const most = Array.from({ length: MAX_ITEMS }, (_, n) => ({ url: `https://site.example/${n}` }));
+      expect((await show(...most)).body.code, "with the file, one too many").toBe("bad_request");
 
       const links = [{ url: "https://www.site.example/a" }, { url: "https://site.example/b", name: "Mine" }];
       const shown = await show(...links);

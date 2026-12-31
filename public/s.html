@@ -27,12 +27,13 @@
   <body class="page-screen">
     <a class="skip" href="#main">Skip to Content</a>
     <header class="bar">
-      <a class="framed" id="b-back" href="/about"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</a>
+      <a class="framed" id="b-back" href="/about"><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Home</a>
       <button type="button" class="framed" id="b-start-over" hidden><svg class="icon dir" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</button>
       <span class="logo" id="b-home" hidden><img src="/favicon.svg" width="32" height="32" alt=""></span>
       <a class="framed fm-ink" id="b-here" href="/a" hidden>Present Here</a>
     </header>
     <main id="main">
+      <div id="files"></div>
       <noscript><p class="nojs">This page needs JavaScript to show a code</p></noscript>
       <div class="pane ways" id="pane">
         <div class="msg-face" id="stage" role="status" aria-live="polite">
@@ -62,6 +63,7 @@
           <button type="button" class="btn text" id="b-pdf" hidden>Show as PDF Instead</button>
           <button type="button" class="btn primary" id="b-download" aria-describedby="dl-note" hidden>Download</button>
           <button type="button" class="btn primary" id="b-open" hidden>Open</button>
+          <button type="button" class="btn primary" id="b-present" hidden>Present</button>
           <a class="btn primary" id="b-get-started" href="/signin" hidden>Get Started</a>
         </div>
         <div class="view" id="view" hidden>
@@ -79,6 +81,6 @@
         <p class="sr" id="polite" aria-live="polite"></p>
       </div>
     </main>
-    <button type="button" class="framed rose" id="b-end" hidden>End</button>
+    <button type="button" class="close rose" id="b-end" title="End Session" aria-label="End Session" hidden><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
   </body>
 </html>

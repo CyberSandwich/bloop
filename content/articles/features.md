@@ -12,7 +12,7 @@ Bloop puts your files on the room's screen from your phone. This page lists what
 
 ## Present From Your Phone {#present}
 
-Scan the QR code on the screen with your phone's camera. The screen says Connected; choose your files and tap Present.
+Scan the QR code on the screen with your phone's camera. The screen says Connected; choose your files and tap Open on Screen.
 
 No account? Send files straight from your phone, add web links and sort them into folders. A video must be MP4 or MOV, and a PowerPoint deck or a document works when Bloop can convert it. [Help](/help) has the limits.
 

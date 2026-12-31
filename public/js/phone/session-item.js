@@ -8,16 +8,12 @@ import { headOf } from "../core/head.js";
 import { ICONS } from "../core/icons.js";
 import { itemName } from "../core/item-name.js";
 import { palette } from "../core/kinds.js";
-import { pairedPage, previewsOf } from "../core/live-pages.js";
+import { pairedPage, previewsOf, sitePicture } from "../core/live-pages.js";
 import { converting, onStage } from "../core/states.js";
 import { el } from "../core/ui.js";
 import { textOf } from "../library/links.js";
 import { fileItem } from "../library/tree.js";
 import { FORMATS, isFormat, presentable } from "../shared/formats.js";
-
-/** A page of a demo account: a picture of the site's own. @param {string} src @returns {Promise<Blob>} */
-const sitePicture = (src) =>
-  fetch(src).then((res) => (res.ok ? res.blob() : Promise.reject(Error(String(res.status)))));
 
 /** Whether a picture's own file can stand for its preview: a browser shows it as it is. @param {Shown} it */
 export const showsOwn = (it) => it.glyph === "image" && isFormat(it.ext) && presentable(it.ext, false);

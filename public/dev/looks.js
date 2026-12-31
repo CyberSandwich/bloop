@@ -835,13 +835,6 @@ export const KNOWN = [
     '12 between button.fm-nav "Recents"',
     "the Library's own room over a group's name, here over the only group",
   ],
-  [["/dev/home"], "qr", "", "the code on the drawn screen is a picture of one: nobody scans it"],
-  [
-    ["/dev/home"],
-    "cut",
-    "div#phone",
-    "a drawn phone too low for both its parts keeps the four buttons, the other is meant to be out of sight",
-  ],
   [
     ["p-scan-looking", "p-scan-not-ours"],
     "lead",

@@ -3,7 +3,6 @@
   "entry": [
     "public/js/*.js",
     "public/dev/{states,stage,frame,fit,module,drag,smooth,sweep,tick}.js",
-    "public/dev/homepage/home.js",
     "public/js/player/frame.js",
     "public/js/core/{animated,steps}.js",
     "public/js/modules/{index,rules,game}.js",

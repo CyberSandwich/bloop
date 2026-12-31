@@ -173,10 +173,10 @@ it("DROP-06 a guest presents the ready files it added, and nothing else", () => 
   expect(said(at("ended", "guest"), present([ROW.id]))).toBe("session_ended");
 });
 
-// Break: the first item waits for a second press; or a PDF, which opens a window of its own, is told to fill the page.
-it("Present shows the first item at once, if it stands there: a guest's as a member's", () => {
+// Break: a file fills the screen before anyone presses Present; or a PDF, which opens a window of its own, is told to stand on the page.
+it("Open puts the first item on stage, if it stands there, and leaves it to a Present: a guest's as a member's", () => {
   const first = (m: Machine) => [m.session?.shown, m.session?.phoneV === m.v];
-  const shown = { item: "i1", page: 1, present: true };
+  const shown = { item: "i1", page: 1, present: false };
   expect(first(at("approved", "owner"))).toEqual([shown, true]);
   const photo = run(at("waiting", "guest"), claimOf("guest"), {
     e: "stage.add",

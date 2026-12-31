@@ -1,6 +1,7 @@
 // The library a guest's or a demo's phone keeps on its own device (phone/session-library.js), through the page's one
 // fetch wrapper: every answer and refusal of it is held to the library's own contract, as the Worker's are
 // (harness.ts), and no page but that phone's is ever answered by it. Project `node`.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApi, here } from "../public/js/core/api.js";
 import { keptStore } from "../public/js/core/store.js";
@@ -8,6 +9,7 @@ import { feedOf } from "../public/js/phone/feed.js";
 import { openSessionLibrary, STATUS } from "../public/js/phone/session-library.js";
 import { ERRORS } from "../public/js/shared/errors.js";
 import { APP_ERRORS } from "../public/js/shared/errors-app.js";
+import { MAX_ITEMS } from "../public/js/shared/session.js";
 import { type LibraryTree, libraryEntries } from "../src/shared/contract/library.ts";
 import { isRaw, type RouteEntry } from "../src/shared/contract/route.ts";
 
@@ -239,7 +241,7 @@ describe("answers as the library's contract has it", () => {
   });
 
   it("holds as many links and files as a session shows", async () => {
-    open(pageOf(Array.from({ length: 11 }, (_, n) => row(`f${n}`, `${n}.pdf`))));
+    open(pageOf(Array.from({ length: MAX_ITEMS - 1 }, (_, n) => row(`f${n}`, `${n}.pdf`))));
     expect((await post("links", { url: "https://a.example/" })).status).toBe(201);
     expect((await post("links", { url: "https://b.example/" })).body.code).toBe("library_full");
     expect((await post("links", { url: "https://a.example/" })).status).toBe(201);

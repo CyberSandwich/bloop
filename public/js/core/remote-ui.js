@@ -27,12 +27,14 @@ import { hostOf, itemName } from "./format.js";
 import { refused, styled } from "./lazy.js";
 import { loader } from "./loader.js";
 import { glide } from "./motion.js";
+import { sentThumb } from "./own-thumbs.js";
 import { LOW, layoutFor } from "./placement.js";
 import { lostPart } from "./reload.js";
 import { buildsOf, buildTo, canPresent, createRemote, isFilm, isPage, timeOf, unseen } from "./remote.js";
 import { mountSplit } from "./split.js";
 import { converting, opensByHand } from "./states.js";
 import { placeText } from "./text-place.js";
+import { cover } from "./thumb.js";
 import { solved, toast, untoast } from "./toast.js";
 import { byId, el, setText } from "./ui.js";
 import { WAIT } from "./wait.js";
@@ -218,6 +220,10 @@ export function mount(c, onView, render) {
     const own = none && !held && mayKeep() ? picture(it, how.repaint) : null;
     if (own === "loading") return [loader(it.name, it.thumb)];
     if (own) {
+      if (!owns.has(it.id)) {
+        owns.set(it.id, cover({ source: own, w: own.naturalWidth, h: own.naturalHeight }));
+        queueMicrotask(paint);
+      }
       // The box takes the picture's shape once it is in it, as for a page.
       queueMicrotask(() => own.parentElement?.style.setProperty("--ar", String(own.naturalWidth / own.naturalHeight)));
       return [own];
@@ -392,6 +398,8 @@ export function mount(c, onView, render) {
 
   /** The first page of each item, small, for its row and its name. @type {Map<string, {from: unknown, deck: ReturnType<import("../library/tree.js").Reader>}>} */
   const smalls = new Map();
+  /** The same of a picture with no preview, from its own file once that was in the box (`media`). @type {Map<string, HTMLCanvasElement>} */
+  const owns = new Map();
   /** @param {Item} it @returns {HTMLCanvasElement | null} */
   function smallOf(it) {
     if (!it.from || it.thumb) return null;
@@ -402,7 +410,7 @@ export function mount(c, onView, render) {
       smalls.set(it.id, held);
     }
     const shot = held?.deck.shot(1);
-    return shot?.ready ? shot.node : null;
+    return shot?.ready ? shot.node : (owns.get(it.id) ?? sentThumb({ name: it.name, size: it.bytes }));
   }
   /**
    * A file whose first page does not come leaves the list, and one toast says so: nothing of it could be looked at. Where none
@@ -829,6 +837,7 @@ export function mount(c, onView, render) {
     notesBox = null;
     for (const { deck } of smalls.values()) deck.stop();
     smalls.clear();
+    owns.clear();
     items.clear();
     dropDecks("large", new Set());
     view.rail.clear();

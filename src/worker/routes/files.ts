@@ -24,6 +24,9 @@ import { type Access, accessFor, listEntries, offered, resolveListed } from "../
 import { convertAdded, convertScope } from "../uploads/convert-ready.ts";
 import { limited, netHash, pinHeld, respond, screenFor, withConfig, write } from "./common.ts";
 
+/** Room for a full session of web links sent at once, each with its name and a long address. */
+const MAX_APPROVE_BYTES = 16_384;
+
 type Phone = {
   ok: true;
   screen: NonNullable<ReturnType<typeof screenFor>>;
@@ -209,7 +212,7 @@ export const fileRoutes: readonly Route[] = [
     "/api/approve",
     "api",
     withConfig(async (request, env, config, ctx) => {
-      const body = await write(request, config, approveBody);
+      const body = await write(request, config, approveBody, MAX_APPROVE_BYTES);
       if (!body.ok) return body.response;
       const flood = await tooOften(request, env, config, "approve");
       if (flood) return flood;

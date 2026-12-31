@@ -156,7 +156,7 @@ export const openRoutes: readonly Route[] = [
     withConfig(async (request, env, config) => {
       const body = await write(request, config, linkBody);
       if (!body.ok) return body.response;
-      // Per screen: a session needs 84 links at most (12 items, a bundle and 6 others each), far under 300 a minute.
+      // Per screen: a session needs 210 links at most (30 items, a bundle and 6 others each), far under 300 a minute.
       const cred = bearer(request);
       const tooMany = cred ? await limited(env, "RL_CONTROL", request, config, `link:${await sha256Hex(cred)}`) : null;
       if (tooMany) return tooMany;

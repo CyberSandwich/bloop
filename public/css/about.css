@@ -1,0 +1,403 @@
+/* /about, after base.css: the orange ground, and on it the mark, who says what Bloop is, and of glass what it says, the
+   card of what to press and the bar's buttons. Its bar, cards and column are here, not the task pages' sheets: the page
+   keeps to a small first load. */
+/* biome-ignore-all lint/suspicious/noDuplicateProperties: 100vh is the fallback for browsers without 100dvh */
+html {
+  background: var(--robin);
+  /* the glass's pane reaches past a phone's sides (`.says-pane`); the body cuts it, where it can */
+  overflow-x: hidden;
+}
+/* One window high: where the words have no room they scroll, and the buttons stay in view. */
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow-x: clip;
+  height: 100vh;
+  height: 100dvh;
+  padding: calc(var(--inset) + var(--frame-h) + var(--space-4)) var(--space-4);
+  background: none;
+}
+@media (max-height: 539.98px) {
+  body {
+    padding-bottom: var(--space-3);
+  }
+}
+.bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--inset) var(--inset) 0;
+}
+.column.auth-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-flow: column;
+  width: 100%;
+  max-width: 400px;
+  min-width: 0;
+  max-height: 100%;
+  min-height: 0;
+}
+.plate {
+  padding: var(--pad-in, var(--space-3));
+  border-radius: calc(var(--btn-h) / 2 + var(--pad-in, var(--space-3)));
+}
+#mascot {
+  display: none;
+  /* how far it rises and sinks */
+  --bob: 42px;
+  /* its room before it is in, so nothing moves as it comes */
+  &:empty {
+    aspect-ratio: 1;
+  }
+  /* Saving data (about.js), or it could not run: its picture. */
+  &.has-tried:empty {
+    background: url("/favicon.svg") center / contain no-repeat;
+  }
+}
+@media (min-width: 900px) {
+  #mascot {
+    position: relative;
+  }
+}
+@media (forced-colors: active) {
+  :is(.glass, .btn, .framed, .plate) {
+    border: 1px solid;
+  }
+}
+/* The ground (it was the panel at the old page's end). It stands still: glass over a moving ground is drawn anew each frame.
+   Under the dots the mark leaves (mascot.css), which are at -1. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: -2;
+  inset: -25%;
+  background:
+    radial-gradient(ellipse at 25% 25%, color-mix(in srgb, var(--robin-deep) 24%, var(--robin)), transparent 58%),
+    radial-gradient(ellipse at 80% 20%, color-mix(in srgb, var(--robin) 75%, transparent), transparent 62%),
+    radial-gradient(ellipse at 70% 85%, color-mix(in srgb, var(--amber) 85%, var(--robin)), transparent 60%),
+    radial-gradient(ellipse at 15% 80%, color-mix(in srgb, var(--rose) 88%, var(--robin-deep)), transparent 58%),
+    var(--warn-wash);
+}
+/* base.css's `.glass` over what each part is filled with elsewhere. */
+.glass:is(.plate, .framed) {
+  background: var(--glass-solid);
+  box-shadow:
+    inset 0 -1px 3px var(--edge-shade),
+    var(--sh-edge);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass:is(.plate, .framed) {
+    background: var(--glass);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass:is(.plate, .framed) {
+    background: var(--surface);
+  }
+}
+#login {
+  margin-left: auto;
+}
+
+/* A slow device (about.js): no blur. */
+.is-slow .glass:is(.plate, .framed, .says-pane):not(.is-one) {
+  background: var(--glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* What the mark says, line after line; its room is there from the start, so nothing moves. */
+.says {
+  position: relative;
+  display: flex;
+  flex-flow: column;
+  min-height: 0;
+  --in-y: var(--space-4);
+  --in-x: var(--space-5);
+  padding: var(--in-y) var(--in-x);
+  font-size: var(--fs-17);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+/* Only the words scroll, never the glass cut round them. */
+.says-words {
+  display: grid;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.says-words > :is(h1, p) {
+  margin: 0;
+  color: var(--ink);
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+.says-words > h1 {
+  /* as wide as its words: the bubble starts at that (about-bubble.js) */
+  justify-self: start;
+  font-weight: 600;
+}
+/* What it says on a wall, where its first line stands. */
+.says-ouch {
+  position: absolute;
+  top: var(--in-y);
+  left: var(--in-x);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* What it asks who has read it all, in the same place. */
+.says-more {
+  position: absolute;
+  inset: var(--in-y) var(--in-x) auto;
+  max-height: calc(100% - 2 * var(--in-y));
+  overflow-y: auto;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  color: var(--ink);
+  > * {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  > strong {
+    font-weight: 600;
+  }
+  &[hidden] {
+    display: none;
+  }
+}
+/* What is not typed yet (about-bubble.js). */
+::highlight(yet) {
+  color: transparent;
+}
+/* Until the script types it the words wait, so they never show and go; should it not come, they are there after 2 s. */
+@media (prefers-reduced-motion: no-preference) {
+  .says:not(.is-one, .is-still) .says-words > :is(h1, p) {
+    animation: said 1ms 2s backwards;
+  }
+}
+@keyframes said {
+  from {
+    visibility: hidden;
+  }
+}
+/* With its tail (about-bubble.js): the glass is a pane of its own, cut to the outline of both; without, a plain card. */
+.says.is-one {
+  /* over the buttons, should the mark be dragged down there */
+  z-index: 1;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.says-pane,
+.says-line {
+  position: absolute;
+  z-index: -1;
+  /* about-bubble.js's ROOM */
+  inset: -24px;
+  pointer-events: none;
+}
+.says-line {
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  fill: none;
+  stroke: var(--hairline);
+}
+.plate + .plate {
+  margin-top: var(--space-3);
+}
+.acts {
+  display: grid;
+  gap: var(--space-2);
+}
+
+body > #mascot {
+  /* `--bob` in px, for about-bubble.js to read */
+  scroll-margin-top: var(--bob);
+}
+/* A window higher than wide: what it says stands on the mark, both in the middle of the room there is, as one. */
+@media (max-width: 639.98px), (max-width: 899.98px) and (min-height: 660px) {
+  body:not(.is-ended) {
+    grid-template: minmax(0, 1fr) minmax(0, auto) auto auto minmax(0, 1fr) / minmax(0, 420px);
+    justify-content: center;
+  }
+  .column.auth-card {
+    display: contents;
+  }
+  .says {
+    grid-row: 2;
+    align-self: stretch;
+    width: 100%;
+  }
+  body > #mascot {
+    --bob: 12px;
+    --wide: max(72px, min(180px, 100dvh - 530px, 100vw - 160px));
+    display: block;
+    grid-row: 3;
+    align-self: start;
+    width: var(--wide);
+    margin: 34px 0 26px;
+  }
+  .plate.acts {
+    position: relative;
+    z-index: 1;
+    grid-row: 4;
+    width: 100%;
+    margin: 0;
+  }
+}
+/* A phone: the buttons at the foot, by the thumb, as far from the sides and the foot as the bar's buttons from theirs. */
+@media (max-width: 639.98px) {
+  body:not(.is-ended) {
+    grid-template: minmax(0, 1fr) minmax(0, auto) auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    padding-inline: var(--inset);
+    padding-bottom: max(var(--inset), env(safe-area-inset-bottom));
+  }
+  .plate.acts {
+    grid-row: 5;
+  }
+}
+/* The narrowest phones: smaller words, so both buttons are in view. */
+@media (max-width: 359.98px) {
+  .says {
+    --in-y: 14px;
+    --in-x: 20px;
+    /* less round, so the words keep clear of the corners */
+    border-radius: var(--r-bar);
+    font-size: var(--fs-15);
+  }
+}
+/* No room for the mark between them. */
+@media (max-width: 639.98px) and (max-height: 559.98px) {
+  body > #mascot {
+    display: none;
+  }
+  .says {
+    margin-bottom: var(--space-3);
+  }
+}
+
+/* Beside the cards, in a wide window and in a low one. */
+@media (min-width: 900px), (min-width: 640px) and (max-height: 659.98px) {
+  body {
+    grid-template: minmax(0, 1fr) / auto minmax(0, 420px);
+    justify-content: center;
+    column-gap: clamp(32px, 6vw, 88px);
+  }
+  body > #mascot {
+    --bob: min(42px, 5vh);
+    display: block;
+    grid-area: 1 / 1;
+    align-self: center;
+    width: min(320px, 50vh, 100vw - 560px);
+    margin: 0;
+  }
+  .column.auth-card {
+    grid-area: 1 / 2;
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* The two buttons side by side: in a low window where both words fit, and where the card is wider than on any phone. */
+@media (max-height: 479.98px) and (min-width: 400px), (min-width: 460px) and (max-width: 639.98px) {
+  .acts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .acts > .btn {
+    padding-inline: var(--space-2);
+  }
+  /* the main one at the right of a row, as in a dialog; on top where they stack */
+  .acts > .primary {
+    order: 1;
+  }
+}
+
+/* A very small window: the two buttons in one row by their short names, and 12 px over them. */
+@media (max-height: 399.98px) and (max-width: 739.98px), (max-height: 519.98px) and (max-width: 359.98px) {
+  .acts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .acts > .btn {
+    padding-inline: var(--space-2);
+    > .icon,
+    .long {
+      display: none;
+    }
+  }
+  .acts > .primary {
+    order: 1;
+  }
+}
+/* Lower still, a phone on its side: the mark at the foot, what it says up and to the right of it, between the bar's buttons,
+   and the buttons in the corner at the right, by the thumb, one over the other. */
+@media (max-height: 399.98px) and (min-width: 740px) {
+  body {
+    grid-template-columns: auto minmax(0, 520px);
+    column-gap: 30px;
+    padding-block: calc(var(--inset) + 8px) var(--inset);
+  }
+  body > #mascot {
+    --bob: 8px;
+    align-self: end;
+    /* under the bar's buttons at the top of its rise */
+    width: min(170px, 18vw, 100vh - 2 * var(--inset) - var(--frame-h) - 2 * var(--bob) - 4px);
+    margin-bottom: var(--bob);
+  }
+  .column.auth-card {
+    align-self: start;
+  }
+  .plate.acts {
+    position: fixed;
+    right: max(var(--inset), env(safe-area-inset-right));
+    bottom: max(var(--inset), env(safe-area-inset-bottom));
+    grid-template-columns: auto;
+    margin: 0;
+  }
+  .acts > .btn {
+    padding-inline: var(--space-5);
+    /* short, so what it says has the room */
+    > .icon,
+    .long {
+      display: none;
+    }
+  }
+  .acts > .primary {
+    order: 0;
+  }
+}
+/* Not wide enough for both beside each other in the middle: the rest keeps off the corner. */
+@media (max-height: 399.98px) and (min-width: 740px) and (max-width: 1199.98px) {
+  body {
+    padding-right: calc(132px + 2 * var(--inset) + env(safe-area-inset-right));
+  }
+}
+@media (max-height: 279.98px) {
+  :root {
+    --btn-h: 44px;
+    --frame-h: 44px;
+    --inset: 8px;
+    --pad-in: var(--space-2);
+  }
+  .says {
+    --in-y: 14px;
+    --in-x: 22px;
+    border-radius: var(--r-bar);
+    font-size: var(--fs-15);
+  }
+  .says-words {
+    gap: var(--space-1, 4px);
+  }
+}

@@ -190,7 +190,7 @@ export function mountSession({ setView }, ownOf) {
     if (!says) word?.remove();
     else if (!word)
       row.querySelector(".fm-line2")?.prepend(el("span", { class: "on-screen fm-fact" }, ["On Screen · "]));
-    const tile = row.querySelector(".thumb:not(canvas, img)");
+    const tile = row.querySelector(".thumb:not(canvas, img:not(.loading))");
     const small = item && tile && c.drive?.small(item.id);
     if (small) tile.replaceWith(small);
   }

@@ -13,7 +13,7 @@ import { WAIT } from "../core/wait.js";
 import { countdown } from "../shared/duration.js";
 import { MAX_ITEMS, SHOWS_END_TIME } from "../shared/session.js";
 import { MINUTE_MS } from "../shared/units.js";
-import { api, c, drop, home, OWN_SCREEN } from "./page.js";
+import { api, c, drop, home } from "./page.js";
 import { isOver, leave, liveClaim, retryStep } from "./states.js";
 
 // A loader is only ever the answer to a tap.
@@ -230,10 +230,11 @@ export function createActions({ render, fail, setView }, { drop: files, list, le
       return void c.reload();
     }
     if (!res.ok) return fail(res.error, approve);
-    files.stop();
-    if (!home()) return setView(res.value);
-    const waits = await import("./list-first.js").then((m) => m.listFirst(res.value, setView)).catch(() => false);
-    if (!waits) location.assign(OWN_SCREEN);
+    // Before the session is drawn: its files take the pictures the phone made of them (core/own-thumbs.js).
+    await files.stop();
+    // Present Here: this tab is the screen too, so its files stand open until one is presented (core/remote-ui.js).
+    if (home()) c.listAsked = true;
+    setView(res.value);
   }
 
   async function endSession() {

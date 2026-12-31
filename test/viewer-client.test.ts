@@ -334,6 +334,7 @@ describe("the room screen while something it needs is away", () => {
     shown: () => null,
     at: () => 0,
     rests: () => false,
+    waits: () => false,
   };
   const left = () => ({ ppt: false, downloads: [] });
   const launcher = { onView() {}, left, needsClick: () => false, spent: () => false };
@@ -697,8 +698,8 @@ describe("the room screen while something it needs is away", () => {
     await vi.dynamicImportSettled();
   });
 
-  // Break: a key or a clicker on the Connected card turns the deck nobody sees, and it is presented on another page.
-  it("turning keys and a clicker's F5 do nothing until the file is presented", async () => {
+  // Break: the file on the page cannot be turned from the room, or a clicker's F5 presents it unasked.
+  it("turning keys turn the file on the page, presented or not, and a clicker's F5 is the browser's until it is", async () => {
     await page();
     for (const name of ["Element", "HTMLVideoElement", "HTMLButtonElement"]) vi.stubGlobal(name, ResizeObserver);
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {} }));
@@ -717,13 +718,31 @@ describe("the room screen while something it needs is away", () => {
       return preventDefault.mock.calls.length > 0;
     };
     const keys = ["ArrowRight", "ArrowDown", "PageDown", "ArrowLeft", "ArrowUp", "PageUp", " ", "Home", "End"];
-    expect([keys.filter(press), stage.shown()?.page]).toEqual([[], 2]);
+    expect([keys.filter(press), stage.shown()?.page]).toEqual([keys, 3]);
     // Left to the browser: not swallowed, and nothing is presented.
     expect([press("F5"), stage.shown()?.present]).toEqual([false, false]);
     stage.render({ ...live, state: "open", items: [deck(done)], shown: { ...shown, present: true }, v: 2 } as never);
     expect(press("F5")).toBe(true);
     expect([keys.filter(press), stage.shown()?.present]).toEqual([keys, true]);
     expect(stage.shown()?.page).toBe(3);
+  });
+
+  // Break: picked at the big screen, a link with no player leaves the phone on another file than the screen.
+  it("a hand at a live screen picks another file, never what the phone could not follow, and presents none", async () => {
+    await page();
+    for (const name of ["Element", "HTMLVideoElement"]) vi.stubGlobal(name, ResizeObserver);
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {} }));
+    const { createViewer } = await import("../public/js/viewer.js");
+    const stage = createViewer({ relink: async () => "failed", bundle: async () => null, onChange() {} });
+    const items = [deck(done), link, { ...(deck(done) as object), id: "i3" }];
+    const shown = { item: "i1", page: 2, present: false };
+    stage.render({ ...live, state: "open", items, shown, v: 1, approvedAt: 1 } as never);
+    expect([1, 2].map(stage.picks)).toEqual([false, true]);
+    stage.pick(1);
+    expect(stage.shown()?.item).toBe("i1");
+    stage.pick(2);
+    expect(stage.shown()).toMatchObject({ item: "i3", page: 1, present: false });
+    await vi.dynamicImportSettled();
   });
 
   // Break: the list or the card throws on an item of a kind the page does not know, and the slides beside it are gone too.

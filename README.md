@@ -1,6 +1,6 @@
 # bloop
 
-Open your own file on a shared screen, approved from your phone. The screen shows a code, your phone scans it, you pick your files and tap Present, and the screen gets a short-lived link to each, which dies when the session ends.
+Open your own file on a shared screen, approved from your phone. The screen shows a code, your phone scans it, you pick your files and tap Open on Screen, and the screen gets a short-lived link to each, which dies when the session ends.
 
 Runs on Cloudflare Workers (static assets, Durable Objects, D1, R2). Everything works locally with no Cloudflare account.
 
@@ -24,7 +24,7 @@ npm run gate                     # format, build, typecheck, tests, html-validat
 
 ## Try the demo locally
 
-The demo needs no account and runs on the sample deck. With `npm run dev` running, open `http://127.0.0.1:8787/about` and click Try the Demo, which opens `/s?mode=demo`: a demo screen with a live code. Scan it with a phone on the same network and tap Present, or click Approve Here, and the screen shows the sample deck's slides in the page. `DEMO_ENABLED=false` in `wrangler.jsonc` (or `--var DEMO_ENABLED:false`) turns every demo route off, and the demo screen then says it cannot start.
+The demo needs no account and runs on the sample deck. With `npm run dev` running, open `http://127.0.0.1:8787/about` and click Live Demo, which opens `/s?mode=demo`: a demo screen with a live code. Scan it with a phone on the same network and tap Open on Screen, or click Approve Here, and the screen shows the sample deck's slides in the page. `DEMO_ENABLED=false` in `wrangler.jsonc` (or `--var DEMO_ENABLED:false`) turns every demo route off, and the demo screen then says it cannot start.
 
 ## Where things live
 

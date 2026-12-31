@@ -96,7 +96,7 @@ const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;
 export const LINK_URL_MAX = 2048;
 /** `name`: instead of the address's host. */
 const sentLink = z.strictObject({ url: z.string().min(1).max(LINK_URL_MAX), name: z.string().max(400).optional() });
-/** 1 to 12 together, each distinct. `ids` are list rows; `staged` the phone's own added files; `links` a guest's or a demo phone's own. */
+/** 1 to 30 together, each distinct. `ids` are list rows; `staged` the phone's own added files; `links` a guest's or a demo phone's own. */
 export const approveBody = z
   .strictObject({
     ids: z.array(z.string().min(1).max(256)).max(MAX_ITEMS).refine(distinct).default([]),
@@ -107,7 +107,7 @@ export const approveBody = z
     const count = ids.length + staged.length + links.length;
     return count >= 1 && count <= MAX_ITEMS;
   });
-/** 1 to 12 list rows, each distinct. */
+/** 1 to 30 list rows, each distinct. */
 export const addBody = z.strictObject({
   ids: z.array(z.string().min(1).max(256)).min(1).max(MAX_ITEMS).refine(distinct),
 });

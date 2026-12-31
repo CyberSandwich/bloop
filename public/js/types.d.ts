@@ -367,9 +367,7 @@ export interface PhoneFacts {
   graph?: boolean | undefined;
   /** A demo room, which needs no account line. */
   demo?: boolean;
-  /** This tab is also the demo screen (the one-device round trip). */
-  own?: boolean;
-  /** And something is on that screen to go back to. */
+  /** This tab is also the demo screen (the one-device round trip), and something is on that screen to go back to. */
   back?: boolean;
   /** /a opened with no code and no pairing. */
   nocode?: boolean;

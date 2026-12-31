@@ -1,16 +1,14 @@
-/* The message part (message.css) in a file's place on the room's wall (/s: viewer-card.js, an item with nothing to draw): the
-   same card and head at the size its seats read, by the head's own tokens. The room screen's own cards (.pane) are the size of
-   every other page's. Loaded with message.css (screen-paint.js), so after every sheet of the page. */
+/* The message part (message.css) in a file's place on the room's screen (/s: viewer-card.js, an item with nothing to draw): the
+   same card, a little larger than a page's, by the head's own tokens. It is never presented, so it is read at the screen, as the
+   bar over it is. Loaded with message.css (screen-paint.js), so after every sheet of the page. */
 /* biome-ignore-all lint/style/noDescendingSpecificity: the file is ordered by part, not by selector weight */
-/* In the shape of the cards to scan (qr-card.css .way): the title to 5 percent of the wall's height, the line 0.85 of it. */
 .item-card.msg {
-  --t: clamp(24px, min(3.4vw, 5vh), 112px);
+  --t: 22px;
   --fs-head: var(--t);
-  --fs-line: max(17px, var(--t) * 0.85);
-  --tile: max(60px, var(--t) * 2.8);
+  --fs-line: 17px;
+  --tile: 64px;
   --mark: calc(var(--tile) * 0.56);
-  --btn-h: max(52px, var(--t) * 1.5);
-  --pad-in: max(var(--space-3), var(--t) * 0.6);
+  --pad-in: var(--space-4);
   --head-gap: calc(var(--t) * 0.7);
   width: fit-content;
   max-width: 100%;
@@ -90,6 +88,5 @@
   > .btn {
     flex: 0 1 auto;
     padding-inline: 1.2em;
-    font-size: max(16px, var(--t) * 0.7);
   }
 }

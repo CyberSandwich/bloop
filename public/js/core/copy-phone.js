@@ -100,11 +100,11 @@ export function phoneCopy(key, f) {
       }
     : {
         id: "approve",
-        // With one tab for both it opens the files here, and Present is the next step (phone/list-first.js).
-        label: f.own ? "Open" : "Present",
+        // From this tap the screen shows the files too; Present, the next step, fills it (core/remote-ui.js).
+        label: "Open on Screen",
         kind: /** @type {const} */ ("primary"),
       };
-  /** The list, from a code just scanned to Present; no title stands over it. */
+  /** The list, from a code just scanned to Open; no title stands over it. */
   const room = {
     ...base,
     files: /** @type {const} */ ("list"),
@@ -120,7 +120,7 @@ export function phoneCopy(key, f) {
     // With nothing to pick yet the list's one row is the Library's Add Files.
     case "empty":
     case "choose":
-      // Present is always there, disabled until a row is ticked, so the panel never changes shape.
+      // Open is always there, disabled until a row is ticked, so the panel never changes shape.
       return {
         ...room,
         actions: [...disconnect, { ...APPROVE, disabled: true }],
@@ -131,7 +131,7 @@ export function phoneCopy(key, f) {
       return {
         ...room,
         add: false,
-        actions: [{ ...APPROVE, label: f.own ? "Opening…" : "Presenting…" }],
+        actions: [{ ...APPROVE, label: "Opening…" }],
         loading: true,
       };
     case "first_use":

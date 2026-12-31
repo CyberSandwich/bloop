@@ -1,7 +1,8 @@
 // A small preview of a file the page already holds, made on the device and never uploaded: a picture scaled to cover a
 // square, or a video's first usable frame. Loaded on intent (a lazy import), so the first paint never carries it.
-// Every local preview is made here, and its object URL is the caller's to revoke (`thumbShelf` does).
+// Every local preview is made here, and is the caller's to let go (`thumbShelf` does).
 import { mediaOf } from "./drop.js";
+import { holdThumb } from "./own-thumbs.js";
 
 const SIZE = 96;
 const TIMEOUT_MS = 4000;
@@ -44,22 +45,26 @@ function videoFrame(file, keep) {
   });
 }
 
-/** @param {File} file @param {(free: () => void) => void} keep @param {() => boolean} over @returns {Promise<string | null>} */
-async function render(file, keep, over) {
-  const kind = previewKind(file);
-  const { source, w, h } = await (kind === "video" ? videoFrame(file, keep) : imageFrame(file, keep));
-  if (!w || !h || over()) return null;
+/** The picture small, scaled to cover a square. @param {Frame} frame @returns {HTMLCanvasElement} */
+export function cover({ source, w, h }) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
   const scale = Math.max(SIZE / w, SIZE / h);
   canvas.getContext("2d")?.drawImage(source, (SIZE - w * scale) / 2, (SIZE - h * scale) / 2, w * scale, h * scale);
-  const blob = await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.7));
-  return blob && !over() ? URL.createObjectURL(/** @type {Blob} */ (blob)) : null;
+  return canvas;
+}
+
+/** @param {File} file @param {(free: () => void) => void} keep @param {() => boolean} over @returns {Promise<string | null>} */
+async function render(file, keep, over) {
+  const kind = previewKind(file);
+  const frame = await (kind === "video" ? videoFrame(file, keep) : imageFrame(file, keep));
+  if (!frame.w || !frame.h || over()) return null;
+  return holdThumb(cover(frame));
 }
 
 /**
  * @param {File} file
- * @returns {Promise<string | null>} an object URL (the caller revokes it) of a 96 px cover thumbnail; null for any other
+ * @returns {Promise<string | null>} the key of a 96 px cover thumbnail (core/own-thumbs.js); null for any other
  *   type, a picture the browser cannot decode (HEIC off Safari) and anything that fails or takes over 4 s
  */
 export async function fileThumb(file) {

@@ -5,9 +5,12 @@
 import { createApi } from "./core/api.js";
 import { openTarget } from "./core/demo.js";
 
-/** @typedef {Omit<ReturnType<typeof import("./viewer.js").createViewer>, "presentable" | "arriving">} Viewer what the page asks of it */
+/** @typedef {Omit<ReturnType<typeof import("./viewer.js").createViewer>, "presentable" | "arriving" | "picks" | "pick">} Viewer what the page asks of it */
 
 const api = createApi();
+
+/** The stage's, then what stands round it until it is presented (viewer-bar.js): the account's own view of a file. */
+const SHEETS = ["top-pill", "stage", "files", "library-menus", "library-pane", "library-large", "viewer-bar"];
 
 /** The fetch PowerPoint would make: a HEAD, on this origin only. @returns {boolean} */
 export function fetchOpen(/** @type {string} */ link) {
@@ -17,7 +20,7 @@ export function fetchOpen(/** @type {string} */ link) {
   return true;
 }
 
-/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer & {warm: () => void}} */
+/** @param {Parameters<typeof import("./viewer.js").createViewer>[0]} deps @returns {Viewer & {warm: () => void, rests: () => boolean}} */
 export function createLazyViewer(deps) {
   /** @type {Viewer | null} */
   let real = null;
@@ -31,9 +34,7 @@ export function createLazyViewer(deps) {
     // Its sheet comes beside it: nothing stands on a stage without one.
     Promise.all([
       import("./viewer.js"),
-      import("./core/sheet.js").then((m) =>
-        Promise.all(["top-pill", "stage"].map((name) => m.styled(`/css/${name}.css`))),
-      ),
+      import("./core/sheet.js").then((m) => Promise.all(SHEETS.map((name) => m.styled(`/css/${name}.css`)))),
     ]).then(
       ([m]) => {
         real = m.createViewer(deps);
@@ -66,7 +67,9 @@ export function createLazyViewer(deps) {
     },
     item: () => real?.item() ?? null,
     at: () => real?.at() ?? 0,
-    // Until it is in, nothing fills the screen.
-    rests: () => real?.rests() ?? true,
+    waits: () => real?.waits() ?? false,
+    present: () => real?.present(),
+    // Until it is in, the page says Connected.
+    rests: () => !real,
   };
 }

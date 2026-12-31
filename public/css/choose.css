@@ -73,6 +73,10 @@
 .fm-top > #store {
   min-width: 120px;
 }
+/* The list alone has it: over a session, whose row this is too, a new figure would show it again (library/storage.js). */
+:not(.fm-top) > #store {
+  display: none;
+}
 .fm-top > .fm-picked.is-none {
   justify-content: center;
   padding: 0 var(--r-top);

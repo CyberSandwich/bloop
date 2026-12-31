@@ -165,9 +165,9 @@ export function createRail({ scrolledTo, shaped, sized }) {
       put(from, Math.min(from + each, pages), each);
     }
     const { start, pitch } = lines();
-    // Not laid out, as in a dialog still shut: it is filled as it gets its size.
-    if (!(pitch > 0)) return;
     const seen = sideways ? list.clientWidth : list.clientHeight;
+    // Not laid out, as in a dialog still shut: it is filled as it gets its size.
+    if (!(pitch > 0 && seen)) return;
     const scrolled = sideways ? list.scrollLeft : list.scrollTop;
     // A page to come may stand at either end of the sight.
     const least = on === undefined ? scrolled - start : Math.floor(on / each) * pitch;

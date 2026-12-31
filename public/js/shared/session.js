@@ -23,7 +23,7 @@ export const tuneOf = (s) => ({ play: s?.play ?? TUNE.play, sound: s?.sound ?? T
 export const ZOOM = Object.freeze({ min: -2, max: 6, by: 1.15 });
 
 /** The most items one session holds: the listed and the added files together (D9). */
-export const MAX_ITEMS = 12;
+export const MAX_ITEMS = 30;
 
 // The pairing is over: its pid opens nothing.
 export const PAIRING_OVER = /** @type {readonly SessionState[]} */ (["ended", "waiting", "closed"]);
