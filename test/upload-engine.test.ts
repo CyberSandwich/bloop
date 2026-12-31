@@ -3,8 +3,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { createUploader } from "../public/js/core/upload.js";
 
-// The engine imports the name rule on first use, off any queue a flush can watch: loaded here, it is already there.
-await import("../public/js/shared/file-name.js");
+/** The file reads on their way, for the fingerprint: they run off the event loop, so no count of its turns sees them. */
+const reads = new Set<Promise<ArrayBuffer>>();
+const { arrayBuffer } = Blob.prototype;
+Blob.prototype.arrayBuffer = function () {
+  const read = arrayBuffer.call(this).finally(() => reads.delete(read));
+  reads.add(read);
+  return read;
+};
 
 // biome-ignore lint/suspicious/noExplicitAny: bodies are read by field and differ per route
 type Json = any;
@@ -147,11 +153,16 @@ function makeWorld(o: { partBytes?: number; done?: number[]; root?: string } = {
       doc: { ...events, visibilityState: "visible" },
       vibrate: () => 0,
     },
-    /** Lets the engine settle: macrotask turns until nothing new has happened for a few in a row, under a deadline. */
+    /**
+     * Lets the engine settle: macrotask turns until no file is being read, no module it asks for on first use (the name
+     * rule, the error table) is loading and nothing new has happened for a few in a row, under a deadline.
+     */
     async flush() {
-      const deadline = Date.now() + 2000;
+      const deadline = Date.now() + 10_000;
       const mark = () => `${calls.length}/${world.puts.length}/${snaps.length}/${timers.length}`;
-      for (let last = "", quiet = 0; quiet < 3 && Date.now() < deadline; ) {
+      for (let last = "", quiet = 0; (reads.size || quiet < 3) && Date.now() < deadline; ) {
+        await Promise.all(reads);
+        await vi.dynamicImportSettled();
         await new Promise((resolve) => setImmediate(resolve));
         const seen = mark();
         quiet = seen === last ? quiet + 1 : 0;

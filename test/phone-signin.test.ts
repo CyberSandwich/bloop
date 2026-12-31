@@ -27,7 +27,11 @@ beforeEach(() => {
     removeItem: (k: string) => kept.delete(k),
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  // The page's own lazy parts land while it still stands: one that came later would draw on a page that is gone.
+  await vi.dynamicImportSettled();
+  vi.unstubAllGlobals();
+});
 
 // Break: a phone's pick of the number is made for it.
 it.each([
@@ -208,13 +212,14 @@ it("a code scanned after one that ran out starts afresh", async () => {
     const dataTransfer = { types: ["Files"], files: [{}] };
     for (const [type, run] of heard) if (type === "drop") run({ type, dataTransfer, preventDefault: none });
   };
-  // Asked for only once the page runs.
+  // The page asks for these as soon as it runs, which may be before blank() is back: they are stood in for by then.
   const lazy = {
     "phone/choose.js": { mount: async () => none },
     "phone/items.js": { mount: () => none },
     "core/drag.js": { hint: none },
     "core/add.js": { mount: ({ pid }: { pid: string }) => ({ choose: () => uploads.push(pid), stop: none }) },
   };
+  for (const [path, stand] of Object.entries(lazy)) vi.doMock(`../public/js/${path}`, () => stand);
   onTestFinished(() => {
     for (const path of Object.keys(lazy)) vi.doUnmock(`../public/js/${path}`);
   });
@@ -231,7 +236,6 @@ it("a code scanned after one that ran out starts afresh", async () => {
     },
     "core/sheet.js": { styled: async () => {} },
   });
-  for (const [path, stand] of Object.entries(lazy)) vi.doMock(`../public/js/${path}`, () => stand);
   const { c } = await browser("phone/page.js");
 
   await vi.waitFor(() => expect([c.files?.[0].id, scan === none]).toEqual(["room.1", false]));
